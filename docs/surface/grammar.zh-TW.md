@@ -467,7 +467,7 @@ list-pat-elem ::= pattern | '..' identifier?
   空間——`t: ast.Ty`、`ast.Ty.TList(e)`——因為那些位置在回答「**哪一個** enum」。pattern 不是:subject 的型別已經
   回答過了,所以寫在這裡的 enum 名字是一個**斷言**,拿去跟 subject 比對。對一個 `ast.Ty` 而言,
   `match t { Ty.TList(e) => … }` 就是每個模組裡的寫法,包含宣告它的那個模組。這不會藏起任何東西:一個檔案要持有
-  `ast.Ty` 的值,它早就在某處寫過 `ast` 了。
+  `ast.Ty` 的值,它早就在某處寫過 `ast` 了。硬是寫上模組（`ast.Ty.TList(e)`）是 _E2097_,它會指出該用的寫法。
 - **`as` 綁定。** `pattern as name` 在 pattern 繼續解構的同時,把**整個**被比對的值綁到 `name`——`Move{x, y} as m`、
   `[first, ..] as all`、巢狀 `Some(inner as v)`。讀法同 `with` / `import`:`<東西> as <名字>`。在 or-pattern 上,`as`
   綁最近的 alternative（`A | B as m` 即 `A | (B as m)`）;兩側都要綁就寫 `A as m | B as m`。

@@ -57,6 +57,8 @@ stays `#`. `zerg doc` prints the `##` lines; `zerg doc --all` prints both
 | [`strings`](#strings) | `import "strings"` | text utilities over the built-in `str`             |
 | [`ascii`](#ascii)     | `import "ascii"`   | single-byte ASCII classification for a tokeniser   |
 | [`strconv`](#strconv) | `import "strconv"` | numeric text conversion in an arbitrary base       |
+| [`unicode`](#unicode) | `import "unicode"` | Unicode letter, number and white-space tables      |
+| [`regex`](#regex)     | `import "regex"`   | regular expressions over UTF-8, in linear time     |
 | [`json`](#json)       | `import "json"`    | reading and writing JSON, with one escaper         |
 | [`log`](#log)         | `import "log"`     | structured logging, as a chained builder           |
 | [`time`](#time)       | `import "time"`    | clocks, and timers as channels                     |
@@ -223,6 +225,74 @@ separately diagnosed this phase (parse bounded text).
 | `parse_uint(s: str, base: int) -> uint` | unsigned integer in `base` (fills the top bit) |
 | `to_string(n: int, base: int) -> str`   | render `n` in `base`, lowercase, INT_MIN-safe  |
 | `parse_bool(s: str) -> bool`            | `"true"` / `"false"`, else `ValueError`        |
+
+## `unicode`
+
+The Unicode properties a code point has, for a caller that classifies text beyond ASCII — `regex` answers
+`\p{L}`, `\p{N}` and `\s` from it. The tables are generated, not written: `scripts/gen-unicode.go` reads
+them from the Go toolchain's own `unicode` package and writes `src/stdlib/unicode.zg`, so the data is
+part of the repository and a compiled program carries it as Zerg source, with nothing fetched at build or
+run time. `version()` names the Unicode version the tables were generated from (17.0.0 at present).
+
+| Function                          | Summary                                             |
+| --------------------------------- | --------------------------------------------------- |
+| `is_letter(r: rune) -> bool`      | general category L — Lu, Ll, Lt, Lm, Lo             |
+| `is_number(r: rune) -> bool`      | general category N — Nd, Nl, No (`٣`, `Ⅻ`, `½` too) |
+| `is_white_space(r: rune) -> bool` | the White_Space property (U+00A0, U+3000, … too)    |
+| `version() -> str`                | the Unicode version of the tables                   |
+
+Regenerate the module with `GOWORK=off go run scripts/gen-unicode.go > src/stdlib/unicode.zg`; the
+version moves with the Go toolchain that runs it.
+
+## `regex`
+
+Regular expressions over UTF-8 text, in **linear time**. A pattern compiles to a program for a Pike VM
+(Thompson's NFA, its threads kept in priority order), so one search costs at most the text's length times
+the program's: `(a*)*b` against a long run of `a` is a linear scan, not the exponential walk a
+backtracking engine takes. The match chosen is still the one a backtracking engine would choose —
+**leftmost-first**, as in Perl, Python and Go — so a pattern written for those means the same here.
+
+It matches on **code points** (`.` is one character, not one byte), and every offset it answers is a
+**byte** offset into the str, like `strings.index_of`. It was written for a BPE tokenizer's
+pre-tokenizer, which splits text with GPT-2's or Llama 3's pattern before merging; both compile as they
+are written.
+
+| Member                                       | Summary                                                  |
+| -------------------------------------------- | -------------------------------------------------------- |
+| `compile(pattern: str) -> Regex`             | compile once; raises `ValueError` naming what it refuses |
+| `Regex.is_match(s: str) -> bool`             | whether the pattern matches anywhere in `s`              |
+| `Regex.find(s: str) -> Span?`                | the leftmost match's byte span, or `nil`                 |
+| `Regex.find_all(s: str) -> list[str]`        | the text of every non-overlapping match                  |
+| `Regex.find_all_spans(s: str) -> list[Span]` | the byte span of each of those matches                   |
+| `Span`, `.start`, `.end`                     | a byte range `[start, end)`                              |
+
+The syntax is the part of Perl's a linear engine can answer:
+
+| Form                                     | Meaning                                                |
+| ---------------------------------------- | ------------------------------------------------------ |
+| `.`                                      | any character but `\n`                                 |
+| `[abc]` `[a-z]` `[^…]`                   | a class, a range, a negated class                      |
+| `\d` `\w` / `\D` `\W`                    | ASCII digit, ASCII word character, and their negations |
+| `\s` / `\S`                              | Unicode White_Space, and its negation                  |
+| `\p{L}` `\p{N}` `\pL` `\pN` / `\P{…}`    | Unicode general category L or N, and its negation      |
+| `\n` `\r` `\t` `\f` `\v` `\xHH` `\x{H…}` | the control characters, a code point in hex            |
+| `*` `+` `?` `{n}` `{n,}` `{n,m}`         | repetition, made lazy by a trailing `?`                |
+| `\|` `(…)` `(?:…)`                       | alternation and grouping — a group does not capture    |
+| `(?i)` `(?i:…)`                          | ASCII case folding, to the group's end or within it    |
+| `^` `$`                                  | the start and the end of the text                      |
+| `(?=X)` `(?!X)`                          | lookahead, where `X` is one character or class         |
+
+The lookahead is held to **one character** because that keeps it a look at one position — GPT-2's
+`\s+(?!\S)` is the case it is there for. What the engine cannot answer in linear time —
+backreferences, lookbehind, a longer lookahead — is **refused by name** at `compile`, with a
+`ValueError`, as is every other form the table does not list (`\b`, named groups, `\p{Lu}` and the other
+categories this module carries no table for). A counted repetition expands to copies of its body, so a
+count past 1000, or a program past 100000 instructions, is refused too — and so are groups nested more than 20
+deep, the depth a coroutine's fixed stack holds the parser to.
+
+`find_all` follows Go's `FindAll`: an empty match right where the previous match ended is skipped, so
+`a*` over `"baaa"` answers `""` and `"aaa"`. Each search is linear in the text it reads; a pattern is
+compiled once and its `Regex` reused for any number of searches.
 
 ## `json`
 

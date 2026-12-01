@@ -52,6 +52,8 @@ syscall／硬體 leaf 在 C runtime（見 [`src/runtime`](../../src/runtime/READ
 | [`strings`](#strings) | `import "strings"` | 內建 `str` 上的文字工具                |
 | [`ascii`](#ascii)     | `import "ascii"`   | tokeniser 用的單位元組 ASCII 分類      |
 | [`strconv`](#strconv) | `import "strconv"` | 任意 base 的數字文字轉換               |
+| [`unicode`](#unicode) | `import "unicode"` | Unicode 字母、數字與空白的表           |
+| [`regex`](#regex)     | `import "regex"`   | UTF-8 上的正規表示式，線性時間         |
 | [`json`](#json)       | `import "json"`    | JSON 的讀與寫,只有一份跳脫實作         |
 | [`log`](#log)         | `import "log"`     | 結構化 logging,寫成鏈式 builder        |
 | [`time`](#time)       | `import "time"`    | 時鐘，以及以 channel 呈現的 timer      |
@@ -209,6 +211,68 @@ offset，與 Go 的 `strings.Index` 一致。大小寫折疊**僅限 ASCII**—�
 | `parse_uint(s: str, base: int) -> uint` | `base` 的無號整數（可填滿最高位）       |
 | `to_string(n: int, base: int) -> str`   | 以 `base` 輸出 `n`，小寫，INT_MIN-safe  |
 | `parse_bool(s: str) -> bool`            | `"true"` / `"false"`，否則 `ValueError` |
+
+## `unicode`
+
+一個 code point 具有的 Unicode 屬性，給需要分類 ASCII 以外文字的呼叫端——`regex` 的 `\p{L}`、`\p{N}` 與 `\s`
+就是從這裡回答的。這些表是生成的，不是手寫的：`scripts/gen-unicode.go` 從 Go 工具鏈自己的 `unicode` 套件讀出，
+寫成 `src/stdlib/unicode.zg`，所以資料屬於 repository 本身，編譯出的程式以 Zerg 原始碼的形式帶著它，建置與執行時
+都不抓取任何東西。`version()` 說出這些表生成自哪個 Unicode 版本（目前是 17.0.0）。
+
+| 函式                              | 摘要                                                 |
+| --------------------------------- | ---------------------------------------------------- |
+| `is_letter(r: rune) -> bool`      | general category L —— Lu、Ll、Lt、Lm、Lo             |
+| `is_number(r: rune) -> bool`      | general category N —— Nd、Nl、No（含 `٣`、`Ⅻ`、`½`） |
+| `is_white_space(r: rune) -> bool` | White_Space 屬性（含 U+00A0、U+3000 等）             |
+| `version() -> str`                | 這些表的 Unicode 版本                                |
+
+用 `GOWORK=off go run scripts/gen-unicode.go > src/stdlib/unicode.zg` 重新生成這個模組；版本隨執行它的 Go 工具鏈
+而變。
+
+## `regex`
+
+UTF-8 文字上的正規表示式，**線性時間**。pattern 編譯成 Pike VM 的程式（Thompson NFA，thread 依優先序保存），
+所以一次搜尋的成本至多是文字長度乘以程式長度：`(a*)*b` 對一長串 `a` 是一次線性掃描，而不是 backtracking 引擎
+那種指數級的走法。選出的 match 仍是 backtracking 引擎會選的那個——**leftmost-first**，與 Perl、Python、Go
+相同——所以為它們寫的 pattern 在這裡意思不變。
+
+它在 **code point** 上比對（`.` 是一個字元，不是一個 byte），回答的每個 offset 都是 str 裡的 **byte** offset，
+與 `strings.index_of` 相同。它是為 BPE tokenizer 的 pre-tokenizer 寫的：merge 之前以 GPT-2 或 Llama 3 的
+pattern 切分文字；兩者都照原樣編譯。
+
+| 成員                                         | 摘要                                       |
+| -------------------------------------------- | ------------------------------------------ |
+| `compile(pattern: str) -> Regex`             | 編譯一次；拒絕時 raise 具名的 `ValueError` |
+| `Regex.is_match(s: str) -> bool`             | pattern 是否在 `s` 的任何位置相符          |
+| `Regex.find(s: str) -> Span?`                | 最左 match 的 byte 範圍，或 `nil`          |
+| `Regex.find_all(s: str) -> list[str]`        | 每個不重疊 match 的文字                    |
+| `Regex.find_all_spans(s: str) -> list[Span]` | 那些 match 各自的 byte 範圍                |
+| `Span`、`.start`、`.end`                     | byte 範圍 `[start, end)`                   |
+
+語法是 Perl 語法中線性引擎能回答的那部分：
+
+| 形式                                     | 意義                                       |
+| ---------------------------------------- | ------------------------------------------ |
+| `.`                                      | `\n` 以外的任何字元                        |
+| `[abc]` `[a-z]` `[^…]`                   | 字元類、範圍、否定的字元類                 |
+| `\d` `\w` / `\D` `\W`                    | ASCII 數字、ASCII 單字字元，及其否定       |
+| `\s` / `\S`                              | Unicode White_Space，及其否定              |
+| `\p{L}` `\p{N}` `\pL` `\pN` / `\P{…}`    | Unicode general category L 或 N，及其否定  |
+| `\n` `\r` `\t` `\f` `\v` `\xHH` `\x{H…}` | 控制字元、以十六進位寫的 code point        |
+| `*` `+` `?` `{n}` `{n,}` `{n,m}`         | 重複，後面加 `?` 成為 lazy                 |
+| `\|` `(…)` `(?:…)`                       | 選擇與分組——分組不擷取                     |
+| `(?i)` `(?i:…)`                          | ASCII 大小寫摺疊，作用到分組結尾或分組之內 |
+| `^` `$`                                  | 文字的開頭與結尾                           |
+| `(?=X)` `(?!X)`                          | lookahead，其中 `X` 是一個字元或字元類     |
+
+lookahead 限於**一個字元**，因為這讓它只是看一個位置——GPT-2 的 `\s+(?!\S)` 就是它存在的理由。引擎無法在線性
+時間回答的——backreference、lookbehind、較長的 lookahead——在 `compile` 時以 `ValueError` **具名拒絕**，表中沒
+列出的其他形式也一樣（`\b`、具名分組、`\p{Lu}` 及本模組沒有表的其他類別）。計次重複會展開成本體的副本，所以
+次數超過 1000、或程式超過 100000 個指令，也會被拒絕——分組巢狀超過 20 層亦然，這是 coroutine 固定大小的
+stack 讓 parser 能走到的深度。
+
+`find_all` 依循 Go 的 `FindAll`：緊接在前一個 match 結尾處的空 match 會被略過，所以 `a*` 對 `"baaa"` 回答 `""`
+與 `"aaa"`。每次搜尋對它讀過的文字是線性的；pattern 編譯一次，其 `Regex` 可重複用於任意次數的搜尋。
 
 ## `json`
 

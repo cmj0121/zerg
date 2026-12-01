@@ -610,7 +610,7 @@ type declaring `into` twice.
 
 What a bare `x.into()` then means is fixed by the **bound**, exactly as the third bullet above says: inside
 `fn f[T: Into[Meters]](x: T)` the call resolves to that impl. Outside one there is no such fact to read, and
-a call on a type carrying several is _E3154 `into` on a Feet is declared by more than one parameterized spec
+a call on a type carrying several is _E3154 `into` on a Feet is declared by more than one spec
 implementation, and this call says which by nothing_ — refused rather than answered by declaration order,
 which would make the result depend on which file was loaded first.
 

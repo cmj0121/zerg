@@ -556,8 +556,9 @@ pub struct Emitter {
 	pub bnd_of: list[str]
 
 	# cur_fn is the name of the function being lowered, so the rows above can be asked about
-	# THIS body. It is saved and restored around a lambda for the reason every other
-	# per-function book here is.
+	# THIS body. A lambda keeps its enclosing function's: the `T` it captures is that
+	# function's `T`, under that function's bounds — and `#[obj]`'s generated wrap is exactly
+	# a bounded call made inside a closure.
 	pub cur_fn: str
 
 	# want_lints is whether anybody asked for the L5xx findings. A build does not — it passes a
@@ -4281,9 +4282,118 @@ fn c_with_spec_keys(f: ast.File) -> ast.File {
 # compiler materializes: the key has to be the one the impl's own methods carry, or a provided
 # body and an overriding one would sit under two names and both be emitted.
 fn c_impl_spec_of(ip: ast.ImplDecl) -> str {
-	return "" if ip.args.len() == 0
+	return "" if ip.args.len() == 0 and not ip.keyed
 
 	return ast.spec_key(ip.on, ip.args)
+}
+
+# c_with_spec_splits keys an UNPARAMETERIZED spec's methods by the spec when the name is not
+# unique without it: `impl Show for P` beside `impl Tag for P`, each declaring `label`. The two
+# are two canonical implementations of two specs, not one type declaring `label` twice, so
+# each becomes `label$Show` / `label$Tag` — the key a parameterized spec's method already has
+# (c_spec_key) — and everything that tells `ix$Ix[int]` from `ix$Ix[str]` tells these apart:
+# a bound fixes the target (c_bound_meth), a box dispatches through its own table, and a bare
+# call that says which by nothing is E3154 (c_meth_resolved).
+#
+# ONLY ON A COLLISION, so a program without one emits byte-identical C. The decision is read
+# off the WHOLE program `prog`, because the two impls may be written in two modules, and
+# applied to `one`, whose impls and methods are the ones rewritten.
+#
+# THREE COLLISIONS STAY E4025, each because a bare name is still load-bearing there: an
+# INHERENT method of the name (docs/core/specs.md — an inherent method may not share a name
+# with a spec method the type implements), a builtin spec the compiler lowers an operator to by
+# its member's name (`==` is `eq`), and a GENERIC impl, which is seated per instantiation.
+fn c_with_spec_splits(prog: ast.File, one: ast.File) -> ast.File {
+	mut out := one
+	mut impls: list[ast.ImplDecl] = []
+	for ip in one.impls {
+		mut k := ip
+		k.keyed = c_impl_splits(prog, ip)
+		impls.append(k)
+	}
+	out.impls = impls
+
+	mut fns: list[ast.FnDecl] = []
+	for fn_i in one.fns {
+		mut k := fn_i
+		at := c_impl_holding(impls, fn_i)
+		if at >= 0 and impls[at].keyed {
+			k.spec_of = impls[at].on
+		}
+		fns.append(k)
+	}
+	out.fns = fns
+	return out
+}
+
+# c_impl_splits is whether `ip`'s methods need the spec in their key: an unparameterized,
+# non-generic impl of a spec that is not lowered by name, and some member of it that another
+# such impl on the same target declares too. A shared member that an INHERENT method also
+# names keeps the whole impl unkeyed, so that collision still reaches E4025 rather than leaving
+# the inherent method as what a bare call silently means.
+fn c_impl_splits(prog: ast.File, ip: ast.ImplDecl) -> bool {
+	return false if ip.args.len() != 0 or not c_impl_splittable(ip)
+
+	at := c_derive_spec_at(prog, ip.on)
+	return false if at < 0
+
+	mut any := false
+	for req in prog.specs[at].reqs {
+		if c_member_shared(prog, ip, req.name) {
+			return false if c_has_inherent(prog, ip.target, req.name)
+
+			any = true
+		}
+	}
+	return any
+}
+
+# c_impl_splittable is the half of the rule both impls of a collision have to meet.
+fn c_impl_splittable(ip: ast.ImplDecl) -> bool {
+	return ip.tparams.len() == 0 and ip.on != "Eq" and ip.on != "Ord" and ip.on != "Hash"
+}
+
+# c_member_shared is whether another spec `ip.target` implements declares `name` as well.
+fn c_member_shared(prog: ast.File, ip: ast.ImplDecl, name: str) -> bool {
+	key := ast.spec_key(ip.on, ip.args)
+	for o in prog.impls {
+		continue if o.target != ip.target or ast.spec_key(o.on, o.args) == key or not c_impl_splittable(o)
+
+		at := c_derive_spec_at(prog, o.on)
+		continue if at < 0
+
+		for req in prog.specs[at].reqs {
+			return true if req.name == name
+		}
+	}
+	return false
+}
+
+# c_has_inherent is whether `target` declares `name` outside every spec impl — written in an
+# inherent `impl`, which the parser records no ImplDecl for.
+fn c_has_inherent(prog: ast.File, target: str, name: str) -> bool {
+	for fn_i in prog.fns {
+		return true if fn_i.recv == target and fn_i.name == name and fn_i.spec_of == "" and c_impl_holding(prog.impls, fn_i) < 0
+	}
+	return false
+}
+
+# c_impl_holding is the spec impl whose block a method is written in, by PLACE — the parser
+# flattens a block's methods into the file's own list, and the extent is what still joins them.
+fn c_impl_holding(impls: list[ast.ImplDecl], fn_d: ast.FnDecl) -> int {
+	return -1 if fn_d.recv == ""
+
+	mut i := 0
+	for i < impls.len() {
+		ip := impls[i]
+		return i if ip.target == fn_d.recv and ip.path == fn_d.path and c_pos_before(ip.line, ip.col, fn_d.line, fn_d.col) and c_pos_before(fn_d.line, fn_d.col, ip.end_line, ip.end_col)
+		i = i + 1
+	}
+	return -1
+}
+
+fn c_pos_before(l1: int, c1: int, l2: int, c2: int) -> bool {
+	return l1 < l2 or (l1 == l2 and c1 <= c2)
 }
 
 fn c_spec_keyed(fn_d: ast.FnDecl) -> ast.FnDecl {
@@ -4302,6 +4412,20 @@ pub fn c_spec_key(name: str, spec_of: str) -> str {
 	return name if spec_of == ""
 
 	return f"{name}${spec_of}"
+}
+
+# c_spec_of_key is the other half of that key — the spec after the first `$` — and "" for a
+# name that carries none.
+fn c_spec_of_key(name: str) -> str {
+	mut out := ""
+	mut seen := false
+	for b in bytearray(name) {
+		if seen {
+			out = out + str([b])
+		}
+		seen = seen or b == b'$'
+	}
+	return out
 }
 
 # c_spec_base is the method name a reader wrote, back out of the key — everything before the
@@ -4485,7 +4609,7 @@ fn c_with_impl_insts(mut &em: Emitter, f: ast.File, record: bool, alone: bool, m
 			ai = ai + 1
 			continue if c_app_base(applied) != c_app_base(ip.target) or c_tpl_unmet_ix(em, r, ai - 1, applied) != ""
 
-			impls.append(ast.ImplDecl(ip.on, ip.args, applied, [], [], ip.path, ip.line, ip.col, ip.end_line, ip.end_col))
+			impls.append(ast.ImplDecl(ip.on, ip.args, applied, [], [], ip.path, ip.line, ip.col, ip.end_line, ip.end_col, ip.keyed))
 		}
 	}
 
@@ -6036,7 +6160,7 @@ fn c_build_sigs(mut &em: Emitter, f: ast.File) {
 		# be reported by the LINKER — `duplicate symbol '_zg_name'`, no file, no line — one
 		# reporter further away than cc.
 		if c_sig_seen(em, key) {
-			raise c_diag_at(fn_i.path, fn_i.line, fn_i.col, rule.Rule.MethodDeclaredTwice, f"`{fn_i.recv}` declares `{fn_i.name}` twice — every method on a type shares one namespace, spec or inherent alike, and a type has one canonical implementation of a spec") if fn_i.recv != ""
+			raise c_declared_twice(fn_i.path, fn_i.line, fn_i.col, fn_i.recv, fn_i.name) if fn_i.recv != ""
 
 			# TWO MODULES, ONE NAME. A PRIVATE one is answerable: nothing outside its module
 			# can reach it (chk_visible), so a bare call always means the one in the caller's
@@ -6069,7 +6193,7 @@ fn c_build_sigs(mut &em: Emitter, f: ast.File) {
 		# docs/core/specs.md's "re-boxing a `This`-returning result as the same spec".
 		mut noargs: list[ast.Ty] = []
 		mut notp: list[str] = []
-		self_ip := ast.ImplDecl(sp.name, noargs, sp.name, notp, notp, sp.path, sp.line, sp.col, sp.end_line, sp.end_col)
+		self_ip := ast.ImplDecl(sp.name, noargs, sp.name, notp, notp, sp.path, sp.line, sp.col, sp.end_line, sp.end_col, false)
 		for req in sp.reqs {
 			c_add_sig(em, c_default_method(sp, self_ip, req))
 
@@ -6104,7 +6228,7 @@ fn c_build_sigs(mut &em: Emitter, f: ast.File) {
 		# the impl is where they were written — so a finding about one of them (`chan[int?]`
 		# reached through `K`) belongs at the impl. Given the spec's coordinates it moved to the
 		# declaration, which says nothing about the argument that caused it.
-		app_ip := ast.ImplDecl(ip.on, ip.args, key, notp, notp, ip.path, ip.line, ip.col, ip.end_line, ip.end_col)
+		app_ip := ast.ImplDecl(ip.on, ip.args, key, notp, notp, ip.path, ip.line, ip.col, ip.end_line, ip.end_col, false)
 		for req in sp.reqs {
 			m := c_default_method(sp, app_ip, req)
 			continue if c_sig_seen(em, c_sig_key(key, m.name))
@@ -6112,6 +6236,48 @@ fn c_build_sigs(mut &em: Emitter, f: ast.File) {
 			c_add_sig(em, m)
 		}
 	}
+}
+
+# c_declared_twice is E4025's one wording, for the two places a duplicate is found: a method in
+# the signature table and a pair of generic impls, which never reach it.
+fn c_declared_twice(path: str, line: int, col: int, recv: str, name: str) -> str {
+	return c_diag_at(path, line, col, rule.Rule.MethodDeclaredTwice, f"`{recv}` declares `{name}` twice — every method on a type shares one namespace, spec or inherent alike, and a type has one canonical implementation of a spec")
+}
+
+# c_refuse_template_twins is the duplicate rule above for two GENERIC impls, whose methods are
+# templates and so never reach the signature table it reads: `impl[T] Show for Box[T]` beside
+# `impl[T] Tag for Box[T]`, each with a `label`, materialized both into one C function and was
+# reported by cc. A generic impl is not keyed by its spec (c_impl_splittable), so the two are one
+# name per instantiation, and the second is refused where it is written.
+fn c_refuse_template_twins(f: ast.File) {
+	mut i := 0
+	for i < f.impls.len() {
+		ip := f.impls[i]
+		mut j := 0
+		for j < i and ip.tparams.len() != 0 {
+			o := f.impls[j]
+			if o.tparams.len() != 0 and o.args.len() == 0 and ip.args.len() == 0 and c_app_base(o.target) == c_app_base(ip.target) {
+				shared := c_shared_member(f, ip.on, o.on)
+				raise c_declared_twice(ip.path, ip.line, ip.col, c_app_base(ip.target), shared) if shared != ""
+			}
+			j = j + 1
+		}
+		i = i + 1
+	}
+}
+
+# c_shared_member is a member name two specs both declare, or "" when they share none.
+fn c_shared_member(f: ast.File, a: str, b: str) -> str {
+	at := c_derive_spec_at(f, a)
+	bt := c_derive_spec_at(f, b)
+	return "" if at < 0 or bt < 0
+
+	for x in f.specs[at].reqs {
+		for y in f.specs[bt].reqs {
+			return x.name if x.name == y.name
+		}
+	}
+	return ""
 }
 
 # c_first_with_key is the EARLIER declaration a key was already taken by — the half of a
@@ -6541,9 +6707,14 @@ fn c_meth_resolved(mut &em: Emitter, recv: str, meth: str) -> str {
 		# instantiation was built under — and the key it fixes is spelled from the same two
 		# pieces the declaration's was, so the two cannot drift apart.
 		fixed := c_bound_meth(em, recv, meth)
-		return fixed if fixed != "" and c_has_method(em, recv, fixed)
+		return fixed if fixed != ""
 
-		raise c_diag(em, rule.Rule.AmbiguousSpecMethod, f"`{meth}` on a {recv} is declared by more than one parameterized spec implementation, and this call says which by nothing — inside generic code the target is fixed by the type parameter's bound, and a call outside one has no bound to read (GRAMMAR#impl-decl)")
+		# INSIDE AN IMPL OF ONE OF THEM, that impl's spec says which: a provided body of `Tag`
+		# calling `this.label()` means `Tag`'s, the same narrowing a bound gives generic code.
+		own := c_spec_key(meth, c_spec_of_key(em.cur_fn))
+		return own if own != meth and c_has_method(em, recv, own)
+
+		raise c_diag(em, rule.Rule.AmbiguousSpecMethod, f"`{meth}` on a {recv} is declared by more than one spec implementation, and this call says which by nothing — a bound naming exactly one of them fixes the target, and a call outside generic code has no bound to read (GRAMMAR#impl-decl)")
 	}
 
 	return c_sig_meth_of(found)
@@ -6552,13 +6723,24 @@ fn c_meth_resolved(mut &em: Emitter, recv: str, meth: str) -> str {
 # c_bound_meth is the method key the enclosing specialization's bounds fix for this receiver,
 # or "" when they fix none. A row per bounded parameter is what was recorded; the key is built
 # here exactly as the declaration's was (c_spec_key), from the bound the row carries.
+#
+# A ROW FIXES IT ONLY WHEN ITS KEY EXISTS, and TWO that do fix nothing: `[T: Show + Tag]` asks
+# for a value satisfying both at once, which is exactly the ambiguity docs/core/specs.md
+# rejects — taking the first row would make the answer depend on the order the bound is written.
 fn c_bound_meth(mut &em: Emitter, recv: str, meth: str) -> str {
+	mut found := ""
 	mut i := 0
 	for i < em.bnd_fn.len() {
-		return c_spec_key(meth, em.bnd_of[i]) if em.bnd_fn[i] == em.cur_fn and em.bnd_ty[i] == recv
+		if em.bnd_fn[i] == em.cur_fn and em.bnd_ty[i] == recv {
+			key := c_spec_key(meth, em.bnd_of[i])
+			if c_has_method(em, recv, key) {
+				return "" if found != "" and found != key
+				found = key
+			}
+		}
 		i = i + 1
 	}
-	return ""
+	return found
 }
 
 # c_sig_meth_of is the method half of a signature key — everything after the `#`.
@@ -28150,7 +28332,9 @@ fn c_fn(mut &em: Emitter, fn_d: ast.FnDecl) -> str {
 	em.at_path = fn_d.path
 	c_mark(em, fn_d.line, fn_d.col)
 	outer_fn := em.cur_fn
-	em.cur_fn = fn_d.name
+	if fn_d.recv != "" or not c_is_lambda_name(fn_d.name) {
+		em.cur_fn = fn_d.name
+	}
 	outer_for := em.at_for
 	em.at_for = c_expanded_for(fn_d.path, fn_d.recv, outer_for)
 
@@ -29492,7 +29676,7 @@ pub fn c_with_spec_defaults(prog: ast.File, one: ast.File) -> ast.File {
 			# unit's own list is the honest answer to "did the implementer supply it".
 			# Asking the whole program instead made the second view find the FIRST view's
 			# generated default and skip it, so the body was declared and never defined.
-			continue if c_method_defined(one, ip.target, req.name)
+			continue if c_method_defined(one, ip.target, req.name, c_impl_spec_of(ip))
 
 			out.fns.append(c_default_method(sp, ip, req))
 		}
@@ -29505,9 +29689,9 @@ pub fn c_with_spec_defaults_self(prog: ast.File) -> ast.File {
 	return c_with_spec_defaults(prog, prog)
 }
 
-fn c_method_defined(prog: ast.File, target: str, name: str) -> bool {
+fn c_method_defined(prog: ast.File, target: str, name: str, spec_of: str) -> bool {
 	for fnd in prog.fns {
-		return true if fnd.recv == target and fnd.name == name
+		return true if fnd.recv == target and fnd.name == name and fnd.spec_of == spec_of
 	}
 	return false
 }
@@ -30150,7 +30334,7 @@ fn c_spec_vt_late(mut &em: Emitter, key: str, target: str) {
 			si = si + 1
 			continue if sp.name != ip.on
 
-			c_spec_vt_register(em, sp, ast.ImplDecl(ip.on, ip.args, target, [], [], ip.path, ip.line, ip.col, ip.end_line, ip.end_col))
+			c_spec_vt_register(em, sp, ast.ImplDecl(ip.on, ip.args, target, [], [], ip.path, ip.line, ip.col, ip.end_line, ip.end_col, ip.keyed))
 			return
 		}
 	}
@@ -33012,7 +33196,8 @@ fn c_emit_unit_as(prog0: ast.File, own0: ast.File, ft: FileTypes, ms: Mods, whol
 	# a function the program never spells. Each expands from its own derive list, so the unit
 	# gets exactly the impls whose decorators are in it.
 	prog1 := c_with_builtin_specs(c_with_foreign(prog0))
-	f0 := c_with_spec_defaults_self(c_with_derived(ft, prog1, prog1))
+	derived := c_with_derived(ft, prog1, prog1)
+	f0 := c_with_spec_defaults_self(c_with_spec_splits(derived, derived))
 
 	# THE FINDINGS SO FAR TRAVEL IN, in the `diags` slot. `chk_at_place` drops an exact repeat —
 	# same file, same line, same column, same sentence — so that one mistake earns one message;
@@ -33044,9 +33229,12 @@ fn c_emit_unit_as(prog0: ast.File, own0: ast.File, ft: FileTypes, ms: Mods, whol
 	# in these passes and in any added later — `f.fns` holds functions only.
 	c_build_generics(em, f0)
 
+	# BEFORE THE TEMPLATES LEAVE, because what it compares is two generic impls.
+	c_refuse_template_twins(f0)
+
 	f := c_with_type_insts(em, c_with_spec_keys(c_without_templates(f0)))
 	mut foreign_insts: list[ast.FnDecl] = []
-	own := c_with_impl_insts(em, c_with_spec_keys(c_without_templates(c_with_spec_defaults(f0, c_with_derived(ft, prog0, c_with_foreign(own0))))), false, ex.macro != "", foreign_insts)
+	own := c_with_impl_insts(em, c_with_spec_keys(c_without_templates(c_with_spec_defaults(f0, c_with_spec_splits(f0, c_with_derived(ft, prog0, c_with_foreign(own0)))))), false, ex.macro != "", foreign_insts)
 
 	# OVER `f0`, THE PROGRAM WITH ITS TEMPLATES STILL IN IT. A template is not a function
 	# to lower, which is what the removal above says, but it IS a name at the top level:

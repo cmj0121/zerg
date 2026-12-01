@@ -141,7 +141,9 @@ specs, so a file that derives one imports it.
 A derive on a **generic** target derives for every instantiation of it: `#[derive(Eq)] struct Box[T]` is
 one implementation written with the type's own parameters, materialized per instantiation the way any
 `impl[T]` is ([Specs & Generics](specs.md)). It reads the structure once and the answer follows the
-argument — `Box[int]` compares its `int` and `Box[str]` its `str`.
+argument — `Box[int]` compares its `int` and `Box[str]` its `str`. Each parameter is bounded by the spec,
+`impl[T: Eq] Eq for Box[T]`, since the body asks it of a value of one: `Box[N]` with `N` lacking `Eq`, or
+`Box[Box[N]]`, has no `Eq`, and the `==` asking for one is refused where it is written (_E4010_).
 
 **`From`** is the one whose reading is not the type's own structure but a variant's: on an `enum` it
 generates the conversion each variant implies, `impl Into[E] for P` per single-payload variant, so a

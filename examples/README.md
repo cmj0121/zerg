@@ -57,6 +57,7 @@ each adds one idea to the one before it.
 | [`26_derive.zg`](26_derive.zg)           | `#[derive(Eq)]` — equality is opt-in, and the compiler writes it        |
 | [`27_ffi.zg`](27_ffi.zg)                 | a C symbol bound in an `unsafe` group, and a `handle` it hands back     |
 | [`28_echo.zg`](28_echo.zg)               | a TCP echo: `net.listen`, `accept`, `net.dial`, and a wait that parks   |
+| [`29_parallel.zg`](29_parallel.zg)       | a matrix-vector product scattered over coroutines and gathered back     |
 
 ## The module layer
 

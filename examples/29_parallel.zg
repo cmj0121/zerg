@@ -1,0 +1,126 @@
+# 29 — Data parallelism: scatter the rows, gather the strips.
+#
+# A matrix-vector product `y = A·x` splits by rows: each strip of `y` needs the
+# whole of `x` and its own rows of `A`, and nothing another strip writes. So one
+# coroutine per strip computes its part, and `main` puts the parts together.
+#
+# Nothing here shares a mutable buffer. The arguments of a `spawn` are a
+# snapshot, but a `list` snapshot is copy-on-write: `A` and `x` cross for the
+# price of a reference count, because no worker writes them. What each worker
+# builds is its own strip, and the strip is the one thing copied — through the
+# channel, once, back to the gatherer. That is a copy of the OUTPUT, a row's
+# worth of numbers for a row's worth of multiply-adds.
+#
+# There is no join either, and none is needed: `main` knows how many strips it
+# scattered, and receiving that many results IS the join. The channel is
+# buffered to hold all of them, so no worker waits on the gatherer.
+#
+# A worker that never touches a channel until its strip is done holds one OS
+# thread the whole time, which is exactly what a compute strip should do. The
+# pool has one worker per CPU, so the strips run side by side; run this with
+# `ZRT_WORKERS=1` and they run one after another, to the same answer.
+#
+# beyond-the-seed: a directional channel end, as in `11_coroutines`.
+
+# Strip is one worker's answer: where its rows start, and what they came to.
+struct Strip {
+	pub lo: int
+	pub ys: list[float]
+}
+
+# dot is one row of the product.
+fn dot(row: list[float], x: list[float]) -> float {
+	mut s := 0.0
+	mut j := 0
+
+	for j < x.len() {
+		s = s + row[j] * x[j]
+		j = j + 1
+	}
+
+	return s
+}
+
+# rows computes `y[lo..hi]` and sends it back as one strip.
+fn rows(out: chan[Strip]<-, a: list[list[float]], x: list[float], lo: int, hi: int) {
+	mut ys: list[float] = []
+	mut i := lo
+
+	for i < hi {
+		ys.append(dot(a[i], x))
+		i = i + 1
+	}
+	out <- Strip(lo: lo, ys: ys)
+}
+
+fn main() {
+	n := 240
+	strips := 8
+
+	mut a: list[list[float]] = []
+	mut x: list[float] = []
+	mut i := 0
+
+	for i < n {
+		mut row: list[float] = []
+		mut j := 0
+
+		for j < n {
+			row.append(float((i + j) % 7))
+			j = j + 1
+		}
+		a.append(row)
+		x.append(float(i % 5))
+		i = i + 1
+	}
+
+	# scatter: one coroutine per strip of rows
+	results := chan[Strip](strips)
+	mut k := 0
+
+	for k < strips {
+		lo := k * n / strips
+		hi := (k + 1) * n / strips
+
+		spawn rows(results, a, x, lo, hi)
+		k = k + 1
+	}
+
+	# gather: the strips arrive in whatever order they finish, and each one says
+	# where it goes, so the order does not matter
+	mut y: list[float] = []
+
+	i = 0
+	for i < n {
+		y.append(0.0)
+		i = i + 1
+	}
+
+	mut got := 0
+
+	for got < strips {
+		s := (<-results)!
+		mut t := 0
+
+		for t < s.ys.len() {
+			y[s.lo + t] = s.ys[t]
+			t = t + 1
+		}
+		got = got + 1
+	}
+
+	# the same product, one row after another, to hold the parallel one to
+	mut same := true
+
+	i = 0
+	for i < n {
+		if dot(a[i], x) != y[i] {
+			same = false
+		}
+		i = i + 1
+	}
+
+	print y[0]     # 1420
+	print y[n - 1] # 1438
+	print same     # true
+}

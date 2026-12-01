@@ -9,6 +9,8 @@
 ##     mut g := rand.seed(42)
 ##     x := rand.next(g)           # a full 64-bit value; g advances
 ##     d := rand.below(g, 6)       # a value in [0, 6); g advances
+##     u := rand.uniform(g)        # a float in [0, 1); g advances
+##     k := rand.categorical(g, [0.5, 0.25, 0.25])   # an index drawn by weight; g advances
 ##
 ## For anything security-sensitive (keys, tokens) this is the wrong tool — it is
 ## predictable from its seed.
@@ -51,4 +53,50 @@ pub fn next(mut &g: uint) -> uint {
 ## acceptable for a general-purpose generator.
 pub fn below(mut &g: uint, n: int) -> int {
 	return int(next(g) % uint(n))
+}
+
+# UNIT is 2^53, the count of doubles `uniform` spreads its answers over. A double carries 53
+# significant bits, so the top 53 bits of a draw scaled by 2^-53 are each exactly representable
+# and the largest is 1 - 2^-53 — never 1.0, which the half-open interval promises.
+const UNIT := 9007199254740992.0
+
+## uniform advances g and returns a float in [0, 1), uniform over the multiples of 2^-53:
+## the top 53 bits of one `next`, scaled. It takes exactly one draw, so a sequence mixing
+## `uniform` with `next` and `below` is still a function of the seed alone.
+pub fn uniform(mut &g: uint) -> float {
+	return float(int(next(g) >> 11)) / UNIT
+}
+
+## categorical advances g and returns an index into weights, index i drawn with probability
+## weights[i] / sum(weights). The weights need not sum to 1; a zero weight is never drawn.
+## It takes exactly one `uniform`, so the same seed draws the same index. An empty list, a
+## negative or NaN weight, or a total that is zero or not finite raises ValueError —
+## demote with `guard` if the weights come from outside.
+pub fn categorical(mut &g: uint, weights: list[float]) -> int {
+	raise ValueError("rand.categorical: no weights") if weights.len() == 0
+	mut total := 0.0
+	mut last := 0
+	for i in 0..weights.len() {
+		w := weights[i]
+
+		# `not (w >= 0.0)` rather than `w < 0.0`: NaN compares false both ways, and is refused.
+		raise ValueError("rand.categorical: a weight is negative or NaN") if not (w >= 0.0)
+		total = total + w
+		if w > 0.0 {
+			last = i
+		}
+	}
+
+	# `total - total != 0.0` is the overflow test: Inf - Inf is NaN, and NaN is unequal to 0.0.
+	raise ValueError("rand.categorical: the weights sum to zero or overflow") if total == 0.0 or total - total != 0.0
+	x := uniform(g) * total
+	mut acc := 0.0
+	for i in 0..weights.len() {
+		acc = acc + weights[i]
+		return i if x < acc
+	}
+
+	# Rounding can leave the running sum a hair under x; the last positive weight takes it,
+	# so a zero weight is still never drawn.
+	return last
 }

@@ -512,7 +512,6 @@ shipping compiler rather than a part of it (the line
 | `E9005` | the decorator `#[…]`                                                                                  |
 | `E9015` | an associated type binding `type … = …` in an `impl`                                                  |
 | `E9028` | an associated type projection `….…`                                                                   |
-| `E9029` | a value generic parameter `…: …`                                                                      |
 | `E9038` | an `impl` on a built-in container target                                                              |
 | `E9042` | `type … = …` over a non-scalar                                                                        |
 | `E9043` | `…` leaving a `guard` block                                                                           |
@@ -541,6 +540,7 @@ shipping compiler rather than a part of it (the line
 | `E9119` | `#[derive(Hash)]` over a field whose `Hash` is not built                                              |
 | `E9120` | `…` is left out of the C header: the boundary has no C form for it yet — a warning                    |
 | `E9121` | the foreign binding `…` cannot cross yet: the boundary has no C form for …                            |
+| `E9122` | a value generic parameter `…: …` on a type                                                            |
 
 They are reported the moment a file is **read**, before its imports are scanned — scanning
 them parses, and a parser handed unreadable text can only say something untrue about it.
@@ -708,6 +708,10 @@ widths are the boundary-only aliases. The refusal is a rule now, `E3166`.
 with whether a layout is a built-in or a library facility left open. It is neither: a primitive's size is
 fixed by the language and `p.offset(n)` counts pointees, so nothing names a layout. The rule is `E3167`.
 
+**One retired the day a function's value parameter was built (#454).** `E9029` refused `[N: int]` wherever
+it was written. A function's is read from an argument's `[T; N]` and monomorphized like a type parameter;
+a type's is written in type position, which reads no value yet, and that half took the fresh `E9122`.
+
 **One retired with its rule rather than to another range.** `E2060` refused a declared type whose
 name did not begin with a capital, and that rule was the whole of how the language separated its
 two namespaces — a capitalised name was a type, a lower-case one a value. The rule is gone: a name
@@ -833,6 +837,7 @@ name now is the prelude rule (`E2061`), which is about the name rather than abou
 | `E9079` | —       | the form was built: `#[sealed]`; a construction outside is E3165       |
 | `E9063` | `E3166` | not an unbuilt form: the five scalars are fixed widths already         |
 | `E9046` | `E3167` | not an unbuilt form: no program names a layout                         |
+| `E9029` | —       | the form was built: a function's value parameter, read from `[T; N]`   |
 
 **One of them moved nowhere**, and it is the only row whose second column is empty. `E3047`
 reported a prefix operator on a `type X = Y` — _operator `not` has no meaning on `Flag`_ — on

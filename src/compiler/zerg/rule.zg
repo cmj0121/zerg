@@ -630,7 +630,6 @@ pub enum Rule {
 	NotYetDecoratorLayout = 9005
 	NotYetImplAssocType = 9015
 	NotYetAssocTypeProjection = 9028
-	NotYetValueGenericParam = 9029
 	NotYetImplTypeArgument = 9038
 	NotYetTypedefNonScalar = 9042
 	NotYetJumpOutOfGuard = 9043
@@ -705,6 +704,11 @@ pub enum Rule {
 	# a foreign binding whose signature names a type the chapter maps and this compiler has no
 	# C form for yet — the import edge's half of E9120, and a refusal rather than a warning.
 	NotYetForeignForm = 9121
+
+	# a value generic parameter on a TYPE — `struct Matrix[N: int]`. A function's is built and
+	# inferred from an argument's `[T; N]`; a type's is written in type position, which reads no
+	# value yet.
+	NotYetTypeValueParam = 9122
 }
 
 # rule_code is the text a rule is reported under — the `E2004` a gate pins and a reader looks

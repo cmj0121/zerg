@@ -558,7 +558,7 @@ pub fn p_prelude_role(lx: str) -> str {
 # knows them by name. The error carriers are deliberately NOT among them: `T: Err` is not a
 # value parameter in anybody's reading, and it answered "no spec named `Err`" before this
 # rule changed shape, which is the answer it should keep.
-fn p_bound_is_concrete(bound: str) -> bool {
+pub fn p_bound_is_concrete(bound: str) -> bool {
 	role := p_prelude_role(bound)
 	return role == "a built-in scalar type" or role == "a built-in list alias" or role == "a built-in container type"
 }
@@ -2606,7 +2606,7 @@ fn parse_enum(mut &p: Parser, start: token.Token, is_pub: bool) -> ast.EnumDecl 
 	mut tparams: list[str] = []
 	mut tbounds: list[str] = []
 	if p_at(p, token.Kind.LBrack) {
-		p_type_params(p, tparams, tbounds)
+		p_type_params(p, tparams, tbounds, "an enum")
 	}
 	expect(p, token.Kind.LBrace)
 	skip_semis(p)
@@ -2690,7 +2690,7 @@ fn parse_struct(mut &p: Parser, start: token.Token, is_pub: bool) -> ast.StructD
 	mut tparams: list[str] = []
 	mut tbounds: list[str] = []
 	if p_at(p, token.Kind.LBrack) {
-		p_type_params(p, tparams, tbounds)
+		p_type_params(p, tparams, tbounds, "a struct")
 	}
 	expect(p, token.Kind.LBrace)
 	skip_semis(p)
@@ -2919,7 +2919,7 @@ fn parse_impl(mut &p: Parser, mut &fns: list[ast.FnDecl], mut &impls: list[ast.I
 	# it is turning away rather than which bracket it tripped over.
 	mut tp_names: list[str] = []
 	mut tp_bounds: list[str] = []
-	p_type_params(p, tp_names, tp_bounds)
+	p_type_params(p, tp_names, tp_bounds, "an `impl`")
 
 	# THE HEAD IS PARSED, not scanned. It used to be a loop counting brackets to find the
 	# name that `for` follows, with a second lookahead (`p_for_after_args`) to fake the
@@ -3207,7 +3207,7 @@ fn p_with_receiver(recv: str, recv_mut: bool, ps: list[ast.Param]) -> list[ast.P
 # read in exactly one place, so the shape that matters is the one there. A bound silently
 # narrowed to its first spec would be a program that type-checks against a promise nobody
 # made, which is what refusing the form was protecting against.
-fn p_type_params(mut &p: Parser, mut &names: list[str], mut &bounds: list[str]) {
+fn p_type_params(mut &p: Parser, mut &names: list[str], mut &bounds: list[str], owner: str) {
 	return if not p_at(p, token.Kind.LBrack)
 
 	p_advance(p) # '['
@@ -3224,22 +3224,16 @@ fn p_type_params(mut &p: Parser, mut &names: list[str], mut &bounds: list[str]) 
 			# also refuses a bound carrying type arguments.
 			bound = join_bounds(parse_bound(p, "a type parameter's bound", true))
 
-			# A VALUE GENERIC PARAMETER, `fn f[N: int]` (GRAMMAR#type-param): a bound that names a
-			# CONCRETE TYPE rather than a spec makes the parameter a compile-time VALUE, not a
-			# type. Nothing here rejected it, so `N` was carried as a type parameter bounded by
-			# a spec named `int` — and the call site `f[3]()` then reported "calling index",
-			# two steps from the form and naming neither the parameter nor the argument.
+			# A VALUE GENERIC PARAMETER, `[N: int]` (GRAMMAR#generics): a bound that names a
+			# CONCRETE TYPE rather than a spec makes the parameter a compile-time VALUE. SPEC OR
+			# CONCRETE IS TOLD BY THE PRELUDE (p_bound_is_concrete), not by case.
 			#
-			# SPEC OR CONCRETE IS TOLD BY THE PRELUDE, not by case. It used to be case — a spec
-			# was PascalCase and every concrete type this language spells is not — and that
-			# retired with the namespace rule. What replaces it is a TABLE the parser already
-			# consults for its own refusals: the concrete types a bound can name are the
-			# built-in ones, and `p_prelude_role` is what knows them.
-			#
-			# A bound naming anything else is a SPEC bound, exactly as before: a user type in
-			# that slot was read as a spec of that name then and is now, and the checker
-			# answers it the same way — _E3013 no spec named `MyStruct`_.
-			raise p_diag(p, rule.Rule.NotYetValueGenericParam, f"NotImplemented: a value generic parameter `{nm}: {bound}` — GRAMMAR lets a concrete-type bound make a parameter a compile-time value (`fn f[N: int]`, applied as `f[3]()`), and this compiler has type parameters only (GRAMMAR#type-param)") if p_bound_is_concrete(bound)
+			# A FUNCTION's is built — it is inferred from an argument's `[T; N]` and monomorphized
+			# like a type parameter (generic.zg). A TYPE's is written in type position
+			# (`Matrix[3, 4]`), and nothing reads a value there yet; carried on, `N` would be a
+			# type parameter bounded by a spec named `int`, refused two steps later for a reason
+			# that names neither. `owner` is "" for a function and the declaration otherwise.
+			raise p_diag(p, rule.Rule.NotYetTypeValueParam, f"NotImplemented: a value generic parameter `{nm}: {bound}` on {owner} — GRAMMAR lets a type take a compile-time value (`Matrix[3, 4]`), and this compiler builds one on a function only (GRAMMAR#generics)") if owner != "" and p_bound_is_concrete(bound)
 		}
 		names.append(nm)
 		bounds.append(bound)
@@ -3287,7 +3281,7 @@ fn parse_fn_head_at(mut &p: Parser, start: token.Token, is_pub: bool, recv: str,
 	# of type arguments a call asks for.
 	mut tparams: list[str] = []
 	mut tbounds: list[str] = []
-	p_type_params(p, tparams, tbounds)
+	p_type_params(p, tparams, tbounds, "")
 	expect(p, token.Kind.LParen)
 	mut params: list[ast.Param] = []
 	if recv != "" and want_recv and not is_assoc {

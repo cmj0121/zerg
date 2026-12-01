@@ -742,6 +742,13 @@ byte(N)` and `byte(N * 3)` are compile errors. The seed folds the literal alone:
   kind's number and refuses to construct it, so the two compilers agree on every other kind. It costs
   the bootstrap nothing: `bin/zerg` is rebuilt by itself, so the compiler that ships carries the check.
 
+- **A `bool` VALUE PARAMETER FILLED BY A LENGTH BUILDS HERE.** The seed has no value generic: it reads
+  `[N: bool]` as a type parameter and an array length naming it as no constraint, so
+  `fn count[N: bool](xs: [int; N])` given a `[int; 2]` builds and runs. `zerg` solves `N` to the length
+  and refuses a length into anything but an `int` or `uint` value parameter (`E4010`). It costs the
+  bootstrap nothing: the compiler's own sources declare no value parameter.
+  `length-into-a-bool-value-parameter` carries the `seed-gap` marker.
+
 ## Changing the seed
 
 The invariant that makes a change safe to make: **the C emitted for the self-host source

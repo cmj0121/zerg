@@ -72,17 +72,19 @@ raise 離開，而跨過最大 `int` 的那一步會 raise `OverflowError`。**`
 **`v in range`** 測試成員關係（`x in 0..n` → `bool`）可用，而有號整數的 range 也是一個**值**——可以綁定、傳遞、
 回傳，並像寫在原地的那個一樣被走訪與測試。
 
-> **[not yet]** range 值以有號整數保存它的上下界，所以其他型別的 range 是 _E9077 NotImplemented: a range of float
-> as a value — a range value holds its bounds as signed integers_——`1.5..2.5`、`uint` 的 range 與 `"a".."z"` 都是，
-> 雖然寫在原地的成員測試接受除了最後一個以外的全部。
+`float`、`uint` 或 `str` 的 range 也是值：可以綁定、傳遞、回傳與測試，而 `1..2.5` 是 float 的 range。它不能被
+走訪，因為只有整數有下一個成員：對它寫 `for x in r` 是 _E3075 … range[str] is not iterable — a range is walked
+by counting, and str has no next member_。
 
 range 的上界從來不是 `nil`:`1..nil` 與 `1..=nil` 不論寫在哪裡都是 _E3136 `nil` is not an
 upper bound_——開放 range 寫成 `1..`,`..` 後面什麼都沒有，而 `..=` 一定要有界限。
 
-> **[not yet]** 成員關係只對這個編譯器交得進 C 的 `>=` 的上下界成立，也就是 `str` 以外的每一種純量。上下界是別
-> 的東西的 range 則是 _E9062 NotImplemented: `in` over a range of str — a range's members are found by
-> comparing its bounds, and str is not a type this compiler compares that way_，所以 `"c" in "a".."z"` 今天
-> 還不是一支程式，即使 `GRAMMAR#range-expr` 推導得出它。一個根本不是 set 的 set——`3 in 5`——讀起來一樣、答案
+成員關係用 C 自己的運算子比較純量的上下界，用位元組比較 `str` 的上下界，所以 `"c" in "a".."z"` 是 true，
+`"Z" in "a".."z"` 是 false。
+
+> **[not yet]** 上下界是聚合型別的 range 是 _E9062 NotImplemented: `in` over a range of P — a range's members
+> are found by comparing its bounds, and P is not a type this compiler compares that way_，不論寫在原地或當成
+> 值：它的順序是它的 `Ord`，那是上下界測試不會做的呼叫。一個根本不是 set 的 set——`3 in 5`——讀起來一樣、答案
 > 卻不一樣：它是 `E3119`，而且沒有任何東西在等著它。
 
 **`break` / `continue`** 作用於**最內層的 `for`**；**沒有 label**（要跳出外層就把內層抽成函式再 `return`）。語法糖

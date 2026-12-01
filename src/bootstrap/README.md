@@ -733,6 +733,11 @@ byte(N)` and `byte(N * 3)` are compile errors. The seed folds the literal alone:
   nothing: the compiler's own tests carry one decorator each. `derive-after-test-on-a-fn` and
   `sealed-after-test-on-a-fn` carry the `seed-gap` marker.
 
+- **A DERIVED `Eq` OVER AN OPTIONAL FIELD BUILDS HERE.** `#[derive(Eq)]` on a struct holding a
+  `Node?` compiles under the seed, and one holding an `int?` reaches cc. `zerg` refuses the field's
+  comparison (`E3039`, `E4038`) at the decorator. It costs the bootstrap nothing: the compiler's own
+  derived types hold no optional. `derived-eq-over-a-carrier-field` carries the `seed-gap` marker.
+
 - **A STACK OVERFLOW IS NOT AN ABORT HERE.** `zerg` opens every function a call can re-enter with a
   check against its stack's limit, so an overflow there unwinds as an ordinary `StackOverflowError`
   that runs the pending `defer`s and that a `guard` catches (docs/code/errors.md); it also refuses a

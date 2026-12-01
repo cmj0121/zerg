@@ -11252,6 +11252,24 @@ fn main() {
 }
 EOF
 
+# A DERIVED `Eq` OVER A CARRIER FIELD is refused for that field, and the finding sits at the
+# decorator in the reader's file. The comparison it names is in the impl `#[derive(Eq)]` wrote,
+# which is walked at `<derive:FILE>`: a place there is a line of text nobody has, so the driver
+# draws it at the decorator, as the language server does. The field is a `Node?`, so the impl
+# reaches its own type through the carrier.
+reject derived-eq-over-a-carrier-field E3039 'a Node? may hold no value' at=1:1 seed-gap <<'EOF'
+#[derive(Eq)]
+struct Node {
+	pub v: int
+	pub next: Node?
+}
+
+fn main() {
+	a := Node(1, nil)
+	print a == a
+}
+EOF
+
 # --- a diverge on a `??`'s right takes no postfix guard ---------------------------------
 #
 # GRAMMAR#coalesce-rhs takes the bare DIVERGE, and GRAMMAR#raise-stmt is where the postfix

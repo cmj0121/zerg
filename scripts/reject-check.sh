@@ -2497,6 +2497,31 @@ fn main() {
 }
 EOF
 
+# A VARIANT PATTERN NEVER NAMES A MODULE (GRAMMAR#variant-pat). `g.Opt.Some(v)` reaches the enum
+# through an import, and a pattern's enum is an assertion checked against the subject rather
+# than a reference, so `Opt.Some(v)` is the spelling in every module. It was `E2004 expected
+# `=>``, a complaint about the dot and not about the form (#519). The arm above it is the
+# module-free spelling on the same subject, which builds, so the refusal is the qualifier's.
+reject a-variant-pattern-reached-through-an-import E2097 'write `Opt.Some`' at=6:3 <<'EOF'
+import "./g"
+
+fn show(x: g.Opt) -> int {
+	return match x {
+		Opt.None => 0
+		g.Opt.Some(v) => v
+	}
+}
+
+fn main() {
+	print show(g.Opt.Some(5))
+}
+--- g/mod.zg
+pub enum Opt {
+	Some(int)
+	None
+}
+EOF
+
 # A NAMESPACE IS REACHED BY WRITING ITS NAME AND NOTHING ELSE. There is no path
 # qualification in this language, so a binding that takes an import's name does not shadow it
 # for one expression — it puts the import out of reach for the rest of the block, with no

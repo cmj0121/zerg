@@ -535,7 +535,8 @@ list-pat-elem ::= pattern | '..' identifier?
   positions are answering _which enum_. A pattern is not: the subject's type has already answered it, so the
   enum written here is an **assertion**, checked against the subject. `match t { Ty.TList(e) => … }` on an
   `ast.Ty` is the spelling in every module, the one it was declared in included. Nothing is hidden by it: to
-  hold a value of `ast.Ty` a file has named `ast` somewhere already.
+  hold a value of `ast.Ty` a file has named `ast` somewhere already. Writing one anyway, `ast.Ty.TList(e)`, is
+  _E2097_, which names the spelling to use.
 - **`as` binding.** `pattern as name` also binds the **whole** matched value to `name` while the pattern keeps
   destructuring — `Move{x, y} as m`, `[first, ..] as all`, nested `Some(inner as v)`. It reads like `with` /
   `import`: `<thing> as <name>`. On an or-pattern `as` binds the nearest alternative (`A | B as m` is

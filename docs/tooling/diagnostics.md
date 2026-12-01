@@ -208,6 +208,7 @@ shipping compiler rather than a part of it (the line
 | `E2094` | `map[…](…)` is not a constructor — an empty map is the literal `{:}`                                  |
 | `E2095` | `#[…]` is written twice in one decorator                                                              |
 | `E2096` | `#[…]` takes no arguments                                                                             |
+| `E2097` | a variant pattern names its enum and never a module, and `….….…` reaches `…` through an import        |
 | `E3001` | `…` is not a public member of module `…`                                                              |
 | `E3002` | `…` is not a place, and an assignment needs one                                                       |
 | `E3003` | cannot assign to `…`: it is a module `const`, and a constant is never written                         |

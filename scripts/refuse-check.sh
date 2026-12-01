@@ -2361,13 +2361,22 @@ EOF
 # It needs two modules, which this harness writes one file for, so the case lives in the
 # multi-module example instead: see examples/1g/reexport.
 
-# A KEY NEEDS `Hash`, and this compiler has one for `int`, one for `str`, and a declared
-# type's own. A `byte` key
-# took the INT hash and eq, which read 8 bytes out of a 1-byte slot — so `{b'a': 1}` built
-# and the lookup that followed raised `KeyError` for a key that was right there.
-expect "$ZERG" map-key-without-a-hash E9052 <<'EOF'
+# A KEY NEEDS `Hash`, and this compiler has one for an integer, a `bool`, a `str`, a tuple of
+# those and a declared type's own. A typedef carries its base's keying, which is not built.
+expect "$ZERG" map-key-without-a-hash E9052 'a map key of type Id' <<'EOF'
+type Id = int
+
 fn main() {
-	m := {b'a': 1}
+	m := {Id(1): 1}
+	print m.len()
+}
+EOF
+
+# A TUPLE IS A KEY WHEN EVERY PART IS, so one holding a part with no `Hash` is refused for
+# that PART, under the part's own code, and the sentence names the tuple the reader wrote.
+expect "$ZERG" map-key-tuple-with-a-float-part E4079 'a map key of type (int, float) holds a part of type float' <<'EOF'
+fn main() {
+	m := {(1, 1.5): 1}
 	print m.len()
 }
 EOF
@@ -2926,7 +2935,7 @@ fn main() {
 }
 EOF
 
-# A MAP AND A SET ARE ASKED BY HASH, and an aggregate key has none here whatever its equality
+# A MAP AND A SET ARE ASKED BY HASH, and a container key has none here whatever its equality
 # is — the same gap a map BUILT with one is refused for, under the same number. A parameter is
 # the one place such a map can be named without being built, so `in` is where it is met. Each
 # case names its WORD: the two differ in nothing else, and a program holding a set contains no
@@ -2941,8 +2950,8 @@ fn main() {
 }
 EOF
 
-expect "$ZERG" in-over-a-set-of-tuples E9052 'a set element of type (int, int)' <<'EOF'
-fn has(s: set[(int, int)], k: (int, int)) -> bool {
+expect "$ZERG" in-over-a-set-of-lists E9052 'a set element of type list[int]' <<'EOF'
+fn has(s: set[list[int]], k: list[int]) -> bool {
 	return k in s
 }
 

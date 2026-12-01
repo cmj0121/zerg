@@ -1,0 +1,931 @@
+## regex — regular expressions over UTF-8 text, in linear time (pure-Zerg stdlib).
+##
+## Bundled into a program that writes `import "regex"`; a pattern is compiled once with
+## `regex.compile(p)` and the `Regex` it answers is asked `is_match`, `find`, `find_all` or
+## `find_all_spans`. Matching is on CODE POINTS — `.` is one character, not one byte — and every
+## offset it answers is a BYTE offset into the str, as `strings.index_of` answers.
+##
+## THE TIME IS LINEAR. A pattern compiles to a program for a Pike VM (Thompson's NFA, run with
+## its threads in priority order), so one search costs at most the length of the text times the
+## length of the program — `(a*)*b` against a long run of `a` is a linear scan, not the
+## exponential walk a backtracking engine takes. The match chosen is the one a backtracking
+## engine would choose (leftmost-first, as in Perl, Python and Go): the leftmost start, and at
+## that start the alternative and the repetition count the pattern prefers.
+##
+## THE SYNTAX is the part of Perl's that a linear engine can answer:
+##
+## - literals; `.` (any character but `\n`); `[abc]`, `[a-z]`, `[^...]`
+## - `\d` `\w` (ASCII), `\s` (Unicode White_Space), and their negations `\D` `\W` `\S`
+## - `\p{L}` `\p{N}` (Unicode general categories L and N, also `\pL` `\pN`), negated by `\P`
+## - `\n` `\r` `\t` `\f` `\v`, `\xHH`, `\x{H...}`, and `\` before any punctuation
+## - `*` `+` `?` `{n}` `{n,}` `{n,m}`, each made lazy by a trailing `?`
+## - `|`, `(...)`, `(?:...)`, `(?i)` and `(?i:...)` (ASCII case folding), `^` and `$` (the
+##   ends of the text)
+## - `(?=X)` and `(?!X)` where `X` is ONE character or class — the lookahead of GPT-2's
+##   `\s+(?!\S)` — which looks at the next character only and so stays linear
+##
+## A group does not capture: the answer is the span of the whole match. What the engine cannot
+## answer in linear time — backreferences, lookbehind, a lookahead longer than one character —
+## and every other form is refused by `compile` with a `ValueError` that names it.
+#
+# THE PIPELINE IS parse → `Node` tree → program → VM, and the tree exists for one reason: a
+# counted repetition `x{2,5}` emits `x` several times, which is a walk over a tree and not
+# something a single left-to-right pass can do.
+import "unicode"
+
+## Span is the BYTE range `[start, end)` one match covers.
+pub struct Span {
+	pub start: int
+	pub end: int
+}
+
+## Regex is a compiled pattern. It is built by `compile` and only read afterwards, so one
+## `Regex` serves any number of searches.
+pub struct Regex {
+	## pattern is the source the program was compiled from.
+	pub pattern: str
+
+	ops: list[int] = []
+	xa: list[int] = []
+	xb: list[int] = []
+	classes: list[Class] = []
+}
+
+# Class is a set of code points: explicit `[lo, hi]` pairs, then Unicode properties (a
+# `PROP_*` code, negated for `\P{…}` and `\S`), then the whole answer negated for `[^…]`.
+struct Class {
+	pub ranges: list[int]
+	pub props: list[int]
+	pub neg: bool
+}
+
+const PROP_LETTER := 1
+const PROP_NUMBER := 2
+const PROP_SPACE := 3
+
+const MAX_RUNE := 0x10ffff
+
+# A counted repetition expands to copies of its body, so the count and the program it builds
+# are both bounded: a pattern is refused rather than compiled into a program of any size.
+const MAX_REPEAT := 1000
+const MAX_PROGRAM := 100000
+
+# The parser and the compiler both recurse once per group, so the nesting is bounded too: a
+# pattern of ten thousand `(` is refused by name rather than running the stack out. The bound
+# is set by a coroutine's fixed stack, which a `#[test]` runs on: the suite holds a pattern at
+# the bound to compiling there.
+const MAX_DEPTH := 20
+
+# The program's instructions. `xa` and `xb` are each instruction's operands: the code point of
+# a CHAR, the class of a SET or LOOK (with `xb` 1 for `(?=` and 0 for `(?!`), the target of a
+# JMP, and the two targets of a SPLIT, `xa` the preferred one.
+const OP_CHAR := 0
+const OP_SET := 1
+const OP_ANY := 2
+const OP_SPLIT := 3
+const OP_JMP := 4
+const OP_BOL := 5
+const OP_EOL := 6
+const OP_LOOK := 7
+const OP_MATCH := 8
+
+enum Node {
+	Empty
+	Lit(int)
+	Set(int)
+	Any
+	Cat(list[Node])
+	Alt(list[Node])
+	Rep(list[Node], int, int, bool)
+	Bol
+	Eol
+	Look(int, bool)
+}
+
+## compile reads a pattern and answers its `Regex`, or raises a `ValueError` naming what in the
+## pattern it cannot read — `guard { regex.compile(p) }` demotes that to a value.
+##
+## ```zerg
+## regex.compile("a+b").find_all("ab aab b").len()
+## guard { regex.compile("(a").pattern } ?? "refused"
+## guard { regex.compile("(?<=a)b").pattern } ?? "refused"
+## ```
+## ```output
+## 2
+## refused
+## refused
+## ```
+pub fn compile(pattern: str) -> Regex {
+	mut ps := Parser(runearray(pattern), 0, false, 0, [])
+	tree := ps.alt()
+	raise ValueError(f"regex: `)` at {ps.pos} closes no group") if not ps.done()
+	mut g := Prog([], [], [])
+	g.emit(tree)
+	g.op(OP_MATCH, 0, 0)
+	return Regex(pattern, g.ops, g.xa, g.xb, ps.classes)
+}
+
+impl Regex {
+	## is_match reports whether the pattern matches anywhere in s.
+	##
+	## ```zerg
+	## regex.compile("\\p{N}+").is_match("room ٣")
+	## regex.compile("^\\d+$").is_match("12a")
+	## ```
+	## ```output
+	## true
+	## false
+	## ```
+	pub fn is_match(s: str) -> bool {
+		t := text_of(s)
+		return this.search(t.rs, 0)[0] >= 0
+	}
+
+	## find answers the leftmost match in s, or nil when there is none.
+	##
+	## ```zerg
+	## regex.compile("\\p{L}+").find("12 日本語 ab")?.start ?? -1
+	## regex.compile("\\p{L}+").find("12 日本語 ab")?.end ?? -1
+	## regex.compile("x").find("abc")?.start ?? -1
+	## ```
+	## ```output
+	## 3
+	## 12
+	## -1
+	## ```
+	pub fn find(s: str) -> Span? {
+		t := text_of(s)
+		m := this.search(t.rs, 0)
+		return nil if m[0] < 0
+		return Span(t.offs[m[0]], t.offs[m[1]])
+	}
+
+	## find_all answers the text of every non-overlapping match, left to right. An empty match
+	## right where the previous match ended is skipped, so `a*` over `"baaa"` answers `""` and
+	## `"aaa"` and no empty match after them.
+	##
+	## ```zerg
+	## regex.compile("\\p{L}+|\\p{N}+").find_all("héllo 42 мир")
+	## ```
+	## ```output
+	## ["héllo", "42", "мир"]
+	## ```
+	pub fn find_all(s: str) -> list[str] {
+		b := bytearray(s)
+		mut out: list[str] = []
+		for sp in this.find_all_spans(s) {
+			out.append(str(b[sp.start..sp.end]))
+		}
+		return out
+	}
+
+	## find_all_spans answers the byte span of every match `find_all` answers the text of.
+	##
+	## ```zerg
+	## regex.compile("b+").find_all_spans("abba b")[1].start
+	## ```
+	## ```output
+	## 5
+	## ```
+	pub fn find_all_spans(s: str) -> list[Span] {
+		t := text_of(s)
+		n := t.rs.len()
+		mut out: list[Span] = []
+		mut pos := 0
+		mut prev_end := -1
+		for pos <= n {
+			m := this.search(t.rs, pos)
+			break if m[0] < 0
+			if m[1] > m[0] or m[0] != prev_end {
+				out.append(Span(t.offs[m[0]], t.offs[m[1]]))
+			}
+			prev_end = m[1]
+			if m[1] > m[0] {
+				pos = m[1]
+			} else {
+				pos = m[0] + 1
+			}
+		}
+		return out
+	}
+
+	# search runs the program over `rs` from code point `origin`, and answers the leftmost-first
+	# match as `[start, end]` in code points — `[-1, -1]` for none — followed by the steps the
+	# VM took, which is what the linear-time test reads.
+	#
+	# A thread is a program counter and the start of the match it carries. `cpc`/`cst` are the
+	# threads at `pos`, in priority order; `npc`/`nst` collect those at `pos + 1`. `mark[pc]`
+	# holds the position (plus one) whose list already has `pc`, which is the whole of the
+	# linearity argument: a list holds each instruction at most once, so a step does at most
+	# program-length work however the pattern nests its loops.
+	#
+	# Once a thread matches, every thread after it in the list has a lower priority and is
+	# dropped, and no new start is tried; the threads before it run on, because each of them
+	# would be the preferred match if it reaches MATCH too.
+	fn search(rs: list[rune], origin: int) -> list[int] {
+		n := rs.len()
+		mut mark: list[int] = []
+		for _ in 0..this.ops.len() {
+			mark.append(0)
+		}
+
+		mut stack: list[int] = []
+		mut cpc: list[int] = []
+		mut cst: list[int] = []
+		mut ms := -1
+		mut me := -1
+		mut steps := 0
+		mut pos := origin
+		for {
+			if ms < 0 {
+				steps = steps + this.add(cpc, cst, mark, stack, 0, pos, pos, rs)
+			}
+			break if ms >= 0 and cpc.len() == 0
+
+			mut npc: list[int] = []
+			mut nst: list[int] = []
+			mut i := 0
+			for i < cpc.len() {
+				pc := cpc[i]
+				steps = steps + 1
+				if this.ops[pc] == OP_MATCH {
+					ms = cst[i]
+					me = pos
+					break
+				}
+				if pos < n and this.step(pc, int(rs[pos])) {
+					steps = steps + this.add(npc, nst, mark, stack, pc + 1, cst[i], pos + 1, rs)
+				}
+				i = i + 1
+			}
+			break if pos >= n
+			cpc = npc
+			cst = nst
+			pos = pos + 1
+		}
+		return [ms, me, steps]
+	}
+
+	# step reports whether the consuming instruction at `pc` accepts code point `c`.
+	fn step(pc: int, c: int) -> bool {
+		op := this.ops[pc]
+
+		return c == this.xa[pc] if op == OP_CHAR
+		return c != 10 if op == OP_ANY
+
+		return class_has(this.classes[this.xa[pc]], c)
+	}
+
+	# add puts the thread `pc` (carrying `start`) on the list for position `at`, following every
+	# instruction that consumes nothing — a jump, a split, an assertion — to the ones that do.
+	# The stack is explicit and visited depth-first, a split's preferred arm first, so the list
+	# comes out in priority order. It answers the instructions it visited.
+	fn add(
+		mut &pcs: list[int],
+		mut &sts: list[int],
+		mut &mark: list[int],
+		mut &stack: list[int],
+		pc0: int,
+		start: int,
+		at: int,
+		rs: list[rune]
+	) -> int {
+		n := rs.len()
+		mut steps := 0
+		mut sp := 0
+		sp = push(stack, sp, pc0)
+		for sp > 0 {
+			sp = sp - 1
+			pc := stack[sp]
+			continue if mark[pc] == at + 1
+			mark[pc] = at + 1
+			steps = steps + 1
+			op := this.ops[pc]
+			if op == OP_JMP {
+				sp = push(stack, sp, this.xa[pc])
+			} else if op == OP_SPLIT {
+				sp = push(stack, sp, this.xb[pc])
+				sp = push(stack, sp, this.xa[pc])
+			} else if op == OP_BOL {
+				if at == 0 {
+					sp = push(stack, sp, pc + 1)
+				}
+			} else if op == OP_EOL {
+				if at == n {
+					sp = push(stack, sp, pc + 1)
+				}
+			} else if op == OP_LOOK {
+				hit := at < n and class_has(this.classes[this.xa[pc]], int(rs[at]))
+				if hit == (this.xb[pc] == 1) {
+					sp = push(stack, sp, pc + 1)
+				}
+			} else {
+				pcs.append(pc)
+				sts.append(start)
+			}
+		}
+		return steps
+	}
+}
+
+# push writes `v` at depth `sp` of a stack that only grows, and answers the new depth.
+fn push(mut &stack: list[int], sp: int, v: int) -> int {
+	if sp < stack.len() {
+		stack[sp] = v
+	} else {
+		stack.append(v)
+	}
+	return sp + 1
+}
+
+# Text is a str decoded for the VM: its code points, and the byte offset of each, with one more
+# offset — the str's length — so an end position converts too.
+struct Text {
+	pub rs: list[rune]
+	pub offs: list[int]
+}
+
+fn text_of(s: str) -> Text {
+	rs := runearray(s)
+	mut offs: list[int] = []
+	mut at := 0
+	for r in rs {
+		offs.append(at)
+		c := int(r)
+		if c < 0x80 {
+			at = at + 1
+		} else if c < 0x800 {
+			at = at + 2
+		} else if c < 0x10000 {
+			at = at + 3
+		} else {
+			at = at + 4
+		}
+	}
+	offs.append(at)
+	return Text(rs, offs)
+}
+
+fn class_has(k: Class, c: int) -> bool {
+	mut hit := false
+	mut i := 0
+	for i < k.ranges.len() {
+		if c >= k.ranges[i] and c <= k.ranges[i + 1] {
+			hit = true
+			break
+		}
+		i = i + 2
+	}
+	if not hit {
+		for p in k.props {
+			if prop_has(p, c) {
+				hit = true
+				break
+			}
+		}
+	}
+	return not hit if k.neg
+	return hit
+}
+
+fn prop_has(p: int, c: int) -> bool {
+	r := rune(c)
+
+	return unicode.is_letter(r) if p == PROP_LETTER
+	return not unicode.is_letter(r) if p == -PROP_LETTER
+	return unicode.is_number(r) if p == PROP_NUMBER
+	return not unicode.is_number(r) if p == -PROP_NUMBER
+	return unicode.is_white_space(r) if p == PROP_SPACE
+
+	return not unicode.is_white_space(r)
+}
+
+# --- parsing ------------------------------------------------------------------------------
+#
+# Recursive descent over the pattern's code points: `alt` is `cat ('|' cat)*`, `cat` a run of
+# `repeat`s, `repeat` an `atom` and its quantifier. `fold` is the `(?i)` in force; a group
+# restores the one it opened with, so a flag set inside it ends with it.
+
+struct Parser {
+	pub p: list[rune]
+	pub pos: int
+	pub fold: bool
+	pub depth: int
+	pub classes: list[Class]
+}
+
+impl Parser {
+	fn done() -> bool {
+		return this.pos >= this.p.len()
+	}
+
+	fn peek() -> rune {
+		return this.p[this.pos]
+	}
+
+	mut fn next() -> rune {
+		raise ValueError("regex: the pattern ends inside an escape, a class or a group") if this.done()
+		c := this.p[this.pos]
+		this.pos = this.pos + 1
+		return c
+	}
+
+	mut fn alt() -> Node {
+		mut arms: list[Node] = []
+		arms.append(this.cat())
+		for not this.done() and this.peek() == '|' {
+			this.pos = this.pos + 1
+			arms.append(this.cat())
+		}
+		return arms[0] if arms.len() == 1
+		return Node.Alt(arms)
+	}
+
+	mut fn cat() -> Node {
+		mut xs: list[Node] = []
+		for not this.done() and this.peek() != '|' and this.peek() != ')' {
+			xs.append(this.repeat())
+		}
+
+		return Node.Empty if xs.len() == 0
+		return xs[0] if xs.len() == 1
+
+		return Node.Cat(xs)
+	}
+
+	mut fn repeat() -> Node {
+		mut n := this.atom()
+		mut counted := false
+		for not this.done() {
+			c := this.peek()
+			mut lo := 0
+			mut hi := -1
+			if c == '+' {
+				lo = 1
+			} else if c == '?' {
+				hi = 1
+			} else if c == '{' {
+				b := this.counts()
+				break if b.len() == 0
+				lo = b[0]
+				hi = b[1]
+			} else if c != '*' {
+				break
+			}
+			raise ValueError(at_rune(c, this.pos, "repeats a repetition — group it with `(?:…)`")) if counted
+			counted = true
+			if c != '{' {
+				this.pos = this.pos + 1
+			}
+			mut greedy := true
+			if not this.done() and this.peek() == '?' {
+				greedy = false
+				this.pos = this.pos + 1
+			}
+			n = Node.Rep([n], lo, hi, greedy)
+		}
+		return n
+	}
+
+	# counts reads `{n}`, `{n,}` or `{n,m}` at a `{` and answers `[lo, hi]` with hi -1 for no
+	# bound — or nothing, leaving the position alone, when the brace is not one of those and
+	# so is a literal `{`.
+	mut fn counts() -> list[int] {
+		mut i := this.pos + 1
+		lo := this.number(i)
+		return [] if lo < 0
+		i = this.skip_digits(i)
+		mut hi := lo
+		if i < this.p.len() and this.p[i] == ',' {
+			i = i + 1
+			hi = this.number(i)
+			i = this.skip_digits(i)
+		}
+
+		return [] if i >= this.p.len() or this.p[i] != '}'
+		raise ValueError(f"regex: the repetition at {this.pos} counts past {MAX_REPEAT}") if lo > MAX_REPEAT or hi > MAX_REPEAT
+		raise ValueError(f"regex: the repetition at {this.pos} has its bounds reversed") if hi >= 0 and hi < lo
+
+		this.pos = i + 1
+		return [lo, hi]
+	}
+
+	# number reads the decimal digits at i, or answers -1 when there are none.
+	fn number(i: int) -> int {
+		mut j := i
+		mut v := 0
+		for j < this.p.len() and this.p[j] >= '0' and this.p[j] <= '9' {
+			v = v * 10 + int(this.p[j]) - 48
+			j = j + 1
+			if v > MAX_REPEAT {
+				v = MAX_REPEAT + 1
+			}
+		}
+		return -1 if j == i
+		return v
+	}
+
+	fn skip_digits(i: int) -> int {
+		mut j := i
+		for j < this.p.len() and this.p[j] >= '0' and this.p[j] <= '9' {
+			j = j + 1
+		}
+		return j
+	}
+
+	mut fn atom() -> Node {
+		at := this.pos
+		c := this.next()
+
+		return this.group() if c == '('
+		return this.set() if c == '['
+		return Node.Any if c == '.'
+		return Node.Bol if c == '^'
+		return Node.Eol if c == '$'
+		return this.escape() if c == '\\'
+		raise ValueError(at_rune(c, at, "has nothing to repeat")) if c == '*' or c == '+' or c == '?'
+
+		return this.lit(int(c))
+	}
+
+	mut fn group() -> Node {
+		saved := this.fold
+		mut look := 0
+		if not this.done() and this.peek() == '?' {
+			this.pos = this.pos + 1
+			c := this.next()
+			if c == 'i' {
+				d := this.next()
+				if d == ')' {
+					this.fold = true
+					return Node.Empty
+				}
+				raise ValueError("regex: `(?i` is followed by `)` or `:`") if d != ':'
+				this.fold = true
+			} else if c == '=' {
+				look = 1
+			} else if c == '!' {
+				look = 2
+			} else if c != ':' {
+				raise ValueError(no_group_form(c))
+			}
+		}
+		this.depth = this.depth + 1
+		raise ValueError(too_deep()) if this.depth > MAX_DEPTH
+		inner := this.alt()
+		raise ValueError("regex: a group is not closed") if this.done()
+		this.depth = this.depth - 1
+		this.pos = this.pos + 1
+		this.fold = saved
+		return inner if look == 0
+		return Node.Look(this.one_class(inner), look == 1)
+	}
+
+	# one_class is the class a lookahead's body names. Only a body of one character is
+	# answered: that is what keeps the assertion a look at one position.
+	mut fn one_class(n: Node) -> int {
+		k := match n {
+			Node.Lit(c) => this.add_class([c, c], [], false)
+			Node.Set(i) => i
+			Node.Any    => this.add_class([10, 10], [], true)
+			_           => -1
+		}
+		raise ValueError("regex: a lookahead holds one character or class — a longer one is not linear") if k < 0
+		return k
+	}
+
+	mut fn add_class(ranges: list[int], props: list[int], neg: bool) -> int {
+		this.classes.append(Class(ranges, props, neg))
+		return this.classes.len() - 1
+	}
+
+	# lit is a literal code point, as a class of both cases when `(?i)` is in force.
+	mut fn lit(c: int) -> Node {
+		return Node.Set(this.add_class(fold_ascii([c, c]), [], false)) if this.fold and ((c >= 65 and c <= 90) or (c >= 97 and c <= 122))
+		return Node.Lit(c)
+	}
+
+	mut fn escape() -> Node {
+		c := this.next()
+		mut ranges: list[int] = []
+		mut props: list[int] = []
+		return Node.Set(this.add_class(ranges, props, false)) if this.class_escape(c, ranges, props)
+		return this.lit(this.char_escape(c))
+	}
+
+	# class_escape adds the set a class escape names — `\d \D \w \W \s \S \p \P` — and reports
+	# whether `c` was one.
+	mut fn class_escape(c: rune, mut &ranges: list[int], mut &props: list[int]) -> bool {
+		if c == 'd' {
+			add_pairs(ranges, [48, 57])
+		} else if c == 'D' {
+			add_pairs(ranges, [0, 47, 58, MAX_RUNE])
+		} else if c == 'w' {
+			add_pairs(ranges, [48, 57, 65, 90, 95, 95, 97, 122])
+		} else if c == 'W' {
+			add_pairs(ranges, [0, 47, 58, 64, 91, 94, 96, 96, 123, MAX_RUNE])
+		} else if c == 's' {
+			props.append(PROP_SPACE)
+		} else if c == 'S' {
+			props.append(-PROP_SPACE)
+		} else if c == 'p' or c == 'P' {
+			p := this.property()
+			if c == 'p' {
+				props.append(p)
+			}
+			if c == 'P' {
+				props.append(-p)
+			}
+		} else {
+			return false
+		}
+		return true
+	}
+
+	# property reads the name after `\p` or `\P` — one letter, or one in braces.
+	mut fn property() -> int {
+		mut name := ""
+		c := this.next()
+		if c == '{' {
+			mut cs: list[rune] = []
+			mut d := this.next()
+			for d != '}' {
+				cs.append(d)
+				d = this.next()
+			}
+			name = str(cs)
+		} else {
+			name = str([c])
+		}
+
+		return PROP_LETTER if name == "L"
+		return PROP_NUMBER if name == "N"
+
+		raise ValueError(f"regex: `\\p{{{name}}}` names no table this module has — `L` and `N` are the two it carries")
+	}
+
+	# char_escape is the code point an escape that is not a class stands for.
+	mut fn char_escape(c: rune) -> int {
+		return 10 if c == 'n'
+		return 13 if c == 'r'
+		return 9 if c == 't'
+		return 12 if c == 'f'
+		return 11 if c == 'v'
+		return this.hex_escape() if c == 'x'
+
+		ci := int(c)
+		raise ValueError(no_escape(c)) if (ci >= 48 and ci <= 57) or (ci >= 65 and ci <= 90) or (ci >= 97 and ci <= 122)
+		return ci
+	}
+
+	# hex_escape reads `\xHH` or `\x{H…}`, the `\x` already read.
+	mut fn hex_escape() -> int {
+		mut v := 0
+		if not this.done() and this.peek() == '{' {
+			this.pos = this.pos + 1
+			mut d := this.next()
+			mut k := 0
+			for d != '}' {
+				v = v * 16 + hex_digit(d)
+				raise ValueError("regex: `\\x{…}` is past U+10FFFF") if v > MAX_RUNE
+				k = k + 1
+				d = this.next()
+			}
+			raise ValueError("regex: `\\x{}` has no digits") if k == 0
+		} else {
+			v = hex_digit(this.next()) * 16
+			v = v + hex_digit(this.next())
+		}
+		return v
+	}
+
+	# set reads a bracketed class, the `[` already read. A `]` first in it is a literal, and so
+	# is a `-` first or last.
+	mut fn set() -> Node {
+		mut neg := false
+		if not this.done() and this.peek() == '^' {
+			neg = true
+			this.pos = this.pos + 1
+		}
+
+		mut ranges: list[int] = []
+		mut props: list[int] = []
+		mut first := true
+		for {
+			c := this.next()
+			break if c == ']' and not first
+			first = false
+			mut lo := int(c)
+			if c == '\\' {
+				e := this.next()
+				continue if this.class_escape(e, ranges, props)
+				lo = this.char_escape(e)
+			}
+			mut hi := lo
+			if this.pos + 1 < this.p.len() and this.peek() == '-' and this.p[this.pos + 1] != ']' {
+				this.pos = this.pos + 1
+				d := this.next()
+				hi = int(d)
+				if d == '\\' {
+					e := this.next()
+					hi = this.char_escape(e)
+				}
+				raise ValueError(f"regex: the range ending at {this.pos} is reversed") if hi < lo
+			}
+			ranges.append(lo)
+			ranges.append(hi)
+		}
+		if this.fold {
+			ranges = fold_ascii(ranges)
+		}
+		return Node.Set(this.add_class(ranges, props, neg))
+	}
+}
+
+# The refusal messages are built here rather than at the raise: the parser recurses once per
+# group through `group`, `alt`, `cat`, `repeat` and `atom`, and the temporaries an f-string
+# lowers to are paid in every one of those frames, raised or not.
+fn at_rune(c: rune, pos: int, why: str) -> str {
+	return f"regex: `{str([c])}` {why}" if pos < 0
+	return f"regex: `{str([c])}` at {pos} {why}"
+}
+
+fn no_group_form(c: rune) -> str {
+	return f"regex: `(?{str([c])}` is not supported — lookbehind, named groups and flags other than `i` are not"
+}
+
+fn no_escape(c: rune) -> str {
+	return f"regex: `\\{str([c])}` is not supported — backreferences, `\\b` and the anchors other than `^` and `$` are not"
+}
+
+fn too_deep() -> str {
+	return f"regex: groups nest past {MAX_DEPTH} deep"
+}
+
+fn add_pairs(mut &ranges: list[int], pairs: list[int]) {
+	for v in pairs {
+		ranges.append(v)
+	}
+}
+
+# fold_ascii adds the other ASCII case of every letter the ranges hold.
+fn fold_ascii(ranges: list[int]) -> list[int] {
+	mut out: list[int] = []
+	add_pairs(out, ranges)
+	mut i := 0
+	for i < ranges.len() {
+		add_shifted(out, ranges[i], ranges[i + 1], 65, 90, 32)
+		add_shifted(out, ranges[i], ranges[i + 1], 97, 122, -32)
+		i = i + 2
+	}
+	return out
+}
+
+# add_shifted appends `[lo, hi] ∩ [a, b]`, moved by `by`, when the intersection is not empty.
+fn add_shifted(mut &out: list[int], lo: int, hi: int, a: int, b: int, by: int) {
+	mut l := lo
+	if l < a {
+		l = a
+	}
+	mut h := hi
+	if h > b {
+		h = b
+	}
+	if l <= h {
+		out.append(l + by)
+		out.append(h + by)
+	}
+}
+
+fn hex_digit(c: rune) -> int {
+	v := int(c)
+
+	return v - 48 if v >= 48 and v <= 57
+	return v - 87 if v >= 97 and v <= 102
+	return v - 55 if v >= 65 and v <= 70
+
+	raise ValueError(at_rune(c, -1, "is not a hex digit"))
+}
+
+fn look_operand(ahead: bool) -> int {
+	return 1 if ahead
+	return 0
+}
+
+# --- compiling ------------------------------------------------------------------------------
+
+struct Prog {
+	pub ops: list[int]
+	pub xa: list[int]
+	pub xb: list[int]
+}
+
+impl Prog {
+	# op appends one instruction and answers its index.
+	mut fn op(o: int, a: int, b: int) -> int {
+		this.place(o, a, b)
+		return this.ops.len() - 1
+	}
+
+	mut fn place(o: int, a: int, b: int) {
+		raise ValueError(f"regex: the pattern compiles past {MAX_PROGRAM} instructions") if this.ops.len() >= MAX_PROGRAM
+		this.ops.append(o)
+		this.xa.append(a)
+		this.xb.append(b)
+	}
+
+	# aim points a split at its body and its exit, the body first when the loop is greedy.
+	mut fn aim(split: int, body: int, out: int, greedy: bool) {
+		if greedy {
+			this.xa[split] = body
+			this.xb[split] = out
+		} else {
+			this.xa[split] = out
+			this.xb[split] = body
+		}
+	}
+
+	mut fn emit(n: Node) {
+		match n {
+			Node.Cat(xs) => this.emit_all(xs)
+			Node.Alt(xs) => this.alternate(xs)
+			Node.Rep(b, lo, hi, g) => this.rep(b[0], lo, hi, g)
+			_ => this.leaf(n)
+		}
+	}
+
+	mut fn emit_all(xs: list[Node]) {
+		for x in xs {
+			this.emit(x)
+		}
+	}
+
+	# leaf emits the one instruction a node without children stands for, and nothing for
+	# `Empty`.
+	mut fn leaf(n: Node) {
+		o := match n {
+			Node.Lit(_) => OP_CHAR
+			Node.Set(_) => OP_SET
+			Node.Any => OP_ANY
+			Node.Bol => OP_BOL
+			Node.Eol => OP_EOL
+			Node.Look(_, _) => OP_LOOK
+			_ => -1
+		}
+		a := match n {
+			Node.Lit(c) => c
+			Node.Set(i) => i
+			Node.Look(i, _) => i
+			_ => 0
+		}
+		b := match n {
+			Node.Look(_, ahead) => look_operand(ahead)
+			_ => 0
+		}
+		if o >= 0 {
+			this.place(o, a, b)
+		}
+	}
+
+	# alternate chains the arms with splits, each preferring its own arm to the rest, and sends
+	# every arm but the last to the common exit.
+	mut fn alternate(xs: list[Node]) {
+		mut jumps: list[int] = []
+		mut k := 0
+		for k < xs.len() - 1 {
+			split := this.op(OP_SPLIT, 0, 0)
+			this.emit(xs[k])
+			jumps.append(this.op(OP_JMP, 0, 0))
+			this.aim(split, split + 1, this.ops.len(), true)
+			k = k + 1
+		}
+		this.emit(xs[xs.len() - 1])
+		for j in jumps {
+			this.xa[j] = this.ops.len()
+		}
+	}
+
+	# rep emits `lo` copies of the body, then either a loop (no upper bound) or `hi - lo`
+	# nested optional copies, each of which exits to the common end.
+	mut fn rep(body: Node, lo: int, hi: int, greedy: bool) {
+		for _ in 0..lo {
+			this.emit(body)
+		}
+		if hi < 0 {
+			top := this.op(OP_SPLIT, 0, 0)
+			this.emit(body)
+			this.op(OP_JMP, top, 0)
+			this.aim(top, top + 1, this.ops.len(), greedy)
+			return
+		}
+		mut splits: list[int] = []
+		for _ in lo..hi {
+			splits.append(this.op(OP_SPLIT, 0, 0))
+			this.emit(body)
+		}
+		end := this.ops.len()
+		for s in splits {
+			this.aim(s, s + 1, end, greedy)
+		}
+	}
+}

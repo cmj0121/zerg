@@ -252,7 +252,8 @@ nothing back — and they cannot see why, because the signature is the whole con
 A **call** through `this` to a `mut fn` is a write: the type's own (`this.bump()`), a field's
 (`this.inner.bump()`), or one a spec declares. The compiler holds the caller to `mut fn` for each
 (_E3023_), so reporting it would advise a program that does not compile. A call to a plain `fn` is
-not a write.
+not a write. The call is a write wherever it sits — a statement, a binding's value (`c := this.next()`), a
+returned value, or another call's argument.
 
 ## `L5xx` — conversion
 

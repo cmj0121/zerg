@@ -115,13 +115,13 @@ fn run_doc(args: list[str], v: doc_render.DocView) -> int {
 		files := doc_path_files(name)
 		raise doc_no_source(name) if files.len() == 0
 
-		io.write(doc_render.render_doc_module(doc_read(doc_path_name(name), files), v, col))
+		io.write(doc_render.render_doc_module(doc_run.read_module(doc_path_name(name), files), v, col))
 		return 0
 	}
 
 	whole := source.module_sources(name, ".", ".")
 	if whole.len() > 0 {
-		io.write(doc_render.render_doc_module(doc_read(source.path_tail(name), whole), v, col))
+		io.write(doc_render.render_doc_module(doc_run.read_module(source.path_tail(name), whole), v, col))
 		return 0
 	}
 
@@ -385,11 +385,11 @@ fn doc_resolve(name: str, flag: str) -> zerg.DocModule {
 		files := doc_path_files(name)
 		raise doc_no_source(name) if files.len() == 0
 
-		return doc_read(doc_path_name(name), files)
+		return doc_run.read_module(doc_path_name(name), files)
 	}
 
 	whole := source.module_sources(name, ".", ".")
-	return doc_read(source.path_tail(name), whole) if whole.len() > 0
+	return doc_run.read_module(source.path_tail(name), whole) if whole.len() > 0
 
 	d := doc_decl_module(name)
 	raise doc_no_decl(d.m, d.key) if zerg.doc_find(d.m, d.key).len() == 0
@@ -429,7 +429,7 @@ fn doc_decl_module(name: str) -> DocDecl {
 	files := source.module_sources(mod, ".", ".")
 	raise doc_no_such(name) if files.len() == 0
 
-	return DocDecl(doc_read(source.path_tail(mod), files), diag.line_slice(b, at + 1, b.len()))
+	return DocDecl(doc_run.read_module(source.path_tail(mod), files), diag.line_slice(b, at + 1, b.len()))
 }
 
 # run_doc_decl reads `module.declaration`, which is the form left once the name has resolved to
@@ -513,18 +513,6 @@ fn doc_first_of(name: str, c: byte) -> int {
 
 # --- reading -------------------------------------------------------------------------------
 
-# doc_read is the extraction, given the files: their text and their paths, row for row, which
-# is the pairing `doc_module` attaches a comment with and names a file it could not parse by.
-fn doc_read(name: str, files: list[str]) -> zerg.DocModule {
-	mut srcs: list[str] = []
-	mut paths: list[str] = []
-	for f in files {
-		srcs.append(source.read_source(f))
-		paths.append(f)
-	}
-	return zerg.doc_module(name, srcs, paths)
-}
-
 # doc_index is every module that can be read, extracted. It is the whole standard library and
 # whatever modules stand beside the reader, which is exactly the list the refusal names — one
 # answer to "what is there", so a name that is turned away is turned away against the same
@@ -534,7 +522,7 @@ fn doc_index() -> list[zerg.DocModule] {
 	for n in doc_module_names() {
 		files := source.module_sources(n, ".", ".")
 		if files.len() > 0 {
-			out.append(doc_read(n, files))
+			out.append(doc_run.read_module(n, files))
 		}
 	}
 	return out

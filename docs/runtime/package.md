@@ -690,6 +690,18 @@ directory exactly as it found it. That matters most where it is least visible: t
 standard library by **listing** `src/stdlib`, and a driver left behind there is a file every later build
 reads.
 
+#### A module's examples
+
+A package's module is held to its `##` examples as well as to its tests. After the package's own report, `zerg test`
+runs them the way [`zerg doc --check`](../tooling/doc.md) does — one program per module, built by `zerg build`, its
+output held to the ` ```output ` fences — and reports them as one more test, `examples of <module>`, under the file
+the first example is in. A wrong example is `FAIL` with the finding under it, and the run exits `1`; one that
+outlasts `--timeout` is `STUCK`. A module with no example adds nothing.
+
+The examples ride on the packages the walk finds, so a module with no test of its own is not reached; `zerg doc
+--check` is the command for those. A run under `--only` asks for tests by name, an example has none, and it runs
+none.
+
 #### The exclusion
 
 A normal build compiles no `*_test.zg` — the name is matched where a module's directory is read, in both
@@ -703,10 +715,10 @@ A test file is not importable from anywhere, a sibling test file included — a 
 module's namespace and reaches its internals with no import at all, which is what makes `zerg test` a
 matter of compiling more files rather than of relaxing a visibility rule.
 
-> **[not yet]** Three things past the above: a doc example run as a test, benchmarks, and **running two
-> tests of one package at once** — packages run at once under `--jobs`, but the tests inside one are serial,
-> `ctx.parallel()` is unbuilt (_E3131 the method `parallel` on a Context_), and when it lands tests sharing a
-> fixture will share one instance of it.
+> **[not yet]** Two things past the above: benchmarks, and **running two tests of one package at once** —
+> packages run at once under `--jobs`, but the tests inside one are serial, `ctx.parallel()` is unbuilt
+> (_E3131 the method `parallel` on a Context_), and when it lands tests sharing a fixture will share one
+> instance of it.
 >
 > A claim over two containers is inside what is built: `assert xs == ys` compares two lists, maps, sets or
 > tuples and reports both sides when they differ. `assert (xs == ys)` is the same test reporting its source

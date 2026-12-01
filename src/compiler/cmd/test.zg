@@ -5,6 +5,7 @@
 # hold a test (`test_pkg.zg`), the plan one package's run is (`test_fixture.zg`), and the
 # driver source that plan is compiled as (`test_driver.zg`).
 
+import "./doc_run"
 import "./layout"
 import "./source"
 import "./test_driver"
@@ -315,6 +316,8 @@ pub fn in_stdlib(dir: str) -> bool {
 # they are reported, and the files a run of it reads and writes — every one of them named by
 # the package's key, so two packages running at once share none.
 struct Built {
+	pub pkg: test_pkg.Pkg
+	pub examples: bool
 	pub names: list[str]
 	pub at: list[str]
 	pub bin: str
@@ -324,10 +327,10 @@ struct Built {
 	pub err: str
 }
 
-fn built_none() -> Built {
+fn built_none(p: test_pkg.Pkg) -> Built {
 	mut names: list[str] = []
 	mut at: list[str] = []
-	return Built(names, at, "", "", "", "", "")
+	return Built(p, false, names, at, "", "", "", "", "")
 }
 
 # build_pkg plans one package and builds its test binary. A package with no test chosen in it
@@ -344,7 +347,7 @@ fn build_pkg(root: str, p: test_pkg.Pkg, only: str, secs: int) -> Built {
 	mut tests: list[test_fixture.Tst] = []
 	mut errs: list[str] = []
 	test_fixture.plan_pkg(root, p, only, fixts, tests, errs)
-	return built_none() if tests.len() == 0
+	return built_none(p) if tests.len() == 0
 
 	mut names: list[str] = []
 	mut at: list[str] = []
@@ -432,7 +435,7 @@ fn build_pkg(root: str, p: test_pkg.Pkg, only: str, secs: int) -> Built {
 		Either.Right(_) => units_none()
 	}
 	unit.link_units(units, drv, bin, TEST_JOBS, layout.host_cc(false))
-	return Built(names, at, bin, rep, sel, out, err)
+	return Built(p, only == "", names, at, bin, rep, sel, out, err)
 }
 
 # Live is a package's test process: the pid to wait on, and the moment its limit counts from.
@@ -542,6 +545,7 @@ fn finish_pkg(b: Built, code: int, secs: int, mut &passed: int, mut &failed: int
 	}
 
 	report_pkg(names, b.at, verdict, text, broke, fell, passed, failed, skipped, stuck)
+	return true if b.examples and pkg_examples(b.pkg, secs, passed, failed, stuck)
 
 	# the binary and the report belong to THIS run: the next one writes them again from whatever
 	# the test files then declare, and a stale one left behind is a test binary that answers for
@@ -550,6 +554,46 @@ fn finish_pkg(b: Built, code: int, secs: int, mut &passed: int, mut &failed: int
 	rm_built(b)
 	return false
 }
+
+# pkg_examples holds the package's module to its `##` examples, as one more test reported
+# under the file the first of them is in, and answers true when an interrupt stopped it.
+#
+# IT IS `zerg doc --check`'S RUN, not a second one: the same extraction (`zerg.doc_module`),
+# the same one program per module built by a `zerg build` of its own, and the same finding.
+# It runs here, after the package's own report and while the packages after it go on running,
+# so what it says is in the package's place in the order however many run at once.
+#
+# A run under `--only` asked for tests by name, and an example has none, so it runs none.
+fn pkg_examples(p: test_pkg.Pkg, secs: int, mut &passed: int, mut &failed: int, mut &stuck: int) -> bool {
+	m := doc_run.pkg_doc(p)
+	return false if m.examples.len() == 0
+
+	tmp := doc_run.example_dir()
+	mut ran := 0
+	r := doc_run.check_examples(m, tmp, secs, "zerg test", ran)
+	doc_run.drop_dir(tmp)
+	return true if r.stopped
+
+	io.println(m.examples[0].path)
+	name := f"examples of {m.name}"
+	if r.says == "" {
+		io.println("  ok    " + name)
+		passed = passed + 1
+		return false
+	}
+	if r.late {
+		io.println("  STUCK " + name)
+		stuck = stuck + 1
+	} else {
+		io.println("  FAIL  " + name)
+		failed = failed + 1
+	}
+	for ln in lines_of(r.says) {
+		io.println("        " + ln)
+	}
+	return false
+}
+
 # run_one runs a single named test in a process of its own — the isolated path, which is the
 # only thing that survives a test taking the process with it.
 #
@@ -627,17 +671,6 @@ const PROC_GRACE := 5
 # ZRT_PROC_STOPPED in zergrt.h). Neither is a status a process can exit with.
 pub const PROC_LATE := 0 - 2
 pub const PROC_STOPPED := 0 - 3
-
-# stopped_exit ends this command the way an interrupted one ends, once `code` says the child it
-# was waiting on was stopped for that reason — removing `paths` first, which are this run's.
-pub fn stopped_exit(code: int, paths: list[str]) {
-	return if code != PROC_STOPPED
-
-	for p in paths {
-		rm_file(p)
-	}
-	__zrt_exit(130)
-}
 
 # TEST_JOBS is how many units a test build compiles at once. It is `build`'s own default rather
 # than a flag: `zerg test --jobs` is a knob for the part of the command nobody is waiting on.

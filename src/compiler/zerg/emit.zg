@@ -4761,15 +4761,50 @@ pub fn c_tpl_spec_unmet(mut &em: Emitter, nm: str, sp: str) -> str {
 
 # c_tpl_meets is whether a type argument meets one bound of a template impl, asked while the
 # registry may still be empty: the ordinary impls are read from tpl_plain, and an application
-# of another template impl meets the bound when that impl's own bounds are met. `Eq` and `Ord`
-# are the operators' (c_satisfies), decided by tables this sweep runs before, so they are not
-# asked here and the instance is built as it always was.
+# of another template impl meets the bound when that impl's own bounds are met.
+#
+# `Eq` AND `Ord` ARE ASKED TOO, by the operators' rule (c_eq_legal, c_ord_legal) with a
+# declared type's impl read the way any other bound's is. Waved through, `impl[T: Eq] Eq for
+# Bx[T]` was built at `Bx[N]` with `N` lacking `Eq`: its `==` on a `T` was refused inside the
+# impl's body, or, a body that never compared one, answered a `==` the bound had promised no
+# one (#519).
 fn c_tpl_meets(mut &em: Emitter, t: ast.Ty, b: str) -> bool {
-	return true if b == "Eq" or b == "Ord"
+	return c_tpl_meets_op(em, t, b) if b == "Eq" or b == "Ord"
 
 	nm := c_named_of(t)
 
 	return c_satisfies(em, t, b) if nm == ""
+
+	return c_tpl_has(em, nm, b)
+}
+
+# c_tpl_meets_op is that question for `Eq` and `Ord`: an unnamed form meets it by its parts, a
+# declared type by its impl, and anything else — a scalar, a `str`, a carrier, a channel, a
+# box — as the operator answers it.
+fn c_tpl_meets_op(mut &em: Emitter, t: ast.Ty, b: str) -> bool {
+	mut parts: list[ast.Ty] = []
+	if b == "Eq" and c_is_unnamed(t) {
+		parts = c_eq_compared(t)
+	} else if b == "Ord" and c_is_ordered_form(t) {
+		parts = c_tuple_tys(t)
+		if c_is_arr(t) {
+			parts = [c_arr_elem(t)]
+		}
+	} else {
+		nm := c_named_of(t)
+		return c_tpl_has(em, nm, b) if c_is_struct_name(em, nm) or c_is_enum_name(em, nm) or c_is_applied(nm)
+
+		return c_satisfies(em, t, b)
+	}
+	for part in parts {
+		return false if not c_tpl_meets_op(em, part, b)
+	}
+	return true
+}
+
+# c_tpl_has is whether the named type `nm` implements `b`: an impl in the registry or in
+# tpl_plain, or a template impl whose own bounds `nm` meets.
+fn c_tpl_has(mut &em: Emitter, nm: str, b: str) -> bool {
 	return true if c_impls(em, nm, b)
 
 	for ip in em.tpl_plain {
@@ -6111,7 +6146,14 @@ fn c_check_value_param(mut &em: Emitter, owner: str, tp: str, bound: str, arg: a
 # places a bound is asked: a generic `fn`'s call, and a call on an instantiation a template
 # impl's bound kept out (c_tpl_unmet_ix, which decides before there is a use to report at).
 pub fn c_bound_unmet(mut &em: Emitter, why: str) -> str {
-	return c_diag(em, rule.Rule.TypeParamBoundUnmet, why)
+	return c_diag(em, c_bound_rule(), why)
+}
+
+# c_bound_rule is E4010 spelled once. c_bound_unmet raises it; an operator on an instantiation
+# a template impl's bound kept out (`==` in c_eq_refuse_part, `<` in check) records it at the
+# use instead, and a code reported from two spellings would be two rules under one identity.
+pub fn c_bound_rule() -> rule.Rule {
+	return rule.Rule.TypeParamBoundUnmet
 }
 
 fn c_bound_unmet_says(t: ast.Ty, b: str, owner: str, tp: str) -> str {
@@ -12657,6 +12699,14 @@ fn c_eq_refuse_part(mut &em: Emitter, oper: str, subject: str, t: ast.Ty) {
 	}
 	if c_is_carrier(t) {
 		check.chk_at(em, rule.Rule.OptionalCompare, c_eq_says(oper, subject, f"a {nm} may hold no value, so there is nothing to compare", "unwrap it first with `??`, `!` or `if v := …`", "look in a collection whose elements are values, or for what they carry"))
+		return
+	}
+
+	# A TEMPLATE IMPL'S BOUND KEPT IT OUT: `Bx[N]` has no `Eq` because `N` has none, and that
+	# is the finding (E4010), not an instruction to write the impl it already has.
+	why := c_tpl_spec_unmet(em, c_named_of(t), "Eq")
+	if why != "" {
+		check.chk_at(em, c_bound_rule(), why)
 		return
 	}
 

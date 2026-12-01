@@ -26,7 +26,8 @@
 	counterexamples behaviour version-check cache-key-check cross error-codes-check seed-gaps lint-check \
 	deviation-check marker-codes cname-space nesting \
 	chapter-codes method-gaps \
-	doc-check doc-serve stmt-walk entry-path examples-index mem-peak release-notes release-sums formula
+	doc-check doc-serve stmt-walk entry-path examples-index mem-peak release-notes release-sums formula \
+	precheck
 
 # The unit suites each subdirectory keeps — the Go seed's, the runtime's C suite — plus the
 # examples corpus. It answered to `test` until the board took that name, and `suites` is what
@@ -479,6 +480,28 @@ gates:                          # every gate is on the board, and the board is r
 
 # `version-check` sits straight after `build` because it reads bin/ rather than filling it.
 LINUX_GATES ?= build version-check suites test-runner stdlib-test compiler-test examples corpus desugar lsp editor-align treesitter install-check refuse reject nesting ffi-export stop-place oracle reject-fuzz check-equal fmt-corpus fmt-tokens fmt-roundtrip fmt-self lint lint-check doc-check doc-serve fixpoint docs-links docs-mirror docs-repeat docs-zerg docs-refused generic-walks grammar-cites grammar-cited grammar-keywords grammar-mirror refusal-cites layering stmt-walk cname-space dead-code entry-path examples-index conformance productions counterexamples behaviour error-codes-check seed-gaps deviation-check marker-codes chapter-codes method-gaps build-deps-check cache-key-check cross sha256 gates mem-check mem-peak release-notes release-sums formula sanitize-conc sanitize-corpus
+
+# THE GATES CI TURNS A PULL REQUEST AWAY ON THAT NEED NO BOARD, asked before pushing rather
+# than answered forty minutes after. `lint` asks nothing about layout and nothing about the
+# error catalogue, so a change green under `make build` and `make lint` was still refused by
+# `fmt-self` or `error-codes-check` — and that is what most red pull requests were.
+#
+# THE SET IS CI'S AND NOT A CHOICE MADE HERE: every gate the workflow runs in a job that sets
+# up no toolchain, and `fmt-self`. `make gates` holds this list to the workflow, so a step
+# added to those jobs is added here or excused there with its reason.
+#
+# It is NOT on the board: every name in it already is, and a board that ran it would ask each
+# of them twice. Each gate prints its own OK or FAIL, a failing one prints what it said, and
+# all of them run, so one run shows every failure.
+PRECHECK_GATES ?= fmt-self error-codes-check docs-links docs-mirror grammar-cites grammar-cited generic-walks docs-repeat refusal-cites grammar-mirror grammar-keywords layering stmt-walk dead-code examples-index release-notes release-sums formula seed-gaps deviation-check marker-codes chapter-codes method-gaps gates
+
+precheck:                       # the fast gates CI turns a pull request away on, before pushing
+	@fail=""; for t in $(PRECHECK_GATES); do \
+		if out=$$($(MAKE) --no-print-directory $$t 2>&1); then printf '%-20s OK\n' $$t; \
+		else printf '%-20s FAIL\n' $$t; printf '%s\n' "$$out" | sed 's/^/    /'; fail="$$fail $$t"; fi; \
+	done; \
+	[ -z "$$fail" ] || { echo "precheck: failed —$$fail"; exit 1; }; \
+	echo "precheck: $(words $(PRECHECK_GATES)) gates green"
 
 # The dead-code questions `zerg lint` cannot be asked, because neither is a question about one
 # program: a `pub` function of the COMPILER that nothing in the compiler calls, and a script

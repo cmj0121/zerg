@@ -55,7 +55,8 @@ pub fn lex_diags_of(srcs: list[str], paths: list[str], mut &diags: list[zerg.Dia
 pub fn report_diags(diags: list[zerg.Diag], srcs: list[str], paths: list[str]) {
 	return if diags.len() == 0
 	for d in diags {
-		io.ewrite(render_diag("error", d, diag_source(d.path, srcs, paths)))
+		at := derived_place(d, srcs, paths)
+		io.ewrite(render_diag("error", at, diag_source(at.path, srcs, paths)))
 	}
 	n := strconv.to_string(diags.len(), 10)
 	if diags.len() > 1 {
@@ -70,7 +71,8 @@ pub fn report_diags(diags: list[zerg.Diag], srcs: list[str], paths: list[str]) {
 # `warning:`, because a reader has to be able to tell it from a finding that stopped the build.
 pub fn report_left(diags: list[zerg.Diag], srcs: list[str], paths: list[str]) {
 	for d in diags {
-		io.ewrite(render_diag("warning", d, diag_source(d.path, srcs, paths)))
+		at := derived_place(d, srcs, paths)
+		io.ewrite(render_diag("warning", at, diag_source(at.path, srcs, paths)))
 	}
 }
 
@@ -228,6 +230,28 @@ pub fn blanks(n: int) -> str {
 		out = out + " "
 		i = i + 1
 	}
+	return out
+}
+
+# derived_place is where a finding is drawn, and it moves only one made in a tree the compiler
+# WROTE. A decorator's expansion is walked at `<derive:FILE>`, so the place such a finding
+# carries is a line of text nobody has; it is drawn at the decorator that wrote it instead, in
+# FILE, the line a reader has to go and change. Which decorator is the declaration the finding
+# was expanded for (ast.Diag.derived_for), as the language server reads it (ls_finding). A
+# finding that names none, or whose decorator is not found in FILE, keeps the place it had.
+fn derived_place(d: zerg.Diag, srcs: list[str], paths: list[str]) -> zerg.Diag {
+	file := zerg.derive_origin(d.path)
+	return d if file == d.path or d.derived_for == ""
+
+	at := zerg.decorator_at(diag_source(file, srcs, paths), d.derived_for)
+	return d if at.line == 0
+
+	mut out := d
+	out.path = file
+	out.line = at.line
+	out.col = at.col
+	out.end_line = at.end_line
+	out.end_col = at.end_col
 	return out
 }
 

@@ -13081,7 +13081,7 @@ fn c_in_container(mut &em: Emitter, x: ast.Expr, set: ast.Expr, st: ast.Ty, sb: 
 	# or enum carrying no `Eq` is the PROGRAM's gap — the same finding `a == b` reports, closed
 	# by the same `#[derive(Eq)]`.
 	#
-	# A MAP AND A SET DO NOT COMPARE, THEY HASH, and an aggregate has no hash here whatever its
+	# A MAP AND A SET DO NOT COMPARE, THEY HASH, and a container has no hash here whatever its
 	# equality is. That is the gap a map keyed by one already has a sentence and a number for, so
 	# it is asked of the one function that owns both rather than given a second pair.
 	#
@@ -24229,7 +24229,31 @@ fn c_hashed_check(mut &em: Emitter, kt: ast.Ty, site: str) {
 		return
 	}
 
-	raise c_diag(em, rule.Rule.NotYetMapKeyType, f"NotImplemented: {site} of type {ast.ty_name(kt)} — it needs `Hash`, and this compiler has one for `int`, for `str` and for a declared struct or enum that implements it (docs/code/collections.md)") if not c_is_int(kt) and not c_is_str(kt) and not c_is_unknown(kt)
+	# A TUPLE HAS `Hash` EXACTLY WHEN EVERY PART HAS IT (docs/core/types.md), so it is asked
+	# part by part with this same rule, and a refusal names the tuple the reader wrote as well
+	# as the part that has no hash.
+	if c_is_tuple(kt) {
+		for pt in c_tuple_tys(kt) {
+			c_hashed_check(em, pt, f"{site} of type {ast.ty_name(kt)} holds a part")
+		}
+		return
+	}
+
+	raise c_diag(em, rule.Rule.NotYetMapKeyType, f"NotImplemented: {site} of type {ast.ty_name(kt)} — it needs `Hash`, and this compiler has one for an integer, a `bool`, a `str`, a tuple of those and a declared struct or enum that implements it (docs/code/collections.md)") if not c_is_scalar_key(kt) and not c_is_unknown(kt)
+}
+
+# c_is_scalar_key is a key whose `Hash` the language builds in: the integers, `bool` and `str`
+# — the leaves a `#[derive(Hash)]` field hashes with (c_hash_leaf).
+fn c_is_scalar_key(t: ast.Ty) -> bool {
+	return match t {
+		Ty.TInt  => true
+		Ty.TUint => true
+		Ty.TByte => true
+		Ty.TRune => true
+		Ty.TBool => true
+		Ty.TStr  => true
+		_        => false
+	}
 }
 
 # c_is_decl_key_name is whether a key type is a STRUCT or an ENUM — the two declarations a
@@ -24241,10 +24265,11 @@ fn c_is_decl_key_name(mut &em: Emitter, nm: str) -> bool {
 	return c_is_struct_name(em, nm) or c_is_enum_name(em, nm)
 }
 
-# c_key_thunks are the two functions a map's vtable calls for a key of a DECLARED type, and
-# each is the expression a program would write: `k.hash()`, and `a == b`. Both are rendered
-# by c_expr over two names bound to the key slots, as c_eq_pair renders a part, so the
-# receiver copies and the name mangling come from the one place that has them.
+# c_key_thunks are the two functions a map's vtable calls for a key that is not an `int` or a
+# `str`, and each is what a program would write: the key's hash as a `#[derive(Hash)]` field
+# hashes (c_key_hash), and `a == b`. Both are rendered by c_expr over two names bound to the
+# key slots, as c_eq_pair renders a part, so the receiver copies and the name mangling come
+# from the one place that has them.
 #
 # THEY ARE DEFINED AFTER THE PROTOTYPES, with the witness tables, because each calls a program
 # method; the vtable that names them sits before the prototypes, so it is given a forward
@@ -24261,7 +24286,7 @@ fn c_key_thunks(mut &em: Emitter, kt: ast.Ty) -> list[str] {
 		outer := c_scope_open(em)
 		c_env_row(em, "zgk_a", kt, "zgk_a", false, false)
 		c_env_row(em, "zgk_b", kt, "zgk_b", false, false)
-		h := c_expr(em, ast.Expr.EMethod(ast.Expr.EIdent("zgk_a", 0, 0), "hash", [], 0, 0), c_nosub())
+		h := c_key_hash(em, kt, "zgk_a")
 		e := c_expr(em, ast.Expr.EBinary("==", ast.Expr.EIdent("zgk_a", 0, 0), ast.Expr.EIdent("zgk_b", 0, 0)), c_nosub())
 		c_scope_close(em, outer)
 		em.mvt_decls.append(f"static size_t {hn}(const void *{pk});\nstatic bool {en}(const void *{pa}, const void *{pb});\n")
@@ -24271,25 +24296,40 @@ fn c_key_thunks(mut &em: Emitter, kt: ast.Ty) -> list[str] {
 	return [hn, en]
 }
 
+# c_key_hash is the hash of the key held in the C variable x. A tuple folds its parts in order
+# from 0 with the derive's own step (c_derive_hash_mix), so `(a, b)` as a key and as two fields
+# of a derived struct hash alike; every other key is the leaf its derived field would be.
+fn c_key_hash(mut &em: Emitter, t: ast.Ty, x: str) -> str {
+	return c_hash_leaf(em, t, x) if not c_is_tuple(t)
+
+	acc := c_tmp(em, "zgt_kh")
+	mut out := f"({{ uint64_t {acc} = 0; "
+	mut i := 0
+	for pt in c_tuple_tys(t) {
+		pv := c_tmp(em, "zgt_kp")
+		out = out + f"{{ {c_type(pt)} {pv} = {x}.f{strconv.to_string(i, 10)}; {acc} = ({acc} ^ ({c_key_hash(em, pt, pv)})) * 1099511628211ull; }} "
+		i = i + 1
+	}
+	return out + f"{acc}; }})"
+}
+
 fn c_map_vt(mut &em: Emitter, kt: ast.Ty, vt: ast.Ty) -> str {
 	name := c_helper_of2("mapvt", c_type(kt), c_type(vt))
 	for n in em.mvt_names {
 		return name if n == name
 	}
 
-	# A KEY NEEDS `Hash`, and this compiler has int's, str's and a declared type's own
-	# (GRAMMAR — a map key needs both equality and a hash, and neither is automatic). A `byte`
-	# key took the INT hash and eq, which read 8 bytes out of a 1-byte slot — so `{b'a': 1}`
-	# built, and the lookup that followed raised `KeyError` for a key that was right there. The seed has refused
-	# this all along; `zerg` reached it by inference the day a byte literal carried its type.
-	# a key whose type inference could not name is left alone, as every other rule here
-	# does: guessing turns a typing gap into a refusal of a working program
+	# A KEY NEEDS `Hash` (GRAMMAR — a map key needs both equality and a hash, and neither is
+	# automatic). An `int` and a `str` key take the runtime's own leaves; every other key takes
+	# c_key_thunks, typed at its own slot. A `byte` key once took the INT hash and eq, which
+	# read 8 bytes out of a 1-byte slot — so `{b'a': 1}` built, and the lookup that followed
+	# raised `KeyError` for a key that was right there; the thunk reads the slot at its type.
+	# A key whose type inference could not name is left alone, as every other rule here
+	# does: guessing turns a typing gap into a refusal of a working program.
 	# A `float` KEY IS NOT WAITING FOR ANYTHING. `docs/core/derive.md` refuses `Hash` on any
 	# `float` field — a float has no equality a hash can agree with — so there is no day this
-	# retires on, and `NotImplemented:` promised one. The rest of the range really is unbuilt:
-	# a `byte`, a `rune`, a tuple and a typedef are `collections.md`'s intended rule, and they
-	# keep the number (#87). A STRUCT OR ENUM key is built — through its own `Eq` and `Hash`,
-	# which c_key_thunks calls.
+	# retires on. What is unbuilt keeps the NotImplemented number (#87): a typedef and a
+	# container key.
 	c_hashed_check(em, kt, "a map key")
 
 	mut hash := "zrt_hash_int"
@@ -24298,7 +24338,7 @@ fn c_map_vt(mut &em: Emitter, kt: ast.Ty, vt: ast.Ty) -> str {
 		hash = "zrt_hash_str"
 		eq = "zrt_eq_str"
 	}
-	if c_is_decl_key_name(em, c_named_of(kt)) {
+	if not c_is_int(kt) and not c_is_str(kt) and not c_is_unknown(kt) {
 		ths := c_key_thunks(em, kt)
 		hash = ths[0]
 		eq = ths[1]

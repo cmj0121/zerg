@@ -580,17 +580,27 @@ A fast, deterministic, **non-cryptographic** generator (xorshift64\*). The state
 caller holds; each draw advances it in place through a `mut &` reference — no hidden global. **Not** for
 keys or tokens.
 
-| Function                             | Summary                                     |
-| ------------------------------------ | ------------------------------------------- |
-| `seed(n: uint) -> uint`              | build a generator state from a seed         |
-| `next(mut &g: uint) -> uint`         | advance `g` in place, return the next value |
-| `below(mut &g: uint, n: int) -> int` | advance `g`, return a value in `[0, n)`     |
+| Function                                                 | Summary                                      |
+| -------------------------------------------------------- | -------------------------------------------- |
+| `seed(n: uint) -> uint`                                  | build a generator state from a seed          |
+| `next(mut &g: uint) -> uint`                             | advance `g` in place, return the next value  |
+| `below(mut &g: uint, n: int) -> int`                     | advance `g`, return a value in `[0, n)`      |
+| `uniform(mut &g: uint) -> float`                         | advance `g`, return a `float` in `[0, 1)`    |
+| `categorical(mut &g: uint, weights: list[float]) -> int` | advance `g`, return an index drawn by weight |
 
 ```text
 mut g := rand.seed(42)
 x := rand.next(g)        # g advances
 d := rand.below(g, 6)    # g advances; d in [0, 6)
+u := rand.uniform(g)     # g advances; u in [0, 1)
+k := rand.categorical(g, [1.0, 0.0, 3.0])   # g advances; k is 0 or 2, 2 three times as often
 ```
+
+`uniform` is the top 53 bits of one `next` scaled by 2^-53, so every answer is exact and none is `1.0`.
+`categorical` takes one `uniform` and answers index `i` with probability `weights[i] / sum(weights)`; the
+weights need not sum to one, and a zero weight is never drawn. Each takes a fixed number of draws, so a
+program's sequence is a function of its seed alone. An empty list, a negative or `NaN` weight, or a total
+that is zero or not finite raises `ValueError`.
 
 ## `cli`
 

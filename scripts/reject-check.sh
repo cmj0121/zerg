@@ -11100,6 +11100,96 @@ fn main() {
 }
 EOF
 
+# A SPEC'S PROVIDED METHOD COMES WITH THE IMPL, so a template impl whose bound is missed seats
+# no default either: `greet` on `Bx[N]` is refused for the bound, as `name` is. With an `Eq`
+# or `Ord` bound the instance was built and the default answered (#519).
+reject a-provided-method-of-an-eq-bounded-template-impl E4010 '`N` does not implement `Eq`, which `Bx[T]`' at=25:2 <<'EOF'
+spec Named {
+	fn name() -> str
+
+	fn greet() -> str {
+		return "hi " + this.name()
+	}
+}
+
+struct N {
+	pub n: int
+}
+
+struct Bx[T] {
+	pub v: T
+}
+
+impl[T: Eq] Named for Bx[T] {
+	fn name() -> str {
+		return "x"
+	}
+}
+
+fn main() {
+	print Bx(1).greet()
+	print Bx(N(1)).greet()
+}
+EOF
+
+# and a generic bound asks the same impl, so `Bx[float]` is no `Named` for `hail`
+reject a-provided-method-through-a-bound-at-an-unmet-ord E4010 '`Bx[float]` does not implement `Named`, which `hail`' at=25:2 <<'EOF'
+spec Named {
+	fn name() -> str
+
+	fn greet() -> str {
+		return "hi " + this.name()
+	}
+}
+
+struct Bx[T] {
+	pub v: T
+}
+
+impl[T: Ord] Named for Bx[T] {
+	fn name() -> str {
+		return "x"
+	}
+}
+
+fn hail[U: Named](u: U) -> str {
+	return u.greet()
+}
+
+fn main() {
+	print hail(Bx(1))
+	print hail(Bx(1.5))
+}
+EOF
+
+# and a spec position is no way around it
+reject a-provided-method-through-a-spec-box-at-an-unmet-ord E4010 '`float` does not implement `Ord`, which `Bx[T]`' at=22:2 <<'EOF'
+spec Named {
+	fn name() -> str
+
+	fn greet() -> str {
+		return "hi " + this.name()
+	}
+}
+
+struct Bx[T] {
+	pub v: T
+}
+
+impl[T: Ord] Named for Bx[T] {
+	fn name() -> str {
+		return "x"
+	}
+}
+
+fn main() {
+	a: Named = Bx(1)
+	print a.greet()
+	b: Named = Bx(1.5)
+	print b.greet()
+}
+EOF
+
 # THE TWO SIDES ARE ONE TYPE. A literal is typed by its own elements and not by the operand
 # beside it, so a `list[byte]` and `[1, 2]` are two kinds of value, and an empty literal has
 # nothing to be typed by at all.

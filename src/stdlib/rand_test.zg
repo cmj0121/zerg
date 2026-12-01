@@ -1,0 +1,178 @@
+# The `rand` suite — the two draws a sampler needs, `uniform` and `categorical`, each asked
+# its range, its distribution, and that it is a function of the seed alone.
+#
+# WHITE-BOX, for the reason src/stdlib/strings_test.zg sets out: this file is a file of the
+# `rand` module, so `next`, `UNIT` and the draws are called unqualified.
+#
+# THE DISTRIBUTION CLAIMS ARE LOOSE ON PURPOSE. A sample of a few thousand draws is exact for
+# a fixed seed, so a tight bound would pass today and assert nothing but this seed's luck; the
+# bounds below are several standard deviations wide and still fail on a draw that ignores a
+# weight or favours one end of the interval.
+import (
+	"testing"
+)
+
+# --- uniform --------------------------------------------------------------------------
+
+#[test]
+fn test_uniform_is_in_the_half_open_unit_interval() {
+	mut g := seed(uint(7))
+	for _ in 0..10000 {
+		u := uniform(g)
+		assert u >= 0.0
+		assert u < 1.0
+	}
+}
+
+# The top 53 bits of one `next`, scaled — asked against a twin generator, so the claim is that
+# `uniform` takes exactly ONE draw and keeps the high bits, the ones xorshift64* mixes best.
+#[test]
+fn test_uniform_is_the_top_53_bits_of_one_draw() {
+	mut a := seed(uint(99))
+	mut b := seed(uint(99))
+	for _ in 0..100 {
+		u := uniform(a)
+		x := next(b)
+		assert u == float(int(x >> 11)) / UNIT
+	}
+	assert a == b
+}
+
+# The largest answer is 1 - 2^-53, which a double holds exactly and is not 1.0.
+#[test]
+fn test_uniform_largest_answer_is_below_one() {
+	top := float(int(~uint(0) >> 11)) / UNIT
+	assert top < 1.0
+	assert top > 0.999999
+}
+
+#[test]
+fn test_uniform_mean_is_near_one_half() {
+	mut g := seed(uint(3))
+	mut sum := 0.0
+	mut low := 0
+	for _ in 0..20000 {
+		u := uniform(g)
+		sum = sum + u
+		if u < 0.5 {
+			low = low + 1
+		}
+	}
+	mean := sum / 20000.0
+	assert mean > 0.49
+	assert mean < 0.51
+	assert low > 9700
+	assert low < 10300
+}
+
+# --- categorical ----------------------------------------------------------------------
+
+#[test]
+fn test_categorical_never_draws_a_zero_weight() {
+	mut g := seed(uint(11))
+	for _ in 0..5000 {
+		k := categorical(g, [0.0, 2.0, 0.0, 1.0, 0.0])
+		assert k == 1 or k == 3
+	}
+}
+
+#[test]
+fn test_categorical_with_one_positive_weight_always_draws_it() {
+	mut g := seed(uint(12))
+	for _ in 0..1000 {
+		assert categorical(g, [0.0, 0.0, 5.0]) == 2
+		assert categorical(g, [4.0]) == 0
+	}
+}
+
+# Weights 1 : 2 : 7 that do not sum to one — the frequencies follow the ratio, not the values.
+#[test]
+fn test_categorical_follows_the_weights() {
+	mut g := seed(uint(13))
+	mut c := [0, 0, 0]
+	for _ in 0..20000 {
+		k := categorical(g, [1.0, 2.0, 7.0])
+		c[k] = c[k] + 1
+	}
+	assert c[0] > 1800
+	assert c[0] < 2200
+	assert c[1] > 3700
+	assert c[1] < 4300
+	assert c[2] > 13600
+	assert c[2] < 14400
+}
+
+# One `uniform` per draw, so a twin that draws `uniform` instead ends in the same state.
+#[test]
+fn test_categorical_takes_exactly_one_uniform() {
+	mut a := seed(uint(14))
+	mut b := seed(uint(14))
+	for _ in 0..100 {
+		categorical(a, [1.0, 1.0, 1.0])
+		uniform(b)
+	}
+	assert a == b
+}
+
+# --- reproducible from the seed -------------------------------------------------------
+
+#[test]
+fn test_the_same_seed_draws_the_same_sequence() {
+	mut a := seed(uint(2024))
+	mut b := seed(uint(2024))
+	for _ in 0..1000 {
+		assert uniform(a) == uniform(b)
+		assert categorical(a, [0.3, 0.3, 0.4]) == categorical(b, [0.3, 0.3, 0.4])
+	}
+}
+
+#[test]
+fn test_different_seeds_draw_different_sequences() {
+	mut a := seed(uint(1))
+	mut b := seed(uint(2))
+	mut same := 0
+	for _ in 0..100 {
+		if uniform(a) == uniform(b) {
+			same = same + 1
+		}
+	}
+	assert same < 100
+}
+
+# --- the refusals ---------------------------------------------------------------------
+
+#[test]
+fn test_categorical_refuses_no_weights() {
+	mut g := seed(uint(1))
+	e := testing.assert_raises(guard { categorical(g, []) })
+	assert e is ValueError
+}
+
+#[test]
+fn test_categorical_refuses_a_negative_weight() {
+	mut g := seed(uint(1))
+	e := testing.assert_raises(guard { categorical(g, [1.0, -0.5]) })
+	assert e is ValueError
+}
+
+#[test]
+fn test_categorical_refuses_a_nan_weight() {
+	mut g := seed(uint(1))
+	zero := 0.0
+	e := testing.assert_raises(guard { categorical(g, [1.0, zero / zero]) })
+	assert e is ValueError
+}
+
+#[test]
+fn test_categorical_refuses_an_all_zero_total() {
+	mut g := seed(uint(1))
+	e := testing.assert_raises(guard { categorical(g, [0.0, 0.0]) })
+	assert e is ValueError
+}
+
+#[test]
+fn test_categorical_refuses_a_total_that_overflows() {
+	mut g := seed(uint(1))
+	e := testing.assert_raises(guard { categorical(g, [1e308, 1e308]) })
+	assert e is ValueError
+}

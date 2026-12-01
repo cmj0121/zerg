@@ -529,17 +529,26 @@ primitive 上的數值輔助，加上**純 Zerg** transcendentals（數值演算
 快速、確定性、**非密碼學**的產生器（xorshift64\*）。狀態是呼叫者持有的一個 `uint`；每次抽取都透過 `mut &`
 就地推進——無隱藏 global。**不適用**金鑰或 token。
 
-| 函式                                 | 摘要                         |
-| ------------------------------------ | ---------------------------- |
-| `seed(n: uint) -> uint`              | 由種子建立產生器狀態         |
-| `next(mut &g: uint) -> uint`         | 就地推進 `g`，回傳下一個值   |
-| `below(mut &g: uint, n: int) -> int` | 推進 `g`，回傳 `[0, n)` 的值 |
+| 函式                                                     | 摘要                               |
+| -------------------------------------------------------- | ---------------------------------- |
+| `seed(n: uint) -> uint`                                  | 由種子建立產生器狀態               |
+| `next(mut &g: uint) -> uint`                             | 就地推進 `g`，回傳下一個值         |
+| `below(mut &g: uint, n: int) -> int`                     | 推進 `g`，回傳 `[0, n)` 的值       |
+| `uniform(mut &g: uint) -> float`                         | 推進 `g`，回傳 `[0, 1)` 的 `float` |
+| `categorical(mut &g: uint, weights: list[float]) -> int` | 推進 `g`，回傳依權重抽出的索引     |
 
 ```text
 mut g := rand.seed(42)
 x := rand.next(g)        # g 推進
 d := rand.below(g, 6)    # g 推進；d 落在 [0, 6)
+u := rand.uniform(g)     # g 推進；u 落在 [0, 1)
+k := rand.categorical(g, [1.0, 0.0, 3.0])   # g 推進；k 是 0 或 2，2 的機率是 0 的三倍
 ```
+
+`uniform` 取一次 `next` 的高 53 位元再乘以 2^-53，因此每個答案都可精確表示，且永遠不會是 `1.0`。
+`categorical` 取一次 `uniform`，以 `weights[i] / sum(weights)` 的機率回答索引 `i`；
+權重總和不必為一，權重為零的類別永遠不會被抽中。每個函式取用的抽取次數固定，所以程式的序列只由種子決定。
+空清單、負的或 `NaN` 權重、總和為零或非有限值，都會 raise `ValueError`。
 
 ## `cli`
 

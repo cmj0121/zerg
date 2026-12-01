@@ -72,11 +72,16 @@ collection 也能拿來當 key。
 entry。缺其一的是 _E4119 a map key of type P — a key is compared with `Eq` and found with `Hash`, and `P` has no
 `Hash`_,程式以 `#[derive(Eq, Hash)]` 補上。
 
-> **狀態。** 預期規則的其餘部分——**任何 `Eq + Hash` 型別**皆可當 key——是 **[not yet]**:`byte`、`rune`、tuple 或 typedef
-> 是 _E9052 NotImplemented: a map key of type … — it needs `Hash`, and this compiler has one for `int`, for `str` and
-> for a declared struct or enum that implements it_。**`float`** key 是另一個答案,而且不是 `[not yet]` 那一種:[Derive 與
-> 預設行為](../core/derive.zh-TW.md) 在任何 `float` 欄位上都拒絕 `Hash`,所以它沒有退場的那一天——_E4079 a map key of type
-> float — a key needs `Hash`, and a `float` has no equality a hash can agree with_。
+整數（`int`、`uint`、`byte`、`rune`）、`bool` 與 `str` 透過語言內建的 `Hash` 當 key，而 **tuple** 在每個部分都是 key
+時也是：`{(1, "a"): 3}` 是 `map[(int, str), int]`，`set([(1, 2)])` 是 `set[(int, int)]`。裝著沒有 `Hash` 的部分的
+tuple 會因為那個部分被拒絕，用的是那個部分自己的代碼。
+
+> **狀態。** 預期規則的其餘部分——**任何 `Eq + Hash` 型別**皆可當 key——是 **[not yet]**:typedef 或容器是 _E9052
+> NotImplemented: a map key of type … — it needs `Hash`, and this compiler has one for an integer, a `bool`, a `str`,
+> a tuple of those and a declared struct or enum that implements it_。**`float`** key 是另一個答案,而且不是
+> `[not yet]` 那一種:[Derive 與預設行為](../core/derive.zh-TW.md) 在任何 `float` 欄位上都拒絕 `Hash`,所以它沒有
+> 退場的那一天——_E4079 a map key of type float — a key needs `Hash`, and a `float` has no equality a hash can agree
+> with_。
 
 ## 存取——`[]` 斷言、`.get` 檢查
 
@@ -94,7 +99,7 @@ entry。缺其一的是 _E4119 a map key of type P — a key is compared with `E
 > 站在 `in` 的左邊一樣，而且掃到第一個相符就停。元素型別**沒有** `Eq` 是 _E3118_，那個缺口是程式自己用
 > `#[derive(Eq)]` 補上的；無名元素若有這樣的部分，被拒絕的是那個部分（_E4020_）。
 >
-> **[not yet]** `map` 與 `set` 用的是雜湊，而這裡只有 `int`、`str` 與宣告型別有 `Hash`：對一個 `map[list[int], V]` 做
+> **[not yet]** `map` 與 `set` 用的是雜湊，而這裡容器沒有 `Hash`：對一個 `map[list[int], V]` 做
 > `k in m` 是 _E9052 NotImplemented: a map key of type list[int] — it needs `Hash`_，也就是那個 map 在被建出來
 > 的地方本來就會遇到的拒絕。
 >
@@ -120,12 +125,16 @@ name  := m.get(id) ?? "anon"   # 檢查後給預設
 ## 切片——唯讀子區間
 
 一個**子區間**——`xs.slice(a, b)`，即 `[a, b)` 的元素——是一個普通的**唯讀 `list[T]` 值**、不是 borrow：它絕不寫回
-母體，所以**沒有 aliasing**、也不需要 borrow checker，並遵守與任何 collection 相同的 copy-by-value 模型。編譯器可
-把那份 copy 實現成 **copy-on-write**——與母體共享底層 storage，直到任一方被變動才複製——所以帳面上是 value
-semantics，而唯讀情況維持**零拷貝**；COW 是與 copy-elision、move 同列的不可觀察最佳化（見 Values & Memory），不新增
-任何看得見的共享，只是讓 `copy` 更便宜。
+母體，所以**沒有 aliasing**、也不需要 borrow checker，並遵守與任何 collection 相同的 copy-by-value 模型。
 
-於是 lexer 用索引掃描（`xs[i]` 為 O(1)）、用 `slice` 取唯讀窗格而零複製，只在保留一個 token 時才實體化成 `str`。
+切片是一份**快照**：取切片會把 `[a, b)` 的元素複製進一個全新的 buffer，每個元素都照複製它時的方式複製（見 Values &
+Memory），所以成本是 O(b − a)。它絕不共用母體的 storage。指向那份 storage 的窗格會讓整個母體在任何一個切片還活著時
+都跟著存活，這是讀程式的人看不見的 leak；所以長 list 的短切片只持有自己的元素。複製整個 list（`ys = xs`）才是
+copy-on-write 的情況；切片不是。
+
+於是讀取大區域的程式碼**以 offset 讀取**，而不是取切片：lexer 保留來源與一個索引，用 `xs[i]` 掃描（O(1)），交給
+helper 的是 list 與一對邊界而不是 `xs[lo..hi]`——傳遞 list 本身是一次 copy-on-write 共享——只在保留一個 token 時才
+實體化成 `str`。
 
 **開放結尾**的切片一路取到尾端：`xs[2..]` 就是 `xs[2..xs.len()]`,和其他切片一樣是一個全新的 list,而
 `xs[xs.len()..]` 是空的那一個。
@@ -133,7 +142,7 @@ semantics，而唯讀情況維持**零拷貝**；COW 是與 copy-elision、move 
 > **[not yet]** 尚未建置的是 **method** 那個拼法：`xs.slice(a, b)` 是 _E9056 NotImplemented: the list method
 > `slice`_。**`x[a..b]`** slice-index 語法糖
 > 已建置且正確——`xs[1..3]` 產出一個全新的兩元素 `list`、`xs[0..=2]` 產出三元素的，各自都是獨立的值——所以在
-> method 落地前，子區間就用中括號那個形式寫。上面那個唯讀、copy-on-write 的設計是兩者共同的預期語意。
+> method 落地前，子區間就用中括號那個形式寫。上面那個唯讀快照規則是兩者共同的語意。
 >
 > 沒有**下**界的切片根本不是一種形式：`GRAMMAR#range-expr` 的下界是**必要的**，所以 `xs[..2]` 不是一個等著被建
 > 的形式——它是 _E2071 a range with no lower bound — write `xs[0..n]`_，它同時指出 list

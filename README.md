@@ -152,7 +152,8 @@ preemptive**, so a CPU-bound coroutine occupies a worker until it parks
 Everything else — what is built, what is refused by name, and every remaining deviation — is marked
 where it belongs in the specification. The gates that keep those markers honest are the targets
 `make help gates` lists; **`make test`** runs the whole board, and `make gates` is what stops a gate
-from being on it in name only.
+from being on it in name only. Before pushing, **`make precheck`** asks the fast gates CI turns a pull
+request away on — formatting, the error catalogue, the docs — in a few minutes rather than a CI run.
 
 ## License
 

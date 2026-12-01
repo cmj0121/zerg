@@ -298,9 +298,9 @@ tuple 會因為那個部分被拒絕（`E4020`）。`<` `<=` `>` `>=` 也一樣�
 部分決定，而沒有 `Ord` 的部分——`float`，或有 `Eq` 卻沒有 `Ord` 的型別——會因為那個部分被拒絕（`E3044`）。
 `list`、`map` 與 `set` 沒有順序。
 
-> **[not yet]** `Hash` 是這條規則還沒建的那一半：拿 tuple 當 map key 是 _E9052
-> NotImplemented: a map key of type (int, int) — it needs `Hash`, and this compiler has one for `int`, for
-> `str` and for a declared struct or enum that implements it_。
+`Hash` 也是同一條規則：每個部分都有 `Hash` 的 tuple 可以當 map key 或 set 元素——`{(1, 2): 3}`——而裝著沒有
+`Hash` 的部分的 tuple 會因為那個部分被拒絕（`float` 是 `E4079`，沒有 `Hash` 的宣告型別是 `E4119`）。
+
 > **解構**已經建好,而且是讀回一個 tuple 的日常方式——`(a, b) := two()`。沒有括號的 `a, b := two()` 不是一個
 > 形式:GRAMMAR#bind-target 導出的 tuple 形狀是帶括號的,所以逗號上報的是標點(_E2005 expected a newline or
 > `;` to separate statements, found `,`_)。

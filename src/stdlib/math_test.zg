@@ -1,0 +1,114 @@
+# The `math` suite — `ldexp` and the two special values it is most often paired with.
+#
+# WHITE-BOX, as src/stdlib/strings_test.zg sets out: this file is a file of the `math` module,
+# so its functions are called by their bare names.
+#
+# `ldexp` IS ASKED AT ITS EDGES, because the middle of the range is one multiplication any
+# implementation gets right. What breaks first is the subnormal range, where a result scaled
+# in two steps can be rounded twice; the sign of a zero, which a scale must carry through;
+# and the two ends, where a finite result must become an infinity or a zero rather than
+# raise. Each expected value below is a power of two or a literal C reads exactly, so every
+# claim is an exact `==`.
+
+# --- inf and nan ------------------------------------------------------------------------
+
+#[test]
+fn test_inf_is_past_every_finite_float() {
+	assert inf() > 1.7976931348623157e308
+	assert -inf() < -1.7976931348623157e308
+	assert inf() + 1.0 == inf()
+	assert inf() == inf()
+}
+
+#[test]
+fn test_nan_is_unequal_to_itself() {
+	x := nan()
+	assert x != x
+	assert not (x < 0.0)
+	assert not (x > 0.0)
+	assert not (x == 0.0)
+}
+
+# --- ldexp in the normal range ----------------------------------------------------------
+
+#[test]
+fn test_ldexp_scales_by_a_power_of_two() {
+	assert ldexp(1.0, 0) == 1.0
+	assert ldexp(0.75, 4) == 12.0
+	assert ldexp(3.0, -1) == 1.5
+	assert ldexp(-5.0, 3) == -40.0
+	assert ldexp(1.0, 1023) == pow(2.0, 1023)
+	assert ldexp(1.0, -1022) == 2.2250738585072014e-308
+}
+
+# --- ±0 ---------------------------------------------------------------------------------
+
+# A zero scaled by any exponent stays a zero of the same sign. `1 / x` is how the sign of a
+# zero is read, since `-0.0 == 0.0`.
+#[test]
+fn test_ldexp_keeps_the_sign_of_zero() {
+	assert ldexp(0.0, 100) == 0.0
+	assert 1.0 / ldexp(0.0, 5000) == inf()
+	assert 1.0 / ldexp(-0.0, 5000) == -inf()
+	assert 1.0 / ldexp(-0.0, -5000) == -inf()
+}
+
+# Underflow past the smallest subnormal is a zero that keeps the sign of `m`.
+#[test]
+fn test_ldexp_underflows_to_a_signed_zero() {
+	assert ldexp(1.0, -1075) == 0.0
+	assert ldexp(1.0, -100000) == 0.0
+	assert 1.0 / ldexp(-1.0, -100000) == -inf()
+}
+
+# --- subnormals -------------------------------------------------------------------------
+
+#[test]
+fn test_ldexp_reaches_the_smallest_subnormal() {
+	tiny := ldexp(1.0, -1074)
+	assert tiny == 4.9406564584124654e-324
+	assert tiny > 0.0
+	assert ldexp(tiny, 1074) == 1.0
+	assert ldexp(1.0, -1023) == ldexp(1.0, -1022) / 2.0
+}
+
+# THE DOUBLE-ROUNDING CASE. 0.75 * 2^-1074 lies between 0 and the smallest subnormal and
+# rounds up to it; 0.5 * 2^-1074 is the exact tie and rounds to even, which is 0. An `ldexp`
+# that halved in a loop, or scaled into the subnormal range in two rounding steps, answers
+# one of these wrong.
+#[test]
+fn test_ldexp_rounds_once_into_the_subnormal_range() {
+	tiny := ldexp(1.0, -1074)
+	assert ldexp(0.75, -1074) == tiny
+	assert ldexp(0.5, -1074) == 0.0
+	assert ldexp(1.5, -1074) == 2.0 * tiny
+	assert ldexp(3.0, -1076) == tiny
+}
+
+# An exponent below -2044 needs two pre-scaling steps before the final multiply.
+#[test]
+fn test_ldexp_from_the_top_of_the_range_to_the_bottom() {
+	assert ldexp(ldexp(1.0, 1023), -2097) == ldexp(1.0, -1074)
+	assert ldexp(ldexp(1.0, -1074), 2097) == ldexp(1.0, 1023)
+}
+
+# --- overflow ---------------------------------------------------------------------------
+
+#[test]
+fn test_ldexp_overflows_to_infinity() {
+	assert ldexp(1.0, 1024) == inf()
+	assert ldexp(-1.0, 1024) == -inf()
+	assert ldexp(1.0, 100000) == inf()
+	assert ldexp(0.5, 1024) == ldexp(1.0, 1023)
+	assert ldexp(1.0, 1023) < inf()
+}
+
+# The special values pass through: an infinity stays one whatever the exponent, and NaN in
+# is NaN out.
+#[test]
+fn test_ldexp_passes_special_values_through() {
+	assert ldexp(inf(), -5000) == inf()
+	assert ldexp(-inf(), 5000) == -inf()
+	x := ldexp(nan(), 3)
+	assert x != x
+}

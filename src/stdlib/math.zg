@@ -144,3 +144,55 @@ pub fn pi() -> float {
 pub fn e() -> float {
 	return 2.718281828459045
 }
+
+## inf returns positive infinity; `-math.inf()` is negative infinity. A float division by
+## zero does not raise (docs/core/types.md), so this is that quotient, named.
+pub fn inf() -> float {
+	return 1.0 / 0.0
+}
+
+## nan returns a quiet NaN, which is unequal to every float including itself: test for it
+## with `x != x`, never with `==`.
+pub fn nan() -> float {
+	i := inf()
+	return i - i
+}
+
+# LDEXP ROUNDS ONCE. It follows musl's `scalbn`: an exponent outside the normal range
+# [-1022, 1023] is first brought inside it by at most two multiplications that are exact
+# (by 2^1023 upward, by 2^-969 downward, which keeps the value normal), and the one
+# multiplication that can round is the last. Halving in a loop instead would round on every
+# step that lands in the subnormal range, and answer a different float there. Every power of
+# two used is exact from `pow`, so no bit reinterpretation is needed.
+
+## ldexp returns m * 2^e, rounded once to the nearest float. A result too large for a float
+## is ±infinity and one too small is a zero of the sign of m; neither raises. ±0, ±infinity
+## and NaN come back as they went in.
+pub fn ldexp(m: float, e: int) -> float {
+	mut y := m
+	mut n := e
+	if n > 1023 {
+		up := pow(2.0, 1023)
+		y = y * up
+		n = n - 1023
+		if n > 1023 {
+			y = y * up
+			n = n - 1023
+			if n > 1023 {
+				n = 1023
+			}
+		}
+	} else if n < -1022 {
+		down := pow(2.0, -969)
+		y = y * down
+		n = n + 969
+		if n < -1022 {
+			y = y * down
+			n = n + 969
+			if n < -1022 {
+				n = -1022
+			}
+		}
+	}
+	return y * pow(2.0, n)
+}

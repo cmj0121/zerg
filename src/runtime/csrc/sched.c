@@ -1027,6 +1027,21 @@ static void worker_main(void *arg) {
  * past a point that costs more than it buys. */
 #define ZRT_MAX_WORKERS ((size_t)16)
 
+/* workers_wanted reads ZRT_WORKERS: unset is one worker per CPU, a positive count is that
+ * count, and anything else is 1. Digits past the cap stop accumulating, so a long number
+ * cannot overflow into a small one. */
+static size_t workers_wanted(void) {
+	const char *s = getenv("ZRT_WORKERS");
+	if (s == NULL) {
+		return zrt_cpu_count();
+	}
+	size_t v = 0;
+	for (const char *p = s; *p >= '0' && *p <= '9' && v <= ZRT_MAX_WORKERS; p++) {
+		v = v * 10 + (size_t)(*p - '0');
+	}
+	return (v == 0) ? 1 : v;
+}
+
 /* sweep_unstarted gives back what a coroutine that NEVER RAN is still holding.
  *
  * `main` returning ends the program and whatever is queued stays where it is (the language's
@@ -1073,12 +1088,14 @@ static void sweep_unstarted(void) {
 static void sched_drain(void) {
 	static zrt_thread workers[ZRT_MAX_WORKERS];
 	size_t want = 1;
-	/* ZRT_WORKERS=1 forces the single-worker path on a host that has threads. It is how
-	 * a concurrency failure is told apart: if it survives with one worker it is a bug in
-	 * the scheduler's logic, and if it only appears with several it is a race. */
+	/* ZRT_WORKERS=<n> asks for n workers instead of one per CPU, still capped. =1 forces the
+	 * single-worker path on a host that has threads, which is how a concurrency failure is
+	 * told apart: if it survives with one worker it is a bug in the scheduler's logic, and
+	 * if it only appears with several it is a race. Any other count is how a data-parallel
+	 * program's speedup is measured against the pool size. */
 	seed_init();
-	if (zrt_thread_supported() && getenv("ZRT_WORKERS") == NULL) {
-		want = zrt_cpu_count();
+	if (zrt_thread_supported()) {
+		want = workers_wanted();
 		if (want > ZRT_MAX_WORKERS) {
 			want = ZRT_MAX_WORKERS;
 		}

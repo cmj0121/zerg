@@ -2073,12 +2073,22 @@ pub fn chk_call_arity(mut &em: emit.Emitter, key: str, base: int, argc: int) {
 	given := base + argc
 
 	if given > em.sig_nparams[row] {
-		chk_at(em, rule.Rule.CallArgCount, f"`{chk_call_name(key)}` takes {chk_args(em.sig_nparams[row])} and this gives {strconv.to_string(given, 10)}")
+		chk_at(em, rule.Rule.CallArgCount, chk_takes(key, em.sig_nparams[row], given))
 		return
 	}
 	if given < em.sig_nreq[row] {
-		chk_at(em, rule.Rule.CallMissingArgs, f"`{chk_call_name(key)}` needs {chk_args(em.sig_nreq[row])} and this gives {strconv.to_string(given, 10)}")
+		chk_at(em, rule.Rule.CallMissingArgs, chk_needs(key, em.sig_nreq[row], given))
 	}
+}
+
+# chk_takes and chk_needs are the two sentences of the arity rule, spelled once: a generic
+# template's call is counted before it is solved (emit.c_instantiate), where no row exists yet.
+pub fn chk_takes(key: str, nparams: int, given: int) -> str {
+	return f"`{chk_call_name(key)}` takes {chk_args(nparams)} and this gives {strconv.to_string(given, 10)}"
+}
+
+pub fn chk_needs(key: str, nreq: int, given: int) -> str {
+	return f"`{chk_call_name(key)}` needs {chk_args(nreq)} and this gives {strconv.to_string(given, 10)}"
 }
 
 # chk_fnval_arity is the same rule for a call through a function VALUE — a binding, a

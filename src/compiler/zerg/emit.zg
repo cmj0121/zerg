@@ -5796,6 +5796,7 @@ fn c_is_generic(mut &em: Emitter, name: str) -> bool {
 # it is an ordinary call, checked against a signature with real types in it.
 fn c_instantiate(mut &em: Emitter, name: str, args: list[ast.Expr]) -> str {
 	tpl := em.gen_tpls[c_generic_row(em, name)]
+	c_check_tpl_arity(em, name, tpl, args.len())
 	mut actuals: list[ast.Ty] = []
 	for a in args {
 		actuals.append(c_infer(em, a))
@@ -5807,6 +5808,23 @@ fn c_instantiate(mut &em: Emitter, name: str, args: list[ast.Expr]) -> str {
 	sol := c_solve_open_variants(em, tpl.tparams, generic.gen_solve(tpl.tparams, decls, actuals, em.ty_apps), decls, args)
 	c_gen_variants_unpositioned(em, tpl.tparams, sol, decls, args)
 	return c_instantiate_at(em, name, sol)
+}
+
+# c_check_tpl_arity counts a generic call BEFORE it is solved (#519). Solving pairs each
+# argument with a parameter, so a wrong count reached it first and was answered with whatever
+# solving tripped over — an undecided parameter, a variant with no position — rather than the
+# count the reader got wrong. `given` includes a method's receiver, as the template's
+# parameters do.
+fn c_check_tpl_arity(mut &em: Emitter, name: str, tpl: ast.FnDecl, given: int) {
+	raise c_diag(em, rule.Rule.CallArgCount, check.chk_takes(name, tpl.params.len(), given)) if given > tpl.params.len()
+
+	mut nreq := 0
+	for pm in tpl.params {
+		if not pm.has_def {
+			nreq = nreq + 1
+		}
+	}
+	raise c_diag(em, rule.Rule.CallMissingArgs, check.chk_needs(name, nreq, given)) if given < nreq
 }
 
 # c_instantiate_at is the half of c_instantiate that happens once the type arguments are

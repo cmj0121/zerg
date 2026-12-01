@@ -1,0 +1,25 @@
+version: 1
+repo:
+  name: zerg
+git:
+  default_branch: main
+  trailer: Cardout
+verify:
+  - make build
+  - make lint
+blocked:
+  max_retries: 3
+  on_missing_ac: true
+agents:
+  parallel: 3
+  auto_merge: true
+  auto_queued_by: any
+  language: zh-TW
+  skills:
+    - wisdom:architecture
+    - wisdom:code
+    - wisdom:review
+    - wisdom:commit
+    - wisdom:history
+    - wisdom:test
+    - wisdom:diagram

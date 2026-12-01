@@ -12,11 +12,11 @@ repos:
       - id: trailing-whitespace
         exclude: ^LICENSES/
   - repo: https://github.com/igorshubovych/markdownlint-cli
-    rev: v0.47.0
+    rev: v0.50.1
     hooks:
       - id: markdownlint-fix
-  - repo: https://github.com/pre-commit/mirrors-prettier
-    rev: v3.1.0
+  - repo: https://github.com/rbubley/mirrors-prettier
+    rev: v3.10.1
     hooks:
       - id: prettier
 
@@ -24,7 +24,7 @@ repos:
   # The bootstrap compiler is a Go module in the go.work workspace; golangci-lint
   # runs the formatters and linters across the workspace (config: .golangci.yaml).
   - repo: https://github.com/golangci/golangci-lint
-    rev: v2.12.2
+    rev: v2.15.0
     hooks:
       # target the workspace module explicitly: at the repo root go.work has no
       # module of its own, so the default './...' pattern would find nothing.

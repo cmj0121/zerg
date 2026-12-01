@@ -1,6 +1,7 @@
-# The examples half of `zerg doc --check`: a module's worked examples built as one program, run,
-# and held to what their ` ```output ` fences say. Which lines are examples is `zerg/doc.zg`'s
-# answer; what is here is turning them into a program and reading back what it did.
+# The examples half of `zerg doc --check`, and of `zerg test`: a module's worked examples
+# built as one program, run, and held to what their ` ```output ` fences say. Which lines are
+# examples is `zerg/doc.zg`'s answer; what is here is turning them into a program and reading
+# back what it did.
 #
 # THE PROGRAM IS BUILT BY `zerg build`, in a process of its own, and not by calling the build's
 # functions from here. A build that fails reports its diagnostics and EXITS (`report_diags`),
@@ -20,6 +21,7 @@
 import "./layout"
 import "./source"
 import "./test"
+import "./test_pkg"
 import (
 	"io"
 
@@ -59,8 +61,33 @@ pub fn drop_dir(dir: str) {
 # and then the run, may each take. `ran` is added the number of example lines run, which is what
 # a caller's floor is measured against: a fence parser that stopped matching finds nothing, and
 # nothing is also what a module with every example right reports.
+#
+# An interrupt ends `zerg doc` here, taking the run's directory with it; `check_examples` is the
+# same run for a caller with more of its own to take away first.
 pub fn run_examples(m: zerg.DocModule, tmp: str, secs: int, mut &ran: int) -> str {
-	return "" if m.examples.len() == 0
+	r := check_examples(m, tmp, secs, "zerg doc --check", ran)
+	if r.stopped {
+		drop_dir(tmp)
+		__zrt_exit(130)
+	}
+	return r.says
+}
+
+# ExRun is what one module's examples came to: the finding (`""` when every example held),
+# whether it is a finding that a limit ran out, and whether a hangup, an interrupt or a TERM
+# stopped the run — in which case there is no finding, the child's group has been killed, and
+# the generated source is gone.
+pub struct ExRun {
+	pub says: str
+	pub late: bool
+	pub stopped: bool
+}
+
+# check_examples is run_examples answering an interrupt instead of acting on it. `cmd` is the
+# command a limit that ran out is raised on, which is the one the reader typed: `zerg test`
+# runs a module's examples too, under its own `--timeout`.
+pub fn check_examples(m: zerg.DocModule, tmp: str, secs: int, cmd: str, mut &ran: int) -> ExRun {
+	return ExRun("", false, false) if m.examples.len() == 0
 
 	first := m.examples[0]
 	at := f"{first.path}:{first.line}"
@@ -88,26 +115,61 @@ pub fn run_examples(m: zerg.DocModule, tmp: str, secs: int, mut &ran: int) -> st
 		Either.Left(_)  => ""
 		Either.Right(e) => e.message()
 	}
-	return f"{at}: the examples of `{m.name}` could not be written to `{src}` — {why}\n" if why != ""
+	return ExRun(f"{at}: the examples of `{m.name}` could not be written to `{src}` — {why}\n", false, false) if why != ""
 
-	bcode := bounded([__zrt_exe_path(), "build", src, "-o", bin], secs, tmp, src, stem)
+	bcode := bounded([__zrt_exe_path(), "build", src, "-o", bin], secs, stem)
 	blog := test.read_or_empty(stem + ".out")
 	test.rm_file(src)
 
-	return f"{at}: the examples of `{m.name}` did not build within {secs}s — raise the limit with `zerg doc --check --timeout`\n" if bcode == test.PROC_LATE
-	return f"{at}: the examples of `{m.name}` do not compile\n" + indent_head(blog) if bcode != 0
+	return ExRun("", false, true) if bcode == test.PROC_STOPPED
+	return ExRun(f"{at}: the examples of `{m.name}` did not build within {secs}s — raise the limit with `{cmd} --timeout`\n", true, false) if bcode == test.PROC_LATE
+	return ExRun(f"{at}: the examples of `{m.name}` do not compile\n" + indent_head(blog), false, false) if bcode != 0
 
 	for ex in m.examples {
 		ran = ran + ex.code.len()
 	}
 
-	pcode := bounded([bin], secs, tmp, "", stem)
+	pcode := bounded([bin], secs, stem)
 	out := test.read_or_empty(stem + ".out")
 
-	return f"{at}: the examples of `{m.name}` did not finish within {secs}s — raise the limit with `zerg doc --check --timeout`\n" if pcode == test.PROC_LATE
-	return f"{at}: the examples of `{m.name}` exited {pcode}\n" + indent(test.lines_of(out)) if pcode != 0
+	return ExRun("", false, true) if pcode == test.PROC_STOPPED
+	return ExRun(f"{at}: the examples of `{m.name}` did not finish within {secs}s — raise the limit with `{cmd} --timeout`\n", true, false) if pcode == test.PROC_LATE
+	return ExRun(f"{at}: the examples of `{m.name}` exited {pcode}\n" + indent(test.lines_of(out)), false, false) if pcode != 0
 
-	return output_mismatch(m, test.lines_of(out))
+	return ExRun(output_mismatch(m, test.lines_of(out)), false, false)
+}
+
+# read_module is the extraction, given the files: their text and their paths, row for row,
+# which is the pairing `doc_module` attaches a comment with and names a file it could not parse
+# by.
+pub fn read_module(name: str, files: list[str]) -> zerg.DocModule {
+	mut srcs: list[str] = []
+	mut paths: list[str] = []
+	for f in files {
+		srcs.append(source.read_source(f))
+		paths.append(f)
+	}
+	return zerg.doc_module(name, srcs, paths)
+}
+
+# pkg_doc is the document of the module a `zerg test` package tests: the one-file module it is
+# named by, or the directory itself. Either is read the way an import of it resolves, so its
+# examples are the ones `zerg doc --check` runs for that module — a test file among them
+# included in neither.
+#
+# A directory is named by its REAL path, because the name a run was given may be `.`, and the
+# module is what an import from the directory above would call it. The path is kept as it was
+# spelled when it already ends in that name, so a finding names the file the way the tests' own
+# report does.
+pub fn pkg_doc(p: test_pkg.Pkg) -> zerg.DocModule {
+	return read_module(p.mod, source.module_at(p.dir, p.mod)) if p.mod != ""
+
+	name := source.path_tail(__zrt_real_path(p.dir))
+	mut dir := p.dir
+	if source.path_tail(dir) != name {
+		dir = __zrt_real_path(dir)
+	}
+	return read_module(name, source.module_at(layout.dir_of(dir), name))
 }
 
 # example_program is the one program a module's examples are: an expression line is printed, a
@@ -183,8 +245,8 @@ fn same_files(got: list[str], m: zerg.DocModule) -> bool {
 }
 
 # bounded runs argv for at most `secs` seconds and answers its status, or `test.PROC_LATE` when
-# the limit ended it; everything it wrote is left in `stem.out`. `tmp` is the run's directory and
-# `src` the generated source, which an interrupt removes.
+# the limit ended it, or `test.PROC_STOPPED` when this command was signalled while it waited;
+# everything it wrote is left in `stem.out`.
 #
 # A LIMIT, because an example is code and code can loop. `test.run_limited` is the runtime's
 # child with a deadline, and it gives this command all of what it needs:
@@ -197,20 +259,13 @@ fn same_files(got: list[str], m: zerg.DocModule) -> bool {
 #     that only inherited a reaped child's id. A process an example leaves running after a
 #     NORMAL exit is not killed: nothing was late, and its group is no longer this run's.
 #   - A HANGUP, AN INTERRUPT OR A TERM while a child runs kills its group the same way, and
-#     this command then removes the run's directory and the generated source and exits 130.
-#     Ctrl-C reaches this process and not the child, whose group is not the terminal's. A
-#     signal that lands between two children ends this command where it stands, and leaves
-#     the directory behind.
-fn bounded(argv: list[str], secs: int, tmp: str, src: str, stem: str) -> int {
+#     the caller is told: `zerg doc` then removes the run's directory and exits 130, and
+#     `zerg test` stops every package it has running as well. Ctrl-C reaches this process and
+#     not the child, whose group is not the terminal's. A signal that lands between two
+#     children ends the command where it stands, and leaves the directory behind.
+fn bounded(argv: list[str], secs: int, stem: str) -> int {
 	out := stem + ".out"
-	code := test.run_limited(argv, out, out, secs)
-	if code == test.PROC_STOPPED {
-		drop_dir(tmp)
-	}
-	mut gen: list[str] = [src]
-	test.stopped_exit(code, gen)
-
-	return code
+	return test.run_limited(argv, out, out, secs)
 }
 
 # write_text is `io.write_file` answering a value, so a `guard` around it has a carrier the seed

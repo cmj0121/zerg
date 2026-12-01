@@ -3874,6 +3874,14 @@ pub fn chk_binary(mut &em: emit.Emitter, oper: str, ta: ast.Ty, tb: ast.Ty, ea: 
 		# lowers the operator onto the `less` that impl provides.
 		return if ast.ty_eq(ta, tb) and emit.c_has_ord(em, ta)
 
+		# AND ONE A TEMPLATE IMPL'S BOUND KEPT OUT, which is refused for that bound (E4010):
+		# `Bx[N]` does not order because `N` does not, and that is what the reader changes.
+		unmet := emit.c_tpl_spec_unmet(em, emit.c_named_of(ta), "Ord")
+		if ast.ty_eq(ta, tb) and unmet != "" {
+			chk_at(em, emit.c_bound_rule(), unmet)
+			return
+		}
+
 		# AND A TUPLE OR AN ARRAY, which orders by its parts when every part orders
 		# (docs/core/types.md). One that does not is refused for the part, which is what the
 		# reader has to change: a sentence about the tuple would name a declaration nobody wrote.

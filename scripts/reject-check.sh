@@ -3213,7 +3213,10 @@ fn main() {
 }
 EOF
 
-reject method-with-too-many-arguments E3026 '`P.add` takes 2 arguments and this gives 3' <<'EOF'
+# THE RECEIVER IS NOT AN ARGUMENT THE READER WROTE (#519). `this` fills parameter 0, so both
+# counts leave it out: a method taking nothing, given one, was reported as taking one and
+# given two.
+reject method-with-too-many-arguments E3026 '`P.add` takes 1 argument and this gives 2' <<'EOF'
 struct P {
 	pub x: int
 }
@@ -3227,6 +3230,40 @@ impl P {
 fn main() {
 	p := P(3)
 	print(f"{p.add(1, 2)}")
+}
+EOF
+
+reject a-method-taking-nothing-given-one E3026 '`Bx.sz` takes 0 arguments and this gives 1' <<'EOF'
+struct Bx {
+	pub n: int
+}
+
+impl Bx {
+	fn sz() -> int {
+		return this.n
+	}
+}
+
+fn main() {
+	e := Bx(1)
+	print e.sz(1)
+}
+EOF
+
+reject a-method-missing-an-argument E3027 '`Bx.two` needs 2 arguments and this gives 1' <<'EOF'
+struct Bx {
+	pub n: int
+}
+
+impl Bx {
+	fn two(a: int, b: int) -> int {
+		return this.n + a + b
+	}
+}
+
+fn main() {
+	e := Bx(1)
+	print e.two(1)
 }
 EOF
 
@@ -3265,7 +3302,7 @@ fn main() {
 }
 EOF
 
-reject a-generic-method-with-an-undecidable-extra-argument E3026 '`Bx.pick` takes 2 arguments and this gives 3' <<'EOF'
+reject a-generic-method-with-an-undecidable-extra-argument E3026 '`Bx.pick` takes 1 argument and this gives 2' <<'EOF'
 struct Bx {
 	pub n: int
 }
@@ -3280,6 +3317,24 @@ impl Bx {
 fn main() {
 	b := Bx(1)
 	print b.pick(nosuch, 2)
+}
+EOF
+
+reject a-generic-method-missing-an-argument E3027 '`Bx.pair` needs 2 arguments and this gives 1' <<'EOF'
+struct Bx {
+	pub n: int
+}
+
+impl Bx {
+	fn pair[U](u: U, w: U) -> U {
+		print this.n
+		return u
+	}
+}
+
+fn main() {
+	b := Bx(1)
+	print b.pair(nosuch)
 }
 EOF
 
@@ -3650,6 +3705,42 @@ fn work(a: int, b: int) {
 
 fn main() {
 	spawn work(1)
+}
+EOF
+
+# a spawned or deferred METHOD carries its receiver in the argument list, and the count the
+# reader sees still leaves it out (#519)
+reject spawn-a-method-with-too-many-arguments E3026 '`Bx.sz` takes 0 arguments and this gives 1' <<'EOF'
+struct Bx {
+	pub n: int
+}
+
+impl Bx {
+	fn sz() {
+		print this.n
+	}
+}
+
+fn main() {
+	e := Bx(1)
+	spawn e.sz(1)
+}
+EOF
+
+reject defer-a-method-missing-an-argument E3027 '`Bx.two` needs 2 arguments and this gives 1' <<'EOF'
+struct Bx {
+	pub n: int
+}
+
+impl Bx {
+	fn two(a: int, b: int) {
+		print this.n + a + b
+	}
+}
+
+fn main() {
+	e := Bx(1)
+	defer e.two(1)
 }
 EOF
 

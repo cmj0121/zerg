@@ -120,12 +120,16 @@ name  := m.get(id) ?? "anon"   # 檢查後給預設
 ## 切片——唯讀子區間
 
 一個**子區間**——`xs.slice(a, b)`，即 `[a, b)` 的元素——是一個普通的**唯讀 `list[T]` 值**、不是 borrow：它絕不寫回
-母體，所以**沒有 aliasing**、也不需要 borrow checker，並遵守與任何 collection 相同的 copy-by-value 模型。編譯器可
-把那份 copy 實現成 **copy-on-write**——與母體共享底層 storage，直到任一方被變動才複製——所以帳面上是 value
-semantics，而唯讀情況維持**零拷貝**；COW 是與 copy-elision、move 同列的不可觀察最佳化（見 Values & Memory），不新增
-任何看得見的共享，只是讓 `copy` 更便宜。
+母體，所以**沒有 aliasing**、也不需要 borrow checker，並遵守與任何 collection 相同的 copy-by-value 模型。
 
-於是 lexer 用索引掃描（`xs[i]` 為 O(1)）、用 `slice` 取唯讀窗格而零複製，只在保留一個 token 時才實體化成 `str`。
+切片是一份**快照**：取切片會把 `[a, b)` 的元素複製進一個全新的 buffer，每個元素都照複製它時的方式複製（見 Values &
+Memory），所以成本是 O(b − a)。它絕不共用母體的 storage。指向那份 storage 的窗格會讓整個母體在任何一個切片還活著時
+都跟著存活，這是讀程式的人看不見的 leak；所以長 list 的短切片只持有自己的元素。複製整個 list（`ys = xs`）才是
+copy-on-write 的情況；切片不是。
+
+於是讀取大區域的程式碼**以 offset 讀取**，而不是取切片：lexer 保留來源與一個索引，用 `xs[i]` 掃描（O(1)），交給
+helper 的是 list 與一對邊界而不是 `xs[lo..hi]`——傳遞 list 本身是一次 copy-on-write 共享——只在保留一個 token 時才
+實體化成 `str`。
 
 **開放結尾**的切片一路取到尾端：`xs[2..]` 就是 `xs[2..xs.len()]`,和其他切片一樣是一個全新的 list,而
 `xs[xs.len()..]` 是空的那一個。
@@ -133,7 +137,7 @@ semantics，而唯讀情況維持**零拷貝**；COW 是與 copy-elision、move 
 > **[not yet]** 尚未建置的是 **method** 那個拼法：`xs.slice(a, b)` 是 _E9056 NotImplemented: the list method
 > `slice`_。**`x[a..b]`** slice-index 語法糖
 > 已建置且正確——`xs[1..3]` 產出一個全新的兩元素 `list`、`xs[0..=2]` 產出三元素的，各自都是獨立的值——所以在
-> method 落地前，子區間就用中括號那個形式寫。上面那個唯讀、copy-on-write 的設計是兩者共同的預期語意。
+> method 落地前，子區間就用中括號那個形式寫。上面那個唯讀快照規則是兩者共同的語意。
 >
 > 沒有**下**界的切片根本不是一種形式：`GRAMMAR#range-expr` 的下界是**必要的**，所以 `xs[..2]` 不是一個等著被建
 > 的形式——它是 _E2071 a range with no lower bound — write `xs[0..n]`_，它同時指出 list

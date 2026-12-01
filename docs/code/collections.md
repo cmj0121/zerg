@@ -135,13 +135,17 @@ optional a program holds is. A `set` has no `get`: `has` is the whole of what it
 
 A **subrange** — `xs.slice(a, b)`, the elements `[a, b)` — is an ordinary **read-only `list[T]` value**,
 not a borrow: it never writes back into its parent, so there is **no aliasing** and no borrow checker, and
-it obeys the same copy-by-value model as any collection. The compiler may realize that copy as
-**copy-on-write** — sharing the parent's backing storage until either side is mutated, then copying — so
-value semantics hold while the read-only case stays **zero-copy**; COW is an unobservable optimization
-alongside copy-elision and the move (Values & Memory), adding no visible sharing, only a cheaper `copy`.
+it obeys the same copy-by-value model as any collection.
 
-So a lexer scans by index (`xs[i]` is O(1)) and takes read-only `slice` windows at no copy cost,
-materializing a `str` only when it keeps a token.
+A slice is a **snapshot**: taking it copies the elements `[a, b)` into a fresh buffer, each one the way a copy
+of it would be (Values & Memory), so it costs O(b − a). It never shares its parent's storage. A window into
+that storage would keep the whole parent alive for as long as any slice of it lives, a leak no reader of the
+program can see; so a short slice of a long list holds only its own elements. Copying a whole list (`ys = xs`)
+is the copy-on-write case; a slice is not.
+
+So code that reads a large region reads it **by offset**, not by slicing: a lexer keeps the source and an
+index, scans with `xs[i]` (O(1)), hands a helper the list and a pair of bounds rather than `xs[lo..hi]` —
+passing the list itself is a copy-on-write share — and materializes a `str` only when it keeps a token.
 
 An **open-ended** slice runs to the end: `xs[2..]` is `xs[2..xs.len()]`, a fresh list like any other slice,
 and `xs[xs.len()..]` is the empty one.
@@ -150,7 +154,7 @@ and `xs[xs.len()..]` is the empty one.
 > list method `slice`_. The
 > **`x[a..b]`** slice-index sugar is built and correct — `xs[1..3]` yields a fresh two-element `list`,
 > `xs[0..=2]` a three-element one, each an independent value — so a subrange is written with the bracket
-> form until the method lands. The read-only, copy-on-write design above is the intended semantics of both.
+> form until the method lands. The read-only snapshot rule above is the semantics of both.
 >
 > A slice with no **lower** bound is not a form at all: a lower bound is MANDATORY in `GRAMMAR#range-expr`,
 > so `xs[..2]` is not waiting to be built — it is _E2071 a range with no lower bound — write `xs[0..n]`_,

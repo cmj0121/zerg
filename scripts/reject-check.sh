@@ -3230,6 +3230,70 @@ fn main() {
 }
 EOF
 
+# A GENERIC CALL IS COUNTED BEFORE IT IS SOLVED (#519). Solving pairs each argument with a
+# parameter, so a wrong count used to reach it first and be answered with what solving tripped
+# over — an argument that decides nothing (E4009), a variant with no position (E3156).
+reject a-generic-call-with-an-undecidable-extra-argument E3026 '`idf` takes 1 argument and this gives 2' <<'EOF'
+fn idf[T](x: T) -> T {
+	return x
+}
+
+fn main() {
+	v := idf(nosuch, 3)
+	print 1
+}
+EOF
+
+reject a-generic-call-with-a-variant-and-an-extra-argument E3026 '`idf` takes 1 argument and this gives 2' <<'EOF'
+struct P {
+	pub x: int
+}
+
+enum Two[T] {
+	L(T)
+	R
+}
+
+fn idf[T](x: T) -> T {
+	return x
+}
+
+fn main() {
+	a := idf(Two.L(P(1)), 3)
+	b := idf(Two.R, 3)
+	print 1
+}
+EOF
+
+reject a-generic-method-with-an-undecidable-extra-argument E3026 '`Bx.pick` takes 2 arguments and this gives 3' <<'EOF'
+struct Bx {
+	pub n: int
+}
+
+impl Bx {
+	fn pick[U](u: U) -> U {
+		print this.n
+		return u
+	}
+}
+
+fn main() {
+	b := Bx(1)
+	print b.pick(nosuch, 2)
+}
+EOF
+
+reject a-generic-call-missing-an-argument E3027 '`two` needs 2 arguments and this gives 1' <<'EOF'
+fn two[T, U](x: T, y: U) -> T {
+	return x
+}
+
+fn main() {
+	v := two(nosuch)
+	print 1
+}
+EOF
+
 # --- argument versus parameter ----------------------------------------------------
 #
 # The method case pins the two numbers apart: its receiver fills parameter 0 without being

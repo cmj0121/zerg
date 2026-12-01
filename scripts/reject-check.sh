@@ -2028,6 +2028,57 @@ fn main() {
 }
 EOF
 
+# A VALUE PARAMETER IS NOT PASSED AT THE CALL SITE either (GRAMMAR#generics): it is read from an
+# argument's `[T; N]`, so a literal written in the brackets is the same written argument a type
+# name is.
+reject explicit-value-arg-on-a-generic E2035 'writes a call' <<'EOF'
+fn width[N: int](xs: [int; N]) -> int {
+	return N
+}
+
+fn main() {
+	xs: [int; 2] = [1, 2]
+	print width[2](xs)
+}
+EOF
+
+# AND WHAT FILLS ONE IS A LENGTH. The three ways a call solves the one kind of parameter for the
+# other: a length into a type parameter, a type into a value parameter, and a length into a value
+# parameter whose type is not a whole number. Each makes the two kinds differ, so a check that
+# confused them would let the wrong one through. The seed has no value parameter and builds the third, so it is
+# its gap.
+reject length-into-a-type-parameter E4010 'takes a type' <<'EOF'
+fn count[T](xs: [int; T]) -> int {
+	return 1
+}
+
+fn main() {
+	xs: [int; 2] = [1, 2]
+	print count(xs)
+}
+EOF
+
+reject type-into-a-value-parameter E4010 'to the type `int`' <<'EOF'
+fn count[N: int](x: N) -> int {
+	return 1
+}
+
+fn main() {
+	print count(3)
+}
+EOF
+
+reject length-into-a-bool-value-parameter E4010 'fills only an `int`' seed-gap <<'EOF'
+fn count[N: bool](xs: [int; N]) -> int {
+	return 1
+}
+
+fn main() {
+	xs: [int; 2] = [1, 2]
+	print count(xs)
+}
+EOF
+
 # A SPEC CARRIES BEHAVIOUR AND NOTHING ELSE (GRAMMAR#spec-member). These three were
 # `NotImplemented` — a form this compiler had not built — and they are not: the grammar
 # derives no member but a signature and a provided method, so an associated type, an

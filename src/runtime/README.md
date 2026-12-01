@@ -32,10 +32,20 @@ Zerg**.
 
 ## Cross-compilation
 
-Because the backend is **emit C → `cc`**, cross-compiling a Zerg program is just cross-compiling that C:
-`cc --target=…` builds both the emitted code and the runtime for the target. The runtime is portable POSIX C, so any
-hosted platform with a libc works. The one per-architecture exception is the coroutine context switch
-(`csrc/ctx_*.S`), selected by target arch — the same small platform-specific core Go also keeps.
+Because the backend is **emit C → `cc`**, cross-compiling a Zerg program is just cross-compiling that C, and
+`zerg build --target <arch>-<os>[-<abi>]` does it: `aarch64` or `x86_64`, `linux` or `darwin`, and on Linux `gnu` or
+`musl`. The emitted C is the same for every target. What the target changes is the driver's half:
+
+- **The C compiler.** `$ZERG_TARGET_CC` when set; on Linux, the GNU cross compiler by its conventional name
+  (`aarch64-linux-gnu-gcc`); else `clang --target=<triple>`. `$CC` is the host's and is not consulted. Each is a tool
+  on the build machine only — the program links the runtime and the target's C library, and nothing else.
+- **The platform leaves.** The coroutine context switch (`csrc/ctx_*.S`) is picked by the target's arch and the
+  thread backend (`thread_*.c`) by its system — the same small platform-specific core Go also keeps. Everything else
+  in the runtime selects itself with `#if` in the compiler that builds it.
+- **The cache key**, which names the target, so a host object and a target object never stand in for each other.
+
+A triple outside that set is refused before `cc` runs, and so is a target with no compiler, or whose compiler cannot
+link a C program for it (a probe asks first). `make cross` builds the host's other architecture on each CI runner.
 
 ## The runtime / stdlib boundary
 

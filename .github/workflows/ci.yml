@@ -374,6 +374,19 @@ jobs:
       - name: The build cache names the compiler that filled it
         run: make cache-key-check
 
+      # A binary for a platform that is not the runner's: the other architecture of its own
+      # system. macOS reaches it with the clang it ships; Linux needs the GNU cross compiler,
+      # which is a tool on this machine and nothing the binary links. Installed, not checked
+      # for, for the reason cloc is below — the apt index is refreshed if it can be.
+      - name: Install the aarch64 cross compiler (linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update || echo "apt-get update did not complete; installing from the index as it stands"
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+
+      - name: zerg build --target builds a binary for another platform
+        run: make cross
+
       # `make install` also teaches cloc the Zerg language, and `install-check` holds it to
       # counting some — so cloc has to BE here. It is installed rather than checked for
       # because the check it would replace is a skip, and a skipped assertion is green on

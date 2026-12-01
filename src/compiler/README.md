@@ -74,6 +74,7 @@ zerg build <file.zg>    # a program when the entry declares `main`, else an obje
 zerg build -j8 app.zg   # the same, with eight units compiling at once
 zerg build --emit c <file.zg>      # stop at the C; likewise `tokens` and `ast`
 zerg build --emit check <file.zg>  # the diagnostics alone — no C, no artifact
+zerg build --target aarch64-linux app.zg  # a binary for another platform
 zerg fmt <file.zg>...   # rewrite sources in the canonical style, in place
 zerg lint <file.zg>...  # report unused imports and dead private code; nonzero if any
 zerg --help             # commands, flags, and the environment variables below
@@ -83,13 +84,14 @@ The compiler resolves `import` itself and works from any directory. Where it loo
 answered by the environment first and the in-repo layout last, so a checkout needs no
 setup and an install needs no checkout:
 
-| Variable       | Is                      | Defaults to                           |
-| -------------- | ----------------------- | ------------------------------------- |
-| `ZERG_ROOT`    | where the two trees are | probed from the executable's own path |
-| `ZERG_RUNTIME` | the runtime C sources   | under `$ZERG_ROOT`, per the layout    |
-| `ZERG_STDLIB`  | the standard library    | under `$ZERG_ROOT`, per the layout    |
-| `ZERG_CACHE`   | the build cache         | `$ZERG_ROOT/.zerg-cache`              |
-| `ZERG_CSTD`    | the C dialect for cc    | `c17`                                 |
+| Variable         | Is                            | Defaults to                            |
+| ---------------- | ----------------------------- | -------------------------------------- |
+| `ZERG_ROOT`      | where the two trees are       | probed from the executable's own path  |
+| `ZERG_RUNTIME`   | the runtime C sources         | under `$ZERG_ROOT`, per the layout     |
+| `ZERG_STDLIB`    | the standard library          | under `$ZERG_ROOT`, per the layout     |
+| `ZERG_CACHE`     | the build cache               | `$ZERG_ROOT/.zerg-cache`               |
+| `ZERG_CSTD`      | the C dialect for cc          | `c17`                                  |
+| `ZERG_TARGET_CC` | the C compiler for `--target` | `<triple>-gcc`, else `clang --target=` |
 
 The two under `$ZERG_ROOT` are `lib/zerg/csrc` and `lib/zerg/stdlib` in an **install**, and
 `src/runtime/csrc` and `src/stdlib` in a **source tree**.

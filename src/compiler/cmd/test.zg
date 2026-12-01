@@ -431,7 +431,7 @@ fn build_pkg(root: str, p: test_pkg.Pkg, only: str, secs: int) -> Built {
 		Either.Left(u)  => u
 		Either.Right(_) => units_none()
 	}
-	unit.link_units(units, drv, bin, TEST_JOBS, false)
+	unit.link_units(units, drv, bin, TEST_JOBS, layout.host_cc(false))
 	return Built(names, at, bin, rep, sel, out, err)
 }
 

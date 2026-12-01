@@ -71,6 +71,7 @@ zerg build <file.zg>    # entry 宣告 `main` 時產生程式，否則產生 obj
 zerg build -j8 app.zg   # 同上，並同時編八個單元
 zerg build --emit c <file.zg>      # 停在 C；`tokens` 與 `ast` 同理
 zerg build --emit check <file.zg>  # 只出診斷——不產生 C，也不產生任何檔案
+zerg build --target aarch64-linux app.zg  # 為另一個平台產生 binary
 zerg fmt <file.zg>...   # 就地把原始碼重寫成標準形式
 zerg lint <file.zg>...  # 回報未使用的 import 與死掉的私有程式碼；有發現則非零結束
 zerg --help             # 命令、旗標，以及下面那些環境變數
@@ -79,13 +80,14 @@ zerg --help             # 命令、旗標，以及下面那些環境變數
 編譯器自己解析 `import`，而且從任何目錄都能運作。它去哪裡找，先由環境變數回答，最後才是 repo
 內的佈局——所以一份 checkout 不需要任何設定，而一次安裝也不需要 checkout：
 
-| 變數           | 是什麼              | 預設值                           |
-| -------------- | ------------------- | -------------------------------- |
-| `ZERG_ROOT`    | 那兩棵樹在哪裡      | 從執行檔自己的路徑探測出來       |
-| `ZERG_RUNTIME` | runtime 的 C 原始碼 | 在 `$ZERG_ROOT` 底下，依佈局而定 |
-| `ZERG_STDLIB`  | 標準函式庫          | 在 `$ZERG_ROOT` 底下，依佈局而定 |
-| `ZERG_CACHE`   | build cache         | `$ZERG_ROOT/.zerg-cache`         |
-| `ZERG_CSTD`    | cc 用的 C 方言      | `c17`                            |
+| 變數             | 是什麼                   | 預設值                                 |
+| ---------------- | ------------------------ | -------------------------------------- |
+| `ZERG_ROOT`      | 那兩棵樹在哪裡           | 從執行檔自己的路徑探測出來             |
+| `ZERG_RUNTIME`   | runtime 的 C 原始碼      | 在 `$ZERG_ROOT` 底下，依佈局而定       |
+| `ZERG_STDLIB`    | 標準函式庫               | 在 `$ZERG_ROOT` 底下，依佈局而定       |
+| `ZERG_CACHE`     | build cache              | `$ZERG_ROOT/.zerg-cache`               |
+| `ZERG_CSTD`      | cc 用的 C 方言           | `c17`                                  |
+| `ZERG_TARGET_CC` | `--target` 用的 C 編譯器 | `<triple>-gcc`，否則 `clang --target=` |
 
 `$ZERG_ROOT` 底下的那兩個，在**安裝**裡是 `lib/zerg/csrc` 與 `lib/zerg/stdlib`，在**原始碼樹**裡
 是 `src/runtime/csrc` 與 `src/stdlib`。

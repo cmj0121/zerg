@@ -269,6 +269,7 @@ done
 # same way: a name that has left the board is excusing nothing and says so.
 cat >"$tmp/no-floor" <<'LEDGER'
 cache-key-check	it asserts that two keys DIFFER, and sweeps no set that could come back empty
+cross	it asserts one binary's architecture and two refusals, and sweeps no set either
 install-check	it asserts that named files are where `make install` put them, and sweeps no set either
 build	the script its recipe reaches is `gen-version.sh`, a GENERATOR rather than a check, and a generator has nothing to measure
 LEDGER

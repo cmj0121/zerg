@@ -108,5 +108,7 @@ fn env_help() -> str {
 		"                     installed, $ZERG_ROOT/src/stdlib in a source tree)\n" +
 		"  ZERG_CACHE         the build cache (default: $ZERG_ROOT/.zerg-cache)\n" +
 		"  ZERG_CSTD          the C dialect cc compiles the emitted code with (default: c17)\n" +
+		"  ZERG_TARGET_CC     the C compiler for a `--target` build (default: <triple>-gcc on\n" +
+		"                     linux when installed, else clang --target=<triple>)\n" +
 		"  ZERG_EMIT_MAX      bytes of C one unit may emit before E5016 (default: 67108864, 0 is off)\n"
 }

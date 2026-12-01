@@ -1482,11 +1482,84 @@ say "a test file's bare constant that two files of its module keep private did n
 printf '%s\n' "$twolimit" | grep -q 'E3116 `LIMIT` is declared in `.*a\.zg` and `.*b\.zg`, and a bare name cannot choose between them — spell it `a.LIMIT` or `b.LIMIT`'
 say "a test file's bare constant two files keep was not refused naming both: $twolimit" $?
 
+# --- packages run at once, and are reported in order -------------------------------------
+#
+# TWO PACKAGES THAT CAN ONLY PASS TOGETHER. Each writes a file and waits for the other's, so a
+# run that starts the second only once the first has ended fails the first — which is what
+# makes `--jobs 1` the control here: the same tree goes red one package at a time and green at
+# once, and a runner that only claimed to be concurrent would pass neither half.
+#
+# Each also prints a line before it waits and one after, and those are the interleaving claim:
+# what a package printed is replayed where its own run would have put it, above its report,
+# so `a one` / `a two` / a's report / `b one` / `b two` is the only order there is.
+mkdir -p "$tmp/meet/a" "$tmp/meet/b"
+for me in a b; do
+	if [ "$me" = a ]; then other=b; else other=a; fi
+	printf 'pub fn me() -> str {\n\treturn "%s"\n}\n' "$me" >"$tmp/meet/$me/$me.zg"
+	cat >"$tmp/meet/$me/${me}_test.zg" <<EOF
+import (
+	"fs"
+	"io"
+	"time"
+)
+
+#[test]
+fn test_meets_the_other() {
+	print "$me one"
+	io.write_file("$tmp/$me.here", bytearray("x"))
+	mut n := 0
+	for not fs.exists("$tmp/$other.here") and n < 300 {
+		if tick := <-time.after(10000000) {
+			n = n + 1
+		}
+	}
+	print "$me two"
+	assert fs.exists("$tmp/$other.here")
+}
+EOF
+done
+meet=$("$ZERG" test "$tmp/meet" 2>&1)
+mstatus=$?
+rm -f "$tmp/a.here" "$tmp/b.here"
+
+[ "$mstatus" -eq 0 ]
+say "two packages that meet each other did not pass when run at once (status $mstatus): $meet" $?
+
+printf '%s\n' "$meet" | grep -q '^2 passed, 0 failed, 0 skipped, 0 timed out$'
+say "two packages run at once were not both counted: $meet" $?
+
+order=$(printf '%s\n' "$meet" | grep -E '^(a one|a two|b one|b two|.*/(a|b)_test\.zg)$' | sed -E 's|.*/||' | tr '\n' ' ')
+[ "$order" = "a one a two a_test.zg b one b two b_test.zg " ]
+say "what two packages printed was not replayed in order above each one's report: $order" $?
+
+serial=$("$ZERG" test --jobs 1 "$tmp/meet" 2>&1)
+sstatus=$?
+rm -f "$tmp/a.here" "$tmp/b.here"
+
+[ "$sstatus" -eq 1 ]
+say "--jobs 1 did not run the packages one at a time (status $sstatus): $serial" $?
+
+printf '%s\n' "$serial" | grep -q '^1 passed, 1 failed, 0 skipped, 0 timed out$'
+say "--jobs 1 did not fail the package that waited for one not yet started: $serial" $?
+
+# THE SAME TREE READS THE SAME AT ONCE AS ONE AT A TIME — the fixture tree above, with its
+# failure, its skip, its crash and its fallback, run both ways and compared whole.
+# A `ctx.log` line carries the second it was written, which is the one thing two runs of one
+# tree may differ by, so it is taken out of both.
+"$ZERG" test --jobs 1 "$tmp/pkg" >"$tmp/one.out" 2>&1
+ostatus=$?
+"$ZERG" test --jobs 8 "$tmp/pkg" >"$tmp/many.out" 2>&1
+nstatus=$?
+one=$(sed -E 's/[0-9-]+T[0-9:]+Z //' "$tmp/one.out")
+many=$(sed -E 's/[0-9-]+T[0-9:]+Z //' "$tmp/many.out")
+[ "$one" = "$many" ] && [ "$ostatus" -eq "$nstatus" ]
+say "the fixture tree did not report the same at --jobs 8 as at --jobs 1" $?
+
 # --- the floor -----------------------------------------------------------------------------
 #
-# 108 assertions today. The floor is what keeps this from reporting success after a rewrite
+# 117 assertions today. The floor is what keeps this from reporting success after a rewrite
 # that stops asserting — the failure every gate here is written against, one level up.
-MIN_ASSERTS=${MIN_ASSERTS:-108}
+MIN_ASSERTS=${MIN_ASSERTS:-117}
 total=$((pass + fail))
 if [ "$total" -lt "$MIN_ASSERTS" ]; then
 	printf 'test-runner-check: %s assertions were made, below the floor of %s — the gate did not run itself\n' \
@@ -1500,4 +1573,4 @@ if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
 
-printf 'test-runner-check: %s assertions — both paths, a failure, a skip, a crash, an early exit and an empty tree that says so in its status, a run pointed at one file, a module named after its own directory, a user `stdlib/` directory however it is spelled, a `#[test]` written outside a `*_test.zg` and one declaring a return type, and a fixture built once, chained, torn down in reverse, broken, unnamed and circular\n' "$total"
+printf 'test-runner-check: %s assertions — both paths, a failure, a skip, a crash, an early exit and an empty tree that says so in its status, packages run at once and reported in order, a run pointed at one file, a module named after its own directory, a user `stdlib/` directory however it is spelled, a `#[test]` written outside a `*_test.zg` and one declaring a return type, and a fixture built once, chained, torn down in reverse, broken, unnamed and circular\n' "$total"

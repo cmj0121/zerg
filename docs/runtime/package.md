@@ -608,7 +608,13 @@ fixtures around them, and `PROC_GRACE` seconds (in `cmd/test.zg`) to start and e
 per-test limit, so a test that limit can still report is reported by it. A process that outlasts its limit is killed together
 with every process it started, and a test it leaves with no result is reported `STUCK`. A test process
 starts with its input empty and leads a process group of its own, so an interrupt (Ctrl-C) reaches the
-runner, which kills that group and exits 130.
+runner, which kills every such group still running and exits 130.
+
+**`--jobs <n>`** is how many packages' test processes run at once; the default is `4`. Every package is
+planned and built before any of them runs, so a build that fails stops the run before a test has run. Each
+package writes its results and its output to files of its own, and the runner reports the packages **in
+order**, replaying what each one printed just above its report: the run reads exactly as the one-at-a-time
+run of the same tree does, and `--jobs 1` is that run. A process's limit counts from when it started.
 
 **Two paths, and the report says which.** A test runs as a **coroutine**, inside a `guard`, in one process
 — which contains an assertion that does not hold and an uncaught abort alike. What no coroutine can
@@ -698,9 +704,9 @@ module's namespace and reaches its internals with no import at all, which is wha
 matter of compiling more files rather than of relaxing a visibility rule.
 
 > **[not yet]** Three things past the above: a doc example run as a test, benchmarks, and **running two
-> tests at once** — tests are serial, `ctx.parallel()` is unbuilt (_E3131 the method
-> `parallel` on a Context_), and when it lands
-> tests sharing a fixture will share one instance of it.
+> tests of one package at once** — packages run at once under `--jobs`, but the tests inside one are serial,
+> `ctx.parallel()` is unbuilt (_E3131 the method `parallel` on a Context_), and when it lands tests sharing a
+> fixture will share one instance of it.
 >
 > A claim over two containers is inside what is built: `assert xs == ys` compares two lists, maps, sets or
 > tuples and reports both sides when they differ. `assert (xs == ys)` is the same test reporting its source

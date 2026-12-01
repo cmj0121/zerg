@@ -1555,11 +1555,88 @@ many=$(sed -E 's/[0-9-]+T[0-9:]+Z //' "$tmp/many.out")
 [ "$one" = "$many" ] && [ "$ostatus" -eq "$nstatus" ]
 say "the fixture tree did not report the same at --jobs 8 as at --jobs 1" $?
 
+# --- a module's `##` examples run as a test ----------------------------------------------
+#
+# THE EXAMPLES ARE A CLAIM THE RUN HOLDS, like a `#[test]`. Both shapes of module are here —
+# `good` and `bad` are one-file modules beside each other, `whole` is a directory with its
+# `mod.zg` — and every test in the tree passes, so the run going red is the wrong example and
+# nothing else. `bad`'s example says 5 where it prints 4: the finding names both, under a FAIL
+# for that module.
+mkdir -p "$tmp/ex/whole"
+for m in good bad; do
+	if [ "$m" = good ]; then claim=4; else claim=5; fi
+	cat >"$tmp/ex/$m.zg" <<EOF
+## twice doubles n.
+##
+## \`\`\`zerg
+## $m.twice(2)
+## \`\`\`
+## \`\`\`output
+## $claim
+## \`\`\`
+pub fn twice(n: int) -> int {
+	return n * 2
+}
+EOF
+	cat >"$tmp/ex/${m}_test.zg" <<'EOF'
+#[test]
+fn test_twice() {
+	assert twice(3) == 6
+}
+EOF
+done
+cat >"$tmp/ex/whole/mod.zg" <<'EOF'
+## three is three.
+##
+## ```zerg
+## whole.three()
+## ```
+## ```output
+## 3
+## ```
+pub fn three() -> int {
+	return 3
+}
+EOF
+cat >"$tmp/ex/whole/whole_test.zg" <<'EOF'
+#[test]
+fn test_three() {
+	assert three() == 3
+}
+EOF
+ex=$("$ZERG" test "$tmp/ex" 2>&1)
+exstatus=$?
+
+[ "$exstatus" -eq 1 ]
+say "a module whose example prints what its output fence does not claim did not fail the run (status $exstatus): $ex" $?
+
+printf '%s\n' "$ex" | grep -q '^  FAIL  examples of bad$'
+say "the wrong example was not reported FAIL under its module: $ex" $?
+
+printf '%s\n' "$ex" | grep -q "^        .*/bad\.zg:3: this example's \`\`\`output is not what it prints — line 1 says \`5\`, and the example printed \`4\`$"
+say "the wrong example's finding did not name its place and both values: $ex" $?
+
+printf '%s\n' "$ex" | grep -q '^  ok    examples of good$' && printf '%s\n' "$ex" | grep -q '^  ok    examples of whole$'
+say "the examples that hold, in a one-file module and in a directory, were not reported ok: $ex" $?
+
+printf '%s\n' "$ex" | grep -q '^5 passed, 1 failed, 0 skipped, 0 timed out$'
+say "a module's examples were not counted as one test each: $ex" $?
+
+[ -z "$(find "$tmp/ex" -name '.zerg-doc-*')" ]
+say "the program the examples were built from was left beside the module" $?
+
+# `--only` picks tests by name, and an example has none: the run it asks for is the tests it
+# names, so the wrong example is not what turns it red.
+only=$("$ZERG" test --only test_twice "$tmp/ex" 2>&1)
+ostat=$?
+[ "$ostat" -eq 0 ] && ! printf '%s\n' "$only" | grep -q 'examples of'
+say "--only ran a module's examples (status $ostat): $only" $?
+
 # --- the floor -----------------------------------------------------------------------------
 #
-# 117 assertions today. The floor is what keeps this from reporting success after a rewrite
+# 124 assertions today. The floor is what keeps this from reporting success after a rewrite
 # that stops asserting — the failure every gate here is written against, one level up.
-MIN_ASSERTS=${MIN_ASSERTS:-117}
+MIN_ASSERTS=${MIN_ASSERTS:-124}
 total=$((pass + fail))
 if [ "$total" -lt "$MIN_ASSERTS" ]; then
 	printf 'test-runner-check: %s assertions were made, below the floor of %s — the gate did not run itself\n' \
@@ -1573,4 +1650,4 @@ if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
 
-printf 'test-runner-check: %s assertions — both paths, a failure, a skip, a crash, an early exit and an empty tree that says so in its status, packages run at once and reported in order, a run pointed at one file, a module named after its own directory, a user `stdlib/` directory however it is spelled, a `#[test]` written outside a `*_test.zg` and one declaring a return type, and a fixture built once, chained, torn down in reverse, broken, unnamed and circular\n' "$total"
+printf 'test-runner-check: %s assertions — both paths, a failure, a skip, a crash, an early exit and an empty tree that says so in its status, packages run at once and reported in order, `##` examples held as a test, a run pointed at one file, a module named after its own directory, a user `stdlib/` directory however it is spelled, a `#[test]` written outside a `*_test.zg` and one declaring a return type, and a fixture built once, chained, torn down in reverse, broken, unnamed and circular\n' "$total"

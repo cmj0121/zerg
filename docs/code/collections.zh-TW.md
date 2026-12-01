@@ -72,11 +72,16 @@ collection 也能拿來當 key。
 entry。缺其一的是 _E4119 a map key of type P — a key is compared with `Eq` and found with `Hash`, and `P` has no
 `Hash`_,程式以 `#[derive(Eq, Hash)]` 補上。
 
-> **狀態。** 預期規則的其餘部分——**任何 `Eq + Hash` 型別**皆可當 key——是 **[not yet]**:`byte`、`rune`、tuple 或 typedef
-> 是 _E9052 NotImplemented: a map key of type … — it needs `Hash`, and this compiler has one for `int`, for `str` and
-> for a declared struct or enum that implements it_。**`float`** key 是另一個答案,而且不是 `[not yet]` 那一種:[Derive 與
-> 預設行為](../core/derive.zh-TW.md) 在任何 `float` 欄位上都拒絕 `Hash`,所以它沒有退場的那一天——_E4079 a map key of type
-> float — a key needs `Hash`, and a `float` has no equality a hash can agree with_。
+整數（`int`、`uint`、`byte`、`rune`）、`bool` 與 `str` 透過語言內建的 `Hash` 當 key，而 **tuple** 在每個部分都是 key
+時也是：`{(1, "a"): 3}` 是 `map[(int, str), int]`，`set([(1, 2)])` 是 `set[(int, int)]`。裝著沒有 `Hash` 的部分的
+tuple 會因為那個部分被拒絕，用的是那個部分自己的代碼。
+
+> **狀態。** 預期規則的其餘部分——**任何 `Eq + Hash` 型別**皆可當 key——是 **[not yet]**:typedef 或容器是 _E9052
+> NotImplemented: a map key of type … — it needs `Hash`, and this compiler has one for an integer, a `bool`, a `str`,
+> a tuple of those and a declared struct or enum that implements it_。**`float`** key 是另一個答案,而且不是
+> `[not yet]` 那一種:[Derive 與預設行為](../core/derive.zh-TW.md) 在任何 `float` 欄位上都拒絕 `Hash`,所以它沒有
+> 退場的那一天——_E4079 a map key of type float — a key needs `Hash`, and a `float` has no equality a hash can agree
+> with_。
 
 ## 存取——`[]` 斷言、`.get` 檢查
 
@@ -94,7 +99,7 @@ entry。缺其一的是 _E4119 a map key of type P — a key is compared with `E
 > 站在 `in` 的左邊一樣，而且掃到第一個相符就停。元素型別**沒有** `Eq` 是 _E3118_，那個缺口是程式自己用
 > `#[derive(Eq)]` 補上的；無名元素若有這樣的部分，被拒絕的是那個部分（_E4020_）。
 >
-> **[not yet]** `map` 與 `set` 用的是雜湊，而這裡只有 `int`、`str` 與宣告型別有 `Hash`：對一個 `map[list[int], V]` 做
+> **[not yet]** `map` 與 `set` 用的是雜湊，而這裡容器沒有 `Hash`：對一個 `map[list[int], V]` 做
 > `k in m` 是 _E9052 NotImplemented: a map key of type list[int] — it needs `Hash`_，也就是那個 map 在被建出來
 > 的地方本來就會遇到的拒絕。
 >

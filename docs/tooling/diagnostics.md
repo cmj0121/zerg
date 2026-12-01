@@ -668,7 +668,7 @@ already had — `E4020` for a declared type with no `Eq`, `E4038` for a carrier,
 **And one because `in` asks that comparison (#358).** `E9061` refused `x in xs` over a list of containers
 or of a declared type carrying an `Eq`: the equality was there and nothing called it. `in` calls it now, so
 an unnamed element is refused for its part, under those same three codes. A `map` or a `set` is asked by
-hash and not by `==`, and an aggregate key has none: that half was never this code's gap and answers as
+hash and not by `==`, and a container key has none: that half was never this code's gap and answers as
 `E9052`, the number a map built with such a key already had.
 
 **One retired because the rule it stated was never the language's (#359).** `E4011` refused `str(xs)` and

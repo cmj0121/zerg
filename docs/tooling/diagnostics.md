@@ -528,7 +528,6 @@ shipping compiler rather than a part of it (the line
 | `E9070` | `…` re-binds a name a `match` arm's pattern already binds                                             |
 | `E9071` | the default on field `…` reads the field `…`                                                          |
 | `E9075` | a generic `type …[…] = …`                                                                             |
-| `E9077` | a range of a non-integer or unsigned type, as a value                                                 |
 | `E9078` | `is …` names no type to compare against                                                               |
 | `E9097` | main(args) in a program that uses concurrency                                                         |
 | `E9099` | … of the method `…` on a built-in receiver, which a thunk does not reach                              |
@@ -695,6 +694,10 @@ or `E3022`, as it is on `p!`.
 places an open range needs a bound. A slice now runs to the list's length and a loop counts up until it is
 left; a range VALUE stays bounded, and that is `E4110`.
 
+**And the range it narrowed to (#439).** `E9077` refused a range of `float`, `uint` or `str` as a value,
+since a range value held its bounds as signed integers. Such a range is held as its own `(T, T, bool)`
+now, so it binds, passes and is tested, a `str` one by its bytes. What is left is an aggregate's, `E9062`.
+
 **One left E9xxx because GRAMMAR derives no such form (#439).** `E9067` refused `map[str, int](…)` as a
 constructor this compiler had not built. GRAMMAR#postfix makes a `[ … ]` after a name an index, so no
 program calls a type, and an empty map is the literal `{:}`; the refusal is a rule now, `E2094`.
@@ -835,6 +838,7 @@ name now is the prelude rule (`E2061`), which is about the name rather than abou
 | `E9034` | —       | the form was built: a call by a closure's `:=` name fills its default  |
 | `E9009` | —       | the form was built: `p?.m(…)` calls `m` only when `p` is present       |
 | `E9050` | —       | the form was built: `xs[a..]` ends at the length, `for i in n..` runs  |
+| `E9077` | —       | the form was built: a range of float, uint or str is a value           |
 | `E4011` | —       | not a rule: a list renders in `str(…)` as it does in `print`           |
 | `E9036` | `E4111` | not an unbuilt form: a `spec` member is never `unsafe`                 |
 | `E9067` | `E2094` | not an unbuilt form: GRAMMAR derives no call of a type                 |

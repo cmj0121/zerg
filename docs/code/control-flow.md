@@ -88,21 +88,22 @@ leaves by `break`, `return` or a raise, and a step past the largest `int` raises
 `bool`) works, and a range over signed integers is a **value** too — it binds, passes, returns, and is
 walked and tested like the written one.
 
-> **[not yet]** A range value holds its bounds as signed integers, so one over anything else is _E9077
-> NotImplemented: a range of float as a value — a range value holds its bounds as signed integers_ —
-> `1.5..2.5`, a `uint` range and `"a".."z"` alike, though the membership test written in place takes all
-> but the last.
+A range of `float`, `uint` or `str` is a value as well: it binds, passes, returns and is tested, and
+`1..2.5` is a range of float. It is not walked, because only an integer has a next member: `for x in r`
+over one is _E3075 … range[str] is not iterable — a range is walked by counting, and str has no next member_.
 
 A range's upper bound is never `nil`: `1..nil` and `1..=nil` are
 _E3136 `nil` is not an upper bound_ wherever they are written — an open range is `1..`, with nothing after the
 `..`, and `..=` always takes a bound.
 
-> **[not yet]** Membership holds for the bounds this compiler can hand to C's `>=`, which is every scalar
-> but a `str`. A range bounded by anything else is _E9062 NotImplemented: `in` over a range of str — a
-> range's members are found by comparing its bounds, and str is not a type this compiler compares that
-> way_, so `"c" in "a".."z"` is not a program today though `GRAMMAR#range-expr` derives it. A set that is
-> no set at all — `3 in 5` — reads the same way and is not the same answer: it is `E3119`, and nothing is
-> coming for it.
+Membership compares a scalar's bounds with C's own operators and a `str`'s by its bytes, so
+`"c" in "a".."z"` is true and `"Z" in "a".."z"` is false.
+
+> **[not yet]** A range bounded by an aggregate is _E9062 NotImplemented: `in` over a range of P — a
+> range's members are found by comparing its bounds, and P is not a type this compiler compares that
+> way_, written in place or as a value: its order is its `Ord`, a call the bounds test does not make. A
+> set that is no set at all — `3 in 5` — reads the same way and is not the same answer: it is `E3119`,
+> and nothing is coming for it.
 
 **`break` / `continue`** act on the **nearest `for`**; there are **no labels** (leave an outer loop by
 extracting a function and `return`). The sugar **`break if cond`** / **`continue if cond`** is exactly

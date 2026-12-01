@@ -66,9 +66,10 @@ pub enum Ty {
 	# is what decides what `for x in r` binds and what `v in r` compares — a range of `int` and
 	# a range of `rune` are two types, exactly as two `list`s of different elements are.
 	#
-	# It is POD: three scalars laid out inline, so there is no copy and no drop and none of the
-	# container machinery a `list` or a `set` needs. That is why it can be a variant here
-	# without touching a single ownership site.
+	# A range of a signed integer is POD: three scalars laid out inline, with no copy and no drop.
+	# One whose bounds an `int64_t` cannot hold — a `float`, a `uint`, a `str` — is held as its
+	# tuple `(T, T, bool)`, and the ownership sites ask that tuple (emit.zg's c_range_held), so a
+	# `range[str]` owns its two bounds the way the tuple does.
 	TRange(Ty)
 
 	# TChan carries its element type and its DIRECTION — 0 bidirectional, 1 send-only

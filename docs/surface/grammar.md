@@ -908,19 +908,18 @@ asm-operand ::= 'in' '(' str-lit ')' expr | 'out' '(' str-lit ')' lvalue
 Every form below is **[not yet]**: the grammar defines it, `zerg` refuses it **by its own
 name**, and no program that uses one compiles into something else. This list is not prose —
 `scripts/refuse-check.sh` holds a case for each row, and the **Code** column names the
-refusal each row is pinned by — `E9077` for a range used as a value, `E9075` for a generic
-`type X[T] = …` alias, `E9005` for a layout decorator — so a form that quietly starts working, or
-quietly starts failing differently, fails the gate.
+refusal each row is pinned by — `E9075` for a generic `type X[T] = …` alias, `E9005` for a
+layout decorator — so a form that quietly starts working, or quietly starts failing differently,
+fails the gate.
 
 The **Group** column is this chapter's own numbering, above — the section that derives the
 production, not the one that first mentions it.
 
-| Group | Code    | Form                                                                              |
-| ----- | ------- | --------------------------------------------------------------------------------- |
-| 4     | `E9077` | a range **of a non-integer or unsigned type** as a value — `"a".."z"`, `1.5..2.5` |
-| 7     | `E9075` | a generic `type X[T] = …` alias                                                   |
-| 7     | `E9038` | an `impl` on a built-in type                                                      |
-| 7     | `E9005` | the layout decorators `#[repr]`, `#[packed]` and `#[align]`                       |
+| Group | Code    | Form                                                        |
+| ----- | ------- | ----------------------------------------------------------- |
+| 7     | `E9075` | a generic `type X[T] = …` alias                             |
+| 7     | `E9038` | an `impl` on a built-in type                                |
+| 7     | `E9005` | the layout decorators `#[repr]`, `#[packed]` and `#[align]` |
 
 THE CODE COLUMN IS THE POINT. This table said "`scripts/refuse-check.sh` holds a case for
 each row" and named no code, so a row could outlive the form it described: seventeen forms

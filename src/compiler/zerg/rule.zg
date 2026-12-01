@@ -642,7 +642,6 @@ pub enum Rule {
 	NotYetRebindMatchBinding = 9070
 	NotYetDefaultReadsField = 9071
 	NotYetGenericTypedef = 9075
-	NotYetRangeOfKind = 9077
 
 	# an ARRAY has no slice: its length is part of its type, so the result of slicing one is a
 	# type that depends on the bounds, and the language has not said what that is. It used to

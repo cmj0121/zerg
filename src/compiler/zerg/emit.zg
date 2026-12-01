@@ -989,12 +989,12 @@ fn c_type(t: ast.Ty) -> str {
 		Ty.TNamed(nm) => c_named_ctype(nm)
 		Ty.TList(_)   => "zrt_list"
 
-		# A RANGE IS ONE C STRUCT whatever it bounds — the bounds go in as `int64_t`, which is
-		# what every scalar this compiler compares with `>=` already widens to, so `0..3` and
-		# `'a'..'z'` share a layout the way two `zrt_list`s do. The ZERG type keeps the element
-		# (`range[rune]`), which is what decides what a walk BINDS and what a membership test
-		# compares; the C type does not have to repeat it.
-		Ty.TRange(_) => c_helper_name("range", "")
+		# A RANGE OF AN INTEGER IS ONE C STRUCT whatever it bounds — the bounds go in as
+		# `int64_t`, so `0..3` and `'a'..'z'` share a layout the way two `zrt_list`s do. The ZERG
+		# type keeps the element (`range[rune]`), which is what decides what a walk BINDS and
+		# what a membership test compares. A range `int64_t` cannot hold is its tuple's
+		# (c_is_range_held).
+		Ty.TRange(e) => c_range_ctype(e)
 		Ty.TFn(_, _) => c_helper_name("fnptr", "")
 
 		# a `mut &T` is the caller's own storage lent for one call, which is a POINTER to it —
@@ -2076,6 +2076,8 @@ fn c_carrier_emit(mut &em: Emitter, c: ast.Ty) -> str {
 # carrier's payloads. c_carrier_emit also marks a shape before its declaration descends, so
 # even a shape the walk meets twice answers "" instead of being walked again.
 fn c_spelled_pre(mut &em: Emitter, t: ast.Ty) -> str {
+	return c_spelled_pre(em, c_range_held(t)) if c_is_range_held(t)
+
 	return c_tuple_decl(em, ast.ty_tuple_elems(t)) if c_is_tuple(t)
 	return c_arr_decl(em, t) if c_is_arr(t)
 	return c_carrier_emit(em, t) if c_is_carrier(t)
@@ -7272,7 +7274,16 @@ fn c_ty_struct_deps(t: ast.Ty, mut &out: list[str]) {
 		Ty.TEither(l, r) => out.append(c_carrier_ty_cname(ast.Ty.TEither(l, r)))
 		Ty.TTuple(ts) => out.append(c_tuple_cname(ts))
 		Ty.TArr(el, n) => out.append(c_arr_cname(el, n))
+		Ty.TRange(e) => c_range_struct_deps(e, out)
 		_ => c_skip()
+	}
+}
+
+# a range held as its tuple needs that tuple, and one held as `zgh_range` needs nothing
+fn c_range_struct_deps(e: ast.Ty, mut &out: list[str]) {
+	t := ast.Ty.TRange(e)
+	if c_is_range_held(t) {
+		c_ty_struct_deps(c_range_held(t), out)
 	}
 }
 
@@ -7504,7 +7515,17 @@ fn c_decl_collect(t: ast.Ty, mut &tups: list[ast.Ty], mut &cars: list[ast.Ty]) {
 		Ty.TChan(el, _) => c_decl_collect(el, tups, cars)
 		Ty.TMap(k, v) => c_decl_collect_two(k, v, tups, cars)
 		Ty.TSet(e) => c_decl_collect(e, tups, cars)
+		Ty.TRange(e) => c_decl_collect_range(e, tups, cars)
 		_ => c_skip()
+	}
+}
+
+# a range held as its tuple (c_range_held) is that tuple's declaration, and one held as
+# `zgh_range` declares nothing
+fn c_decl_collect_range(e: ast.Ty, mut &tups: list[ast.Ty], mut &cars: list[ast.Ty]) {
+	t := ast.Ty.TRange(e)
+	if c_is_range_held(t) {
+		c_decl_collect(c_range_held(t), tups, cars)
 	}
 }
 
@@ -8640,6 +8661,8 @@ fn c_needs_copy(mut &em: Emitter, t: ast.Ty) -> bool {
 # returned (the compiler's own stack overflowed). A type met again answers `false`: anything
 # it holds that does need a copy is found on the path that is still walking it.
 fn c_needs_copy_in(mut &em: Emitter, t: ast.Ty, mut &seen: list[str]) -> bool {
+	return c_needs_copy_in(em, c_range_held(t), seen) if c_is_range_held(t)
+
 	# A Ref IS THE COPY RULE ITSELF: copying one retains the cell, which is what makes the
 	# holders' releases balance (docs/runtime/builtins.md).
 	return true if c_is_ref_box(t)
@@ -8783,6 +8806,8 @@ fn c_copied_of(mut &em: Emitter, t: ast.Ty, e: ast.Expr, rendered: str) -> str {
 # what a deep copy IS lives in one function, and a second kind of type that needs one is
 # added here alone.
 fn c_copy_of(mut &em: Emitter, t: ast.Ty, x: str) -> str {
+	return c_copy_of(em, c_range_held(t), x) if c_is_range_held(t)
+
 	if c_is_ref_box(t) {
 		em.used_rt = true
 
@@ -9010,6 +9035,8 @@ fn c_elem_drop_fn(mut &em: Emitter, t: ast.Ty) -> str {
 # gave maps a memcpy copy of a type lists copied properly, which is the bug this whole
 # mechanism exists to prevent.
 fn c_elem_kind(mut &em: Emitter, t: ast.Ty) -> str {
+	return c_elem_kind(em, c_range_held(t)) if c_is_range_held(t)
+
 	return "list" if c_is_list(t)
 	return "map" if c_is_map(t) or c_is_set(t)
 
@@ -9246,6 +9273,8 @@ fn c_drop_stmt(mut &em: Emitter, t: ast.Ty, place: str) -> str {
 # nowhere else, which is why a recursive chain had a boxed cell nobody released — the
 # registration points were all in place and this dispatch turned every one of them away.
 fn c_drop_fn(mut &em: Emitter, t: ast.Ty) -> str {
+	return c_drop_fn(em, c_range_held(t)) if c_is_range_held(t)
+
 	return "zrt_release" if c_is_ref_box(t)
 
 	# and a BOX, which is the same counted cell one word wider — the payload's own teardown is
@@ -13263,6 +13292,14 @@ fn c_in_range(mut &em: Emitter, x: ast.Expr, set: ast.Expr, sb: Subst) -> str {
 		check.chk_binary(em, c_range_cmp(set), c_infer(em, x), c_infer(em, hi), x, hi)
 	}
 
+	# A STR RANGE is compared by `strcmp`, and its operands may own what they hand over. An open
+	# one is the one comparison c_str_binexpr already writes; a bounded one is the value it
+	# denotes, tested as one, so the binding and the give-back live in c_in_range_held alone.
+	if c_is_str(c_infer(em, lo)) {
+		return c_str_binexpr(em, ">=", x, lo, sb) if open
+		return c_in_range_held(em, x, set, ast.Ty.TRange(ast.Ty.TStr), sb)
+	}
+
 	seq := c_needs_order(run, 0)
 	sx := c_ordered(em, seq, c_expr(em, x, sb))
 	slo := c_ordered(em, seq, c_expr(em, lo, sb))
@@ -13281,11 +13318,54 @@ fn c_in_range(mut &em: Emitter, x: ast.Expr, set: ast.Expr, sb: Subst) -> str {
 # the other route.
 fn c_in_range_val(mut &em: Emitter, x: ast.Expr, set: ast.Expr, st: ast.Ty, sb: Subst) -> str {
 	check.chk_binary(em, ">=", c_infer(em, x), c_range_elem(st), x, x)
+	return c_in_range_held(em, x, set, st, sb) if c_is_range_held(st)
 
 	em.used_range = true
 	xv := c_tmp(em, "zgt_rx")
 	rv := c_tmp(em, "zgt_rr")
 	return f"({{ int64_t {xv} = (int64_t)({c_expr(em, x, sb)}); {c_helper_name("range", "")} {rv} = {c_expr(em, set, sb)}; {xv} >= {rv}.lo && ({rv}.incl ? {xv} <= {rv}.hi : {xv} < {rv}.hi); }})"
+}
+
+# c_in_range_held is `v in r` over a range held as its tuple (c_range_held): the same pair of
+# comparisons, on `f0`, `f1` and `f2`, made by `strcmp` for a str and by C's own operators for
+# the rest. The subject is bound as the ELEMENT type, which is what makes an int literal tested
+# against a float range a double before it meets the bounds.
+#
+# WHAT THE TEST OWNS IT GIVES BACK. A subject or a range that names storage is borrowed; one a
+# call or a concat produced is this expression's, and is dropped once the answer is in hand —
+# the subject held across the range's evaluation, which may raise.
+fn c_in_range_held(mut &em: Emitter, x: ast.Expr, set: ast.Expr, st: ast.Ty, sb: Subst) -> str {
+	et := c_range_elem(st)
+	ht := c_range_held(st)
+	c_spelled_register(em, ht)
+
+	xv := c_tmp(em, "zgt_rx")
+	rv := c_tmp(em, "zgt_rr")
+	an := c_tmp(em, "zgt_ra")
+	keep := em.rel_cnames.len()
+	mut frees := ""
+	mut head := f"{c_type(et)} {xv} = {c_expr(em, x, sb)}; "
+	if c_needs_copy(em, et) and c_owns_value(x) {
+		frees = c_drop_stmt(em, et, xv) + " "
+		if c_runs_code(set) {
+			head = head + c_hold(em, et, xv)
+		}
+	}
+	head = head + f"{c_type(ht)} {rv} = {c_expr(em, set, sb)}; "
+	if c_needs_copy(em, ht) and c_owns_value(set) {
+		frees = frees + c_drop_stmt(em, ht, rv) + " "
+	}
+
+	ge := c_range_held_cmp(et, xv, ">=", f"{rv}.f0")
+	le := c_range_held_cmp(et, xv, "<=", f"{rv}.f1")
+	lt := c_range_held_cmp(et, xv, "<", f"{rv}.f1")
+	return f"({{ {head}{c_unhold(em, keep)}bool {an} = {ge} && ({rv}.f2 ? {le} : {lt}); {frees}{an}; }})"
+}
+
+fn c_range_held_cmp(et: ast.Ty, a: str, oper: str, b: str) -> str {
+	return f"(strcmp({a}, {b}) {oper} 0)" if c_is_str(et)
+
+	return f"({a} {oper} {b})"
 }
 
 # c_range_cmp is the comparison the UPPER bound is made with, which is the only thing `..` and
@@ -13296,14 +13376,14 @@ fn c_range_cmp(set: ast.Expr) -> str {
 	return "<"
 }
 
-# c_in_range_offender names the first operand of the bounds test whose type C's `>=` means
-# nothing about, or "" when every one of them is fine. A `str` is compared by `strcmp` and an
-# aggregate is not compared at all, so neither can be spliced into the C the lowering writes.
+# c_in_range_offender names the first operand of the bounds test whose type neither C's `>=`
+# nor `strcmp` compares, or "" when every one of them is fine. An aggregate is compared through
+# its `Ord`, a call this lowering does not write, so it cannot be spliced into the C.
 fn c_in_range_offender(mut &em: Emitter, run: list[ast.Expr]) -> str {
 	mut i := 0
 	for i < run.len() {
 		t := c_infer(em, run[i])
-		return ast.ty_name(t) if c_is_str(t) or c_is_aggregate(em, t)
+		return ast.ty_name(t) if c_is_aggregate(em, t)
 		i = i + 1
 	}
 	return ""
@@ -13320,7 +13400,13 @@ fn c_in_range_offender(mut &em: Emitter, run: list[ast.Expr]) -> str {
 # which this had not got. `reject-fuzz` is what found it: retype one binding to `str` and the
 # guard `x if x in 1..=3` two lines down is refused with nowhere to go and look.
 fn c_in_range_unbuilt(mut &em: Emitter, set: ast.Expr, off: str) -> str {
-	raise c_diag(em, rule.Rule.NotYetInOverType, f"NotImplemented: `in` over {c_set_says(em, set)} — a range's members are found by comparing its bounds, and {off} is not a type this compiler compares that way (GRAMMAR#cmp-expr)")
+	return c_range_unbuilt(em, f"`in` over {c_set_says(em, set)}", off)
+}
+
+# c_range_unbuilt is that gap said of a range VALUE as well as of a test: one identity, said
+# from one place, whichever of the two met it.
+fn c_range_unbuilt(mut &em: Emitter, what: str, off: str) -> str {
+	raise c_diag(em, rule.Rule.NotYetInOverType, f"NotImplemented: {what} — a range's members are found by comparing its bounds, and {off} is not a type this compiler compares that way (GRAMMAR#range-expr)")
 }
 
 fn c_in_not_a_set(mut &em: Emitter, set: ast.Expr) -> str {
@@ -20068,7 +20154,7 @@ fn c_infer_binary_node(mut &em: Emitter, e: ast.Expr) -> ast.Ty {
 		# A RANGE'S TYPE IS ITS BOUNDS'. It answered TUnknown while the form was refused, and
 		# an unknown type is what every rule in check.zg returns early on — so a range in a
 		# value position met no rule at all on its way to the one that turned it away.
-		Expr.ERange(lo, _, _) => ast.Ty.TRange(c_infer(em, lo))
+		Expr.ERange(lo, hi, _) => ast.Ty.TRange(c_range_bound_ty(em, lo, hi))
 		Expr.ECoalesce(a, b, _) => c_infer_coalesce(em, a, b)
 		Expr.EIn(_, _) => ast.Ty.TBool
 		_ => c_infer_missed("binary", e)
@@ -24991,7 +25077,7 @@ fn c_arr_index(mut &em: Emitter, target: ast.Expr, idx: ast.Expr, tty: ast.Ty, s
 # deleted the call, and `xs[1..3].len()` answered `N` for any range, because the index the
 # receiver was written with never reached the index path that refuses one. Rendering the
 # receiver is the whole fix; the range half comes right on its own, since `c_arr_index`
-# already asks `c_expr` about the index and a range there is E9077.
+# already asks about the index and a range there is E9117.
 fn c_arr_method(mut &em: Emitter, target: ast.Expr, meth: str, tty: ast.Ty, sb: Subst) -> str {
 	c_arr_method_ret(em, meth)
 	return c_const_over(em, target, tty, strconv.to_string(c_arr_len(em, tty), 10), sb)
@@ -26550,15 +26636,15 @@ fn c_tuple_tys(t: ast.Ty) -> list[ast.Ty] {
 fn c_range_value(mut &em: Emitter, lo: ast.Expr, hi: ast.Expr, incl: bool, sb: Subst) -> str {
 	raise c_diag(em, rule.Rule.RangeValueIsBounded, "an open-ended range is not a value — `lo..` has no upper bound to carry, and a value that could be unbounded would make every walk and every test ask about it; write the loop, or give the range a bound (GRAMMAR#range-expr)") if ast.is_nil_lit(hi)
 
-	# A SIGNED INTEGER RANGE, and nothing wider: the value is the struct c_range_typedef declares,
-	# whose bounds are `int64_t`. A `float` bound was stored through a cast, so `r := 1.5..2.5`
-	# held `1..2`, `2.2 in r` answered false and `for x in r` walked the integer 1 — silently. A
-	# `uint` bound past the signed range was held negative and compared signed, so `5 in 0..u`
-	# for the largest `u` answered false.
-	off := c_range_value_offender(em, [lo, hi])
-	raise c_diag(em, rule.Rule.NotYetRangeOfKind, f"NotImplemented: a range of {off} as a value — a range value holds its bounds as signed integers, and {off} is not one (GRAMMAR#range-expr)") if off != ""
+	# A RANGE OVER AN AGGREGATE is the membership test's gap (c_in_range_unbuilt), under its code:
+	# its members are found through `Ord`, and that is a call this lowering does not write.
+	off := c_in_range_offender(em, [lo, hi])
+	return c_range_unbuilt(em, f"a range of {off}", off) if off != ""
 
 	check.chk_binary(em, ">=", c_infer(em, lo), c_infer(em, hi), lo, hi)
+
+	et := c_range_bound_ty(em, lo, hi)
+	return c_range_value_held(em, lo, hi, incl, et, sb) if c_is_range_held(ast.Ty.TRange(et))
 
 	em.used_range = true
 
@@ -26568,18 +26654,33 @@ fn c_range_value(mut &em: Emitter, lo: ast.Expr, hi: ast.Expr, incl: bool, sb: S
 	return f"(({c_helper_name("range", "")}){{ (int64_t)({slo}), (int64_t)({shi}), {c_bool_lit(incl)} }})"
 }
 
-# c_range_value_offender names the first bound a range VALUE cannot hold: the membership test's
-# offenders (c_in_range_offender), a `float`, which `>=` compares but `int64_t` truncates, and a
-# `uint`, whose upper half `int64_t` holds as negative. A `byte` fits, and is held as it is.
-fn c_range_value_offender(mut &em: Emitter, run: list[ast.Expr]) -> str {
-	off := c_in_range_offender(em, run)
-	return off if off != ""
+# c_range_value_held builds a range held as its tuple (c_range_held). A str range IS the tuple
+# literal `(lo, hi, incl)`, which already holds an owned bound across the other's evaluation; a
+# scalar one converts each bound to the element type, so `1..2.5` holds `1.0`, not an int the
+# tuple's float field would be handed as it is.
+fn c_range_value_held(mut &em: Emitter, lo: ast.Expr, hi: ast.Expr, incl: bool, et: ast.Ty, sb: Subst) -> str {
+	return c_tuple_lit(em, [lo, hi, ast.Expr.EBool(incl)], sb) if c_is_str(et)
 
-	for e in run {
-		t := c_infer(em, e)
-		return ast.ty_name(t) if c_is_float(t) or c_is_uint(t)
-	}
-	return ""
+	ht := c_range_held(ast.Ty.TRange(et))
+	c_spelled_register(em, ht)
+
+	ct := c_type(et)
+	seq := c_needs_order([lo, hi], 1)
+	slo := c_ordered(em, seq, c_expr(em, lo, sb))
+	shi := c_ordered(em, seq, c_expr(em, hi, sb))
+	return f"(({c_type(ht)}){{ ({ct})({slo}), ({ct})({shi}), {c_bool_lit(incl)} }})"
+}
+
+# c_range_bound_ty is what a range's members are: its lower bound's type, or a FLOAT when either
+# bound is one — `1..2.5` is a range of float, which is what `2 in 1..2.5` already compares in.
+fn c_range_bound_ty(mut &em: Emitter, lo: ast.Expr, hi: ast.Expr) -> ast.Ty {
+	t := c_infer(em, lo)
+	return t if ast.is_nil_lit(hi)
+
+	ht := c_infer(em, hi)
+	return ht if c_is_float(ht)
+
+	return t
 }
 
 fn c_bool_lit(b: bool) -> str {
@@ -26952,6 +27053,33 @@ fn c_forrangeval(mut &em: Emitter, var: str, iter: ast.Expr, ct: ast.Ty, body: l
 	return out
 }
 
+# c_is_range_held is a range whose bounds `int64_t` cannot hold as they are: a `float`, which it
+# would truncate, a `uint`, whose upper half it would hold negative, and a `str`, which is a
+# counted cell. Such a range is HELD AS ITS TUPLE `(T, T, bool)` — c_range_held — so its C type,
+# its declaration, its copy and its drop are a tuple's, and a `range[str]` owns its two bounds
+# the way a `(str, str, bool)` does. Every other range is `zgh_range` (c_range_typedef).
+pub fn c_is_range_held(t: ast.Ty) -> bool {
+	return match t {
+		Ty.TRange(e) => c_range_by_tuple(e)
+		_            => false
+	}
+}
+
+fn c_range_by_tuple(e: ast.Ty) -> bool {
+	return c_is_float(e) or c_is_uint(e) or c_is_str(e)
+}
+
+pub fn c_range_held(t: ast.Ty) -> ast.Ty {
+	e := c_range_elem(t)
+	return ast.Ty.TTuple([e, e, ast.Ty.TBool])
+}
+
+fn c_range_ctype(e: ast.Ty) -> str {
+	return c_tuple_cname([e, e, ast.Ty.TBool]) if c_range_by_tuple(e)
+
+	return c_helper_name("range", "")
+}
+
 # c_range_elem is what a range's bounds are, and so what a walk over it BINDS.
 pub fn c_range_elem(t: ast.Ty) -> ast.Ty {
 	return match t {
@@ -26985,7 +27113,7 @@ fn c_forin(mut &em: Emitter, var: str, iter: ast.Expr, body: list[ast.Stmt], ind
 # c_forlist is a `for … in` over a list — or over a type no rule could walk, refused first.
 fn c_forlist(mut &em: Emitter, var: str, iter: ast.Expr, ct: ast.Ty, body: list[ast.Stmt], ind: str) -> str {
 	if not c_is_list(ct) and not c_is_unknown(ct) {
-		check.chk_at(em, rule.Rule.NotIterable, f"`for … in` walks a list, an array, a map, a str, a range or a channel, and {ast.ty_name(ct)} is not iterable")
+		check.chk_at(em, rule.Rule.NotIterable, f"`for … in` walks a list, an array, a map, a str, a range or a channel, and {ast.ty_name(ct)} is not iterable{c_not_iterable_why(ct)}")
 	}
 
 	elem := c_list_elem(ct)
@@ -27020,9 +27148,18 @@ fn c_forlist(mut &em: Emitter, var: str, iter: ast.Expr, ct: ast.Ty, body: list[
 	return out + in2 + f"zrt_unwind_to({mark});\n" + ind + "}\n"
 }
 
+fn c_not_iterable_why(ct: ast.Ty) -> str {
+	return f" — a range is walked by counting, and {ast.ty_name(c_range_elem(ct))} has no next member" if c_is_range_held(ct)
+
+	return ""
+}
+
 # c_forin_is_shaped is whether the iterable is one c_forin_shaped lowers: every kind but a list.
+#
+# A RANGE HELD AS ITS TUPLE is not one: a range is walked by counting, and only an integer has a
+# next member, so a range of float, uint or str reaches c_forlist's refusal.
 fn c_forin_is_shaped(ct: ast.Ty) -> bool {
-	return ast.ty_is_chan(ct) or c_is_range_ty(ct) or c_is_map(ct) or c_is_set(ct) or c_is_str(ct) or c_is_arr(ct)
+	return ast.ty_is_chan(ct) or (c_is_range_ty(ct) and not c_is_range_held(ct)) or c_is_map(ct) or c_is_set(ct) or c_is_str(ct) or c_is_arr(ct)
 }
 
 fn c_forin_shaped(mut &em: Emitter, var: str, iter: ast.Expr, ct: ast.Ty, body: list[ast.Stmt], ind: str) -> str {

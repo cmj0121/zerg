@@ -3123,13 +3123,16 @@ fn main() {
 }
 EOF
 
-# A range of NUMBERS is built — the corpus case in_range_once is that half — and what is
-# left is a range whose bounds the bounds test cannot compare. A `str` one is the shape that
-# matters: C's `>=` on two `const char *` compares the POINTERS and answers, so lowering it
-# would give a wrong answer rather than an error, which is what the refusal is for.
-expect "$ZERG" in-over-a-range-of-str E9062 <<'EOF'
+# A range of NUMBERS and of STRS is built — the corpus cases in_range_once and
+# range_value_held are that half, a str compared by `strcmp` rather than by its pointer — and
+# what is left is a range whose bounds neither compares: an aggregate's order is its `Ord`.
+expect "$ZERG" in-over-a-range-of-a-struct E9062 '`in` over a range of P' <<'EOF'
+struct P {
+	x: int
+}
+
 fn main() {
-	print str("c" in "a".."z")
+	print str(P(x: 1) in P(x: 0)..P(x: 2))
 }
 EOF
 
@@ -3978,35 +3981,28 @@ fn main() {
 }
 EOF
 
-# A RANGE IS A VALUE NOW (#173) — it binds, passes and returns, and its case is in the corpus.
-# What is left of `E9077` is a range whose BOUNDS this compiler cannot compare, which is the
-# same clause `in` has always had: the comparison is C's own, and a `str` bound would compare
-# two pointers.
-expect "$ZERG" a-range-of-str-as-a-value E9077 'a range of str as a value' <<'EOF'
+# A RANGE IS A VALUE WHATEVER IT BOUNDS (#173, #439) — a range of int, float, uint or str binds,
+# passes and returns, and the corpus case range_value_held is that half. What is left is a range
+# over an AGGREGATE, whose members are found through `Ord`: a call the bounds test does not
+# write. It is the membership test's gap, under its code, and a value says so too.
+expect "$ZERG" a-range-of-a-struct-as-a-value E9062 'a range of P' <<'EOF'
+struct P {
+	x: int
+}
+
 fn main() {
-	r := "a".."z"
+	r := P(x: 1)..P(x: 2)
 	print 1
 }
 EOF
 
-# A FLOAT RANGE AS A VALUE is the same form, and was not refused: `>=` compares two floats, so
-# the membership rule let it past, and the value's `int64_t` bounds truncated it — `1.5..2.5` was
-# held as `1..2`, and `2.2 in r` answered false.
-expect "$ZERG" a-range-of-float-as-a-value E9077 'a range of float as a value' <<'EOF'
+# A RANGE OF STR IS NOT WALKED: a walk counts, and a str has no next member.
+expect "$ZERG" a-walk-over-a-range-of-str E3075 'str has no next member' <<'EOF'
 fn main() {
-	r := 1.5..2.5
-	print 2.2 in r
-}
-EOF
-
-# AND A UINT ONE: its upper half is negative in an `int64_t`, so `0..u` for the largest `u` held
-# `0..-1` and every member test answered false, though the test written in place is right.
-expect "$ZERG" a-range-of-uint-as-a-value E9077 'a range of uint as a value — a range value holds its bounds as signed integers' <<'EOF'
-fn main() {
-	z: uint = 0
-	u: uint = 18446744073709551615
-	r := z..u
-	print uint(5) in r
+	r := "a".."z"
+	for x in r {
+		print x
+	}
 }
 EOF
 

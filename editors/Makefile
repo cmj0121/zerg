@@ -22,9 +22,10 @@ NVIM_DIRS   := ftdetect ftplugin syntax
 # `install` — it needs node, which the toolchain does not, and a `make install` that failed
 # on a missing editor tool would be a worse trade than an extra command.
 TS_DIR   := $(CURDIR)/tree-sitter-zerg
-TS_CLI   ?= npx --yes tree-sitter-cli@0.24.7
+TS_VERSION ?= 0.24.7
+TS_CLI   ?= npx --yes tree-sitter-cli@$(TS_VERSION)
 
-.PHONY: all clean build test run install uninstall treesitter print-ts-cli
+.PHONY: all clean build test run install uninstall treesitter print-ts-cli print-ts-version
 
 all:				# default action (nothing to build)
 
@@ -61,6 +62,11 @@ install:			# install nvim syntax and the LSP client into local nvim config
 # produced the parser a person loads.
 print-ts-cli:
 	@printf '%s\n' '$(TS_CLI)'
+
+# The bare version, for CI: it installs this one release once and caches it under a key that
+# names it, so a bumped pin is a cache miss and never a stale binary.
+print-ts-version:
+	@printf '%s\n' '$(TS_VERSION)'
 
 treesitter:			# generate, build and install the tree-sitter parser and its queries
 	@command -v npx >/dev/null 2>&1 || { echo "treesitter: npx is not installed (node is a developer tool here, not a dependency of the language)"; exit 1; }

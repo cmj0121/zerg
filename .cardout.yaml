@@ -1,0 +1,8 @@
+version: 1
+repo:
+  name: zerg
+verify:
+  - make build
+  - make lint
+agents:
+  language: zh-TW

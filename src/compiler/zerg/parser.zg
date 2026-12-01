@@ -5441,11 +5441,28 @@ fn p_pattern_core(mut &p: Parser) -> ast.Pat {
 		mut qualified := false
 		if p_at(p, token.Kind.Dot) and peek_kind(p, 1) == token.Kind.Ident {
 			qual = name
+			head := nt
 			p_ty_use(p, nt)
 			p_advance(p)
 			nt = cur(p)
 			name = p_name(p, "a variant pattern")
 			qualified = true
+
+			# `g.Opt.Some(v)` — a variant pattern REACHED THROUGH AN IMPORT. GRAMMAR#variant-pat
+			# derives one qualifier, the enum: the subject's type has already said which enum this
+			# is, so the name written here is checked against it and never looked up, and
+			# `Opt.Some(v)` is the spelling in every module. Without this the dot after `Some`
+			# fell through to the arm and was reported as a missing `=>`.
+			if p_at(p, token.Kind.Dot) and peek_kind(p, 1) == token.Kind.Ident {
+				mut full := f"{qual}.{name}"
+				for p_at(p, token.Kind.Dot) and peek_kind(p, 1) == token.Kind.Ident {
+					p_advance(p)
+					qual = name
+					name = p_name(p, "a variant pattern")
+					full = f"{full}.{name}"
+				}
+				raise p_diag_at(p, head.line, head.col, rule.Rule.VariantPatternNamesModule, f"a variant pattern names its enum and never a module (GRAMMAR#variant-pat), and `{full}` reaches `{qual}` through an import — the subject's type already says which enum it is, so write `{qual}.{name}`")
+			}
 		}
 
 		# `P{x, y: inner}` — a STRUCT PATTERN. A `..` says the fields not written are not being

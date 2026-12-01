@@ -71,6 +71,9 @@ bug 和三個排程器 race 就這樣安然住在裡面。
 在跑、可以替一個永不讓出的 coroutine 打圓場。它上任第一天就證明了自己:`select` 有一個 livelock,只有單 worker
 看得見,因為在多 worker 下,那些本來會把它解開的 coroutine 只是被別人跑掉了。
 
+`ZRT_WORKERS` 是一個數量、不是開關：`ZRT_WORKERS=<n>` 跑 `n` 個 worker（上限仍是十六），不是正整數的值一律當作
+一。其他數量是用來對照 pool 大小量測資料平行程式加速的方式，`examples/29_parallel.zg` 就是這樣量的。
+
 除了壓力測試,這套測試還釘住排程器**承諾**的行為,而不只是它的一致性:main 回傳就結束整個程式;deadlock 是一次
 乾淨、可捕捉的中止,而且不會在某個 channel 的佇列裡留下等待者;當 `select` 所看的東西全部關閉時,它 raise 而不是
 觸發某個 arm;以及一個 timer 會準時醒來,而且等待期間不燒 CPU。這幾件事失敗的方式都是掛住,所以每一個都在自己的

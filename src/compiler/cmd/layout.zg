@@ -87,14 +87,15 @@ pub struct Platform {
 
 # Cc is the C compiler a build runs and what it is told: the resolved compiler, the
 # `--target=` flag when the compiler is a clang asked for a platform it does not default to
-# (else ""), the platform, and whether debug information was asked for. Every cc invocation a
-# build makes is built from one of these, so the compile, the link and the cache key cannot
-# disagree about which compiler or which target they mean.
+# (else ""), the platform, and whether debug information and optimisation were asked for.
+# Every cc invocation a build makes is built from one of these, so the compile, the link and
+# the cache key cannot disagree about which compiler or which target they mean.
 pub struct Cc {
 	pub bin: str
 	pub flag: str
 	pub target: Platform
 	pub debug: bool
+	pub release: bool
 }
 
 # host_target is the platform this compiler is running on.
@@ -103,8 +104,8 @@ pub fn host_target() -> Platform {
 }
 
 # host_cc is the host build's compiler: $CC, else `cc`, with no target flag.
-pub fn host_cc(debug: bool) -> Cc {
-	return Cc(cc_bin(), "", host_target(), debug)
+pub fn host_cc(debug: bool, release: bool) -> Cc {
+	return Cc(cc_bin(), "", host_target(), debug, release)
 }
 
 # parse_target reads `--target`: `<arch>-<os>[-<abi>]`, with `aarch64`/`arm64` and
@@ -182,23 +183,23 @@ fn split_dash(s: str) -> list[str] {
 # environment that sets it, and a host compiler silently building for the host is the wrong
 # binary with a success status. Each of these is a tool on the BUILD machine: the program it
 # produces links the runtime and the target's C library, and nothing else.
-pub fn cc_for(t: Platform, debug: bool) -> Cc {
-	return host_cc(debug) if t.triple == ""
+pub fn cc_for(t: Platform, debug: bool, release: bool) -> Cc {
+	return host_cc(debug, release) if t.triple == ""
 
 	if __zrt_has_env("ZERG_TARGET_CC") {
 		name := __zrt_getenv("ZERG_TARGET_CC")
 		found := which(name)
-		return Cc(found, "", t, debug) if found != ""
-		return Cc(name, "", t, debug)
+		return Cc(found, "", t, debug, release) if found != ""
+		return Cc(name, "", t, debug, release)
 	}
 	if t.os == "linux" {
 		gcc := which(f"{gnu_arch(t.arch)}-linux-{abi_or_gnu(t.abi)}-gcc")
-		return Cc(gcc, "", t, debug) if gcc != ""
+		return Cc(gcc, "", t, debug, release) if gcc != ""
 	}
 	clang := which("clang")
-	return Cc(clang, "--target=" + llvm_triple(t), t, debug) if clang != ""
+	return Cc(clang, "--target=" + llvm_triple(t), t, debug, release) if clang != ""
 
-	return Cc("", "", t, debug)
+	return Cc("", "", t, debug, release)
 }
 
 # llvm_triple is the target in the spelling clang's `--target=` reads.
@@ -424,6 +425,12 @@ fn thread_unit(t: Platform) -> str {
 # `-g` is there when asked for. `#line` already gave every statement its `.zg` place, so debug
 # information is all a debugger was missing.
 #
+# `-O2` is there when `--release` asked for it, and only then: a default build stays at cc's
+# -O0, so its objects, its cache keys and its stops are the ones they always were. The
+# frame-pointer flag above is what keeps a runtime stop's walk working under it, and the
+# cache key hashes these flags (unit_key), so a release object is never read back by a
+# default build or the other way round.
+#
 # -fstack-clash-protection MAKES A LARGE FRAME TOUCH THE STACK AS IT GROWS (#480), so it faults
 # at a guard rather than stepping past it into whatever is mapped below. How large is the cc's:
 # gcc on x86_64 and clang probe every 4 KiB page, but gcc on aarch64 assumes a 64 KiB guard and
@@ -440,6 +447,9 @@ pub fn cc_dialect(mut &argv: list[str], cc: Cc) {
 	}
 	if cc.debug {
 		argv.append("-g")
+	}
+	if cc.release {
+		argv.append("-O2")
 	}
 }
 

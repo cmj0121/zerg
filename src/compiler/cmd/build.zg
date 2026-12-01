@@ -31,6 +31,7 @@ pub fn build_cmd() -> cli.Command {
 		.opt("o", "output", "where to write the result (default: stdout for tokens/ast/c, the source name for lib/bin)")
 		.opt("j", "jobs", "how many units to compile at once", "4")
 		.flag("g", "debug", "add debug information, so a debugger can stop on a line of the source")
+		.flag("", "release", "optimise: compile the C with -O2 (default: unoptimised)")
 		.opt("t", "target", "build for another platform, <arch>-<os>[-<abi>]: aarch64 or x86_64, linux or darwin (default: this host)", "")
 		.add(cli.positional("file.zg", "the source to compile").required().repeated())
 		.run(do_build)
@@ -39,7 +40,7 @@ pub fn build_cmd() -> cli.Command {
 
 fn do_build(c: cli.Ctx) -> int {
 	t := target_of(c.get("target"))
-	build_stage(c.args(), default_stage(c.get("emit"), c.args()), c.get("output"), job_count(c.get("jobs")), c.has("debug"), t)
+	build_stage(c.args(), default_stage(c.get("emit"), c.args()), c.get("output"), job_count(c.get("jobs")), c.has("debug"), c.has("release"), t)
 	return 0
 }
 
@@ -58,8 +59,8 @@ fn target_of(triple: str) -> layout.Platform {
 # cc_or_refuse is the C compiler for `t`, and the end of the build when there is none that can
 # build for it: the lookup is written beside layout.cc_for, and this names every way to
 # satisfy it.
-fn cc_or_refuse(t: layout.Platform, debug: bool) -> layout.Cc {
-	cc := layout.cc_for(t, debug)
+fn cc_or_refuse(t: layout.Platform, debug: bool, release: bool) -> layout.Cc {
+	cc := layout.cc_for(t, debug, release)
 	if cc.bin == "" {
 		io.ewrite(f"zerg: no C compiler for target `{t.triple}` — set ZERG_TARGET_CC, install a cross compiler named `<triple>-gcc`, or put clang on PATH\n")
 		__zrt_exit(2)
@@ -167,7 +168,7 @@ fn declares_main(files: list[str]) -> bool {
 #
 # `--target` reaches the two stages that run cc and no other: the C is the same C for every
 # platform, because every difference between them is behind `#if` in the runtime.
-fn build_stage(files: list[str], emit: str, out: str, jobs: int, debug: bool, t: layout.Platform) {
+fn build_stage(files: list[str], emit: str, out: str, jobs: int, debug: bool, release: bool, t: layout.Platform) {
 	one_entry_only(files, emit)
 
 	# NO `guard` ON THE TWO STAGES BELOW. One used to wrap each of them whole, so a file that
@@ -218,7 +219,7 @@ fn build_stage(files: list[str], emit: str, out: str, jobs: int, debug: bool, t:
 		obj_code := zerg.emit_lib_at(prog, trees[last], ms, conc, diags, ex)
 		diag.report_diags(diags, unit.unit_srcs(units), unit.unit_paths(units))
 		diag.report_left(ex.left, unit.unit_srcs(units), unit.unit_paths(units))
-		compile_to(obj_code, obj, true, cc_or_refuse(t, debug))
+		compile_to(obj_code, obj, true, cc_or_refuse(t, debug, release))
 		guard {
 			io.write_file(hpath, bytearray(ex.header))
 		}
@@ -235,7 +236,7 @@ fn build_stage(files: list[str], emit: str, out: str, jobs: int, debug: bool, t:
 	# c_emit_unit runs, and it runs it with the same whole-program view (merge_asts) over
 	# every unit rather than once over the merge.
 	if emit == "bin" {
-		unit.link_program(files[0], out_or(out, drop_ext(files[0])), jobs, cc_or_refuse(t, debug))
+		unit.link_program(files[0], out_or(out, drop_ext(files[0])), jobs, cc_or_refuse(t, debug, release))
 		return
 	}
 	if emit == "c" {

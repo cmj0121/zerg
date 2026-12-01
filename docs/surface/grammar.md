@@ -640,9 +640,10 @@ deco-arg    ::= type-name | const-expr        # derive(Encode, Decode), align(16
   A function's value param is **inferred from an argument's type** (`fn sum[N: int](xs: [int; N])`) and is
   never written at the call site, so it runs the **same direction** as every other inference here and is not
   one of the carve-outs; a type's is written in type position (`Matrix[3, 4]`). Without it an array's length
-  being part of its type would make `[T; N]` unwritable in a signature (**[not yet]** — a value parameter is
-  refused, _E9029 NotImplemented: a value generic parameter `N: int`_, so this compiler has type parameters
-  only).
+  being part of its type would make `[T; N]` unwritable in a signature. A length fills only an `int` or
+  `uint` value parameter, and a call that solves a value parameter to a type, or a type parameter to a
+  length, is _E4010_. **[not yet]** A type's value parameter is refused —
+  _E9122 NotImplemented: a value generic parameter `N: int` on a struct_ — so only a function takes one.
   There is **no disjunction bound**
   (`T: A | B`) — a body could not know which methods `T` has, so it cannot monomorphize. To accept several
   types, **parameterize a spec** and write one impl per type: `spec Indexable[K, V]` with

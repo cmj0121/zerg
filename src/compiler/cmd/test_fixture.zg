@@ -108,7 +108,7 @@ pub struct Tst {
 # plan_pkg reads one package's declarations and resolves them, appending a sentence to `errs`
 # for every parameter that names no fixture, every parameter whose type is not what its
 # fixture produces, and every circle. It is called twice per run — once for the whole tree
-# before anything executes, and once by run_pkg with the answers it needs — because a plan is
+# before anything executes, and once by build_pkg with the answers it needs — because a plan is
 # cheap and a second copy of the resolution would be a second place the rule is written down.
 pub fn plan_pkg(root: str, p: test_pkg.Pkg, only: str, mut &fixts: list[Fixt], mut &tests: list[Tst], mut &errs: list[str]) {
 	mut own: list[bool] = []

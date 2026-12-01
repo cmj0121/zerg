@@ -29,6 +29,7 @@ pub fn test_cmd() -> cli.Command {
 		cli.command("test", "build and run the `#[test]` functions under a path, wherever they are written")
 		.opt("k", "only", "run only the tests whose name begins with this", "")
 		.opt("t", "timeout", "seconds one test may take before it is reported STUCK", "60")
+		.opt("j", "jobs", "how many packages' tests run at once", "4")
 		.add(cli.positional("path", "the directory to search, or one `.zg` file — its package runs (default: the current directory)"))
 		.run(do_test)
 	)
@@ -38,9 +39,10 @@ fn do_test(c: cli.Ctx) -> int {
 	args := c.args()
 	only := c.get("only")
 	secs := c.int_of("timeout", TEST_TIMEOUT)
-	return run_tests(args[0], only, secs) if args.len() > 0
+	jobs := c.int_of("jobs", TEST_PROCS)
+	return run_tests(args[0], only, secs, jobs) if args.len() > 0
 
-	return run_tests(".", only, secs)
+	return run_tests(".", only, secs, jobs)
 }
 
 # --- the test runner ------------------------------------------------------------------------
@@ -117,7 +119,7 @@ fn do_test(c: cli.Ctx) -> int {
 # is 5, which is an artifact of its history (2 interrupted, 3 internal error, 4 usage) and not
 # a thing to copy — this ladder is dense, and 3 is the next rung.
 
-fn run_tests(root: str, only: str, secs: int) -> int {
+fn run_tests(root: str, only: str, secs: int, jobs: int) -> int {
 	# A PATH THAT IS NOT THERE IS NOT AN EMPTY TREE. The walk (test_pkg.zg) reads a missing directory as
 	# a directory with nothing in it — that is what the runtime's listing answers, deliberately,
 	# because its other caller is probing a search path — so `zerg test tset/` would report "no
@@ -181,12 +183,40 @@ fn run_tests(root: str, only: str, secs: int) -> int {
 		return 2
 	}
 
+	# EVERY PACKAGE IS BUILT BEFORE ANY PACKAGE RUNS, for the reason it is planned first: a
+	# build that fails ends this command where it stands, and a test process started before it
+	# would be left running with nobody to report it or take its files away.
+	mut built: list[Built] = []
+	for p in pkgs {
+		b := build_pkg(base, p, only, secs)
+		if b.names.len() > 0 {
+			built.append(b)
+		}
+	}
+
+	# PACKAGES RUN AT ONCE, `jobs` of them, and are REPORTED IN ORDER. Each is one process
+	# writing its records and its output to files of its own, so nothing two of them do can
+	# meet: what a package printed is replayed when its turn to be reported comes, and the run
+	# reads exactly as the one-at-a-time run of the same tree does — `--jobs 1` is that run.
+	#
+	# The window is first in, first out: the oldest package is waited on, reported, and its
+	# place given to the next. A package finishing early waits for the ones above it to be
+	# reported, which costs nothing but a slot, and buys an order nobody has to sort.
 	mut passed := 0
 	mut failed := 0
 	mut skipped := 0
 	mut stuck := 0
-	for p in pkgs {
-		run_pkg(base, p, only, secs, passed, failed, skipped, stuck)
+	mut live: list[Live] = []
+	mut done := 0
+	for done < built.len() {
+		for live.len() < built.len() and live.len() - done < max_of(jobs, 1) {
+			live.append(start_pkg(built[live.len()], secs))
+		}
+		code := wait_pkg(live[done])
+		if code == PROC_STOPPED or finish_pkg(built[done], code, secs, passed, failed, skipped, stuck) {
+			stop_all(built, live, done + 1)
+		}
+		done = done + 1
 	}
 
 	if passed + failed + skipped + stuck == 0 {
@@ -281,12 +311,32 @@ pub fn in_stdlib(dir: str) -> bool {
 	return real == std or has_prefix(real, std + "/")
 }
 
-# run_pkg builds one package's test binary and runs it, adding its counts to the run's.
+# Built is one package's test binary, made and not yet run: the tests it holds, in the order
+# they are reported, and the files a run of it reads and writes — every one of them named by
+# the package's key, so two packages running at once share none.
+struct Built {
+	pub names: list[str]
+	pub at: list[str]
+	pub bin: str
+	pub rep: str
+	pub sel: str
+	pub out: str
+	pub err: str
+}
+
+fn built_none() -> Built {
+	mut names: list[str] = []
+	mut at: list[str] = []
+	return Built(names, at, "", "", "", "", "")
+}
+
+# build_pkg plans one package and builds its test binary. A package with no test chosen in it
+# answers a Built with no names, and nothing was built.
 #
 # The driver is the LAST file of the entry unit, so the whole package is one scope and a test
 # function needs no `pub` to be reachable from it. That is the same arrangement a white-box test
 # already has with the module it tests, applied one file further.
-fn run_pkg(root: str, p: test_pkg.Pkg, only: str, secs: int, mut &passed: int, mut &failed: int, mut &skipped: int, mut &stuck: int) {
+fn build_pkg(root: str, p: test_pkg.Pkg, only: str, secs: int) -> Built {
 	# `errs` is EMPTY BY THE TIME THIS RUNS and is taken only because plan_pkg has to put its
 	# findings somewhere: run_tests planned every package before it ran any of them, and a run
 	# holding one unresolved parameter never reaches here at all.
@@ -294,7 +344,7 @@ fn run_pkg(root: str, p: test_pkg.Pkg, only: str, secs: int, mut &passed: int, m
 	mut tests: list[test_fixture.Tst] = []
 	mut errs: list[str] = []
 	test_fixture.plan_pkg(root, p, only, fixts, tests, errs)
-	return if tests.len() == 0
+	return built_none() if tests.len() == 0
 
 	mut names: list[str] = []
 	mut at: list[str] = []
@@ -320,6 +370,8 @@ fn run_pkg(root: str, p: test_pkg.Pkg, only: str, secs: int, mut &passed: int, m
 	bin := layout.join_path(test_dir(), key + ".bin")
 	rep := layout.join_path(test_dir(), key + ".rep")
 	sel := layout.join_path(test_dir(), key + ".sel")
+	out := layout.join_path(test_dir(), key + ".out")
+	err := layout.join_path(test_dir(), key + ".err")
 
 	# THE TWO PATHS ARE BAKED INTO THE DRIVER rather than handed to it on the command line,
 	# and that is not a preference: `E9097 NotImplemented: main(args) in a program that uses
@@ -380,6 +432,84 @@ fn run_pkg(root: str, p: test_pkg.Pkg, only: str, secs: int, mut &passed: int, m
 		Either.Right(_) => units_none()
 	}
 	unit.link_units(units, drv, bin, TEST_JOBS, false)
+	return Built(names, at, bin, rep, sel, out, err)
+}
+
+# Live is a package's test process: the pid to wait on, and the moment its limit counts from.
+struct Live {
+	pub pid: int
+	pub since: int
+	pub limit: int
+}
+
+# start_pkg starts one package's test process without waiting for it. Its output goes to the
+# package's own files, which is what keeps two packages running at once from writing into
+# each other's lines; finish_pkg replays them when the package's turn to be reported comes.
+#
+# THE PROCESS IS BOUNDED, by `process_limit`. The `select` in the driver is what reports a test
+# STUCK; this is for a run the driver cannot get back from at all. A run cut short here is not
+# reported as such: the tests it left without a record go to the fallback, each under a limit
+# of its own.
+fn start_pkg(b: Built, secs: int) -> Live {
+	rm_file(b.rep)
+	rm_file(b.sel)
+	mut argv: list[str] = []
+	argv.append(b.bin)
+	pid := __zrt_proc_start(argv, b.out, b.err)
+	raise f"could not start `{b.bin}`" if pid < 0
+
+	return Live(pid, now_ms(), process_limit(secs, b.names.len()))
+}
+
+# wait_pkg waits for a package's process for whatever is left of its limit, which it has been
+# spending since it started — however long the packages before it took to be reported.
+fn wait_pkg(l: Live) -> int {
+	left := l.since + l.limit * 1000 - now_ms()
+	return __zrt_proc_wait_for(l.pid, max_of(left, 0))
+}
+
+fn now_ms() -> int {
+	return __zrt_time_mono() / 1000000
+}
+
+fn max_of(a: int, b: int) -> int {
+	return a if a > b
+
+	return b
+}
+
+# stop_all ends this command the way an interrupted one ends: every package process from
+# `first` on is collected — the interrupt that stopped one is still pending, so waiting on each
+# kills its group — and every file the run made comes off disk first.
+fn stop_all(built: list[Built], live: list[Live], first: int) {
+	mut j := first
+	for j < live.len() {
+		__zrt_proc_wait_for(live[j].pid, 0)
+		j = j + 1
+	}
+	for b in built {
+		rm_built(b)
+	}
+	__zrt_exit(130)
+}
+
+# rm_built takes away every file a package's run made in the build cache.
+fn rm_built(b: Built) {
+	for f in [b.rep, b.sel, b.bin, b.out, b.err] {
+		rm_file(f)
+	}
+}
+
+# finish_pkg reads what a package's process left, re-runs what it never got back from, and
+# reports the package, adding its counts to the run's. It answers true when a fallback run was
+# interrupted, and the caller then stops everything.
+fn finish_pkg(b: Built, code: int, secs: int, mut &passed: int, mut &failed: int, mut &skipped: int, mut &stuck: int) -> bool {
+	names := b.names
+
+	# WHAT THE PACKAGE PRINTED COMES FIRST, where a run of this package alone would have put it:
+	# before its report, after the report of the package above it.
+	io.write(read_or_empty(b.out))
+	io.ewrite(read_or_empty(b.err))
 
 	mut verdict: list[str] = []
 	mut text: list[str] = []
@@ -392,19 +522,7 @@ fn run_pkg(root: str, p: test_pkg.Pkg, only: str, secs: int, mut &passed: int, m
 	# in a run no test's slot can hold. A fixture whose tests all answered for themselves and
 	# which then raised on its way out has failed, and it is attributable to nothing else.
 	mut broke: list[str] = []
-
-	rm_file(rep)
-	rm_file(sel)
-	mut argv: list[str] = []
-	argv.append(bin)
-
-	# THE PROCESS IS BOUNDED TOO, by `process_limit`. The `select` in the driver is what reports
-	# a test STUCK; this is for a run the driver cannot get back from at all. A run cut short
-	# here is not reported as such: the tests it left without a record go to the fallback
-	# below, each under a limit of its own.
-	mut mine: list[str] = [rep, sel, bin]
-	stopped_exit(run_limited(argv, "", "", process_limit(secs, names.len())), mine)
-	take_records(rep, names, verdict, text, broke)
+	take_records(b.rep, names, verdict, text, broke)
 
 	# THE FALLBACK. Every test with no record is one the in-process run never got back from,
 	# and each is re-run in a process of its own — which is what turns "the run died" into
@@ -418,22 +536,20 @@ fn run_pkg(root: str, p: test_pkg.Pkg, only: str, secs: int, mut &passed: int, m
 			if fell < 0 {
 				fell = i
 			}
-			run_one(bin, sel, rep, names, i, secs, verdict, text, broke)
+			return true if run_one(b.bin, b.sel, b.rep, names, i, secs, verdict, text, broke)
 		}
 		i = i + 1
 	}
 
-	report_pkg(names, at, verdict, text, broke, fell, passed, failed, skipped, stuck)
+	report_pkg(names, b.at, verdict, text, broke, fell, passed, failed, skipped, stuck)
 
 	# the binary and the report belong to THIS run: the next one writes them again from whatever
 	# the test files then declare, and a stale one left behind is a test binary that answers for
-	# a program nobody has any more. The driver and the inherited copies went above, as soon as
-	# they had been read.
-	rm_file(rep)
-	rm_file(sel)
-	rm_file(bin)
+	# a program nobody has any more. The driver and the inherited copies went when they had been
+	# read.
+	rm_built(b)
+	return false
 }
-
 # run_one runs a single named test in a process of its own — the isolated path, which is the
 # only thing that survives a test taking the process with it.
 #
@@ -444,7 +560,9 @@ fn run_pkg(root: str, p: test_pkg.Pkg, only: str, secs: int, mut &passed: int, m
 # ITS LIMIT IS `process_limit` FOR ONE TEST. A process that outlasts it is killed, with what it
 # started, and the test is reported STUCK — the driver's own deadline could not report it, so
 # nothing did.
-fn run_one(bin: str, sel: str, rep: str, names: list[str], i: int, secs: int, mut &verdict: list[str], mut &text: list[str], mut &broke: list[str]) {
+#
+# It answers true when this process was interrupted while it waited, which ends the run.
+fn run_one(bin: str, sel: str, rep: str, names: list[str], i: int, secs: int, mut &verdict: list[str], mut &text: list[str], mut &broke: list[str]) -> bool {
 	rm_file(rep)
 	guard {
 		io.write_file(sel, bytearray(names[i]))
@@ -454,15 +572,15 @@ fn run_one(bin: str, sel: str, rep: str, names: list[str], i: int, secs: int, mu
 
 	limit := process_limit(secs, 1)
 	code := run_limited(argv, "", "", limit)
-	mut mine: list[str] = [rep, sel, bin]
-	stopped_exit(code, mine)
+	return true if code == PROC_STOPPED
+
 	take_records(rep, names, verdict, text, broke)
-	return if verdict[i] != ""
+	return false if verdict[i] != ""
 
 	if code == PROC_LATE {
 		verdict[i] = "timeout"
 		text[i] = f"the test process did not finish within {limit}s and was killed — nothing was decided, so this is not a failed assertion; raise the limit with `zerg test --timeout`\n"
-		return
+		return false
 	}
 
 	# STILL NO RECORD, so this test is the one that ends processes. The status tells the two
@@ -476,6 +594,7 @@ fn run_one(bin: str, sel: str, rep: str, names: list[str], i: int, secs: int, mu
 		verdict[i] = "crash"
 		text[i] = f"the test process died with status {code}\n"
 	}
+	return false
 }
 
 # run_limited starts argv with its stdout sent to `out` and its stderr to `err`, as
@@ -523,6 +642,11 @@ pub fn stopped_exit(code: int, paths: list[str]) {
 # TEST_JOBS is how many units a test build compiles at once. It is `build`'s own default rather
 # than a flag: `zerg test --jobs` is a knob for the part of the command nobody is waiting on.
 const TEST_JOBS := 4
+
+# TEST_PROCS is how many packages' test processes run at once unless `--jobs` says otherwise.
+# It is a default rather than a constant for the reason TEST_TIMEOUT is: a suite whose tests
+# measure time, or share something outside the process, says `--jobs 1` on its own line.
+const TEST_PROCS := 4
 
 # TEST_TIMEOUT is how many seconds one test may take before the run stops waiting on it, and
 # it is a DEFAULT rather than a constant: `--timeout` moves it, and a suite whose slowest test

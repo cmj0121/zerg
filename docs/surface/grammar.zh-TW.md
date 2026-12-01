@@ -254,6 +254,8 @@ expression 是一條優先序 cascade，每一層一條 production：[`GRAMMAR#o
 是一個獨立的 statement,所以行尾的 `x in 1..` 是 _E2093_——把上界寫在同一行，或寫成 `(1..)`。下一行以 `}` 開頭時
 不可能是上界，所以結束一個 block 的 `return v in 1..` 不會被拒絕。**下**界是必要的——`range-expr` 以一個
 `add-expr` 開頭——所以 `xs[..n]` 不是一種形式，它是 _E2071_(寫 `xs[0..n]`)。
+這是規則而不是缺口:range 是一個在遇到它索引的對象之前就做好的值，所以 `..n` 沒有指出起點——`0` 是
+list 的第一個索引，不是每個 range 的下限,`v in ..n` 就沒有下限可用。
 
 null-safety 與 error 運算子（`?` `??` `?.` `!`）在 group 8;postfix 三個（`?` `!` `?.`）併入上面的
 `postfix`,而 `??`（[`GRAMMAR#coalesce-expr`](../../GRAMMAR)，其右臂是

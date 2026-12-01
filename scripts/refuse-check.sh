@@ -2911,6 +2911,147 @@ fn main() {
 }
 EOF
 
+# --- two specs declaring one method name on one type ----------------------------
+#
+# THE TWO IMPLS COEXIST, and what is refused is a use that must satisfy both at once
+# (docs/core/specs.md): a bare call, and a bound naming both. Either answer would be one
+# spec's method picked by the order something was written in, so neither is given.
+expect "$ZERG" a-bare-call-on-two-specs-one-name E3154 '`label` on a P is declared by more than one spec implementation' <<'EOF'
+spec Show {
+	fn label() -> str
+}
+
+spec Tag {
+	fn label() -> str
+}
+
+struct P {
+	pub n: int
+}
+
+impl Show for P {
+	fn label() -> str {
+		return "show"
+	}
+}
+
+impl Tag for P {
+	fn label() -> str {
+		return "tag"
+	}
+}
+
+fn main() {
+	print P(1).label()
+}
+EOF
+
+expect "$ZERG" a-bound-naming-both-specs-of-one-name E3154 '`label` on a P is declared by more than one spec implementation' <<'EOF'
+spec Show {
+	fn label() -> str
+}
+
+spec Tag {
+	fn label() -> str
+}
+
+struct P {
+	pub n: int
+}
+
+impl Show for P {
+	fn label() -> str {
+		return "show"
+	}
+}
+
+impl Tag for P {
+	fn label() -> str {
+		return "tag"
+	}
+}
+
+fn both[T: Tag + Show](x: T) -> str {
+	return x.label()
+}
+
+fn main() {
+	print both(P(1))
+}
+EOF
+
+# AN INHERENT METHOD STILL MAY NOT SHARE THE NAME. docs/core/specs.md: inherent methods are
+# for behaviour outside any spec, so the collision is a mistake rather than a third answer —
+# and keying the two spec methods apart must not leave the inherent one as what a bare call
+# silently means.
+expect "$ZERG" an-inherent-method-beside-two-specs-of-its-name E4025 '`P` declares `label` twice' <<'EOF'
+spec Show {
+	fn label() -> str
+}
+
+spec Tag {
+	fn label() -> str
+}
+
+struct P {
+	pub n: int
+}
+
+impl P {
+	fn label() -> str {
+		return "own"
+	}
+}
+
+impl Show for P {
+	fn label() -> str {
+		return "show"
+	}
+}
+
+impl Tag for P {
+	fn label() -> str {
+		return "tag"
+	}
+}
+
+fn main() {
+	print P(1).label()
+}
+EOF
+
+# TWO GENERIC IMPLS ARE NOT KEYED APART. Their methods are templates, materialized per
+# instantiation, and the two used to become one C function that cc reported redefined.
+expect "$ZERG" two-generic-impls-of-specs-sharing-a-name E4025 '`Box` declares `label` twice' <<'EOF'
+spec Show {
+	fn label() -> str
+}
+
+spec Tag {
+	fn label() -> str
+}
+
+struct Box[T] {
+	pub v: T
+}
+
+impl[T] Show for Box[T] {
+	fn label() -> str {
+		return "show"
+	}
+}
+
+impl[T] Tag for Box[T] {
+	fn label() -> str {
+		return "tag"
+	}
+}
+
+fn main() {
+	print Box(1).v
+}
+EOF
+
 # --- `in` over a set this compiler does not read ---------------------------------
 #
 # `in` tests MEMBERSHIP, and what a set is depends on what names it: a container names its

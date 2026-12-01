@@ -1191,15 +1191,22 @@ fn chk_variant_held(mut &em: emit.Emitter, en: str, ctor: str) -> int {
 # resolve a callee themselves and render its arguments with their own loop, so neither ever
 # reaches c_args_from, where every other call is checked.
 #
-# `base` is 0 for all three callee shapes: a method's receiver leads the argument list here
-# (the parser put `this` at parameter 0 when it flattened the impl block), so the parameter
-# table lines up with no shift.
+# A method's receiver leads the argument list here (the parser put `this` at parameter 0 when
+# it flattened the impl block), so the parameter table lines up with no shift. It is still
+# handed to the arity rule as the receiver it is, so the count the reader sees leaves it out
+# (#519).
 #
 # `what` is the statement asking, so the borrow refusal says `spawn` or `defer` rather than
 # describing both. The row is read once and answers both questions about the parameter,
 # which is why the borrow check lives here rather than in a walk of its own.
 pub fn chk_callsite(mut &em: emit.Emitter, key: str, args: list[ast.Expr], what: str) {
-	chk_call_arity(em, key, 0, args.len())
+	this_row := emit.c_param_row(em, key, 0)
+	recv := if args.len() > 0 and this_row >= 0 and em.pr_name[this_row] == "this" {
+		1
+	} else {
+		0
+	}
+	chk_call_arity(em, key, recv, args.len() - recv)
 	mut i := 0
 	for i < args.len() {
 		row := emit.c_param_row(em, key, i)
@@ -1523,7 +1530,7 @@ fn chk_super_impl(sp: ast.SpecDecl, ip: ast.ImplDecl, args: list[ast.Ty]) -> ast
 	for a in args {
 		out.append(emit.c_spec_subst(a, sp, ip))
 	}
-	return ast.ImplDecl(ip.on, out, ip.target, ip.tparams, ip.tbounds, ip.path, ip.line, ip.col, ip.end_line, ip.end_col)
+	return ast.ImplDecl(ip.on, out, ip.target, ip.tparams, ip.tbounds, ip.path, ip.line, ip.col, ip.end_line, ip.end_col, ip.keyed)
 }
 
 # chk_impl_member finds what the impl supplies for one required member, and compares it.
@@ -2073,12 +2080,31 @@ pub fn chk_call_arity(mut &em: emit.Emitter, key: str, base: int, argc: int) {
 	given := base + argc
 
 	if given > em.sig_nparams[row] {
-		chk_at(em, rule.Rule.CallArgCount, f"`{chk_call_name(key)}` takes {chk_args(em.sig_nparams[row])} and this gives {strconv.to_string(given, 10)}")
+		chk_at(em, chk_arity_rule(true), chk_takes(key, base, em.sig_nparams[row], given))
 		return
 	}
 	if given < em.sig_nreq[row] {
-		chk_at(em, rule.Rule.CallMissingArgs, f"`{chk_call_name(key)}` needs {chk_args(em.sig_nreq[row])} and this gives {strconv.to_string(given, 10)}")
+		chk_at(em, chk_arity_rule(false), chk_needs(key, base, em.sig_nreq[row], given))
 	}
+}
+
+# chk_arity_rule, chk_takes and chk_needs are the arity rule spelled once — its two codes and
+# its two sentences: a generic template's call is counted before it is solved
+# (emit.c_instantiate), where no row exists yet, and a code reported from two sites would be
+# two rules under one identity.
+pub fn chk_arity_rule(too_many: bool) -> rule.Rule {
+	return rule.Rule.CallArgCount if too_many
+	return rule.Rule.CallMissingArgs
+}
+
+# Both counts include the receiver, which fills parameter 0 of a method (`base` 1); the reader
+# wrote neither it nor its parameter, so the sentence leaves it out of both (#519).
+pub fn chk_takes(key: str, base: int, nparams: int, given: int) -> str {
+	return f"`{chk_call_name(key)}` takes {chk_args(nparams - base)} and this gives {strconv.to_string(given - base, 10)}"
+}
+
+pub fn chk_needs(key: str, base: int, nreq: int, given: int) -> str {
+	return f"`{chk_call_name(key)}` needs {chk_args(nreq - base)} and this gives {strconv.to_string(given - base, 10)}"
 }
 
 # chk_fnval_arity is the same rule for a call through a function VALUE — a binding, a
@@ -3847,6 +3873,14 @@ pub fn chk_binary(mut &em: emit.Emitter, oper: str, ta: ast.Ty, tb: ast.Ty, ea: 
 		# orders; an `Ord` impl is the program saying it orders its own, and the emitter
 		# lowers the operator onto the `less` that impl provides.
 		return if ast.ty_eq(ta, tb) and emit.c_has_ord(em, ta)
+
+		# AND ONE A TEMPLATE IMPL'S BOUND KEPT OUT, which is refused for that bound (E4010):
+		# `Bx[N]` does not order because `N` does not, and that is what the reader changes.
+		unmet := emit.c_tpl_spec_unmet(em, emit.c_named_of(ta), "Ord")
+		if ast.ty_eq(ta, tb) and unmet != "" {
+			chk_at(em, emit.c_bound_rule(), unmet)
+			return
+		}
 
 		# AND A TUPLE OR AN ARRAY, which orders by its parts when every part orders
 		# (docs/core/types.md). One that does not is refused for the part, which is what the

@@ -3213,7 +3213,10 @@ fn main() {
 }
 EOF
 
-reject method-with-too-many-arguments E3026 '`P.add` takes 2 arguments and this gives 3' <<'EOF'
+# THE RECEIVER IS NOT AN ARGUMENT THE READER WROTE (#519). `this` fills parameter 0, so both
+# counts leave it out: a method taking nothing, given one, was reported as taking one and
+# given two.
+reject method-with-too-many-arguments E3026 '`P.add` takes 1 argument and this gives 2' <<'EOF'
 struct P {
 	pub x: int
 }
@@ -3227,6 +3230,122 @@ impl P {
 fn main() {
 	p := P(3)
 	print(f"{p.add(1, 2)}")
+}
+EOF
+
+reject a-method-taking-nothing-given-one E3026 '`Bx.sz` takes 0 arguments and this gives 1' <<'EOF'
+struct Bx {
+	pub n: int
+}
+
+impl Bx {
+	fn sz() -> int {
+		return this.n
+	}
+}
+
+fn main() {
+	e := Bx(1)
+	print e.sz(1)
+}
+EOF
+
+reject a-method-missing-an-argument E3027 '`Bx.two` needs 2 arguments and this gives 1' <<'EOF'
+struct Bx {
+	pub n: int
+}
+
+impl Bx {
+	fn two(a: int, b: int) -> int {
+		return this.n + a + b
+	}
+}
+
+fn main() {
+	e := Bx(1)
+	print e.two(1)
+}
+EOF
+
+# A GENERIC CALL IS COUNTED BEFORE IT IS SOLVED (#519). Solving pairs each argument with a
+# parameter, so a wrong count used to reach it first and be answered with what solving tripped
+# over — an argument that decides nothing (E4009), a variant with no position (E3156).
+reject a-generic-call-with-an-undecidable-extra-argument E3026 '`idf` takes 1 argument and this gives 2' <<'EOF'
+fn idf[T](x: T) -> T {
+	return x
+}
+
+fn main() {
+	v := idf(nosuch, 3)
+	print 1
+}
+EOF
+
+reject a-generic-call-with-a-variant-and-an-extra-argument E3026 '`idf` takes 1 argument and this gives 2' <<'EOF'
+struct P {
+	pub x: int
+}
+
+enum Two[T] {
+	L(T)
+	R
+}
+
+fn idf[T](x: T) -> T {
+	return x
+}
+
+fn main() {
+	a := idf(Two.L(P(1)), 3)
+	b := idf(Two.R, 3)
+	print 1
+}
+EOF
+
+reject a-generic-method-with-an-undecidable-extra-argument E3026 '`Bx.pick` takes 1 argument and this gives 2' <<'EOF'
+struct Bx {
+	pub n: int
+}
+
+impl Bx {
+	fn pick[U](u: U) -> U {
+		print this.n
+		return u
+	}
+}
+
+fn main() {
+	b := Bx(1)
+	print b.pick(nosuch, 2)
+}
+EOF
+
+reject a-generic-method-missing-an-argument E3027 '`Bx.pair` needs 2 arguments and this gives 1' <<'EOF'
+struct Bx {
+	pub n: int
+}
+
+impl Bx {
+	fn pair[U](u: U, w: U) -> U {
+		print this.n
+		return u
+	}
+}
+
+fn main() {
+	b := Bx(1)
+	print b.pair(nosuch)
+}
+EOF
+
+reject a-generic-call-missing-an-argument E3027 '`two` needs 2 arguments and this gives 1' <<'EOF'
+fn two[T, U](x: T, y: U) -> T {
+	return x
+}
+
+fn main() {
+	v := two(nosuch)
+	print 1
 }
 EOF
 
@@ -3586,6 +3705,42 @@ fn work(a: int, b: int) {
 
 fn main() {
 	spawn work(1)
+}
+EOF
+
+# a spawned or deferred METHOD carries its receiver in the argument list, and the count the
+# reader sees still leaves it out (#519)
+reject spawn-a-method-with-too-many-arguments E3026 '`Bx.sz` takes 0 arguments and this gives 1' <<'EOF'
+struct Bx {
+	pub n: int
+}
+
+impl Bx {
+	fn sz() {
+		print this.n
+	}
+}
+
+fn main() {
+	e := Bx(1)
+	spawn e.sz(1)
+}
+EOF
+
+reject defer-a-method-missing-an-argument E3027 '`Bx.two` needs 2 arguments and this gives 1' <<'EOF'
+struct Bx {
+	pub n: int
+}
+
+impl Bx {
+	fn two(a: int, b: int) {
+		print this.n + a + b
+	}
+}
+
+fn main() {
+	e := Bx(1)
+	defer e.two(1)
 }
 EOF
 
@@ -10867,6 +11022,81 @@ pub struct Bx[T] {
 pub fn unused() -> int {
 	o := codec.Encoder()
 	return o.bytes.len()
+}
+EOF
+
+# AN `Eq` OR `Ord` TEMPLATE IMPL IS BOUNDED THE SAME WAY: `impl[T: Eq] Eq for Bx[T]` is no impl
+# for `Bx[N]` while `N` has no `Eq`, so the `==` asking for one is refused at the use, for the
+# bound. A body that never compares a `T` answered it, and one that does was refused inside it.
+reject an-eq-template-impl-at-an-argument-without-eq E4010 '`N` does not implement `Eq`, which `Bx[T]`' at=20:2 <<'EOF'
+struct N {
+	pub n: int
+}
+
+struct Bx[T] {
+	pub v: T
+}
+
+impl[T: Eq] Eq for Bx[T] {
+	fn eq(o: Bx[T]) -> bool {
+		return true
+	}
+
+	fn ne(o: Bx[T]) -> bool {
+		return false
+	}
+}
+
+fn main() {
+	print Bx(N(1)) == Bx(N(2))
+}
+EOF
+
+# and a form meets the bound by its parts, so `Bx[list[N]]` misses it for the `N`
+reject an-eq-template-impl-at-a-list-without-eq E4010 '`list[N]` does not implement `Eq`, which `Bx[T]`' at=20:2 <<'EOF'
+struct N {
+	pub n: int
+}
+
+struct Bx[T] {
+	pub v: T
+}
+
+impl[T: Eq] Eq for Bx[T] {
+	fn eq(o: Bx[T]) -> bool {
+		return this.v == o.v
+	}
+
+	fn ne(o: Bx[T]) -> bool {
+		return this.v != o.v
+	}
+}
+
+fn main() {
+	print Bx([N(1)]) != Bx([N(1)])
+}
+EOF
+
+# `Ord` asks what `<` asks, and a `float` does not order
+reject an-ord-template-impl-at-a-float E4010 '`float` does not implement `Ord`, which `Bx[T]`' at=18:2 <<'EOF'
+#[derive(Eq)]
+struct Bx[T] {
+	pub v: T
+}
+
+impl[T: Ord] Ord for Bx[T] {
+	fn less(o: Bx[T]) -> bool {
+		return this.v < o.v
+	}
+}
+
+fn main() {
+	a := Bx(1)
+	b := Bx(2)
+	print a < b
+	c := Bx(1.5)
+	d := Bx(2.5)
+	print c < d
 }
 EOF
 

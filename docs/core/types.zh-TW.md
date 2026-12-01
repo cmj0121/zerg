@@ -510,8 +510,8 @@ spec Into[T] {
 
 那麼一句裸的 `x.into()` 指的是哪一個,由 **bound** 決定,正如上面第三點所說:在 `fn f[T: Into[Meters]](x: T)`
 裡面,那個呼叫解析到那個 impl。在它外面沒有這個事實可讀,而對一個帶著好幾個的型別呼叫,得到的是
-_E3154 `into` on a Feet is declared by more than one parameterized spec implementation, and this call says
-which by nothing_ ——拒收,而不是依宣告順序回答;依順序回答會讓結果取決於哪個檔案先被載入。
+_E3154 `into` on a Feet is declared by more than one spec implementation, and this call says which by
+nothing_ ——拒收,而不是依宣告順序回答;依順序回答會讓結果取決於哪個檔案先被載入。
 
 一個值、一個 `Err` 或 `nil` 在有型別的位置進入 `Either`,是**包裹**規則在運作、不是轉換
 （見 [Null-safety 與錯誤處理](../code/errors.zh-TW.md)):carrier 建在值的外面,值在裡面保持自己的型別——仍然是

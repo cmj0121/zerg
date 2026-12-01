@@ -1,12 +1,11 @@
 version: 1
-repo:
-  name: zerg
 git:
   default_branch: main
   trailer: Cardout
 verify:
   - make build
   - make lint
+  - make precheck
 blocked:
   max_retries: 3
   on_missing_ac: true

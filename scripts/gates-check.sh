@@ -103,6 +103,7 @@ release-smoke	it asks about a tarball on a machine that has no repository, which
 build-deps	DATA, not a question: it prints the prerequisite list `bin/zerg` is rebuilt for, one file per line, so `build-deps-check` can hold the rule to it without a second copy
 install-editors	the half of an install that belongs to a PERSON rather than to a prefix — nvim's syntax and LSP client, and the cloc definition — and a board that ran it would rewrite the editor configuration of whoever is running the board
 uninstall-editors	the other half of that, and the same reason
+precheck	it is a SUBSET of the board, asked before a push; every name in it is on the board already, and clause 6 holds it to the workflow
 LEDGER
 
 # shellcheck disable=SC2086 # $MAKEFILES is a list of paths and is meant to split
@@ -330,6 +331,65 @@ done < <(ledger_read "$tmp/shows-output")
 while IFS="$(printf '\t')" read -r sc why; do
 	note "$sc runs an external tool and its failure does not carry the tool's own output — \"$why\""
 done <"$tmp/shows-not"
+
+# CLAUSE 6 — `make precheck` asks what CI's toolchain-free jobs ask.
+#
+# It is the list a change is checked against before it is pushed, and a list that is a copy of
+# the workflow drifts the day a step is added to it. So the set is DERIVED: every gate the
+# workflow runs in a job that sets up no Go toolchain. Each one is on PRECHECK_GATES or is
+# named below with the reason it is left to CI — and each name on PRECHECK_GATES is on the
+# board, so the precheck can never ask a question the board does not.
+cat >"$tmp/not-precheck" <<'LEDGER'
+mem-peak	it builds the compiler again under a memory meter, the one gate of those jobs that takes minutes, and it answers only a memory regression
+LEDGER
+
+# shellcheck disable=SC2086 # $MAKEFILES is a list of paths and is meant to split
+precheck=$(grep -hoE '^PRECHECK_GATES \?= .*' $MAKEFILES | sed 's/^PRECHECK_GATES ?= //' | tr ' ' '\n' | grep -v '^$' | sort -u)
+
+# One line per job header (`job<TAB>-`), per setup-go step (`job<TAB>GO`) and per gate step
+# (`job<TAB>gate`). A job is a two-space key under `jobs:`.
+awk '
+	/^jobs:/ { on = 1; next }
+	!on { next }
+	/^  [a-z][a-z0-9-]*:[ \t]*$/ { job = $1; sub(/:$/, "", job); print job "\t-"; next }
+	/uses: actions\/setup-go/ { print job "\tGO"; next }
+	/run: ([A-Z_]+=[^ ]+ )*make (-j[0-9]+ )?[a-z][a-z0-9-]*[ \t]*$/ {
+		g = $0; sub(/.*make (-j[0-9]+ )?/, "", g); sub(/[ \t]*$/, "", g); print job "\t" g
+	}
+' "$WORKFLOW" >"$tmp/jobs"
+cheap=$(awk -F '\t' '
+	$2 == "GO" { go[$1] = 1; next }
+	$2 != "-" { n++; job[n] = $1; gate[n] = $2 }
+	END { for (i = 1; i <= n; i++) if (!(job[i] in go)) print gate[i] }
+' "$tmp/jobs" | sort -u)
+n_go=$(awk -F '\t' '$2 == "GO"' "$tmp/jobs" | grep -c . || true)
+
+# A FLOOR, on both halves of the reading: an extraction that stops matching finds no cheap
+# gate, which PRECHECK_GATES covers trivially, and one that stops seeing setup-go counts every
+# gate as cheap.
+if [ "$(printf '%s\n' "$cheap" | grep -c .)" -lt 10 ] || [ "$n_go" -eq 0 ]; then
+	note "the workflow's toolchain-free gates did not extract — $(printf '%s\n' "$cheap" | grep -c .) found, $n_go jobs setting up Go"
+fi
+
+: >"$tmp/left-to-ci"
+for t in $cheap; do
+	printf '%s\n' "$precheck" | grep -qx "$t" && continue
+	printf '%s\tnot on PRECHECK_GATES\n' "$t" >>"$tmp/left-to-ci"
+	ledger_lookup "$t" "$tmp/not-precheck" >/dev/null && continue
+	note "\`make $t\` runs in a CI job that needs no toolchain and \`make precheck\` does not ask it — add it to PRECHECK_GATES, or to the not-precheck list with its reason"
+done
+
+while IFS="$(printf '\t')" read -r name reason; do
+	note "\`make $name\` is excused from \`make precheck\` — \"$reason\" — and it is no longer a toolchain-free CI gate left out of it"
+done < <(ledger_stale "$tmp/left-to-ci" - "$tmp/not-precheck")
+
+for t in $precheck; do
+	printf '%s\n' "$board" | grep -qx "$t" ||
+		note "\`make $t\` is on PRECHECK_GATES and not on the board — the precheck asks a question CI does not"
+done
+
+printf 'gates-check: make precheck asks %s gates — every toolchain-free CI gate but %s\n' \
+	"$(printf '%s\n' "$precheck" | grep -c .)" "$(ledger_read "$tmp/not-precheck" | cut -f1 | paste -sd ' ' -)"
 
 printf 'gates-check: %s of them run only when the private corpus was fetched — %s\n' \
 	"$n_cond" "$(printf '%s\n' "$conditional" | tr '\n' ' ')"

@@ -278,6 +278,8 @@ an unclosed `(` or `[`: the next line could be its bound or a statement of its o
 line's end is _E2093_ — put the bound on the same line, or write `(1..)`. A next line that opens with `}`
 begins no bound, so `return v in 1..` closing a block is not refused. The **lower** bound is mandatory —
 `range-expr` begins with an `add-expr` — so `xs[..n]` is not a form, and it is _E2071_ (write `xs[0..n]`).
+That is a rule, not a gap: a range is a value made before it meets what it indexes, so `..n` names no
+start — `0` is a list's first index, not every range's floor, and `v in ..n` would have none.
 
 The null-safety and error operators (`?` `??` `?.` `!`) live in group 8; the postfix ones (`?` `!` `?.`)
 join `postfix` above, and `??` ([`GRAMMAR#coalesce-expr`](../../GRAMMAR), whose right arm is a

@@ -11025,6 +11025,81 @@ pub fn unused() -> int {
 }
 EOF
 
+# AN `Eq` OR `Ord` TEMPLATE IMPL IS BOUNDED THE SAME WAY: `impl[T: Eq] Eq for Bx[T]` is no impl
+# for `Bx[N]` while `N` has no `Eq`, so the `==` asking for one is refused at the use, for the
+# bound. A body that never compares a `T` answered it, and one that does was refused inside it.
+reject an-eq-template-impl-at-an-argument-without-eq E4010 '`N` does not implement `Eq`, which `Bx[T]`' at=20:2 <<'EOF'
+struct N {
+	pub n: int
+}
+
+struct Bx[T] {
+	pub v: T
+}
+
+impl[T: Eq] Eq for Bx[T] {
+	fn eq(o: Bx[T]) -> bool {
+		return true
+	}
+
+	fn ne(o: Bx[T]) -> bool {
+		return false
+	}
+}
+
+fn main() {
+	print Bx(N(1)) == Bx(N(2))
+}
+EOF
+
+# and a form meets the bound by its parts, so `Bx[list[N]]` misses it for the `N`
+reject an-eq-template-impl-at-a-list-without-eq E4010 '`list[N]` does not implement `Eq`, which `Bx[T]`' at=20:2 <<'EOF'
+struct N {
+	pub n: int
+}
+
+struct Bx[T] {
+	pub v: T
+}
+
+impl[T: Eq] Eq for Bx[T] {
+	fn eq(o: Bx[T]) -> bool {
+		return this.v == o.v
+	}
+
+	fn ne(o: Bx[T]) -> bool {
+		return this.v != o.v
+	}
+}
+
+fn main() {
+	print Bx([N(1)]) != Bx([N(1)])
+}
+EOF
+
+# `Ord` asks what `<` asks, and a `float` does not order
+reject an-ord-template-impl-at-a-float E4010 '`float` does not implement `Ord`, which `Bx[T]`' at=18:2 <<'EOF'
+#[derive(Eq)]
+struct Bx[T] {
+	pub v: T
+}
+
+impl[T: Ord] Ord for Bx[T] {
+	fn less(o: Bx[T]) -> bool {
+		return this.v < o.v
+	}
+}
+
+fn main() {
+	a := Bx(1)
+	b := Bx(2)
+	print a < b
+	c := Bx(1.5)
+	d := Bx(2.5)
+	print c < d
+}
+EOF
+
 # THE TWO SIDES ARE ONE TYPE. A literal is typed by its own elements and not by the operand
 # beside it, so a `list[byte]` and `[1, 2]` are two kinds of value, and an empty literal has
 # nothing to be typed by at all.

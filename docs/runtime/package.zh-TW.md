@@ -556,6 +556,17 @@ built: …_，而這一輪以非零結束：一個根本沒能跑的測試，絕
 或回報任何東西——所以一輪失敗的執行，留下的原始碼目錄與它來的時候一模一樣。這在最看不見的地方最重要：編譯器是靠
 **列出** `src/stdlib` 來解析標準函式庫的，而留在那裡的一個 driver 就是之後每一次建置都會讀到的檔案。
 
+#### module 的範例
+
+一個 package 的 module 除了要通過它的測試，也要通過它的 `##` 範例。在 package 自己的報告之後，`zerg test` 以
+[`zerg doc --check`](../tooling/doc.zh-TW.md) 的方式執行它們——一個 module 一支程式，由 `zerg build` 建置，輸出
+與 ` ```output ` fence 比對——並把結果當成多一個測試回報，名為 `examples of <module>`，列在第一個範例所在的檔案
+底下。錯的範例是 `FAIL`，finding 列在其下，這一輪以 `1` 結束；超過 `--timeout` 的是 `STUCK`。沒有範例的 module
+不會多出任何東西。
+
+範例跟著走訪找到的 package 走，所以一個沒有自己測試的 module 不會被碰到；那些要用 `zerg doc --check`。帶著
+`--only` 的一輪是按名字挑測試，而範例沒有名字，所以一個也不跑。
+
 #### 排除
 
 一般建置一個 `*_test.zg` 都不編——檔名在讀取 module 目錄的地方比對，兩個編譯器都是——所以測試宣告的任何東西都到不了
@@ -567,7 +578,7 @@ normal build compiles none_，兩者都帶位置。E3084 不會進一步說「�
 測試檔從任何地方都 import 不得，包含另一個測試檔——白箱測試共享它所屬 module 的命名空間、完全不需要 import 就摸得到
 內部，這正是為什麼 `zerg test` 是「多編幾個檔案」的問題，而不是「放寬某條可見性規則」的問題。
 
-> **[not yet]** 上述之外還有三件事：把 doc 範例當測試跑、benchmark，以及**同時跑同一個 package 的兩個測試**
+> **[not yet]** 上述之外還有兩件事：benchmark，以及**同時跑同一個 package 的兩個測試**
 > ——package 之間依 `--jobs` 同時跑，但一個 package 裡的測試是循序的，`ctx.parallel()` 還沒建，等它落地時，
 > 共用同一個 fixture 的測試將共用同一份實例。
 >

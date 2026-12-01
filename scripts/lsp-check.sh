@@ -3033,17 +3033,20 @@ if not asks[9] or "uri" not in json.dumps(asks[9]):
 # partition — an editor silent about an error `zerg build` prints and refuses over.
 #
 # AND IT IS DRAWN AT THE DECORATOR THAT WROTE THE TREE (#203): its own line and column are a
-# place in text nobody has, and the decorator is the line a reader goes and changes. What each
-# buffer is told is held to `zerg build --emit check`, sentence for sentence, over the findings
-# whose path is an expansion OF THAT FILE — so a finding published on the other buffer, or not
-# at all, fails — and each is placed at the decorator above the type its sentence is about.
+# place in text nobody has, and the decorator is the line a reader goes and changes. `zerg
+# build` draws it there too, so what each buffer is told is held to `zerg build --emit check`,
+# sentence AND place, over the findings it prints against THAT FILE — so a finding published on
+# the other buffer, at another line, or not at all, fails — and each is placed at the decorator
+# above the type its sentence is about. A finding the command still printed at `<derive:FILE>`
+# names no file here, so a driver that stopped moving it fails the comparison as well.
 def derive_oracle(entry):
     p = subprocess.run([zerg, "build", "--emit", "check", entry],
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
     out = {}
-    for m in re.finditer(r"^error: (\S+) (.*)\n\s*--> <derive:(.*)>:\d+:\d+$",
+    for m in re.finditer(r"^error: (\S+) (.*)\n\s*--> (.*):(\d+):(\d+)$",
                          p.stdout.decode("utf-8", "replace"), re.M):
-        out.setdefault(os.path.abspath(m.group(3)), []).append(m.group(1) + " " + m.group(2))
+        out.setdefault(os.path.abspath(m.group(3)), []).append(
+            (m.group(1) + " " + m.group(2), int(m.group(4)) - 1, int(m.group(5)) - 1))
     return out
 
 
@@ -3064,9 +3067,11 @@ def derive_case(label, entry, files, owner):
         ds = [d for d in as_map(step[0]).get(uri_of(f), []) if d.get("severity") == 1]
         want = sorted(oracle.get(os.path.abspath(f), []))
         n += len(want)
-        if sorted(said(ds)) != want:
+        told = sorted((said([d])[0], d["range"]["start"]["line"], d["range"]["start"]["character"])
+                      for d in ds)
+        if told != want:
             print("BUFFERS   %s %s: the server says %s and `zerg build --emit check` says %s"
-                  % (label, os.path.basename(f), sorted(said(ds)), want))
+                  % (label, os.path.basename(f), told, want))
             return -1
         for d in ds:
             m = re.match(r"\S+ `==` on a (\w+):", said([d])[0])

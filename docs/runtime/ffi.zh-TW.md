@@ -15,10 +15,11 @@ Zerg package 如何與 **C ABI** 交界——這是唯一一處 Zerg 值變成 C
 這樣說——_E2075 a top-level `unsafe` opens a GROUP or marks a `fn`_,那是一個 parse 的拒絕、指名的不是任何未建
 形式,因為 `unsafe struct P { … }` 在這個文法的任何位置都推不出來。
 
-> **[not yet]** 在 **import** 那條邊,今天跨得過去的是基本型別、`handle` 與 `handle?`、**交給** C 的 `str`,以及由
-> 基本型別組成的 struct。一個 foreign binding 的簽章若寫到下表對應得到、而這個編譯器還沒有 C 形式的型別——`list`、
-> 從 C **出來**的 `str`、`handle` 以外的 optional、enum、函式值——就會在 binding 處被拒絕:_E9121 NotImplemented:
-> the foreign binding `sum` cannot cross yet: the C boundary has no form for `list[int]` yet_。
+> **[not yet]** 在 **import** 那條邊，今天跨得過去的是基本型別、`handle` 與 `handle?`、**交給** C 的 `str`、以
+> buffer 形式交給 C 的固定寬度數值 `list`（見下方「Buffer」），以及由基本型別組成的 struct。一個 foreign binding
+> 的簽章若寫到下表對應得到、而這個編譯器還沒有 C 形式的型別——從 C **出來**或裝著其他元素的 `list`、從 C
+> **出來**的 `str`、`handle` 以外的 optional、enum、函式值——就會在 binding 處被拒絕：_E9121 NotImplemented:
+> the foreign binding `digits` cannot cross yet: the C boundary has no form for `list[int]` yet_。
 >
 > **[not yet]** 在 **export** 那條邊，今天跨得過去的是基本型別，以及由它們組成的 struct。一個 `pub` 宣告的型別若是
 > 下表對應得到、而這個編譯器還沒有 C 形式的——`str`、`list`、optional 或 `Either`、enum、函式值、`type`——就會被
@@ -104,7 +105,7 @@ FFI 有兩個方向，它們刻意重用你已經有的機制，而不是各自�
 | `uint`                      | `uint64_t`                         | unsigned；溢位在 Zerg 內仍 abort              |
 | `float`                     | `double`                           | 純 IEEE-754，不變                             |
 | `str`                       | `const char*`                      | NUL 結尾的 UTF-8；入境 copy、出境 borrow      |
-| `list[T]`（FFI-safe `T`）   | `T*` **+** `size_t` 長度           | 一個 fat 值（指標 + 長度）；入境 copy         |
+| `list[T]`（FFI-safe `T`）   | `T*` **+** `size_t` 長度           | 兩個 C 引數；呼叫期間借出（見 Buffer）        |
 | 不捕獲的頂層 `fn`           | C function pointer                 | `fn` 型別中的 `mut &` 參數降為指標參數        |
 | `struct`（欄位皆 FFI-safe） | C `struct`，by value               | 逐欄位對應；`list`／`str` 欄位為 fat          |
 | `enum`（payload FFI-safe）  | tagged union `{ tag; union {…}; }` | discriminant + payload（layout 待決，見下）   |
@@ -132,8 +133,9 @@ FFI 有兩個方向，它們刻意重用你已經有的機制，而不是各自�
 **C 的整數寬度。** Zerg 的 `int`／`uint`／`byte`／`rune` 是固定的（i64／u64／u8／i32）——`uint` 恰好對映
 `uint64_t`——但 C 的**平台寬度** `int`、`unsigned`、`long`、
 `size_t`……仍**沒有固定的 Zerg 對應**（`size_t` 不保證是 64-bit）。`list` 的 `size_t` 長度由 compiler 產生、不是你
-命名的值——但一個必須命名 C `int` 或 `size_t` 的外部綁定，需要一組僅存在於邊界的 C 寬度別名（`c_int`、
-`c_uint`、`c_size`……）。那組別名**尚待決定**（見「待決問題」）；在它落地前，只有 Zerg 的固定寬度能跨界。
+命名的值——但一個必須命名 C `int` 或 `size_t` 的外部綁定，需要一組僅存在於邊界的 C 寬度別名。名字已經決定——
+`c_int`、`c_uint`、`c_long`、`c_ulong`、`c_size`、`c_ssize`——但尚未實作（見「待決問題」）；在它們落地前，只有
+Zerg 的固定寬度能跨界。
 
 ## Opaque handle——沒有指標的外部資源
 
@@ -213,6 +215,9 @@ Zerg 永不隱式釋放它，也永不替 C 保留一個 Zerg buffer。字元與
 
 - **`str`／`list[T]` 傳*進* C**（一個引數）——C 拿到一個**借用的唯讀視圖**，只在該次呼叫期間有效。C 不得釋放它、
   不得寫入、也不得在回傳後保留該指標。Zerg 保有所有權，並照常在 scope 結束時釋放。
+- **借給 C 的 `mut &list[T]`**——C 拿到這個 list **自己的、可寫的儲存**，只在該次呼叫期間有效。它可以寫入那
+  `len` 個元素中的任一個、不能越過它們；它不能增長、縮短、釋放或保留這個 buffer。呼叫回傳時，它寫入的就是這個
+  list 的內容（見 Buffer）。
 - **`str`／`list[T]` 從 C _出來_**（一個回傳，或一個回傳 `struct` 的欄位）——那些位元組在邊界**被 copy 進一個
   全新的 Zerg-owned 值**，所以 C 的 buffer 只需在回傳當下有效，而 Zerg**只**釋放自己的副本、永不釋放 C 的。一個
   入境 `str` 只在 C 保證**有效 UTF-8 且無內嵌 NUL**（`str` 的不變式）時才被接受；否則以 `list[byte]` 取得。
@@ -326,6 +331,56 @@ unsafe {
 內執行那次呼叫——`res.ok_or(err)`、一個提早的 `return nil`，或一個建構出的 `Either`。沒有任何自動化，而這正好
 讓映射保持明確、可稽核。
 
+### Buffer
+
+元素是**固定寬度數值**——`byte`、`int`、`uint`、`float` 或 `rune`——的 `list`，在 buffer 裡的排列與 C 對該數值
+陣列的排列完全相同，所以 binding 借給 C 的是這個 list **自己的儲存**，而不是一份副本。一個這樣的參數就是**兩個
+相鄰的 C 引數**：資料與它的長度，也就是 C API 慣用的 `(buf, len)` 形狀：
+
+| 參數           | C 引數                    | C 可以                    |
+| -------------- | ------------------------- | ------------------------- |
+| `list[T]`      | `const T *data, size_t n` | 在呼叫期間讀 `n` 個元素   |
+| `mut &list[T]` | `T *data, size_t n`       | 在呼叫期間讀寫 `n` 個元素 |
+
+長度是這個 list 自己的、在呼叫當下取得，所以 C 永遠不會被告知一個 buffer 沒有的長度。空 list 是 null 的 `data`
+與為零的 `n`。C 不能改變長度：要接收「最多 `n` 個」位元組，就讓 list 長 `n`、讓 C 填入，再保留它回傳值所說寫入的
+前綴。
+
+**寫入需要這份儲存只屬於這個 list，而由邊界保證。** list 的 buffer 是 **copy-on-write**：`kept := buf` 會共用它，
+而透過一個名字的寫入永遠不會從另一個名字看見。C 的寫入不是 Zerg 的寫入，所以 binding 會在呼叫前**解除共用**
+`mut &` buffer——被其他持有者共用的 buffer 先被複製，沒人共用的就原樣借出。程式永遠不需要證明唯一性，也沒有任何
+呼叫會因為缺少它而被拒絕。
+
+```zerg
+import "ffi"
+
+unsafe {
+    strnlen: fn (list[byte]) -> int = ffi.symbol("strnlen")
+    bzero: fn (mut &list[byte]) = ffi.symbol("bzero")
+}
+
+fn main() {
+    word: list[byte] = [104, 105, 0, 33]
+    print unsafe { strnlen(word) }
+    mut buf: list[byte] = [7, 7, 7]
+    kept := buf
+    unsafe { bzero(buf) }
+    print buf
+    print kept
+}
+```
+
+它印出 C 數到的長度、C 寫入的內容，以及寫入沒有觸及的那份副本：
+
+```text
+2
+[0, 0, 0]
+[7, 7, 7]
+```
+
+從 C **出來**的 list 沒有邊界能信任的長度，而元素不是固定寬度數值的 list 沒有 C layout；兩者都仍在 binding 處
+被拒絕（E9121，見上）。
+
 ### 連結 C 函式庫
 
 **由建置指名函式庫;binding 模組從不指名。** binding 陳述的是 ABI——它呼叫哪些符號、用什麼簽章。由哪個函式庫提供
@@ -419,8 +474,9 @@ handle 並非 FFI-safe，不得出現在外部綁定的簽章或匯出面上；�
   [Coroutines 與 Channels](../code/coroutine.zh-TW.md)），除非那個 C library 本身就是 thread-safe。
 - **callback（C → Zerg）**只允許以一個**不捕獲、FFI-safe 的頂層 `fn`**、當作純 C function pointer 交出去。
   這樣的 callback 跑在 **C 呼叫它的那條 thread 上**——不是 Zerg 排程的 coroutine——所以它不得假設有 scheduler
-  情境，而它內部的 abort 會**在邊界 trap**，與匯出函式完全相同。因為它不能 capture、Zerg 又沒有 `void*`，它也
-  還無法像 C 的 `void* userdata` callback 那樣接收一個 Zerg context——一個待決問題，見下。
+  情境，而它內部的 abort 會**在邊界 trap**，與匯出函式完全相同。它的 context 已經決定：C 的 `void* userdata`
+  在兩邊都是一個 **`handle`**——程式把它交給註冊的呼叫，callback 再以一個 `handle` 參數把它收回來。函式值目前還
+  不能跨界（E9121，見上），所以 callback 與它的 context 也都還不能。
 
 ## 與語言其餘部分的一致性
 
@@ -438,13 +494,11 @@ FFI 不對既有模型新增例外——它多半是從中推導出來的：
 
 留給後續設計回合——皆不阻擋上述模型：
 
-- **C 寬度整數別名**（`c_int`、`c_uint`、`c_size`、`c_long`……），讓外部綁定能命名 C 的平台寬度整數，而不只是
-  Zerg 的固定寬度。
+- **C 寬度整數別名**，讓外部綁定能命名 C 的平台寬度整數，而不只是 Zerg 的固定寬度。名字已經決定（`c_int`、
+  `c_uint`、`c_long`、`c_ulong`、`c_size`、`c_ssize`）；待決的是每個別名是獨立型別，還是某個 Zerg 寬度僅在邊界
+  使用的拼法。
 - C 呼叫者讀作 `.tag` 的 **tagged union 具體 C layout**（discriminant 型別、variant 值、成員命名、對齊）。
-- 讓 C 函式就地填入的 `list[byte]` 的 **write-back 協定**（一個可變 out-buffer）——常見的 `read`／`recv` 形狀，
-  目前尚無法表達。
-- **callback context**——一個被外部呼叫的 callback 在沒有 capture、也沒有 `void*` 的情況下如何觸及 Zerg 狀態
-  （例如以一個 opaque handle 當 context），以及它能否 `spawn`。
+- 一個被外部呼叫的 **callback 能否 `spawn`**；它的 context 是一個 `handle`（見上方「並行」）。
 - 確切的**穩定符號方案**，以及是否提供逐宣告的 **link-name 覆寫**。
 - library 模式遇到非 FFI-safe 的 public 宣告：**skip-with-diagnostic**（目前傾向）對上硬性錯誤。
 - scheduler 對**阻塞外部呼叫**的策略（thread pool 擴張）——一個 runtime 細節。

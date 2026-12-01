@@ -19,11 +19,12 @@ top-level `unsafe` opens a GROUP or marks a `fn`_ — a parse refusal naming no 
 `unsafe struct P { … }` is not a shape this grammar derives anywhere.
 
 > **[not yet]** On the **import edge**, what crosses today is the primitives, `handle` and `handle?`, a
-> `str` handed **into** C, and the structs built from primitives. A foreign binding whose signature names a
-> type the table below maps and this compiler has no C form for — a `list`, a `str` coming **out** of C, an
-> optional over anything but a `handle`, an enum, a function value — is refused at the binding:
-> _E9121 NotImplemented: the foreign binding `sum` cannot cross yet: the C boundary has no form for
-> `list[int]` yet_.
+> `str` handed **into** C, a `list` of a fixed-width number handed into C as a buffer (Buffers, below), and
+> the structs built from primitives. A foreign binding whose signature names a type the table below maps and
+> this compiler has no C form for — a `list` coming **out** of C or holding anything else, a `str` coming
+> **out** of C, an optional over anything but a `handle`, an enum, a function value — is refused at the
+> binding: _E9121 NotImplemented: the foreign binding `digits` cannot cross yet: the C boundary has no form
+> for `list[int]` yet_.
 >
 > **[not yet]** On the **export edge**, what crosses today is the primitives and the structs built from them. A
 > `pub` declaration whose types the table below maps and this compiler has no C form for — a `str`, a `list`, an
@@ -120,7 +121,7 @@ any **non-recursive** `struct`/`enum` built transitively from those.
 | `uint`                         | `uint64_t`                        | unsigned; overflow still aborts inside Zerg    |
 | `float`                        | `double`                          | pure IEEE-754, unchanged                       |
 | `str`                          | `const char*`                     | NUL-terminated UTF-8; copied in / borrowed out |
-| `list[T]` (FFI-safe `T`)       | `T*` **+** `size_t` length        | a fat value (pointer + length); copied in      |
+| `list[T]` (FFI-safe `T`)       | `T*` **+** `size_t` length        | two C arguments; lent for the call (Buffers)   |
 | non-capturing top-level `fn`   | C function pointer                | a `mut &` parameter lowers to a pointer        |
 | `struct` (all fields FFI-safe) | C `struct`, by value              | field-for-field; a `list`/`str` field is fat   |
 | `enum` (FFI-safe payloads)     | tagged union `{ tag; union … }`   | discriminant + payload (layout deferred below) |
@@ -151,8 +152,9 @@ with a diagnostic, never silently:
 `uint64_t` exactly — but C's **platform-width** `int`, `unsigned`, `long`, `size_t`, … still have **no
 fixed Zerg counterpart** (`size_t` is not portably 64-bit). A `list`'s `size_t` length is
 compiler-emitted, never a value you name — but a foreign binding that must name a C `int` or `size_t`
-needs a set of boundary-only C-width aliases (`c_int`, `c_uint`, `c_size`, …). That set is **deferred**
-(see Open questions); until it lands, only Zerg's fixed widths cross.
+needs a set of boundary-only C-width aliases. Their names are decided — `c_int`, `c_uint`, `c_long`,
+`c_ulong`, `c_size`, `c_ssize` — and they are not built (see Open questions); until they land, only Zerg's
+fixed widths cross.
 
 ## Opaque handles — foreign resources without a pointer
 
@@ -249,6 +251,9 @@ boundary, copy" ethos — **copied into Zerg, borrowed out to C**:
 - **`str` / `list[T]` passed _into_ C** (an argument) — C receives a **borrowed, read-only view** valid
   only for the duration of the call. C must not free it, write through it, or retain the pointer past
   return. Zerg keeps ownership and frees at scope exit as usual.
+- **A `mut &list[T]` lent to C** — C receives the list's **own storage, writable**, for the duration of the
+  call. It may write any of the `len` elements and nothing past them; it cannot grow, shrink, free or
+  retain the buffer. What it wrote is the list's contents when the call returns (Buffers).
 - **`str` / `list[T]` coming _out_ of C** (a return, or a field of a returned `struct`) — the bytes are
   **copied into a fresh Zerg-owned value** at the boundary, so C's buffer need only be valid at return
   time and Zerg frees **only its own copy**, never C's. An inbound `str` is accepted only when C
@@ -383,6 +388,58 @@ to Zerg; the **thin, hand-written wrapper** — running the call inside `unsafe`
 the null-safety model: `res.ok_or(err)`, an early `return nil`, or a constructed `Either`. Nothing's
 automatic, and that's exactly what keeps the mapping explicit and auditable.
 
+### Buffers
+
+A `list` whose element is a **fixed-width number** — `byte`, `int`, `uint`, `float` or `rune` — is laid out
+in its buffer exactly as C lays out an array of that number, so a binding lends C the list's **own storage**
+rather than a copy. One such parameter is **two adjacent C arguments**, the data and its length, the
+`(buf, len)` shape C APIs are written in:
+
+| Parameter      | C arguments               | C may                                     |
+| -------------- | ------------------------- | ----------------------------------------- |
+| `list[T]`      | `const T *data, size_t n` | read `n` elements, for the call           |
+| `mut &list[T]` | `T *data, size_t n`       | read and write `n` elements, for the call |
+
+The length is the list's own, taken at the call, so C is never told a length the buffer does not have. An
+empty list is a null `data` and a zero `n`. C cannot change the length: to receive "up to `n`" bytes, make
+the list `n` long, let C fill it, and keep the prefix its return says it wrote.
+
+**A write needs the storage to be this list's alone, and the boundary makes it so.** A list's buffer is
+**copy-on-write**: `kept := buf` shares it, and a write through one name is never seen through the other.
+C's write is not a Zerg write, so the binding **unshares** a `mut &` buffer before the call — a buffer
+another holder shares is copied first, one nobody shares is lent as it is. The program is never asked to
+prove uniqueness, and no call is refused for lacking it.
+
+```zerg
+import "ffi"
+
+unsafe {
+    strnlen: fn (list[byte]) -> int = ffi.symbol("strnlen")
+    bzero: fn (mut &list[byte]) = ffi.symbol("bzero")
+}
+
+fn main() {
+    word: list[byte] = [104, 105, 0, 33]
+    print unsafe { strnlen(word) }
+    mut buf: list[byte] = [7, 7, 7]
+    kept := buf
+    unsafe { bzero(buf) }
+    print buf
+    print kept
+}
+```
+
+It prints the length C counted, what C wrote, and the copy the write did not reach:
+
+```text
+2
+[0, 0, 0]
+[7, 7, 7]
+```
+
+A list **coming out** of C has no length the boundary could trust, and a list of anything but a fixed-width
+number has no C layout; both stay refused at the binding (E9121, above).
+
 ### Linking a C library
 
 **The build names the libraries; a binding module never does.** A binding states the ABI — which symbols
@@ -486,9 +543,10 @@ or on the exported surface; results and completion still travel by channel **ins
 - **Callbacks (C → Zerg)** are allowed only as a **non-capturing, FFI-safe top-level `fn`** handed over
   as a plain C function pointer. Such a callback runs on **whatever thread C invokes it from** — not a
   Zerg-scheduled coroutine — so it must not assume a scheduler context, and an abort inside it **traps at
-  the boundary** exactly as in an exported function. Because it cannot capture and Zerg has no `void*`,
-  it also cannot yet receive a Zerg context the way C's `void* userdata` callbacks expect — an open
-  question below.
+  the boundary** exactly as in an exported function. Its context is decided: C's `void* userdata` is a
+  **`handle`** on both sides — the program passes one to the registering call, and the callback receives
+  it back as a `handle` parameter. A function value does not cross yet (E9121, above), so neither does
+  the callback nor its context.
 
 ## Consistency with the rest of the language
 
@@ -507,14 +565,12 @@ spec)` implementation never appears at the C boundary.
 
 Deferred for a later design pass — none blocks the model above:
 
-- **C-width integer aliases** (`c_int`, `c_uint`, `c_size`, `c_long`, …) so a foreign binding can name
-  C's platform-width integers, not just Zerg's fixed widths.
+- **C-width integer aliases** so a foreign binding can name C's platform-width integers, not just Zerg's
+  fixed widths. The names are decided (`c_int`, `c_uint`, `c_long`, `c_ulong`, `c_size`, `c_ssize`); what
+  is open is whether each is a distinct type or a boundary-only spelling of a Zerg width.
 - The concrete **C layout of a tagged union** (discriminant type, variant values, member names,
   alignment) that a C caller reads as `.tag`.
-- A **write-back protocol** for a `list[byte]` a C function fills in place (a mutable out-buffer) — the
-  common `read`/`recv` shape, not yet expressible.
-- **Callback context** — how a foreign-invoked callback reaches Zerg state without capture or a `void*`
-  (e.g. by receiving an opaque handle as context), and whether it may `spawn`.
+- Whether a foreign-invoked **callback may `spawn`**; its context is a `handle` (Concurrency, above).
 - The exact **stable-symbol scheme**, and whether a per-declaration **link-name override** is offered.
 - Library mode on a non-FFI-safe public declaration: **skip-with-diagnostic** (current lean) vs. a hard
   error.

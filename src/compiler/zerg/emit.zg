@@ -3893,6 +3893,12 @@ fn c_helper_name(what: str, key: str) -> str {
 # left-nested tuple fifteen deep was a 262 KB identifier. A length prefix adds its digits once.
 fn c_key(part: str) -> str {
 	b := bytearray(part)
+	mut j := 0
+	for j < b.len() and lexer.is_ident(b[j]) {
+		j = j + 1
+	}
+	return f"{b.len()}_{part}" if j == b.len()
+
 	mut body: list[byte] = []
 	mut rest := ""
 	mut k := 0
@@ -3910,8 +3916,6 @@ fn c_key(part: str) -> str {
 		}
 		i = i + 1
 	}
-	return f"{b.len()}_{part}" if k == 0
-
 	return f"{body.len()}x{str(body)}{k}s{rest}"
 }
 
@@ -11955,7 +11959,7 @@ fn c_eq_pair(mut &em: Emitter, t: ast.Ty, xa: str, xb: str) -> str {
 # renders, which are every part a structural operation visits — and so whether an operation
 # over it walks instead of recursing.
 fn c_walk_deep(mut &em: Emitter, t: ast.Ty) -> bool {
-	return false if not c_has_parts(em, t)
+	return false if not c_has_parts(em, t) or c_ty_plain(t)
 
 	for p in c_render_parts(em, t) {
 		return true if c_walk_part_deep(em, p, t)
@@ -11973,7 +11977,7 @@ fn c_walk_part_deep(mut &em: Emitter, part: ast.Ty, root: ast.Ty) -> bool {
 # A KNOWN LIMIT: a box (a spec-typed part) has no parts to read here, so a cycle that closes
 # only through one is answered shallow, and that operation still recurses through the box.
 fn c_walk_reaches(mut &em: Emitter, t: ast.Ty, root: str, mut &seen: list[str]) -> bool {
-	return false if c_is_spec_name(em, c_named_of(t)) or not c_has_parts(em, t)
+	return false if c_is_spec_name(em, c_named_of(t)) or not c_has_parts(em, t) or c_ty_plain(t)
 
 	key := c_render_key(em, t)
 	return true if key == root
@@ -11987,6 +11991,39 @@ fn c_walk_reaches(mut &em: Emitter, t: ast.Ty, root: str, mut &seen: list[str]) 
 		return true if c_walk_reaches(em, p, root, seen)
 	}
 	return false
+}
+
+# c_ty_plain is whether a type is built from scalars and `str` by the built-in containers alone,
+# naming no declared type anywhere. Such a type is a finite tree that reaches nothing outside
+# itself: no part of it is the root a walk looks for (a declared root is not in it, and a plain
+# root is strictly larger than each of its parts), and no part renders, compares or hashes
+# through the program's own code. So the walks here, c_eq_runs and c_render_runs answer it
+# without descending, which they otherwise did at every level of a nested tuple, spelling each
+# part's name, and `--emit check` grew as the fourth power of the depth (#519).
+fn c_ty_plain(t: ast.Ty) -> bool {
+	return match t {
+		Ty.TInt       => true
+		Ty.TFloat     => true
+		Ty.TStr       => true
+		Ty.TBool      => true
+		Ty.TByte      => true
+		Ty.TUint      => true
+		Ty.TRune      => true
+		Ty.TList(e)   => c_ty_plain(e)
+		Ty.TOpt(e)    => c_ty_plain(e)
+		Ty.TArr(e, _) => c_ty_plain(e)
+		Ty.TSet(e)    => c_ty_plain(e)
+		Ty.TMap(k, v) => c_ty_plain(k) and c_ty_plain(v)
+		Ty.TTuple(es) => c_tys_plain(es)
+		_             => false
+	}
+}
+
+fn c_tys_plain(ts: list[ast.Ty]) -> bool {
+	for t in ts {
+		return false if not c_ty_plain(t)
+	}
+	return true
 }
 
 # c_eq_walked is whether a function is a derived `eq` whose body is the walk: the method an
@@ -12041,7 +12078,7 @@ fn c_user_method(mut &em: Emitter, t: ast.Ty, meth: str) -> bool {
 fn c_eq_runs(mut &em: Emitter, t: ast.Ty, mut &seen: list[str]) -> bool {
 	return true if c_is_spec_name(em, c_named_of(t)) or c_eq_user(em, t)
 	return true if c_impls(em, c_named_of(t), "Hash") and c_user_method(em, t, "hash")
-	return false if c_is_str(t) or not c_has_parts(em, t)
+	return false if c_is_str(t) or not c_has_parts(em, t) or c_ty_plain(t)
 
 	key := c_render_key(em, t)
 	for n in seen {
@@ -20172,12 +20209,16 @@ fn c_infer_listlit(mut &em: Emitter, elems: list[ast.Expr]) -> ast.Ty {
 # that disagrees with it is refused where it is lowered (E3036).
 #
 # Each element is inferred ONCE, and only a type not yet tried is tried against the rest, so
-# a long literal of one type costs one pass.
+# a long literal of one type costs one pass. A literal of ONE element is its type whatever the
+# trial says — the one candidate is either kept or fallen back to — so it is not tried: the
+# trial compares the type with itself, which walks all of it, and a list literal nested k deep
+# paid that walk at every level, so `--emit check` grew as the fourth power of the depth (#519).
 fn c_elems_meet(mut &em: Emitter, elems: list[ast.Expr]) -> ast.Ty {
 	mut tys: list[ast.Ty] = []
 	for e in elems {
 		tys.append(c_infer(em, e))
 	}
+	return tys[0] if tys.len() == 1
 
 	mut tried: list[ast.Ty] = []
 	for t in tys {
@@ -24966,7 +25007,7 @@ fn c_render_runs(mut &em: Emitter, t: ast.Ty, mut &seen: list[str]) -> bool {
 	if meth := c_render_override(em, t) {
 		return meth != ""
 	}
-	return false if c_is_str(t) or not c_has_parts(em, t)
+	return false if c_is_str(t) or not c_has_parts(em, t) or c_ty_plain(t)
 
 	key := c_render_key(em, t)
 	for n in seen {
@@ -25742,9 +25783,29 @@ fn c_arr_len_said(mut &em: Emitter, key: str) -> bool {
 }
 
 fn c_tuple_cname(tys: list[ast.Ty]) -> str {
+	mut n := 0
+	return c_tuple_cname_sized(tys, n)
+}
+
+# c_tuple_cname_sized is the name, with its length in bytes left in `n`. A tuple element's part
+# is c_key of its name, which is identifier bytes alone, so the part is that length and the
+# name: carrying the length up keeps each level from reading its inner name byte by byte again,
+# which made the spelling of a tuple nested k deep cost the cube of the depth (#519).
+fn c_tuple_cname_sized(tys: list[ast.Ty], mut &n: int) -> str {
 	mut name := "zgt_tup_"
+	n = 8
 	for t in tys {
-		name = name + c_key(c_type(t))
+		if c_is_tuple(t) {
+			mut k := 0
+			inner := c_tuple_cname_sized(ast.ty_tuple_elems(t), k)
+			digits := strconv.to_string(k, 10)
+			name = name + digits + "_" + inner
+			n = n + bytearray(digits).len() + 1 + k
+		} else {
+			part := c_key(c_type(t))
+			name = name + part
+			n = n + bytearray(part).len()
+		}
 	}
 	return name
 }
@@ -25762,14 +25823,18 @@ fn c_tuple_cname(tys: list[ast.Ty]) -> str {
 # same hole from the other side: `(x, 1)` over an `x: int?` spelled `zg_opt_int64_t` into
 # this typedef while the carrier's own text sat in a section emitted after it, so the
 # elements go through c_spelled_pre, which covers both.
+#
+# A SHAPE ALREADY OUT ANSWERS BEFORE IT DESCENDS. Its elements were registered ahead of it, so
+# walking them again finds nothing new — and a literal nested k deep is registered once per
+# level, each walk spelling every name beneath it, so `--emit check` grew as the fourth power
+# of the depth (#519).
 fn c_tuple_decl(mut &em: Emitter, tys: list[ast.Ty]) -> str {
+	name := c_tuple_cname(tys)
+	return "" if c_name_in(em.tup_names, name)
+
 	mut out := ""
 	for t in tys {
 		out = out + c_spelled_pre(em, t)
-	}
-	name := c_tuple_cname(tys)
-	for n in em.tup_names {
-		return out if n == name
 	}
 	mut decl := "typedef struct {"
 	mut i := 0

@@ -5818,9 +5818,14 @@ fn c_instantiate(mut &em: Emitter, name: str, args: list[ast.Expr]) -> str {
 # argument with a parameter, so a wrong count reached it first and was answered with whatever
 # solving tripped over — an undecided parameter, a variant with no position — rather than the
 # count the reader got wrong. `given` includes a method's receiver, as the template's
-# parameters do.
+# parameters do, and `base` takes it back out of the sentence.
 fn c_check_tpl_arity(mut &em: Emitter, name: str, tpl: ast.FnDecl, given: int) {
-	raise c_diag(em, check.chk_arity_rule(true), check.chk_takes(name, tpl.params.len(), given)) if given > tpl.params.len()
+	base := if tpl.params.len() > 0 and tpl.params[0].name == "this" {
+		1
+	} else {
+		0
+	}
+	raise c_diag(em, check.chk_arity_rule(true), check.chk_takes(name, base, tpl.params.len(), given)) if given > tpl.params.len()
 
 	mut nreq := 0
 	for pm in tpl.params {
@@ -5828,7 +5833,7 @@ fn c_check_tpl_arity(mut &em: Emitter, name: str, tpl: ast.FnDecl, given: int) {
 			nreq = nreq + 1
 		}
 	}
-	raise c_diag(em, check.chk_arity_rule(false), check.chk_needs(name, nreq, given)) if given < nreq
+	raise c_diag(em, check.chk_arity_rule(false), check.chk_needs(name, base, nreq, given)) if given < nreq
 }
 
 # c_instantiate_at is the half of c_instantiate that happens once the type arguments are

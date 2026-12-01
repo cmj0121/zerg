@@ -310,7 +310,9 @@ the enum on the line, with a place.
 a variant of `Colour`, and a variant is named through its enum_. Deciding it by what happens to be in scope
 would mean that declaring a variant in one file changes what a name in another file means — the argument
 [Grammar](../surface/grammar.md) makes for pattern position, which holds identically here. A variant IS the
-pair, so the pair is how it is written, in every position.
+pair, so the pair is how it is written, in every position. The converse holds too: a variant takes no name from a
+binding, so `Red := 7` binds an int, and `Red` and `Red(…)` read that binding while it is in scope; past it, the bare
+spelling is _E3079_ again.
 
 The rule is asked of **this file's** enums, because a bare name is this file's
 ([Modules, Packages & Programs](../runtime/package.md)). A variant another file declares is not reached by a

@@ -529,8 +529,27 @@ fn lint_recv_is_mut(fd: ast.FnDecl) -> bool {
 fn writes_this(body: list[ast.Stmt], refs: list[str]) -> bool {
 	mut i := 0
 	for i < body.len() {
-		return true if assigns_to(body[i], "this", refs) or writes_this_in(body[i], refs)
+		return true if assigns_to(body[i], "this", refs) or writes_this_in(body[i], refs) or writes_this_nested(body[i], refs)
 		i = i + 1
+	}
+	return false
+}
+
+# writes_this_nested is a write through `this` INSIDE a statement's expressions: `c :=
+# this.next()`, `return this.parse()`, `xs.append(this.take())`. `assigns_to` reads only the
+# statement's top expression, so a `mut fn` whose writes were all calls whose answer it used
+# was told to become a plain `fn`, which the compiler then refuses with E3023.
+fn writes_this_nested(s: ast.Stmt, refs: list[str]) -> bool {
+	for e in ast.stmt_exprs(s) {
+		return true if expr_writes_this(e, refs)
+	}
+	return false
+}
+
+fn expr_writes_this(e: ast.Expr, refs: list[str]) -> bool {
+	return true if mutates_expr(e, "this", refs)
+	for x in ast.expr_parts(e) {
+		return true if expr_writes_this(x, refs)
 	}
 	return false
 }

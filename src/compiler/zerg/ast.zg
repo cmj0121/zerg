@@ -1297,6 +1297,13 @@ pub struct File {
 	# carries where its callee was written and no more, and which argument a place is in is a
 	# question about the parentheses and commas around it.
 	pub calls: list[CallAt]
+
+	# inherent_tpls are the INHERENT impls that carry their own type parameters — the
+	# `impl[T: Show] Box[T]` with no spec, kept apart from `impls` because every reader of that
+	# list reads a contract there. Their bounds are the whole reason to keep them: the methods
+	# alone remember the target and not what `T` was promised, so `Box[N]` built `get` with an
+	# `N` that has no `Show` (#519). `on` is "" on every one.
+	pub inherent_tpls: list[ImplDecl]
 }
 
 # CallAt is one argument list as written: the callee's name token — the token before the `(`,

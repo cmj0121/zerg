@@ -33,15 +33,53 @@ pub fn build_cmd() -> cli.Command {
 		.flag("g", "debug", "add debug information, so a debugger can stop on a line of the source")
 		.flag("", "release", "optimise: compile the C with -O2 (default: unoptimised)")
 		.opt("t", "target", "build for another platform, <arch>-<os>[-<abi>]: aarch64 or x86_64, linux or darwin (default: this host)", "")
-		.add(cli.positional("file.zg", "the source to compile").required().repeated())
+		.add(cli.argument("l", "lib", "link the C library <name> (as cc -l<name>); repeat for more").repeated())
+		.add(cli.argument("L", "lib-dir", "search <dir> for the libraries -l names (as cc -L<dir>); repeat for more").repeated())
+		.add(cli.argument("", "framework", "link the macOS framework <name> (as cc -framework <name>); repeat for more").repeated())
+		.add(cli.positional("file.zg", "the entry to compile, then any vendored .c sources to compile and link beside it").required().repeated())
 		.run(do_build)
 	)
 }
 
 fn do_build(c: cli.Ctx) -> int {
 	t := target_of(c.get("target"))
-	build_stage(c.args(), default_stage(c.get("emit"), c.args()), c.get("output"), job_count(c.get("jobs")), c.has("debug"), c.has("release"), t)
+	mut files: list[str] = []
+	mut ln := unit.no_link()
+	for f in c.args() {
+		if layout.has_suffix(f, ".c") {
+			ln.srcs.append(f)
+		} else {
+			files.append(f)
+		}
+	}
+	for d in c.all("lib-dir") {
+		ln.flags.append("-L" + d)
+	}
+	for l in c.all("lib") {
+		ln.flags.append("-l" + l)
+	}
+	for fw in c.all("framework") {
+		ln.flags.append("-framework")
+		ln.flags.append(fw)
+	}
+	if files.len() == 0 {
+		io.ewrite("zerg: a vendored .c source is linked beside a program, and no .zg entry was named to build one from\n")
+		__zrt_exit(2)
+	}
+	stage := default_stage(c.get("emit"), files)
+	links_only_bin(ln, stage)
+	build_stage(files, stage, c.get("output"), job_count(c.get("jobs")), c.has("debug"), c.has("release"), t, ln)
 	return 0
+}
+
+# links_only_bin refuses a link input on a stage that does not link. `--emit c -lsqlite3`
+# would otherwise write the C, exit 0, and drop the library without a word — the silent
+# success one_entry_only refuses for a second entry file.
+fn links_only_bin(ln: unit.Link, stage: str) {
+	return if stage == "bin" or (ln.srcs.len() == 0 and ln.flags.len() == 0)
+
+	io.ewrite(f"zerg: -l, -L, --framework and a vendored .c source are link inputs, and --emit {stage} does not link — only --emit bin does (docs/runtime/ffi.md)\n")
+	__zrt_exit(2)
 }
 
 # target_of reads `--target`, refusing a triple the driver has no platform leaves for before
@@ -168,7 +206,7 @@ fn declares_main(files: list[str]) -> bool {
 #
 # `--target` reaches the two stages that run cc and no other: the C is the same C for every
 # platform, because every difference between them is behind `#if` in the runtime.
-fn build_stage(files: list[str], emit: str, out: str, jobs: int, debug: bool, release: bool, t: layout.Platform) {
+fn build_stage(files: list[str], emit: str, out: str, jobs: int, debug: bool, release: bool, t: layout.Platform, ln: unit.Link) {
 	one_entry_only(files, emit)
 
 	# NO `guard` ON THE TWO STAGES BELOW. One used to wrap each of them whole, so a file that
@@ -236,7 +274,7 @@ fn build_stage(files: list[str], emit: str, out: str, jobs: int, debug: bool, re
 	# c_emit_unit runs, and it runs it with the same whole-program view (merge_asts) over
 	# every unit rather than once over the merge.
 	if emit == "bin" {
-		unit.link_program(files[0], out_or(out, drop_ext(files[0])), jobs, cc_or_refuse(t, debug, release))
+		unit.link_program(files[0], out_or(out, drop_ext(files[0])), jobs, cc_or_refuse(t, debug, release), ln)
 		return
 	}
 	if emit == "c" {

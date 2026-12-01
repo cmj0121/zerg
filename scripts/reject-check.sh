@@ -9736,6 +9736,41 @@ fn main() {
 }
 EOF
 
+# A LOCAL SPELLED LIKE A VARIANT ONLY SHADOWS IT WHILE IT IS LIVE. The binding wins where it is
+# in scope (codegen/local_named_like_variant); past its block nothing binds the name, and the
+# bare spelling is the variant again — refused, not read from a binding that has ended.
+reject a-bare-variant-past-a-local-of-its-name E3079 'write `Color.Red`' seed-gap <<'EOF'
+enum Color {
+	Red
+	Green
+}
+
+fn main() {
+	if true {
+		Red := 7
+		print Red
+	}
+	c := Red
+	print 1
+}
+EOF
+
+reject a-bare-generic-variant-past-a-local-of-its-name E3079 'write `M.B`' <<'EOF'
+enum M[T] {
+	A(T)
+	B
+}
+
+fn main() {
+	if true {
+		B := 7
+		print B
+	}
+	k: M[int] = B
+	print 1
+}
+EOF
+
 # A BARE VARIANT IS THIS FILE'S (#57), and the sentence names the enum THIS file declared even
 # when another file of the program declares a variant of the same name. The lookup used to be
 # program-wide and answered the first enum loaded, so it named the other module's — and typed

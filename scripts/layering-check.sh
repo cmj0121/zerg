@@ -352,6 +352,7 @@ kind_of_arg() {
 	"c_nosub()") printf 'Subst\n' ;;
 	"ast.no_index()") printf 'NameIndex\n' ;;
 	"c_pg_none()") printf 'ProbeGraph\n' ;;
+	"c_el_none()") printf 'Elide\n' ;;
 	[0-9]* | -[0-9]*) printf 'int\n' ;;
 	*) printf 'UNKNOWN(%s)\n' "$1" ;;
 	esac
@@ -367,9 +368,9 @@ else
 		sed -E "s/^$TAB(pub )?[a-z_][A-Za-z0-9_]*: //" >"$TMPD/fields"
 	while read -r f; do kind_of_field "$f"; done <"$TMPD/fields" >"$TMPD/fkinds"
 
-	# and the argument KINDS, in call order. `c_nosub()`, `ast.no_index()` and `c_pg_none()` are
-	# the only calls among them, and none holds a comma, so splitting on `,` and trimming each
-	# side is safe.
+	# and the argument KINDS, in call order. `c_nosub()`, `ast.no_index()`, `c_pg_none()` and
+	# `c_el_none()` are the only calls among them, and none holds a comma, so splitting on `,` and
+	# trimming each side is safe.
 	printf '%s\n' "$ctor" | tr ',' '\n' | sed 's/^ *//; s/ *$//' >"$TMPD/args"
 	while read -r a; do kind_of_arg "$a"; done <"$TMPD/args" >"$TMPD/akinds"
 

@@ -104,7 +104,49 @@ fn gen_match(tparams: list[str], mut &sol: list[ast.Ty], decl: ast.Ty, actual: a
 		}
 		return
 	}
+	gen_match_len(tparams, sol, decl, actual)
 	gen_match_inner(tparams, sol, decl, actual, apps)
+}
+
+# gen_match_len solves a VALUE parameter (GRAMMAR#generics): `fn sum[N: int](xs: [int; N])` given
+# a `[int; 3]` binds `N` to the LENGTH, which is not a part (gen_parts says why) and so needs a
+# reader of its own. The value rides in the solution as a `TNamed` spelled by its digits — a name
+# no identifier can be, so it is never confused with a type — and the first binding wins here as
+# it does for a type.
+fn gen_match_len(tparams: list[str], mut &sol: list[ast.Ty], decl: ast.Ty, actual: ast.Ty) {
+	dn := gen_arr_len(decl)
+	an := gen_arr_len(actual)
+	return if dn == "" or not gen_is_digits(an)
+
+	mut i := 0
+	for i < tparams.len() {
+		if tparams[i] == dn and emit.c_is_unknown(sol[i]) {
+			sol[i] = ast.Ty.TNamed(an)
+			return
+		}
+		i = i + 1
+	}
+}
+
+fn gen_arr_len(t: ast.Ty) -> str {
+	return match t {
+		Ty.TArr(_, n) => n
+		_             => ""
+	}
+}
+
+fn gen_is_digits(s: str) -> bool {
+	b := bytearray(s)
+	return b.len() > 0 and b[0] >= b'0' and b[0] <= b'9'
+}
+
+# gen_value is the value a solved parameter stands for, or "" when it was solved as a TYPE — the
+# one reading of the encoding gen_match_len writes.
+pub fn gen_value(t: ast.Ty) -> str {
+	nm := emit.c_named_of(t)
+	return nm if gen_is_digits(nm)
+
+	return ""
 }
 
 # gen_match_inner is the structural half: a container's element, a carrier's payload, a
@@ -577,6 +619,9 @@ fn subst_chan_elem(su: TySubst, e: ast.Ty) -> ast.Ty {
 # a name the table has not got — comes back unchanged, and what refuses the second kind is the
 # rule that owns the question, once, where the whole program is in hand.
 fn subst_key(su: TySubst, k: str) -> str {
+	v := gen_value_named(su, k)
+	return v if v != ""
+
 	mut i := 0
 	for i < su.keys.len() {
 		return su.vals[i] if su.keys[i] == k and i < su.vals.len()
@@ -714,10 +759,39 @@ fn subst_expr(su: TySubst, e: ast.Expr) -> ast.Expr {
 	return subst_control(su, e) if k == ast.EXPR_CONTROL
 	return subst_aggregate(su, e) if k == ast.EXPR_AGGREGATE
 
-	# a literal or a bare name, which holds no type for an argument to reach
-	return e if k == ast.EXPR_LEAF
+	# a literal or a bare name, which holds no type for an argument to reach — except a bare
+	# VALUE parameter, which is the literal it was solved to
+	return subst_leaf(su, e) if k == ast.EXPR_LEAF
 
 	return subst_missed("expr", e)
+}
+
+fn subst_leaf(su: TySubst, e: ast.Expr) -> ast.Expr {
+	return e if su.names.len() == 0
+
+	return match e {
+		Expr.EIdent(n, l, c) => gen_value_ident(su, e, n, l, c)
+		_ => e
+	}
+}
+
+fn gen_value_ident(su: TySubst, e: ast.Expr, n: str, l: int, c: int) -> ast.Expr {
+	v := gen_value_named(su, n)
+	return e if v == ""
+
+	return ast.Expr.EInt(v, l, c)
+}
+
+# gen_value_named is the value a VALUE parameter named `n` was solved to in this substitution, or
+# "" when `n` is no such parameter.
+fn gen_value_named(su: TySubst, n: str) -> str {
+	mut i := 0
+	for i < su.names.len() and i < su.args.len() {
+		return gen_value(su.args[i]) if su.names[i] == n
+
+		i = i + 1
+	}
+	return ""
 }
 
 # subst_missed is a node handed to a shape helper that does not name it — a state expr_shape

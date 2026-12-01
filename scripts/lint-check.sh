@@ -923,6 +923,64 @@ fn main() {
 }
 EOF
 
+# THE CALL MAY SIT INSIDE AN EXPRESSION — a binding's value, a returned value, another call's
+# argument — and it is the same write. A parser's `mut fn` reads its cursor that way and never
+# as a bare statement; E3023 holds each of these three as firmly as the statement form.
+quiet L402 'l402-calls-mut-nested' 'a `mut fn` whose writes are `mut fn` calls inside expressions' <<'EOF'
+struct C {
+	pub n: int
+}
+
+impl C {
+	mut fn take() -> int {
+		this.n = this.n + 1
+		return this.n
+	}
+
+	mut fn bound() -> int {
+		v := this.take()
+		return v
+	}
+
+	mut fn returned() -> int {
+		return this.take() + 1
+	}
+
+	mut fn argument() -> list[int] {
+		mut xs: list[int] = []
+		xs.append(this.take())
+		return xs
+	}
+}
+
+fn main() {
+	mut c := C(0)
+	print c.bound() + c.returned() + c.argument()[0]
+}
+EOF
+
+# and a PLAIN method nested the same way still writes nothing.
+lint L402 'never writes through `this`' 'L402-nested-plain' <<'EOF'
+struct P {
+	pub x: int
+}
+
+impl P {
+	fn get() -> int {
+		return this.x
+	}
+
+	mut fn show() -> int {
+		return this.get() + 1
+	}
+}
+
+fn main() {
+	mut p := P(1)
+	print p.show()
+}
+EOF
+
 # --- L5xx — conversion ------------------------------------------------------------
 #
 # The family that needs TYPES, which is why the linter asks the lowering walk for it. `L501`

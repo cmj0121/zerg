@@ -7,7 +7,12 @@
 zerg build main.zg              # a program, unoptimised: what cc makes of the C at its default level
 zerg build --release main.zg    # the same program, with the C compiled at -O2
 zerg build -g main.zg           # with debug information, so a debugger stops on a .zg line
+zerg build db.zg -l sqlite3     # linking a C library a foreign binding calls
 ```
+
+`-l`, `-L`, `--framework` and a vendored `.c` beside the entry are link inputs, and only `--emit bin` takes
+them: [Linking a C library](../runtime/ffi.md#linking-a-c-library) says what each is handed to the link
+as, and why the build names a library rather than the binding module.
 
 ## Optimisation
 

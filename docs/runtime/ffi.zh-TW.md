@@ -163,11 +163,10 @@ unsafe {
 程式碼寫 `m.wrap(x)` 則是 _E3083_。自己為這次呼叫擔保的 wrapper,是分組外一個普通的 `pub fn`,本體裡帶著 `unsafe`
 區塊。
 
-符號由 **linker** 解析,對象是程式本來就連結的 C 函式庫,因為那是一次建置唯一會指名的函式庫:`zerg build` 沒有指名
-其他函式庫的選項(`-l`),所以上面的 sqlite 綁定是形狀的草圖,而不是今天就能連結的程式。C 函式庫沒提供的符號由連結
-回報——`zerg: link failed`,帶著 linker 自己那行 undefined symbol——而不是由這個編譯器回報,它沒辦法在連結之前去問
-一個函式庫裡有什麼。不論程式有沒有呼叫,每個 binding 都會被連結,所以一個指向不存在符號的 binding,即使沒人呼叫也會
-讓連結失敗。
+符號由 **linker** 解析,對象是程式一律連結的 C 函式庫,以及建置指名的函式庫([連結 C 函式庫](#連結-c-函式庫))。
+它們都沒提供的符號由連結回報——`zerg: link failed`,接在 linker 自己那行 undefined symbol 之後——而不是由這個編譯器
+回報,它沒辦法在連結之前去問一個函式庫裡有什麼。不論程式有沒有呼叫,每個 binding 都會被連結,所以一個指向不存在符號的
+binding,即使沒人呼叫也會讓連結失敗。
 
 一個 handle **可以**存進 binding 或欄位、被複製、傳給其他外部呼叫、以及被 `del`。它**不能**被解參考、索引、做
 算術,或用 constructor 建構(它沒有欄位,_E3072_)——它只會以外部呼叫的回傳或 out-parameter 形式出現。它也不會
@@ -326,6 +325,66 @@ unsafe {
 表示失敗的 C 函式，會把那些原封回給 Zerg；把它們映射進 null-safety 模型的，是**手寫的薄 wrapper**——在 `unsafe`
 內執行那次呼叫——`res.ok_or(err)`、一個提早的 `return nil`，或一個建構出的 `Either`。沒有任何自動化，而這正好
 讓映射保持明確、可稽核。
+
+### 連結 C 函式庫
+
+**由建置指名函式庫;binding 模組從不指名。** binding 陳述的是 ABI——它呼叫哪些符號、用什麼簽章。由哪個函式庫提供
+這些符號,是建置程式的那台機器的事實:同一個 `cblas_dgemm` binding 在 macOS 是 Accelerate、在 Linux 是 OpenBLAS,
+而 `-L` 目錄是某一台機器的路徑。寫進模組裡,這個選擇就得在語言裡加上平台條件。所以指名連結輸入**只有一種寫法**,
+就是 `zerg build` 的命令列:
+
+| 輸入               | 意義                              | 交給連結的形式    |
+| ------------------ | --------------------------------- | ----------------- |
+| `-l <name>`        | 連結 C 函式庫 `<name>`            | `-l<name>`        |
+| `-L <dir>`         | 在 `<dir>` 裡找 `-l` 指名的函式庫 | `-L<dir>`         |
+| `--framework <fw>` | 連結 macOS framework `<fw>`       | `-framework <fw>` |
+| 一個 `.c` 檔       | vendored C,由同一個 `cc` 編譯     | 它的目的檔        |
+
+每一項都可重複。入口是唯一指名的那個 `.zg` 檔;它旁邊的每個 `.c` 都用程式的編譯器、方言與 `--target` 編譯並一起
+連結,而且每次建置都重新編譯——它的目的檔從不從快取讀回,因為它 include 的 header 不是這個驅動程式讀取的輸入。只有
+`--emit bin` 會連結,所以其他 stage 收到連結輸入時會被拒絕,而不是默默丟掉。不指名任何輸入的建置,連結的正是它一向
+連結的:C 函式庫與 runtime,別無其他。`zerg test` 不指名任何輸入。
+
+binding 的 Zerg 名字會成為 C 符號 `zg_<name>`(見上方「匯出一個 package」),所以 vendored C 函式不可以叫做程式所
+宣告某個 binding 名字的 `zg_<name>`,否則連結會回報重複符號。
+
+這個程式連結系統的 sqlite——`zerg build db.zg -l sqlite3`——並執行:
+
+```zerg
+import "ffi"
+
+unsafe {
+    sqlite3_open: fn (str, mut &handle?) -> int = ffi.symbol("sqlite3_open")
+    sqlite3_exec: fn (handle, str, handle?, handle?, handle?) -> int = ffi.symbol("sqlite3_exec")
+    sqlite3_changes: fn (handle) -> int = ffi.symbol("sqlite3_changes")
+    sqlite3_close: fn (handle) -> int = ffi.symbol("sqlite3_close")
+}
+
+fn main() {
+    mut raw: handle? = nil
+    if unsafe { sqlite3_open(":memory:", raw) } != 0 {
+        print "cannot open"
+        return
+    }
+    db := raw!
+    print unsafe { sqlite3_exec(db, "CREATE TABLE t (x INTEGER)", nil, nil, nil) }
+    print unsafe { sqlite3_exec(db, "INSERT INTO t VALUES (1), (2), (3)", nil, nil, nil) }
+    print unsafe { sqlite3_changes(db) }
+    print unsafe { sqlite3_close(db) }
+}
+```
+
+它印出每次呼叫的狀態,以及插入的列數:
+
+```text
+0
+0
+3
+0
+```
+
+少了 `-l sqlite3`,同樣的建置停在 `zerg: link failed`,前面是 linker 指出 `sqlite3_open` 未定義的那一行;`-l` 指名
+一個沒安裝的函式庫時,前面是 linker 說找不到該函式庫的那一行。
 
 ## 錯誤跨越邊界
 

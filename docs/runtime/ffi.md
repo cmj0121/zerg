@@ -187,13 +187,12 @@ a foreign symbol reaches another module, and it is still a member of the group: 
 inside `unsafe { … }` — `unsafe { m.wrap(x) }` — and from safe code `m.wrap(x)` is _E3083_. A wrapper that
 vouches for the call itself is an ordinary `pub fn` outside the group, with the `unsafe` block in its body.
 
-The symbol is resolved by the **linker**, against the C library a program already links, because that is
-the only library a build names: `zerg build` takes no option naming another (`-l`), so the sqlite binding
-above is a sketch of the shape rather than a program that links today. A symbol the C library does not
-provide is reported by the link — `zerg: link failed`, with the linker's own undefined-symbol line — and
-not by this compiler, which has no way to ask a library what it holds before the link does. Every
-binding is linked whether the program calls it or not, so one naming a missing symbol fails the link even
-when nothing calls it.
+The symbol is resolved by the **linker**, against the C library a program always links and the libraries
+the build names ([Linking a C library](#linking-a-c-library)). A symbol none of them provides is reported
+by the link — `zerg: link failed`, after the linker's own undefined-symbol line — and not by this
+compiler, which has no way to ask a library what it holds before the link does. Every binding is linked
+whether the program calls it or not, so one naming a missing symbol fails the link even when nothing
+calls it.
 
 A handle **can** be stored in a binding or field, copied, passed to other foreign calls, and `del`-ed. It
 **cannot** be dereferenced, indexed, arithmetic'd, or built from a constructor (it has no fields, _E3072_)
@@ -383,6 +382,70 @@ Zerg. A C function that signals failure by `errno`, a return code, or a `NULL` r
 to Zerg; the **thin, hand-written wrapper** — running the call inside `unsafe` — is what maps them into
 the null-safety model: `res.ok_or(err)`, an early `return nil`, or a constructed `Either`. Nothing's
 automatic, and that's exactly what keeps the mapping explicit and auditable.
+
+### Linking a C library
+
+**The build names the libraries; a binding module never does.** A binding states the ABI — which symbols
+it calls, with which signatures. Which library provides them is a fact about the machine the program is
+built on: the same `cblas_dgemm` binding is Accelerate on macOS and OpenBLAS on Linux, and a `-L`
+directory is one machine's path. Written in the module, that choice would need a platform conditional in
+the language. So there is **one way** to name a link input, and it is `zerg build`'s command line:
+
+| Input              | Means                                       | Handed to the link as |
+| ------------------ | ------------------------------------------- | --------------------- |
+| `-l <name>`        | link the C library `<name>`                 | `-l<name>`            |
+| `-L <dir>`         | search `<dir>` for the libraries `-l` names | `-L<dir>`             |
+| `--framework <fw>` | link the macOS framework `<fw>`             | `-framework <fw>`     |
+| a `.c` file        | vendored C, compiled by the same `cc`       | its object            |
+
+Each may be repeated. The entry is the one `.zg` file named; every `.c` beside it is compiled with the
+program's compiler, dialect and `--target` and linked with it, on every build — its object is never read
+back from the cache, because the headers it includes are not inputs this driver reads. Only `--emit bin`
+links, so a link input on any other stage is refused rather than dropped. A build that names none links
+exactly what it always did: the C library and the runtime, nothing else. `zerg test` names none.
+
+A binding's Zerg name becomes a C symbol `zg_<name>` (Exporting a package, above), so a vendored C
+function must not be called `zg_<name>` for a binding name the program declares, or the link reports a
+duplicate symbol.
+
+This program links the system sqlite — `zerg build db.zg -l sqlite3` — and runs:
+
+```zerg
+import "ffi"
+
+unsafe {
+    sqlite3_open: fn (str, mut &handle?) -> int = ffi.symbol("sqlite3_open")
+    sqlite3_exec: fn (handle, str, handle?, handle?, handle?) -> int = ffi.symbol("sqlite3_exec")
+    sqlite3_changes: fn (handle) -> int = ffi.symbol("sqlite3_changes")
+    sqlite3_close: fn (handle) -> int = ffi.symbol("sqlite3_close")
+}
+
+fn main() {
+    mut raw: handle? = nil
+    if unsafe { sqlite3_open(":memory:", raw) } != 0 {
+        print "cannot open"
+        return
+    }
+    db := raw!
+    print unsafe { sqlite3_exec(db, "CREATE TABLE t (x INTEGER)", nil, nil, nil) }
+    print unsafe { sqlite3_exec(db, "INSERT INTO t VALUES (1), (2), (3)", nil, nil, nil) }
+    print unsafe { sqlite3_changes(db) }
+    print unsafe { sqlite3_close(db) }
+}
+```
+
+It prints each call's status and the inserted row count:
+
+```text
+0
+0
+3
+0
+```
+
+Without `-l sqlite3` the same build stops at `zerg: link failed`, after the linker's line naming
+`sqlite3_open` as undefined; with `-l` naming a library that is not installed, after the linker's line
+saying it cannot find that library.
 
 ## Errors across the boundary
 

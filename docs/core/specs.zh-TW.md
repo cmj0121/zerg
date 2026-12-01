@@ -134,19 +134,19 @@ fn main() {
 以 bound 為條件、涵蓋「所有滿足某 spec 的型別」的 **blanket 實作不提供**,以保持解析可判定;也**沒有「所有型別都
 有」的實作**,包含上面那個 per-type opt-in 的 `Eq`。
 
-> **[not yet]** **一個方法以它的名字為鍵**,而這一件事就是上面那條規則的三個部分都在等的東西。一個型別的方法共用
-> 同一個命名空間——spec 宣告的與 inherent 的一視同仁——所以讓第二個 `impl X for A` 成為錯誤的不是 `(spec, 型別)`
-> 這組鍵,而是那次相撞;而兩個**不同的** spec 剛好宣告了同名方法時也會相撞:`impl Show for P` 旁邊放
-> `impl Tag for P`、兩者各有一個 `label`,得到的是 _E4025 `P` declares `label` twice_。這裡沒有任何東西是無聲地錯
-> ——每一種情形都帶著位置具名拒收——也沒有任何不該解析得到的東西解析得到。缺的是那把鍵的**一半**。方法已經以它的
-> spec 的**引數**為鍵了——那正是 `impl Ix[int]` 與 `impl Ix[str]` 能並存的原因,也是[型別](types.zh-TW.md)拿到第二個
-> `Into` 的原因。還沒以它為鍵的是「**宣告**它的那個 spec」,所以 `Show` 的 `label` 與 `Tag` 的 `label` 在一個型別上
-> 仍然是同一個名字。
+**一個方法以它的名字為鍵,而當名字本身不唯一時,再加上宣告它的那個 spec。** 一個型別的方法共用同一個命名空間——spec
+宣告的與 inherent 的一視同仁——所以第二個 `impl X for A` 仍然是 _E4025 `A` declares … twice_。兩個**不同的** spec
+剛好宣告了同名方法時並不相撞:`impl Show for P` 旁邊放 `impl Tag for P`、兩者各有一個 `label`,是兩個實作,它們的兩個
+`label` 以 spec 分辨,正如 `impl Ix[int]` 與 `impl Ix[str]` 以它的**引數**分辨——那也是[型別](types.zh-TW.md)拿到第二個
+`Into` 的原因。一次使用指的是哪一個,由下面 `#[obj]` 那節的收窄規則決定。
+
+> **[not yet]** 有三種相撞仍然是同一個名字。旁邊有一個同名的 **inherent** 方法是 _E4025 `P` declares `label`
+> twice_,正如下面那條規則所要求的;與 `Eq`、`Ord` 或 `Hash` 相撞也是——運算子是依名字降階到它們的成員的——任一個
+> impl 帶有自己的型別參數時也是。
 >
-> 這條規則有兩個鄰居不在等它。**orphan** 那一半往內落了一層——一個 `impl` 屬於 spec 的模組或型別的模組,因為模組是
-> 這個實作唯一有的範圍,而且沒有 package 層可供這條規則伸到。而鍵的**實例化**那一半根本走不到:帶型別引數的目標在
-> 上面就被拒絕了,所以 `impl X for list[int]` / `impl X for list[str]` 兩者中的**第一個**就已被拒絕,而兩者都不曾被
-> 當成鍵。鍵不是過度近似,而是從來沒被查閱過。
+> 鍵的兩個鄰居也還沒建好。**orphan** 那一半往內落了一層——一個 `impl` 屬於 spec 的模組或型別的模組,因為模組是
+> 這個實作唯一有的範圍,而且沒有 package 層可供這條規則伸到。而鍵的**實例化**那一半在內建容器上走不到:
+> `impl X for list[int]` 在上面是 _E9038_,所以 `impl X for list[int]` / `impl X for list[str]` 兩者都不曾被當成鍵。
 
 ## `#[obj]`——把一個 spec 的方法當成值持有
 
@@ -182,17 +182,13 @@ spec 宣告的東西,不能問裡面裝的是什麼。需要問的時候,答案�
 - 收 **`This`** 的方法:它需要 object 已經忘掉的那個型別——那個形狀是 `enum` 上的 `#[derive(S)]` 在做的;
 - **不是 spec** 的東西:沒有方法可以持有。
 
-> **[not yet]** 型別同時實作兩者是做不到的。當兩個 spec 各自宣告 `go` 時,`impl A for P` 與 `impl B for P` 會在
-> **第二個宣告**處被拒絕——_E4025 `P` declares `go` twice — every method on a type shares one namespace, spec or
-> inherent alike_——所以下面那個「把靜態脈絡收窄到單一 spec」的解法沒有程式可以套用。這條拒絕就是讓 derived 與
-> 手寫 `Eq` 不能並存的同一條,只是多管了一格。
-
 因為 spec 是 nominal，兩個各自獨立宣告的 spec 可能撞用同一個 method 名。型別仍可同時實作兩者、並各別當其一使用——
 歧義只存在於「同一個值必須**同時**滿足兩者」之處（`T: X + Y` 的 bound、型別為 `X + Y` 的值、或對同時實作兩者的值
 做裸 `x.foo()`）。Zerg 在編譯期**拒絕它**、而不引入 fully-qualified 呼叫語法來消歧——你把靜態脈絡收窄到單一 spec
-來解（單 spec 的 `[T: X]` bound、或 spec-typed 值）；要讓一個 method 被多個 spec 共用，就讓它們**源自同一個共享
-spec**。spec 可跨 package 邊界實作到什麼程度、以及 coherence 如何維持全域唯一，見
-[Module、Package 與 Program](../runtime/package.zh-TW.md)。
+來解（單 spec 的 `[T: X]` bound、spec-typed 值、或寫在兩個 impl 其中之一裡面的 body）；要讓一個 method 被多個
+spec 共用，就讓它們**源自同一個共享 spec**。裸 `x.foo()` 與 `[T: X + Y]` bound 都得到 _E3154 `foo` on a P is declared
+by more than one spec implementation, and this call says which by nothing_。spec 可跨 package 邊界實作到什麼
+程度、以及 coherence 如何維持全域唯一，見 [Module、Package 與 Program](../runtime/package.zh-TW.md)。
 
 **在具體值上解析出的名字必須恰指一個 method**——同一條反歧義規則,現在落在具體呼叫。**inherent method 不得與型別
 所實作的任何 spec method 撞名**:在 impl 處 compile error。想給型別「自己版本的 spec method」,就**override** 它
@@ -236,7 +232,7 @@ method 是以它的名字**加上它的 spec 的引數**為鍵的(`ast.spec_key`
 引數分辨開來。上面那組 `Indexable[int, T]` / `Indexable[Range, list[T]]` 因此宣告得出來,第二個 `Into` 也是。
 
 > **[not yet]** 沒有答案的是**裸呼叫**:`c.ix(5)` 得到的是 _E3154 `ix` on a C is declared by more than one
-> parameterized spec implementation, and this call says which by nothing_。在泛型程式碼裡由 bound 固定目標;在它之外
+> spec implementation, and this call says which by nothing_。在泛型程式碼裡由 bound 固定目標;在它之外
 > 沒有東西可讀,而本節描述的那三種結果解析,正是要來回答這個問題的。
 
 ```refused E3154
@@ -388,9 +384,9 @@ spec 把同一件事往前講:associated type 是每個 impl 一個輸出,參數
 > associated type binding `type … = …` in an `impl`_，從 **spec** 上投影一個是 _E9028 NotImplemented: an
 > associated type projection `It.Item` — GRAMMAR lets a spec name a type its implementer supplies_。改從一個
 > 被 bound 的參數上投影——`fn take[T: It](x: T) -> T.Item`——答案是 `E3069 undefined name`T``，那是一個沒學到
-那個參數的型別位置，不是這條規則。`impl`裡剩下的東西根本
-不是項目，而且它說出這件事、不承諾任何東西：
-_E2077`…`is not an`impl` item — GRAMMAR#impl-item derives a method, an associated value and an
+> 那個參數的型別位置，不是這條規則。`impl`裡剩下的東西根本
+> 不是項目，而且它說出這件事、不承諾任何東西：
+> _E2077`…`is not an`impl` item — GRAMMAR#impl-item derives a method, an associated value and an
 > associated type\_。
 
 **unsafe 的方法**不在其中,而且它不是用標記拼出來的:哪裡都沒有 `unsafe fn`

@@ -175,23 +175,23 @@ A **blanket implementation** conditioned on a bound — one covering every type 
 not offered, keeping resolution decidable; and there is **no "every type" implementation** either, the
 per-type opt-in `Eq` above included.
 
-> **[not yet]** **A method is keyed by its NAME**, and that one fact is what the three parts of the rule
-> above are waiting on. A type's methods share a single namespace — spec-declared and inherent alike — so
-> what makes a second `impl X for A` an error is not the `(spec, type)` key but the collision, and two
-> DIFFERENT specs that happen to declare the same method name collide too: `impl Show for P` beside
-> `impl Tag for P`, each with a `label`, is _E4025 `P` declares `label` twice_. Nothing here is silently
-> wrong — every case is refused by name, with a place — and nothing here is resolvable that should not be.
-> What is missing is HALF the key. A method is keyed by its spec's ARGUMENTS already — that is what lets
-> `impl Ix[int]` and `impl Ix[str]` coexist, and what gave [Types](types.md#into--an-ordinary-conversion-spec)
-> its second `Into`. What it is not keyed by is the spec that DECLARED it, so `Show`'s `label` and `Tag`'s
-> `label` are still one name on one type.
+**A method is keyed by its name, and by the spec that declared it when the name alone is not unique.** A
+type's methods share a single namespace — spec-declared and inherent alike — so a second `impl X for A` is
+still _E4025 `A` declares … twice_. Two DIFFERENT specs that happen to declare the same method name do not
+collide: `impl Show for P` beside `impl Tag for P`, each with a `label`, are two implementations, and their
+two `label`s are told apart by the spec, as `impl Ix[int]` and `impl Ix[str]` are told apart by its
+ARGUMENTS — which is also what gave [Types](types.md#into--an-ordinary-conversion-spec) its second `Into`.
+Which one a use means is the narrowing rule under `#[obj]` below.
+
+> **[not yet]** Three collisions are still one name. An INHERENT method beside them is _E4025 `P` declares
+> `label` twice_, as the rule below says it must be; so is a collision with `Eq`, `Ord` or `Hash`, whose
+> members an operator is lowered to by name, and one where either impl carries its own type parameters.
 >
-> Two neighbours of the rule are not waiting on it. The ORPHAN half is enforced one scope in — an `impl`
+> Two neighbours of the key are not built either. The ORPHAN half is enforced one scope in — an `impl`
 > belongs in the spec's module or the type's, because a module is the only scope this implementation has
-> and there is no package layer for the rule to reach. And the INSTANTIATION half of the key is not
-> reached at all: a target carrying type arguments is refused above, so the FIRST of
-> `impl X for list[int]` / `impl X for list[str]` is turned away and neither is ever keyed. The key does
-> not over-approximate; it is never consulted.
+> and there is no package layer for the rule to reach. And the INSTANTIATION half is not reached on a
+> built-in container: `impl X for list[int]` is _E9038_ above, so neither of `impl X for list[int]` /
+> `impl X for list[str]` is ever keyed.
 
 ## `#[obj]` — a spec's methods, held as values
 
@@ -232,18 +232,14 @@ Three shapes are **refused**, by the same test the delegating `derive` uses — 
   `#[derive(S)]` on an `enum` is for;
 - anything that is **not a spec**: there are no methods to hold.
 
-> **[not yet]** A type cannot implement both. `impl A for P` and `impl B for P` where each spec declares
-> `go` is refused at the **second declaration** — _E4025 `P` declares `go` twice — every method on a type
-> shares one namespace, spec or inherent alike_ — so the narrowing remedy below has no program to apply to.
-> The refusal is the same one that keeps a derived and a hand-written `Eq` from coexisting, applied one
-> case too wide.
-
 Because specs are nominal, two independently declared specs may share a method name. A type can still
 implement both and be used as either one on its own — the ambiguity exists only where a single value
 must satisfy **both at once** (a `T: X + Y` bound, a value typed as `X + Y`, or a bare `x.foo()` on a value
 implementing both). Zerg rejects that at compile time rather than adding fully-qualified call syntax to
-disambiguate — resolve it by narrowing the static context to one spec (a single-spec bound `[T: X]`, or a
-spec-typed value); to share one method across specs, have them obtain it from one shared spec. Where a spec
+disambiguate — resolve it by narrowing the static context to one spec (a single-spec bound `[T: X]`, a
+spec-typed value, or a body written inside one of the two impls); to share one method across specs, have them
+obtain it from one shared spec. A bare `x.foo()` and a `[T: X + Y]` bound are each _E3154 `foo` on a P is
+declared by more than one spec implementation, and this call says which by nothing_. Where a spec
 may be implemented across package boundaries, and how coherence stays globally unique, is the
 [Modules, Packages & Programs](../runtime/package.md) reference.
 
@@ -303,7 +299,7 @@ A parameterized spec may be implemented at **several** arguments. `impl Ix[int] 
 `Into`.
 
 > **[not yet]** What has no answer is a **bare call**: `c.ix(5)` is _E3155_'s neighbour, _E3154 `ix` on a C
-> is declared by more than one parameterized spec implementation, and this call says which by nothing_.
+> is declared by more than one spec implementation, and this call says which by nothing_.
 > Inside generic code the bound fixes the target; outside one there is nothing to read, and the
 > three-outcome resolution this section describes is what would answer it.
 
@@ -476,8 +472,8 @@ impl per argument (`Indexable[K, V]`, above) where an associated type was one ou
 > projecting one off the SPEC is _E9028 NotImplemented: an associated type projection `It.Item` — GRAMMAR
 > lets a spec name a type its implementer supplies_. Projected off a bounded parameter instead —
 > `fn take[T: It](x: T) -> T.Item` — the answer is `E3069 undefined name`T``, which is a type position
-that never learned the parameter and not this rule. What is left in an `impl`is not an item at all and says so
-without promising anything: _E2077`…`is not an`impl` item — GRAMMAR#impl-item derives a method, an
+> that never learned the parameter and not this rule. What is left in an `impl`is not an item at all and says so
+> without promising anything: _E2077`…`is not an`impl` item — GRAMMAR#impl-item derives a method, an
 > associated value and an associated type\_.
 
 An **unsafe method** is not among them, and it is not spelled with a marker: there is no `unsafe fn`

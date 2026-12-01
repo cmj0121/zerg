@@ -587,10 +587,37 @@ than a shortfall against one. The shape of the failure is a count, not a switch:
 first spinner is already the whole program. So an unbounded compute loop needs a channel operation in it,
 the same discipline every cooperative runtime asks for.
 
-> **[implementation-defined]** WHETHER a scheduler is preemptive is this implementation's. Preemption would
-> lift the requirement above — a spinner would be interrupted rather than have to park itself — and it would
-> cost a safepoint on every back edge, which the specification does not ask for either way. What is pinned
+> **[implementation-defined]** WHETHER a scheduler is preemptive is an implementation's choice. What is pinned
 > is where a coroutine yields; whether anything else can take the worker from it is not.
+
+**This implementation does not preempt, and that is decided rather than pending.** Both ways to preempt were
+weighed, and neither is taken:
+
+- **Signal-driven preemption is refused.** Go's answer since 1.14 stops a thread at an arbitrary instruction
+  and switches stacks from the signal handler. Go can, because its own compiler records which instructions
+  are safe to leave. The code `cc` emits has no such record: a signal may land midway through a
+  reference-count update or while the runtime holds a lock, and a stack switch from a handler is undefined in
+  C. It would be right most of the time, which is the one outcome the compiler's contract rules out.
+- **A safe point at every loop back edge is sound but not worth its price.** Every loop of every program
+  that spawns would pay a check per iteration, and a tight loop with a call on its slow path is one `cc` no
+  longer vectorizes. Only a coroutine its author can fix in one line gets anything back. Go's other reason
+  for preemption, a collector that must stop the world, does not apply: no collector runs here.
+
+The fix belongs in the source. A `select` with a `_` arm yields before that arm runs (see `select` above), so
+one in the loop body is a yield point. Watching the coroutine's cancel channel there makes it the way to
+stop the loop too:
+
+```text
+for i < n {
+    select {
+        <-cancel => { return }       # stopped early
+        _        => { i = i + 1 }    # one step of the work, after a yield
+    }
+}
+```
+
+Adding a back-edge safe point later would change no program's meaning, which is why the choice stays open to
+a conforming implementation.
 
 `M` is the worker count — one OS thread per CPU, capped at 16 — draining one shared FIFO run queue, and a
 coroutine migrates freely between workers, so it may resume on a thread it never started on. **`main` is

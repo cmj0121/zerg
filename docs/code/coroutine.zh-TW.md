@@ -504,9 +504,32 @@ channel。讓一個死亡變得*致命*是觀察者的職責（對那個被 rais
 主機(`M` = 1)上,第一個空轉者就已經等於整個程式。所以一個無界的計算迴圈裡需要一個 channel 操作,這正是每一個合作
 式 runtime 都要求的紀律。
 
-> **[implementation-defined]** 一個排程器**是不是**搶佔式的,是這個實作的事。搶佔會取消上面那項要求——spinner 會
-> 被中斷,而不必自己停泊——而它的代價是每個 back edge 上一個 safepoint,規範對此兩邊都沒有要求。被釘住的是「一個
-> coroutine 在哪裡讓出」;有沒有別的東西能把 worker 從它手上拿走,則沒有被釘住。
+> **[implementation-defined]** 一個排程器**是不是**搶佔式的，由實作選擇。被釘住的是「一個 coroutine 在哪裡讓
+> 出」；有沒有別的東西能把 worker 從它手上拿走，則沒有被釘住。
+
+**這個實作不搶佔，而這是已做成的決定，不是待辦。** 兩種搶佔方式都評估過，兩者都不採用：
+
+- **signal 驅動的搶佔被拒絕。** Go 自 1.14 起的做法，是在任意一條指令上停下 thread，並從 signal handler 裡切換
+  stack。Go 做得到，因為它自己的編譯器記錄了哪些指令可以安全離開。`cc` 產生的程式碼沒有這種紀錄：signal 可能落在
+  reference count 更新到一半的地方，或 runtime 正持有一把鎖的時候，而從 handler 切換 stack 在 C 裡是未定義行為。它
+  大多數時候會是對的，而這正是編譯器合約唯一排除的結果。
+- **在每個迴圈 back edge 放 safe point 是健全的，但不值得它的代價。** 每個會 spawn 的程式裡的每個迴圈，每次迭代都
+  要付一次檢查；而慢路徑上帶一個呼叫的緊湊迴圈，`cc` 就不再向量化。得到好處的只有一條作者用一行就能修好的
+  coroutine。Go 搶佔的另一個理由——一個必須停下整個世界的 collector——在這裡不成立：這裡沒有 collector 在跑。
+
+修正屬於原始碼。帶 `_` 臂的 `select` 會在那個臂執行前讓出（見上方 `select`），所以迴圈本體裡放一個就是讓出點。在
+那裡監看 coroutine 的 cancel channel，它也同時成為停下迴圈的方式：
+
+```text
+for i < n {
+    select {
+        <-cancel => { return }       # stopped early
+        _        => { i = i + 1 }    # one step of the work, after a yield
+    }
+}
+```
+
+日後加入 back-edge safe point 不會改變任何程式的意義，這正是上面的選擇仍對 conforming 實作保持開放的原因。
 
 `M` 是 worker 的數量——每顆 CPU 一條 OS thread,上限 16——它們抽同一條共享的 FIFO run queue,coroutine 在 worker 之
 間自由遷移,因此可能在一條它從未啟動於其上的 thread 恢復。**`main` 是 coroutine 0**:它在任何 worker 存在之前就已經

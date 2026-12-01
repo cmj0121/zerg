@@ -293,10 +293,8 @@ of the rules already stated for `list`:
 - **Length** — `a.len()` is `N`, itself a compile-time constant.
 - **In a signature** — a function is generic over the length through a **value generic**,
   `fn sum[N: int](xs: [int; N])`, with `N` inferred from the argument and never written at the call site.
-
-  > **[not yet]** A value parameter is refused — _E9029 NotImplemented: a value generic parameter `N: int`_ — so a
-  > function today takes one concrete length (`[int; 4]`) and nothing else, and a routine over arbitrary
-  > lengths takes a `list[T]` instead.
+  In the body `N` is the length, as a value and as a type's length (`ys: [int; N]`), and each distinct
+  length is its own specialization.
 
 - **A named length** — `N` in `[T; N]` is a **const-expr**, so it may be a name: `const W: int = 4` and
   then `[byte; W]`, or arithmetic over such names. It is resolved **over the whole program** before any

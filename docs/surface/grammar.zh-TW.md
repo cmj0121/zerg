@@ -467,7 +467,7 @@ list-pat-elem ::= pattern | '..' identifier?
   空間——`t: ast.Ty`、`ast.Ty.TList(e)`——因為那些位置在回答「**哪一個** enum」。pattern 不是:subject 的型別已經
   回答過了,所以寫在這裡的 enum 名字是一個**斷言**,拿去跟 subject 比對。對一個 `ast.Ty` 而言,
   `match t { Ty.TList(e) => … }` 就是每個模組裡的寫法,包含宣告它的那個模組。這不會藏起任何東西:一個檔案要持有
-  `ast.Ty` 的值,它早就在某處寫過 `ast` 了。
+  `ast.Ty` 的值,它早就在某處寫過 `ast` 了。硬是寫上模組（`ast.Ty.TList(e)`）是 _E2097_,它會指出該用的寫法。
 - **`as` 綁定。** `pattern as name` 在 pattern 繼續解構的同時,把**整個**被比對的值綁到 `name`——`Move{x, y} as m`、
   `[first, ..] as all`、巢狀 `Some(inner as v)`。讀法同 `with` / `import`:`<東西> as <名字>`。在 or-pattern 上,`as`
   綁最近的 alternative（`A | B as m` 即 `A | (B as m)`）;兩側都要綁就寫 `A as m | B as m`。
@@ -555,8 +555,9 @@ V]`。同一套
   且**無 `const` 關鍵字**:`[X: Y]` 中 Y 是 spec → X 為型別參數,Y 是具體型別 → X 為值參數（`[N: int]`,
   primitive）。函式的值參數**由引數型別推斷**（`fn sum[N: int](xs: [int; N])`）、呼叫端從不寫它,所以它跑的是
   與這裡其他推導**同一個方向**,不是那四個 carve-out 之一;型別的則寫在型別位置（`Matrix[3, 4]`）。沒有它,
-  陣列長度屬於型別的一部分這件事會讓 `[T; N]` 無法寫進簽章（**[not yet]**——值參數會被拒絕,
-  _E9029 NotImplemented: a value generic parameter `N: int`_,所以這個編譯器只有型別參數）。
+  陣列長度屬於型別的一部分這件事會讓 `[T; N]` 無法寫進簽章。長度只填 `int` 或 `uint` 的值參數，呼叫若把值參數
+  解成型別、或把型別參數解成長度，就是 _E4010_。**[not yet]** 型別的值參數會被拒絕——
+  _E9122 NotImplemented: a value generic parameter `N: int` on a struct_——所以只有函式能帶值參數。
   **沒有 disjunction bound**（`T: A | B`）——body 無從
   得知 `T` 有哪些方法,無法 monomorphize。要接受多種型別就**參數化一個 spec**、一型別一 impl:`spec Indexable[K, V]`
   搭配 `impl Indexable[int, T]`（元素）與 `impl Indexable[Range, list[T]]`（slice）——`xs[k]` 便依 `k` 的型別靜態

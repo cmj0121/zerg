@@ -535,7 +535,8 @@ list-pat-elem ::= pattern | '..' identifier?
   positions are answering _which enum_. A pattern is not: the subject's type has already answered it, so the
   enum written here is an **assertion**, checked against the subject. `match t { Ty.TList(e) => … }` on an
   `ast.Ty` is the spelling in every module, the one it was declared in included. Nothing is hidden by it: to
-  hold a value of `ast.Ty` a file has named `ast` somewhere already.
+  hold a value of `ast.Ty` a file has named `ast` somewhere already. Writing one anyway, `ast.Ty.TList(e)`, is
+  _E2097_, which names the spelling to use.
 - **`as` binding.** `pattern as name` also binds the **whole** matched value to `name` while the pattern keeps
   destructuring — `Move{x, y} as m`, `[first, ..] as all`, nested `Some(inner as v)`. It reads like `with` /
   `import`: `<thing> as <name>`. On an or-pattern `as` binds the nearest alternative (`A | B as m` is
@@ -640,9 +641,10 @@ deco-arg    ::= type-name | const-expr        # derive(Encode, Decode), align(16
   A function's value param is **inferred from an argument's type** (`fn sum[N: int](xs: [int; N])`) and is
   never written at the call site, so it runs the **same direction** as every other inference here and is not
   one of the carve-outs; a type's is written in type position (`Matrix[3, 4]`). Without it an array's length
-  being part of its type would make `[T; N]` unwritable in a signature (**[not yet]** — a value parameter is
-  refused, _E9029 NotImplemented: a value generic parameter `N: int`_, so this compiler has type parameters
-  only).
+  being part of its type would make `[T; N]` unwritable in a signature. A length fills only an `int` or
+  `uint` value parameter, and a call that solves a value parameter to a type, or a type parameter to a
+  length, is _E4010_. **[not yet]** A type's value parameter is refused —
+  _E9122 NotImplemented: a value generic parameter `N: int` on a struct_ — so only a function takes one.
   There is **no disjunction bound**
   (`T: A | B`) — a body could not know which methods `T` has, so it cannot monomorphize. To accept several
   types, **parameterize a spec** and write one impl per type: `spec Indexable[K, V]` with

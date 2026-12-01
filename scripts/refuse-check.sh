@@ -3357,13 +3357,15 @@ fn main() {
 }
 EOF
 
-expect "$ZERG" value-generic-parameter E9029 <<'EOF'
-fn f[N: int]() -> int {
-	return N
+# A FUNCTION'S VALUE PARAMETER IS BUILT, read from an argument's `[T; N]`; a TYPE's is written in
+# type position (`Matrix[3, 4]`), and nothing reads a value there yet.
+expect "$ZERG" value-generic-parameter-on-a-type E9122 <<'EOF'
+struct Grid[N: int] {
+	pub w: int
 }
 
 fn main() {
-	print f[3]()
+	print 1
 }
 EOF
 

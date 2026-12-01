@@ -5906,7 +5906,7 @@ fn c_record_bounds(mut &em: Emitter, iname: str, tpl: ast.FnDecl, sol: list[ast.
 	mut i := 0
 	for i < sol.len() and i < tpl.tbounds.len() {
 		nm := c_named_of(sol[i])
-		if nm != "" {
+		if nm != "" and generic.gen_value(sol[i]) == "" {
 			for b in c_split_bounds(tpl.tbounds[i]) {
 				em.bnd_fn.append(iname)
 				em.bnd_ty.append(nm)
@@ -5927,11 +5927,33 @@ fn c_check_bounds(mut &em: Emitter, tpl: ast.FnDecl, sol: list[ast.Ty]) {
 		# bound means the specialization must not be built, and a collected finding would let
 		# the walk carry on into a body whose type does not meet the promise it was written
 		# against — which reports the consequence first and buries the cause.
-		for b in c_split_bounds(tpl.tbounds[i]) {
-			raise c_bound_unmet(em, c_bound_unmet_says(sol[i], b, tpl.name, tpl.tparams[i])) if not c_satisfies(em, sol[i], b)
+		if c_is_value_param(tpl.tbounds[i], sol[i]) {
+			c_check_value_param(em, tpl.name, tpl.tparams[i], tpl.tbounds[i], sol[i])
+		} else {
+			for b in c_split_bounds(tpl.tbounds[i]) {
+				raise c_bound_unmet(em, c_bound_unmet_says(sol[i], b, tpl.name, tpl.tparams[i])) if not c_satisfies(em, sol[i], b)
+			}
 		}
 		i = i + 1
 	}
+}
+
+# c_is_value_param is whether a parameter is a VALUE one (GRAMMAR#generics) on either side of the
+# instantiation: declared with a concrete bound, or solved to a length. Either half alone is a
+# mismatch, and c_check_value_param is what names it.
+fn c_is_value_param(bound: str, arg: ast.Ty) -> bool {
+	return parser.p_bound_is_concrete(bound) or generic.gen_value(arg) != ""
+}
+
+# c_check_value_param holds a value parameter to what can fill one. Its value is read from an
+# array's LENGTH, so the parameter is a whole number — `int` or `uint` — and a type in its place,
+# or a length in a type parameter's, is a call that solved the one kind for the other.
+fn c_check_value_param(mut &em: Emitter, owner: str, tp: str, bound: str, arg: ast.Ty) {
+	v := generic.gen_value(arg)
+
+	raise c_bound_unmet(em, f"`{owner}`'s type parameter `{tp}` takes a type, and this call solves it to the array length `{v}` — a parameter declared `{tp}: int` is the one that takes a value") if not parser.p_bound_is_concrete(bound)
+	raise c_bound_unmet(em, f"`{owner}`'s value parameter `{tp}: {bound}` is solved by this call to the type `{ast.ty_name(arg)}` — a value parameter is read from an array's length, `[T; {tp}]`") if v == ""
+	raise c_bound_unmet(em, f"`{owner}`'s value parameter `{tp}: {bound}` is solved by this call to the array length `{v}`, which is an `int` — a length fills only an `int` or a `uint` value parameter") if bound != "int" and bound != "uint"
 }
 
 # c_bound_unmet is E4010, and c_bound_unmet_says its sentence, each written once for the two
@@ -20187,12 +20209,29 @@ fn c_no_type_args(mut &em: Emitter, callee: ast.Expr) {
 	return if not c_is_index(callee)
 
 	base := c_ident_name(c_index_target(callee))
-	tn := c_ident_name(c_index_key(callee))
+	tn := c_written_arg_name(em, base, c_index_key(callee))
 
 	return if base == "" or tn == "" or c_is_bound(em, base)
 	return if not c_is_free_fn(em, base) and not c_is_generic(em, base)
 
 	c_written_type_args(em, base, tn)
+}
+
+# c_written_arg_name is what a written argument says: a type by its name, or — to a GENERIC —
+# a value by its literal, `f[3]()`. A function's value parameter is read from an argument's
+# `[T; N]` and is not passed at the call site (GRAMMAR#generics), so the literal is the same
+# written argument a type name is, and earns the same refusal.
+fn c_written_arg_name(mut &em: Emitter, base: str, key: ast.Expr) -> str {
+	return match key {
+		Expr.EInt(lex, _, _) => c_written_value(em, base, lex)
+		_ => c_ident_name(key)
+	}
+}
+
+fn c_written_value(mut &em: Emitter, base: str, lex: str) -> str {
+	return lex if base != "" and c_is_generic(em, base)
+
+	return ""
 }
 
 # c_written_type_args is the ONE refusal both shapes earn. `pairup[str, int](…)` arrives as a

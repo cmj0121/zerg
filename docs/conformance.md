@@ -347,6 +347,10 @@ others the runtime is written to compile under, and the build cache keys an obje
 the resolved `cc`** — the two inputs to a compile that the emitted C does not already stand for — so two
 dialects, or two compilers, do not hand each other's objects back.
 
+The same C builds for another platform. `zerg build --target <arch>-<os>[-<abi>]` picks the C compiler for
+it and the runtime's platform leaves, and the cache key names the target as well; the triples it reads and
+the compilers it looks for are in [the runtime's README](../src/runtime/README.md#cross-compilation).
+
 > The **fallback** is not automatic. The intent is that a `cc` which cannot do C17 is retreated from to
 > C99; no probe for that is built, so the retreat is something a build **asks** for with `ZERG_CSTD=c99`
 > rather than something the compiler discovers. Both dialects are compiled and run on CI. No program can

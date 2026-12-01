@@ -279,6 +279,10 @@ dialect 是 **C17**。`ZERG_CSTD` 為需要的建置指定另一個——`c99` �
 而 build cache 以 **dialect 與解析後的 `cc`**——一次編譯中,emitted C 沒有替它們代言的那兩個輸入——作為
 object 的 key,所以兩種 dialect、兩個編譯器,都不會把彼此的 object 交給對方。
 
+同一份 C 也能為另一個平台建置。`zerg build --target <arch>-<os>[-<abi>]` 為它挑選 C 編譯器與 runtime 的平台
+leaf,cache key 也記下 target;它讀得懂的 triple 與它尋找的編譯器,寫在
+[runtime 的 README](../src/runtime/README.zh-TW.md#cross-compilation)。
+
 > **fallback 不是自動的**。原意是：一個做不到 C17 的 `cc` 應被退回 C99；但沒有建置任何探測，所以這個退回是建置
 > 用 `ZERG_CSTD=c99` **主動要求**的，而不是編譯器自己發現的。兩種 dialect 都在 CI 上編譯並執行。沒有任何程式寫得
 > 出那個缺席的探測，所以這裡沒有形式可拒絕，也沒有 `[not yet]` 要背。

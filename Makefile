@@ -356,9 +356,10 @@ linux-ci:                       # run the Linux gates in a container, as CI does
 	@# cloc comes first because `install-check` is on the board and needs it, the same way the
 	@# workflow installs it beside that step. The image has no reason to carry it, and a
 	@# container that reached the gate without it would fail on a missing tool rather than on
-	@# anything about this repository.
+	@# anything about this repository. The two GNU cross compilers are there for `cross`, which
+	@# builds for whichever architecture the container is not.
 	docker run --rm -v "$(PWD):/src:ro" $(LINUX_IMAGE) bash -c '\
-		apt-get update >/dev/null && apt-get install -y cloc >/dev/null && \
+		apt-get update >/dev/null && apt-get install -y cloc gcc-aarch64-linux-gnu gcc-x86-64-linux-gnu >/dev/null && \
 		mkdir -p /w && cp -a /src/. /w/ && cd /w && rm -rf bin .zerg-cache && make test'
 
 LINUX_IMAGE ?= golang:1.26-bookworm

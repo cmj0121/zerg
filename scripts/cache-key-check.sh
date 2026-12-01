@@ -115,7 +115,9 @@ fi
 # EVERYTHING THAT BUILDS THE COMPILE ARGV IS IN THE KEY. No build can vary the dialect flags from
 # outside, so this half is asked of the source: each `cc_…` helper `cc_object_argv` calls to put
 # together the command is named in `unit_key`'s body. A flag added to cc_dialect then changes the
-# key by construction; a helper added beside it that the key does not read fails here.
+# key by construction; a helper added beside it that the key does not read fails here. The two it
+# calls today are `cc_head` — the compiler, its `--target=` and the dialect, which the link line
+# opens with too — and `cc_dialect`; the floor is those two.
 fn_body() {
 	awk -v F="$2" '$0 ~ "^(pub )?fn " F "\\(" { on = 1; next } on && /^}/ { exit } on { print }' "$1"
 }
@@ -133,7 +135,7 @@ for h in $argv_helpers; do
 		;;
 	esac
 done
-if [[ $n -lt 3 ]]; then
+if [[ $n -lt 2 ]]; then
 	printf 'cache-key-check: found %s argv helper(s) in cc_object_argv — the extraction stopped matching\n' "$n" >&2
 	exit 1
 fi

@@ -438,6 +438,47 @@ inbox 是個 `Ref` 值，所以**分享 actor 就是分享 inbox**（refcount-bu
 顯式的**記憶體順序引數**與 generic 的 **`Atomic[T]`**,走在前面的是那個**模組**而不是編譯器:它的運算是循序
 一致的、cell 是 `int` 型的,那是[標準函式庫](../runtime/stdlib.zh-TW.md)所記載的 MVP 表面。
 
+## 資料平行——scatter 與 gather
+
+本節的完整可執行版本是 [`examples/29_parallel.zg`](../../examples/29_parallel.zg)，由 `make examples` 建置並執行。
+
+一個迴圈的各次迭代若寫入同一個結果的不重疊部分——例如 matrix-vector 乘法，每個 worker 負責一段 row——就寫成
+**scatter 與 gather**：每一段 `spawn` 一個 coroutine，讓它把算好的那一段連同它該放的位置送回來，再收下與 scatter
+出去一樣多段。這些接收就是 join：gather 的一方知道自己 scatter 了幾段，所以不需要 handle，也不需要 barrier。
+
+```text
+results := chan[Strip](strips)                  # 有緩衝：沒有 worker 需要等 gather 的一方
+for k < strips {
+    lo := k * n / strips
+    hi := (k + 1) * n / strips
+    spawn rows(results, a, x, lo, hi)           # a 與 x 以 copy-on-write 快照跨過去
+    k = k + 1
+}
+for got < strips {
+    s := (<-results)!                           # 先算完的那一段先到
+    # 把 s.ys 複製進 y 的 s.lo 處
+    got = got + 1
+}
+```
+
+跨過去的東西，進去時便宜、出來時很小。`list` 引數是 copy-on-write 快照，所以沒有 worker 會寫的矩陣，只花一次
+reference count 就到得了每個 worker。被複製的只有那一段結果，經 channel 複製一次。那是**輸出**的複製——一列份
+的數字對上一列份的乘加——不會隨工作量成長。一段計算若完全不碰 channel，整段期間都佔著一個 worker（見排程），而
+這正是計算段該做的：各段並排在各自的 worker 上跑；只有一個 worker 時則依序跑完，答案相同。
+
+**對同一個 buffer 的不重疊 `mut` 區段做 parallel-for，這個做法決定不採用。** 它會把同一塊儲存空間的可寫視窗分給
+每個 worker，並在迴圈結束前把它們全部 join，省下那次輸出的複製。它需要的三件事，正是這個語言拒絕的：
+
+- **不重疊的證明。** 對每一次迭代、每一個索引運算式，視窗都不能重疊，否則兩個 coroutine 會在同一個元素上 race。
+  那需要編譯器沒有的範圍分析；證明不了的形式必須被拒絕，於是這個特性會接受某些迴圈、卻拒絕它們的鄰居。
+- **共享可變狀態。** 同一個 buffer 上、可從兩個 coroutine 寫入的視窗，正是上面 memory model 所排除的東西。那條不
+  變量——沒有共享的可變 _Zerg_ 狀態——會出現第一個例外。
+- **一個 join。** `spawn` 刻意不給 handle（見「唯一不 scope-owned 的東西」）；會等自己各次迭代的 parallel-for，就是
+  換了名字的 structured concurrency。
+
+相對地，它省下的是一份與輸出同大小的複製。scatter 與 gather 已經隨 worker 數擴展，這次複製並不是它要除掉的瓶頸。
+日後再加入這個形式，不會改變任何經由 channel gather 的程式，這正是這個選擇保持開放的原因。
+
 ## producer——generator pattern
 
 **generator 不是語言特性**——它就是一個**送值到 channel 的 coroutine**，由消費者用 `for v in ch` drain。那條

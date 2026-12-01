@@ -80,6 +80,10 @@ to tell two failures apart — a bug in the scheduler's own logic survives with 
 that never yields. It earned its place immediately: `select` had a livelock that only one worker could expose, since
 with several the coroutines that would have unstuck it were simply run by somebody else.
 
+`ZRT_WORKERS` is a count, not a switch: `ZRT_WORKERS=<n>` runs `n` workers (still capped at sixteen), and a value that
+is not a positive count reads as one. Other counts are how a data-parallel program's speedup is measured against the
+pool size, as `examples/29_parallel.zg` is.
+
 Alongside the stress test, the suite pins the behaviours the scheduler promises rather than only its consistency:
 that main returning ends the program, that a deadlock is a clean catchable abort which leaves no waiter behind in a
 channel's queue, that `select` raises rather than firing an arm when everything it watches has closed, and that a

@@ -500,6 +500,80 @@ func TestSchedulerCompilesAndRuns(t *testing.T) {
 	}
 }
 
+// TestWorkersIsACount holds ZRT_WORKERS to being the pool size. The driver spawns one more
+// spinner than the cap allows workers, and each spins without parking until every spinner is
+// running at once, which never happens, or its spin budget runs out. A coroutine that never
+// parks holds its worker, so the most spinners ever running together IS the worker count: a
+// count, a count past the cap, a number too long for any integer, and values that are not a
+// positive count and read as one.
+func TestWorkersIsACount(t *testing.T) {
+	bin := buildConcurrent(t, "sched_count", workerCountC)
+
+	for _, tc := range []struct{ env, want string }{
+		{"2", "max=2\n"},
+		{"3", "max=3\n"},
+		{"64", "max=16\n"},
+		{"184467440737095516170", "max=16\n"},
+		{"1", "max=1\n"},
+		{"0", "max=1\n"},
+		{"many", "max=1\n"},
+	} {
+		out, code := runBounded(t, bin, tc.env, 60*time.Second)
+		if out != tc.want || code != 0 {
+			t.Fatalf("ZRT_WORKERS=%q: worker count = %q exit=%d, want %q exit=0", tc.env, out, code, tc.want)
+		}
+	}
+}
+
+// workerCountC prints the most coroutines ever running together. Each spinner counts itself
+// in, spins until all of them are in or its budget is spent, and counts itself out; none
+// parks until it sends, so each holds one worker for its whole spin.
+const workerCountC = `
+#include "zergrt.h"
+#include <stdatomic.h>
+#include <stdio.h>
+
+#define SPINNERS 17
+#define BUDGET 20000000L
+
+static atomic_int g_running;
+static atomic_int g_max;
+
+static void spinner(void *env) {
+    zrt_chan *ch = (zrt_chan *)env;
+    int now = atomic_fetch_add(&g_running, 1) + 1;
+    for (long i = 0; i < BUDGET && now < SPINNERS; i++) {
+        int seen = atomic_load(&g_max);
+        while (now > seen && !atomic_compare_exchange_weak(&g_max, &seen, now)) {
+        }
+        now = atomic_load(&g_running);
+    }
+    atomic_fetch_sub(&g_running, 1);
+    long one = 1;
+    zrt_chan_send(ch, &one);
+    zrt_chan_sender_release(ch);
+}
+
+static void prog_main(void) {
+    zrt_chan *ch = zrt_chan_new(sizeof(long), SPINNERS, NULL);
+    for (int k = 0; k < SPINNERS; k++) {
+        zrt_spawn(spinner, zrt_chan_sender_copy(ch), NULL);
+    }
+    zrt_chan_copy(ch);
+    zrt_chan_sender_release(ch);
+
+    long v;
+    while (zrt_chan_recv(ch, &v) == 0) {
+    }
+    printf("max=%d\n", atomic_load(&g_max));
+    zrt_chan_release(ch);
+}
+
+int main(void) {
+    return zrt_sched_main_nil(prog_main);
+}
+`
+
 // TestChannelsCompileAndRun is the slice-C2 channel smoke: it links the runtime with
 // the scheduler and channels and drives all four behaviours the design calls out — a
 // buffered producer, an unbuffered rendezvous, auto-close on the last sender leaving

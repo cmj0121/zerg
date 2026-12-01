@@ -566,6 +566,11 @@ chan[int]() }`——或任何不是字面值、模組常數，或它們之間算
   （`E2066`）。這對 bootstrap 不花任何代價：編譯器自己的測試每個只帶一個 decorator。`derive-after-test-on-a-fn`
   與 `sealed-after-test-on-a-fn` 帶著 `seed-gap` 標記。
 
+- **optional 欄位上的 derived `Eq` 在這裡建得起來。** 持有 `Node?` 的 struct 上的 `#[derive(Eq)]` 在種子下
+  能編譯，持有 `int?` 的則會到達 cc。`zerg` 在 decorator 處拒絕該欄位的比較（`E3039`、`E4038`）。這對
+  bootstrap 不花任何代價：編譯器自己的 derived 型別不持有 optional。`derived-eq-over-a-carrier-field`
+  帶著 `seed-gap` 標記。
+
 - **stack 溢位在這裡不是 abort。** `zerg` 讓每個可能被一次呼叫再進入的函式，在開頭對它 stack 的界限做一次檢查，
   所以那裡的溢位會以一般的 `StackOverflowError` unwind:待決的 `defer` 照跑,`guard` 也接得住它
   （docs/code/errors.md）;它也會拒絕陣列超出那次 unwind 所剩空間的遞迴函式（`E4127`）。種子不產生檢查、也沒有

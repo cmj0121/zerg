@@ -28,10 +28,19 @@ C 函式庫（libc / libSystem，與 Go 相同的地基）碰 OS，別無其他�
 
 ## Cross-compilation
 
-因為後端是 **emit C → `cc`**，跨平台編譯一支 Zerg 程式，就只是跨平台編譯那份 C：`cc --target=…` 會把 emit 出的
-程式碼與 runtime 一起為目標平台建置。runtime 是可攜 POSIX C，所以任何有 libc 的 hosted 平台都行。唯一的
-per-architecture 例外是 coroutine 的 context switch（`csrc/ctx_*.S`），依目標 arch 選用——正是 Go 也保留的那一小塊
-平台特定核心。
+因為後端是 **emit C → `cc`**，跨平台編譯一支 Zerg 程式，就只是跨平台編譯那份 C，而
+`zerg build --target <arch>-<os>[-<abi>]` 正是做這件事：`aarch64` 或 `x86_64`、`linux` 或 `darwin`，Linux 上還可指定
+`gnu` 或 `musl`。emit 出的 C 對每個 target 都一樣，target 改變的是 driver 那一半：
+
+- **C 編譯器。** 有設定 `$ZERG_TARGET_CC` 就用它；在 Linux 上，用慣例命名的 GNU cross compiler
+  （`aarch64-linux-gnu-gcc`）；否則用 `clang --target=<triple>`。`$CC` 屬於 host，不會被參考。這些都只是 build
+  機器上的工具——程式只連結 runtime 與目標平台的 C 函式庫，別無其他。
+- **平台 leaf。** coroutine 的 context switch（`csrc/ctx_*.S`）依目標的 arch 選擇，thread backend（`thread_*.c`）
+  依目標的系統選擇——正是 Go 也保留的那一小塊平台特定核心。runtime 其餘部分則由建置它的編譯器以 `#if` 自行選擇。
+- **cache key**，它記下 target，所以 host 的 object 與 target 的 object 永遠不會互相頂替。
+
+不在上述集合內的 triple 會在 `cc` 執行之前被拒絕；沒有編譯器、或其編譯器無法為它連結出 C 程式的 target
+也一樣（先以一個探測程式詢問）。`make cross` 在每個 CI runner 上建置 host 的另一個架構。
 
 ## runtime / stdlib 的邊界
 

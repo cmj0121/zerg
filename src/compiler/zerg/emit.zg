@@ -17613,8 +17613,13 @@ fn c_ident_val(mut &em: Emitter, n: str, l: int, c: int, sb: Subst) -> str {
 		}
 		i = i + 1
 	}
+
+	# A BINDING SPELLED LIKE A VARIANT IS THAT BINDING. A variant is never a name on its own
+	# (c_bare_variant), so it cannot take one from a local: `Red := 7` and then `Red` read the
+	# variant table first and were refused as a bare variant, in a program that wrote none.
+	bound := c_is_bound(em, n)
 	vr := c_var_row(em, n)
-	if vr >= 0 {
+	if vr >= 0 and not bound {
 		if em.want_index {
 			c_nx_use(em, l, c, n, c_nx_var(em, vr))
 		}
@@ -17624,7 +17629,10 @@ fn c_ident_val(mut &em: Emitter, n: str, l: int, c: int, sb: Subst) -> str {
 
 	# a generic enum's payload-free variant nothing has minted a specialization of yet has no
 	# row above, and it is the same bare spelling: `b := Nope`, not an undefined name
-	gvo := c_gen_variant_owner(em, n)
+	mut gvo := ""
+	if not bound {
+		gvo = c_gen_variant_owner(em, n)
+	}
 	if gvo != "" {
 		if em.want_index {
 			c_nx_gen_variant(em, gvo, n, l, c)
@@ -19986,6 +19994,18 @@ fn c_infer_call(mut &em: Emitter, name: str, args: list[ast.Expr]) -> ast.Ty {
 	return c_ref_ty_of(em, args) if name == "Ref"
 	return c_deref_ty_of(em, args) if name == "deref"
 
+	# A BINDING HOLDING A FUNCTION answers the function type's result. `g := double; n :=
+	# g(21)` typed the call from the SIGNATURE table, which has no `g` in it, so the answer
+	# was unknown, `n` was never declared, and the error arrived at the next line as
+	# `undefined name n`. A binding always wins over a declared name here, which is the
+	# ordinary scoping rule and the one c_ident already follows — so it is asked where
+	# c_call_kind asks it, above the generics, types and variants a binding may be spelled
+	# like: `Some := fn(…)` and then `Some(1)` was typed as the variant `Opt.Some`.
+	if not c_call_is_builtin(em, name) {
+		bt := c_lookup_var(em, name)
+		return c_fn_ret(bt) if c_is_fn(bt)
+	}
+
 	# A GENERIC CALL answers the SPECIALIZATION's result, never the template's. The template
 	# says `T`, which is not a type — so the answer used to fall through to the signature
 	# table, find nothing, and come back unknown: `print id("hi")` then took the integer path
@@ -20029,14 +20049,6 @@ fn c_infer_call(mut &em: Emitter, name: str, args: list[ast.Expr]) -> ast.Ty {
 	return ast.Ty.TUnknown if c_is_spec_name(em, name)
 
 	return ast.Ty.TNamed(name) if c_names_a_type(em, name)
-
-	# A BINDING HOLDING A FUNCTION answers the function type's result. `g := double; n :=
-	# g(21)` typed the call from the SIGNATURE table, which has no `g` in it, so the answer
-	# was unknown, `n` was never declared, and the error arrived at the next line as
-	# `undefined name n`. A binding always wins over a declared name here, which is the
-	# ordinary scoping rule and the one c_ident already follows.
-	bt := c_lookup_var(em, name)
-	return c_fn_ret(bt) if c_is_fn(bt)
 
 	return c_lookup_sig_ret(em, name)
 }
@@ -20259,7 +20271,8 @@ fn c_infer_call_val(mut &em: Emitter, callee: ast.Expr) -> ast.Ty {
 }
 
 fn c_infer_ident(mut &em: Emitter, n: str) -> ast.Ty {
-	return ast.Ty.TNamed(c_variant_enum(em, n)) if c_is_variant(em, n)
+	# a binding spelled like a variant is that binding, as c_ident_val reads it
+	return ast.Ty.TNamed(c_variant_enum(em, n)) if c_is_variant(em, n) and not c_is_bound(em, n)
 	t := c_lookup_var(em, n)
 
 	# nothing bound the name, but a function answers to it: the name IS that function

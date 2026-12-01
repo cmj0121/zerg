@@ -264,7 +264,9 @@ _E4031 `Apple` is a variant of `Fruit`, not of `Colour`_——一句關於那一
 **裸的 variant 名字不是一個值**,而理由就是上面那一段:`c := Red` 會是 _E3079 `Red` is a variant of `Colour`, and
 a variant is named through its enum_。要是由「當下 scope 裡剛好有什麼」來決定,那麼在一個檔案裡宣告一個 variant,就
 會改變另一個檔案裡某個名字的意思 —— 那正是 [Grammar](../surface/grammar.zh-TW.md) 為 pattern 位置給出的論證,而它
-在這裡一字不改地成立。一個 variant **就是**那一對,所以那一對就是它的寫法,在每一個位置都是。
+在這裡一字不改地成立。一個 variant **就是**那一對,所以那一對就是它的寫法,在每一個位置都是。反過來也成立:variant 不會從
+binding 拿走名字,所以 `Red := 7` 綁定的是一個 int,在它的 scope 內 `Red` 與 `Red(…)` 讀的都是那個 binding;出了 scope,裸
+寫法又是 _E3079_。
 
 這條規則問的是**這個檔案的** enum,因為裸名字是這個檔案的([Module、Package 與 Program](../runtime/package.zh-TW.md))。另一個檔案宣告的
 variant 根本不會被這裡的裸寫法碰到:在一個宣告了 struct `Chan` 的檔案裡,`Chan(ch)` 建出的就是那個 struct,不管程式別處

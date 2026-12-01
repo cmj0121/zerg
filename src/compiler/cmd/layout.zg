@@ -17,20 +17,29 @@ pub fn env_or(key: str, fallback: str) -> str {
 	return fallback
 }
 
-# cc_bin is the C compiler this build invokes: $CC when set, else `cc`, RESOLVED against
+# cc_bin is the C compiler a HOST build invokes: $CC when set, else `cc`, RESOLVED against
 # $PATH so that what comes back names a FILE rather than a word. The resolution is what the
 # cache key needs — `cc` is one name for whatever is first on a path that changes between
 # machines, between shells, and between one toolchain install and the next, and an object
 # built by one of them is not an object built by another.
 #
-# A name that already carries a '/' is a path the caller chose and is returned as it stands.
-# A name that resolves to nothing is returned as it stands too: the spawn then fails and says
+# A name that resolves to nothing is returned as it stands: the spawn then fails and says
 # so, which is a better report than a key that lies about having looked.
+pub fn cc_bin() -> str {
+	name := env_or("CC", "cc")
+	found := which(name)
+	return found if found != ""
+
+	return name
+}
+
+# which resolves a command name the way a shell would: a name that already carries a '/' is a
+# path the caller chose and is returned as it stands, anything else is the first match on
+# $PATH, and "" when there is none.
 #
 # The scan is written out rather than reaching for `strings.split`, because this compiler
 # flattens every module into one namespace and importing one more would collide.
-pub fn cc_bin() -> str {
-	name := env_or("CC", "cc")
+fn which(name: str) -> str {
 	b := bytearray(name)
 	mut i := 0
 	for i < b.len() {
@@ -53,7 +62,162 @@ pub fn cc_bin() -> str {
 		}
 		j = j + 1
 	}
-	return name
+	return ""
+}
+
+# --- the target a build is for -------------------------------------------------------------
+#
+# The emitted C does not know what it runs on: every platform difference is in the runtime's
+# C, behind `#if`, and the C compiler that builds it is what decides. So a target is three
+# answers the DRIVER owes, and nothing else — which C compiler, which flag tells it the
+# target, and which of the runtime's platform leaves (the context switch, the thread backend)
+# go on the link line. The host is the target nobody named, and it is answered exactly as it
+# was before a target could be named.
+
+# Platform is the platform a build is for, in the spellings `__zrt_arch` and `__zrt_platform`
+# answer — `arm64` or `x86_64`, `darwin` or `linux` — so the host is a Platform with no
+# conversion. `abi` is the C library on linux (`gnu`, `musl`) and "" when unnamed; `triple`
+# is the target as the user wrote it, and "" for the host.
+pub struct Platform {
+	pub arch: str
+	pub os: str
+	pub abi: str
+	pub triple: str
+}
+
+# Cc is the C compiler a build runs and what it is told: the resolved compiler, the
+# `--target=` flag when the compiler is a clang asked for a platform it does not default to
+# (else ""), the platform, and whether debug information was asked for. Every cc invocation a
+# build makes is built from one of these, so the compile, the link and the cache key cannot
+# disagree about which compiler or which target they mean.
+pub struct Cc {
+	pub bin: str
+	pub flag: str
+	pub target: Platform
+	pub debug: bool
+}
+
+# host_target is the platform this compiler is running on.
+pub fn host_target() -> Platform {
+	return Platform(__zrt_arch(), __zrt_platform(), "", "")
+}
+
+# host_cc is the host build's compiler: $CC, else `cc`, with no target flag.
+pub fn host_cc(debug: bool) -> Cc {
+	return Cc(cc_bin(), "", host_target(), debug)
+}
+
+# parse_target reads `--target`: `<arch>-<os>[-<abi>]`, with `aarch64`/`arm64` and
+# `x86_64`/`amd64` for the architecture, `linux` and `darwin`/`macos` for the system, and on
+# linux `gnu` or `musl` for the C library. "" is the host. A triple outside that set answers a
+# Platform whose `arch` is "" — the caller refuses it by name, because a platform this driver
+# has no leaves for would otherwise reach cc as a wall of errors about the runtime's C.
+#
+# A target that IS the host, with no C library named, is the host: naming it changes nothing.
+pub fn parse_target(triple: str) -> Platform {
+	return host_target() if triple == ""
+
+	parts := split_dash(triple)
+	none := Platform("", "", "", triple)
+	return none if parts.len() < 2 or parts.len() > 3
+
+	arch := arch_name(parts[0])
+	os := os_name(parts[1])
+	return none if arch == "" or os == ""
+
+	mut abi := ""
+	if parts.len() == 3 {
+		abi = parts[2]
+		return none if os != "linux" or (abi != "gnu" and abi != "musl")
+	}
+	host := host_target()
+	return host if arch == host.arch and os == host.os and abi == ""
+
+	return Platform(arch, os, abi, triple)
+}
+
+fn arch_name(a: str) -> str {
+	return "arm64" if a == "aarch64" or a == "arm64"
+	return "x86_64" if a == "x86_64" or a == "amd64"
+
+	return ""
+}
+
+fn os_name(o: str) -> str {
+	return "darwin" if o == "darwin" or o == "macos"
+	return "linux" if o == "linux"
+
+	return ""
+}
+
+# split_dash is the triple's fields, for the reason which() writes its own scan.
+fn split_dash(s: str) -> list[str] {
+	b := bytearray(s)
+	mut out: list[str] = []
+	mut seg: list[byte] = []
+	mut i := 0
+	for i <= b.len() {
+		if i == b.len() or b[i] == b'-' {
+			out.append(str(seg))
+			seg = []
+		} else {
+			seg.append(b[i])
+		}
+		i = i + 1
+	}
+	return out
+}
+
+# cc_for is the compiler a build for `t` runs, or a Cc whose `bin` is "" when none is found.
+#
+# The host is $CC or `cc`, as it always was. Any other target is, in order:
+#
+#   - $ZERG_TARGET_CC, used as it stands — a cross compiler the user chose, told nothing;
+#   - on linux, the GNU cross compiler by its conventional name, `aarch64-linux-gnu-gcc` —
+#     what Debian, Ubuntu and Homebrew install it as, and already built for that target;
+#   - `clang --target=<llvm triple>`, which every clang accepts: on macOS it reaches the other
+#     architecture with the SDK it ships, and elsewhere it needs the target's headers.
+#
+# $CC is NOT consulted for a target, because $CC names the host's compiler in every build
+# environment that sets it, and a host compiler silently building for the host is the wrong
+# binary with a success status. Each of these is a tool on the BUILD machine: the program it
+# produces links the runtime and the target's C library, and nothing else.
+pub fn cc_for(t: Platform, debug: bool) -> Cc {
+	return host_cc(debug) if t.triple == ""
+
+	if __zrt_has_env("ZERG_TARGET_CC") {
+		name := __zrt_getenv("ZERG_TARGET_CC")
+		found := which(name)
+		return Cc(found, "", t, debug) if found != ""
+		return Cc(name, "", t, debug)
+	}
+	if t.os == "linux" {
+		gcc := which(f"{gnu_arch(t.arch)}-linux-{abi_or_gnu(t.abi)}-gcc")
+		return Cc(gcc, "", t, debug) if gcc != ""
+	}
+	clang := which("clang")
+	return Cc(clang, "--target=" + llvm_triple(t), t, debug) if clang != ""
+
+	return Cc("", "", t, debug)
+}
+
+# llvm_triple is the target in the spelling clang's `--target=` reads.
+pub fn llvm_triple(t: Platform) -> str {
+	return f"{t.arch}-apple-darwin" if t.os == "darwin"
+
+	return f"{gnu_arch(t.arch)}-linux-{abi_or_gnu(t.abi)}"
+}
+
+fn gnu_arch(a: str) -> str {
+	return "aarch64" if a == "arm64"
+
+	return a
+}
+
+fn abi_or_gnu(abi: str) -> str {
+	return "gnu" if abi == ""
+
+	return abi
 }
 
 # cc_std is the C dialect the emitted code is compiled with. C17 is the default because
@@ -124,11 +288,11 @@ pub fn rt_dir() -> str {
 	return join_path(root, "src/runtime/csrc")
 }
 
-# rt_sources are the runtime translation units, as paths.
-pub fn rt_sources() -> list[str] {
+# rt_sources are the runtime translation units for target `t`, as paths.
+pub fn rt_sources(t: Platform) -> list[str] {
 	rt := rt_dir()
 	mut out: list[str] = []
-	for u in rt_units() {
+	for u in rt_units(t) {
 		out.append(f"{rt}/{u}")
 	}
 	return out
@@ -190,10 +354,8 @@ pub fn has_suffix(s: str, suffix: str) -> bool {
 
 # --- the runtime units, and what cc is called with -----------------------------------------
 
-# cc_argv builds the cc command line: compile cpath into output over the always-linked,
-# non-concurrent runtime units, found under rt_dir().
-# rt_units are the runtime translation units every linked program needs.
-fn rt_units() -> list[str] {
+# rt_units are the runtime translation units every linked program needs, on target `t`.
+fn rt_units(t: Platform) -> list[str] {
 	mut units: list[str] = []
 	units.append("alloc.c")
 	units.append("conv.c")
@@ -214,15 +376,15 @@ fn rt_units() -> list[str] {
 	# chosen by target, exactly as the runtime's own selection does.
 	units.append("sched.c")
 	units.append("chan.c")
-	units.append(ctx_unit())
-	units.append(thread_unit())
+	units.append(ctx_unit(t))
+	units.append(thread_unit(t))
 	return units
 }
 
-# ctx_unit is the context switch for this target: a hand-written one where there is
-# one, else the portable ucontext floor.
-fn ctx_unit() -> str {
-	a: str = __zrt_arch()
+# ctx_unit is the context switch for target `t`: a hand-written one where there is one,
+# else the portable ucontext floor.
+fn ctx_unit(t: Platform) -> str {
+	a := t.arch
 
 	return "ctx_arm64.S" if a == "arm64"
 	return "ctx_x86_64.S" if a == "x86_64"
@@ -233,8 +395,8 @@ fn ctx_unit() -> str {
 # thread_unit is the zrt_thread backend. A platform this does not know gets the
 # no-thread floor, which runs every coroutine on one thread — correct, just not
 # parallel.
-fn thread_unit() -> str {
-	p: str = __zrt_platform()
+fn thread_unit(t: Platform) -> str {
+	p := t.os
 
 	return "thread_win32.c" if p == "windows"
 	return "thread_pthread.c" if p == "linux" or p == "darwin" or p == "freebsd" or p == "openbsd" or p == "netbsd"
@@ -268,25 +430,24 @@ fn thread_unit() -> str {
 # leaves a frame under that unprobed (`--param=stack-clash-protection-guard-size=12` would lower
 # it, and clang only warns that the parameter is unused, so it is not passed to a cc whose name
 # this driver does not know). Apple's clang probes by default (`___chkstk_darwin`), so only the
-# other targets are told.
-pub fn cc_dialect(mut &argv: list[str], debug: bool) {
+# other targets are told — and which targets those are is the TARGET's question, not the
+# host's.
+pub fn cc_dialect(mut &argv: list[str], cc: Cc) {
 	argv.append("-fno-dollars-in-identifiers")
 	argv.append("-fno-omit-frame-pointer")
-	if __zrt_platform() != "darwin" {
+	if cc.target.os != "darwin" {
 		argv.append("-fstack-clash-protection")
 	}
-	if debug {
+	if cc.debug {
 		argv.append("-g")
 	}
 }
 
 # cc_object_argv compiles the emitted C to an object without linking: a module is not a
 # program, so it has no entry to link against and no runtime to pull in yet.
-pub fn cc_object_argv(cpath: str, output: str, debug: bool) -> list[str] {
-	mut argv: list[str] = []
-	argv.append(cc_bin())
-	argv.append(cc_std())
-	cc_dialect(argv, debug)
+pub fn cc_object_argv(cpath: str, output: str, cc: Cc) -> list[str] {
+	mut argv := cc_head(cc)
+	cc_dialect(argv, cc)
 	argv.append("-I")
 	argv.append(rt_dir())
 	argv.append("-c")
@@ -296,19 +457,31 @@ pub fn cc_object_argv(cpath: str, output: str, debug: bool) -> list[str] {
 	return argv
 }
 
-pub fn cc_argv(cpath: str, output: str, debug: bool) -> list[str] {
+# cc_argv builds the cc command line: compile cpath into output over the runtime units for
+# the target, found under rt_dir().
+pub fn cc_argv(cpath: str, output: str, cc: Cc) -> list[str] {
 	rt := rt_dir()
-	mut argv: list[str] = []
-	argv.append(cc_bin())
-	argv.append(cc_std())
-	cc_dialect(argv, debug)
+	mut argv := cc_head(cc)
+	cc_dialect(argv, cc)
 	argv.append("-I")
 	argv.append(rt)
 	argv.append("-o")
 	argv.append(output)
 	argv.append(cpath)
-	for u in rt_units() {
+	for u in rt_units(cc.target) {
 		argv.append(f"{rt}/{u}")
 	}
+	return argv
+}
+
+# cc_head is what every invocation opens with, the link-only one included: the compiler, the
+# target it is told, and the dialect.
+pub fn cc_head(cc: Cc) -> list[str] {
+	mut argv: list[str] = []
+	argv.append(cc.bin)
+	if cc.flag != "" {
+		argv.append(cc.flag)
+	}
+	argv.append(cc_std())
 	return argv
 }

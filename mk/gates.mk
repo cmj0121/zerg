@@ -597,8 +597,9 @@ stmt-walk:                      # a walk that reaches into a block reaches into 
 # `reject` sends a program past the nesting bound and the parser refuses it; nothing sent one AT
 # the bound, where every later walk runs too. Nested calls accepted by the parser overflowed the
 # emitter on an 8 MB stack, and macOS make raises the stack for its recipes, so the script sets
-# the 8 MB itself and derives each shape's deepest accepted depth from the compiler.
-nesting:                        # every shape nested as deep as the bound allows builds and runs on an 8 MB stack
+# the 8 MB itself and derives each shape's deepest accepted depth from the compiler. A walk can
+# also answer right and slowly (#519), so each deepest case is checked within a time ceiling.
+nesting:                        # every shape nested as deep as the bound allows checks in time, builds and runs on an 8 MB stack
 	$(MAKE) build
 	./scripts/nesting-check.sh
 

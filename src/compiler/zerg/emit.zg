@@ -20209,12 +20209,16 @@ fn c_infer_listlit(mut &em: Emitter, elems: list[ast.Expr]) -> ast.Ty {
 # that disagrees with it is refused where it is lowered (E3036).
 #
 # Each element is inferred ONCE, and only a type not yet tried is tried against the rest, so
-# a long literal of one type costs one pass.
+# a long literal of one type costs one pass. A literal of ONE element is its type whatever the
+# trial says — the one candidate is either kept or fallen back to — so it is not tried: the
+# trial compares the type with itself, which walks all of it, and a list literal nested k deep
+# paid that walk at every level, so `--emit check` grew as the fourth power of the depth (#519).
 fn c_elems_meet(mut &em: Emitter, elems: list[ast.Expr]) -> ast.Ty {
 	mut tys: list[ast.Ty] = []
 	for e in elems {
 		tys.append(c_infer(em, e))
 	}
+	return tys[0] if tys.len() == 1
 
 	mut tried: list[ast.Ty] = []
 	for t in tys {

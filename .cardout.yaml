@@ -1,6 +1,4 @@
 version: 1
-repo:
-  name: zerg
 git:
   default_branch: main
   trailer: Cardout

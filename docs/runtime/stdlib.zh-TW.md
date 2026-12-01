@@ -518,11 +518,18 @@ primitive 上的數值輔助，加上**純 Zerg** transcendentals（數值演算
 | `round(x: float) -> int`              | 最近整數，逢半朝遠離零                     |
 | `pi() -> float`                       | π（以函式提供；grammar 無 value constant） |
 | `e() -> float`                        | 尤拉數                                     |
+| `inf() -> float`                      | 正無限大                                   |
+| `nan() -> float`                      | quiet NaN，與自己不相等                    |
+| `ldexp(m: float, e: int) -> float`    | `m * 2^e`，只捨入一次；溢位得 ±無限大      |
 
 **取整的那四個回答一個 `int`，而那正是它們存在的理由。** `float` 上的 `int(x)` 被拒絕——丟掉小數是一個決定，而
 且有四個都說得通的答案（見[型別](../core/types.zh-TW.md)）——所以這四個就是做出那個決定的動詞。一個回傳
 `float` 的動詞，會讓呼叫端手上仍握著那個它本來就是為了完成而呼叫動詞的轉換。一個 `int` 裝不下的量會 raise
 `OverflowError`，和其他每一個會失敗的轉換一樣可以用 `guard` 降級。
+
+**`ldexp` 從不 raise。** float 溢位是無限大、下溢是零（見[型別](../core/types.zh-TW.md)），所以太大的結果是
+±無限大，太小的是帶 `m` 符號的零；±0、±無限大與 NaN 原樣通過。它只捨入一次，subnormal 結果也一樣，這正是
+decode 緊縮 IEEE 格式所需要的。
 
 ## `rand`
 

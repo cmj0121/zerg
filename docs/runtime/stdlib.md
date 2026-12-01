@@ -567,12 +567,19 @@ libm binding). A domain error (e.g. `sqrt` of a negative) raises `ValueError`, d
 | `round(x: float) -> int`              | nearest integer, halves away from zero            |
 | `pi() -> float`                       | π (a function; the grammar has no value constant) |
 | `e() -> float`                        | Euler's number                                    |
+| `inf() -> float`                      | positive infinity                                 |
+| `nan() -> float`                      | a quiet NaN, unequal to itself                    |
+| `ldexp(m: float, e: int) -> float`    | `m * 2^e`, rounded once; overflow gives ±infinity |
 
 **The rounding four answer an `int`, and that is what they are for.** `int(x)` on a `float` is refused —
 dropping a fraction is a decision, and four answers are defensible ([Types](../core/types.md)) — so these
 are the verbs that make it. A verb that gave back a `float` would leave the caller holding the very
 conversion it called a verb to perform. A magnitude no `int` holds raises `OverflowError`, demotable with
 `guard` like any other conversion that can fail.
+
+**`ldexp` never raises.** A float overflow is an infinity and an underflow a zero ([Types](../core/types.md)),
+so a result too large is ±infinity and one too small a zero of `m`'s sign; ±0, ±infinity and NaN pass
+through. It rounds once, subnormal results included, which is what decoding a packed IEEE format needs.
 
 ## `rand`
 

@@ -155,6 +155,10 @@ is materialized per instantiation the way a generic `fn` is per call. An inheren
 same shape without a spec. A concrete `impl Box[int]` beside it implements what only that instantiation has,
 and the two do not collide: they are implementations of two different types.
 
+A parameter's **bound** is kept by both shapes alike: `impl[T: Show] Box[T]` is no implementation of
+`Box[N]` while `N` has no `Show`, so its methods and associated fns are not there and a use that asks for one —
+`Box(N(1)).get()` or `Box.make(N(1))` — is refused for the bound (_E4010_), even one whose body never asks it.
+
 An **associated fn** of such an impl is reached through the bare type — `Box.make(3)` — since a postfix `[…]`
 is an index and never type arguments. The impl's parameters are solved from the call as a generic `fn`'s
 are, so `Box.make(3)` is `Box[int]`'s `make`. A parameter the fn never writes, in its signature or its body,

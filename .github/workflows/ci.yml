@@ -382,7 +382,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update || echo "apt-get update did not complete; installing from the index as it stands"
-          sudo apt-get install -y gcc-aarch64-linux-gnu
+          ./scripts/retry.sh 3 sudo apt-get install -y gcc-aarch64-linux-gnu
 
       - name: zerg build --target builds a binary for another platform
         run: make cross
@@ -398,15 +398,18 @@ jobs:
       # the run with it — a red board about neither `cloc` nor Zerg. What has to hold is that
       # `cloc` ENDS UP INSTALLED, so only the install decides, and a refreshed index is the
       # thing it was given a chance to have.
+      #
+      # The install itself is a download, so it is retried (`scripts/retry.sh`): a mirror
+      # that blinked is asked again, and only one that fails every time fails the step.
       - name: Install cloc (linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update || echo "apt-get update did not complete; installing from the index as it stands"
-          sudo apt-get install -y cloc
+          ./scripts/retry.sh 3 sudo apt-get install -y cloc
 
       - name: Install cloc (macos)
         if: runner.os == 'macOS'
-        run: brew install cloc
+        run: ./scripts/retry.sh 3 brew install cloc
 
       # `make install` puts a toolchain on the machine and `make uninstall` takes it
       # away; this is the gate that runs both and compiles from the installed path.
@@ -477,7 +480,47 @@ jobs:
       # Deliberately not gated on `available`, like `oracle`: the in-tree half is a real
       # corpus on a fork with no credentials, and a grammar that cannot read the compiler's
       # own sources should turn a fork's board red too.
+      #
+      # THE CLI IS INSTALLED ONCE AND CACHED, not fetched by `npx` on every run: a registry
+      # that blinked for two seconds used to turn `main` red with no output at all. The pin is
+      # read from `editors/Makefile`, the one place it is written, and names the cache key, so
+      # a bumped pin is a miss and never a stale binary. A miss installs under a bounded retry;
+      # a fetch that fails every time fails here, named as a fetch, before any grammar is read.
+      # Restore and save are separate steps because `actions/cache` saves only when the whole
+      # job passes, and a job this long would then refetch after every red run.
+      - name: Pin the tree-sitter CLI version
+        id: ts
+        run: |
+          v=$(make -s -C editors print-ts-version)
+          echo "version=$v" >>"$GITHUB_OUTPUT"
+          echo "dir=$HOME/.cache/zerg-tools/tree-sitter-cli-$v" >>"$GITHUB_OUTPUT"
+
+      - name: Restore the tree-sitter CLI
+        id: ts_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.ts.outputs.dir }}
+          key: tree-sitter-cli-${{ runner.os }}-${{ runner.arch }}-${{ steps.ts.outputs.version }}
+
+      - name: Install the tree-sitter CLI (cache miss)
+        if: steps.ts_cache.outputs.cache-hit != 'true'
+        run: |
+          ./scripts/retry.sh 3 npm install --no-save --no-audit --no-fund \
+            --prefix "${{ steps.ts.outputs.dir }}" "tree-sitter-cli@${{ steps.ts.outputs.version }}" || {
+            echo "::error title=could not fetch tree-sitter-cli::npm install of tree-sitter-cli@${{ steps.ts.outputs.version }} failed every attempt; the grammar was not checked"
+            exit 1
+          }
+
+      - name: Save the tree-sitter CLI (cache miss)
+        if: steps.ts_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.ts.outputs.dir }}
+          key: ${{ steps.ts_cache.outputs.cache-primary-key }}
+
       - name: The tree-sitter grammar reads every Zerg file in the tree
+        env:
+          TS: ${{ steps.ts.outputs.dir }}/node_modules/.bin/tree-sitter
         run: REQUIRE=1 make treesitter
 
       # --- 7c. and the ones nobody wrote by hand ---------------------------------

@@ -45,13 +45,17 @@ MIN_FILES=${MIN_FILES:-50}
 # there. Without it a runner that lost node would leave the only gate over a second
 # implementation of GRAMMAR green forever, and the annotation below is what makes that visible
 # in a log rather than silent — the same shape `ci-fetch-testdata.sh` uses for the same reason.
-if ! command -v npx >/dev/null 2>&1; then
+#
+# What has to be on PATH is the first word of `$TS`: `npx` for the default, the binary itself
+# when CI hands over the copy it installed and cached.
+runner=${TS%% *}
+if ! command -v "$runner" >/dev/null 2>&1; then
 	if [ "${REQUIRE:-0}" = 1 ]; then
-		echo "treesitter-check: npx is not installed and REQUIRE=1 — the grammar was not checked"
+		echo "treesitter-check: \`$runner\` is not installed and REQUIRE=1 — the grammar was not checked"
 		exit 1
 	fi
-	echo "::warning title=treesitter did not run::npx is absent, so the tree-sitter grammar was not checked against the corpus; this job being green does not mean it passed"
-	echo "treesitter-check: npx is not installed — skipped (the toolchain does not need it)"
+	echo "::warning title=treesitter did not run::$runner is absent, so the tree-sitter grammar was not checked against the corpus; this job being green does not mean it passed"
+	echo "treesitter-check: \`$runner\` is not installed — skipped (the toolchain does not need it)"
 	exit 0
 fi
 
@@ -67,18 +71,27 @@ if [ "$n" -lt "$MIN_FILES" ]; then
 	exit 1
 fi
 
+# THE TOOL IS FETCHED BEFORE THE GRAMMAR IS ASKED ANYTHING. `npx` downloads `tree-sitter-cli`
+# on first use, and a registry that blinked used to surface as a failed `generate` with no
+# output at all — read as a grammar conflict in a file that generates on every other machine,
+# on a `main` that had changed nothing (#181). So `--version` goes first, under a bounded
+# retry: it fetches the tool and touches no grammar, and a failure here is named for what it is.
+# A fetch that fails every time still FAILS: a gate that passed without its tool is a skip
+# dressed as a pass.
+probe=$("$(dirname "$0")/retry.sh" "${FETCH_TRIES:-3}" $TS --version 2>&1) || {
+	echo "treesitter-check: could not fetch tree-sitter-cli — \`$TS --version\` failed every attempt; the grammar was not checked, and nothing here says it is wrong"
+	printf '%s\n' "$probe" | tail -20
+	exit 1
+}
+
 # The generated parser is not in the repository (see the directory's .gitignore), so it is
 # written here. That also makes this the check that grammar.js still GENERATES, which is a
 # failure mode of its own: a conflict introduced by an edit stops the parser existing.
 #
-# THE TOOL'S OWN OUTPUT IS SHOWN, and the sentence says only what was observed. It used to
-# swallow stderr and report "grammar.js does not generate", which is a CAUSE — and on a CI
-# runner that could not fetch `tree-sitter-cli` it was the wrong one: the reader was sent
-# looking for a grammar conflict in a file that generates on every other machine. A gate is a
-# diagnostic about this repository, and the standing rule for one is that it is either true or
-# absent (#181).
+# The tool ran a moment ago, so a failure from here on is the grammar's, and the tool's own
+# output is shown so the conflict it names is the first thing a reader sees.
 gen=$( cd "$DIR" && $TS generate 2>&1 ) || {
-	echo "treesitter-check: \`$TS generate\` failed in $DIR — its output follows; a grammar conflict and a tool that could not be fetched both land here and they do not look alike"
+	echo "treesitter-check: grammar.js does not generate — \`$TS generate\` failed in $DIR, though the tool answered \`$(printf '%s' "$probe" | tail -1)\`; its output follows"
 	printf '%s\n' "$gen" | head -20
 	exit 1
 }

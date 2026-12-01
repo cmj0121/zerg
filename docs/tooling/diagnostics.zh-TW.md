@@ -69,6 +69,9 @@ error-codes-check: next free code per range — lexical E1…, parser E2…, che
 renderer 的 `error:` 會開在它前面(`error: E1009 …`);還沒學會位置的拒絕則單獨印訊息——兩種情況下,
 代碼都是那一行的第一個東西。
 
+在編譯器**自己寫出來**的樹裡找到的 finding——`#[derive]` 的展開,在 `<derive:FILE>` 上走訪——會放在
+FILE 裡寫出那棵樹的 decorator 上。展開自己的行是沒有人看得到的文字,而 decorator 才是讀者要去改的那一行。
+
 **代碼只在編譯器裡宣告一次。** `src/compiler/zerg/rule.zg` 就是那份登錄表:`pub enum Rule` 裡一條規則
 一個 variant、各自帶著自己的號碼,而每一條回報管道收的都是 `Rule` 而不是字串。於是手寫的代碼是型別錯誤、
 沒有身分的規則根本寫不出來,而整套重新編號也只是改那一個檔案。它同時是兩份平行修改相遇的地方:新代碼就是

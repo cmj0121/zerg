@@ -511,6 +511,56 @@ The explicit **memory-ordering argument** and a **generic `Atomic[T]`** are ahea
 of the compiler: its operations are sequentially consistent and its cell is `int`-typed, which is the MVP
 surface [the standard library](../runtime/stdlib.md) documents.
 
+## Data parallelism — scatter and gather
+
+The worked version of this section is [`examples/29_parallel.zg`](../../examples/29_parallel.zg), built and
+run by `make examples`.
+
+A loop whose iterations write disjoint parts of one result — a matrix-vector product, one strip of rows per
+worker — is written as **scatter and gather**: `spawn` one coroutine per strip, have each send back the strip
+it computed together with where it goes, and receive exactly as many strips as were scattered. The receives
+are the join: the gatherer knows the count it scattered, so no handle and no barrier is needed.
+
+```text
+results := chan[Strip](strips)                  # buffered: no worker waits on the gatherer
+for k < strips {
+    lo := k * n / strips
+    hi := (k + 1) * n / strips
+    spawn rows(results, a, x, lo, hi)           # a and x cross as copy-on-write snapshots
+    k = k + 1
+}
+for got < strips {
+    s := (<-results)!                           # whichever strip finished first
+    # copy s.ys into y at s.lo
+    got = got + 1
+}
+```
+
+What crosses is cheap on the way in and small on the way out. A `list` argument is a copy-on-write snapshot,
+so a matrix no worker writes reaches every worker for the cost of a reference count. The strip is the one
+thing copied, once, through the channel. That is a copy of the **output** — a row's worth of numbers for a
+row's worth of multiply-adds — and it does not grow with the work. A strip that computes without touching a
+channel holds one worker for its whole run (see Scheduling), which is what a compute strip should do: the
+strips run side by side, one per worker, and with a single worker they run one after another to the same
+answer.
+
+**A parallel-for over disjoint `mut` slices of one buffer is decided against.** It would hand each worker a
+writable window into the same storage and join them all before the loop ends, saving that output copy. Three
+things it needs are things this language declines:
+
+- **A proof of disjointness.** The windows must not overlap, for every iteration and every index expression,
+  or two coroutines race on one element. That is range analysis the compiler does not have, and a form it
+  cannot prove would have to be refused, so the feature would accept some loops and turn away their
+  neighbours.
+- **Shared mutable state.** A window into one buffer, writable from two coroutines, is exactly what the memory
+  model above rules out. The invariant — no shared mutable _Zerg_ state — would gain its first exception.
+- **A join.** `spawn` is handle-less by choice (see The one thing not scope-owned); a parallel-for that waits
+  for its iterations is structured concurrency under another name.
+
+Against that, it would save a copy whose size is the output's. Scatter and gather already scales with the
+worker count, so the copy is not the bottleneck this would remove. Adding the form later would change no
+program that gathers through a channel, which is why the choice stays open.
+
 ## A producer — the generator pattern
 
 A **generator is not a language feature** — it is a **coroutine that sends to a channel**, drained by the

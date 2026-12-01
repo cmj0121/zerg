@@ -86,6 +86,10 @@ rune literal`. Where a diagnostic carries a place, the renderer's `error:` opens
 ahead of it (`error: E1009 …`); a refusal that has not learned its place yet prints the
 message alone, so the code is the first thing on the line either way.
 
+A finding made in a tree the compiler **wrote** — a `#[derive]` expansion, walked at
+`<derive:FILE>` — is placed at the decorator that wrote it, in FILE. The expansion's own lines
+are text nobody has, and the decorator is the line a reader has to change.
+
 **A code is declared once, in the compiler.** `src/compiler/zerg/rule.zg` is the registry:
 one variant of `pub enum Rule` per rule, carrying its number, and every reporting channel
 takes a `Rule` rather than a string. So a hand-spelled code is a type error, a rule with no

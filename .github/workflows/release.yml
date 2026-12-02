@@ -88,10 +88,14 @@ jobs:
   # gate doing its job and the comment failing at its own.
   #
   # A reusable workflow makes the claim true by construction: there is one list, in one file.
+  # `tier: release` is what a pull request does not ask for — the gates on RELEASE_GATES, each
+  # minutes long, which run here, on a dispatch and nightly, and nowhere else.
   board:
     name: the board
     needs: tag
     uses: ./.github/workflows/ci.yml
+    with:
+      tier: release
 
   # --- 3. the artifacts, one per platform -------------------------------------------------
   artifact:

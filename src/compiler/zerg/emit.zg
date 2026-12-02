@@ -22174,13 +22174,6 @@ fn c_main_entry(mut &em: Emitter, own: ast.File, inits: str) -> str {
 
 	raise c_diag(em, rule.Rule.MainResult, f"`fn main() -> {ast.ty_name(ret)}` — the entry's shapes are `fn main()`, `-> int` (the exit status) and `-> Result[nil]` (docs/runtime/package.md); any other result would be computed and silently discarded") if not ret_int and not ret_res and not c_is_nil_ty(ret)
 
-	if has_args and em.used_conc {
-		# The scheduler's program-entry shims all take a NULLARY function pointer, so
-		# running main(args) as coroutine 0 needs a scheduler shim that does not exist.
-		# entry.c's zrt_run_args shows the SHAPE is fine; it is the scheduler's version
-		# of it that is missing.
-		raise c_diag(em, rule.Rule.NotYetMainArgsWithConcurrency, "NotImplemented: main(args) in a program that uses concurrency (docs/code/coroutine.md)")
-	}
 	if ret_res {
 		# The Result travels as an int64 exit code so the two shims `-> int` already has
 		# carry it — args or not, concurrent or not — rather than a third family of
@@ -22196,7 +22189,8 @@ fn c_main_entry(mut &em: Emitter, own: ast.File, inits: str) -> str {
 		body = body + "    if (" + c_res_is_right("zgt_r") + ") { zrt_raise_err(" + c_res_err("zgt_r") + "); }\n    return 0;\n"
 		if has_args {
 			wrap := "static int64_t __zerg_entry(zrt_list __zerg_args) {\n" + inits + body + "}\n\n"
-			return wrap + "int main(int argc, char** argv) {\n    return zrt_main_run_args_int(__zerg_entry, zrt_os_args(argc, argv));\n}\n"
+			shim := c_main_shim(em, "zrt_sched_main_args_int", "zrt_main_run_args_int")
+			return wrap + "int main(int argc, char** argv) {\n    return " + shim + "(__zerg_entry, zrt_os_args(argc, argv));\n}\n"
 		}
 		wrap := "static int64_t __zerg_entry(void) {\n" + inits + body + "}\n\n"
 		shim := c_main_shim(em, "zrt_sched_main_int", "zrt_main_run_int")
@@ -22216,10 +22210,12 @@ fn c_main_entry(mut &em: Emitter, own: ast.File, inits: str) -> str {
 		# main for effect and answered 0 itself.
 		if ret_int {
 			wrap := "static int64_t __zerg_entry(zrt_list __zerg_args) {\n" + inits + "    return " + c_fn_cname("", "main") + "(__zerg_args);\n}\n\n"
-			return wrap + "int main(int argc, char** argv) {\n    return zrt_main_run_args_int(__zerg_entry, zrt_os_args(argc, argv));\n}\n"
+			shim := c_main_shim(em, "zrt_sched_main_args_int", "zrt_main_run_args_int")
+			return wrap + "int main(int argc, char** argv) {\n    return " + shim + "(__zerg_entry, zrt_os_args(argc, argv));\n}\n"
 		}
 		wrap := "static void __zerg_entry(zrt_list __zerg_args) {\n" + inits + "    " + c_fn_cname("", "main") + "(__zerg_args);\n}\n\n"
-		return wrap + "int main(int argc, char** argv) {\n    return zrt_main_run_args(__zerg_entry, zrt_os_args(argc, argv));\n}\n"
+		shim := c_main_shim(em, "zrt_sched_main_args_nil", "zrt_main_run_args")
+		return wrap + "int main(int argc, char** argv) {\n    return " + shim + "(__zerg_entry, zrt_os_args(argc, argv));\n}\n"
 	}
 	if ret_int {
 		wrap := "static int64_t __zerg_entry(void) {\n" + inits + "    return " + c_fn_cname("", "main") + "();\n}\n\n"

@@ -39,11 +39,8 @@ mirroring `defer`, which takes the same callee forms (`defer f.close()`).
 - **Fire-and-forget** — the runtime never tracks or joins the coroutine; to learn an outcome it must
   send it over a channel the observer holds.
 
-  > **[not yet]** A program that `spawn`s cannot also take command-line arguments: `fn main(args: list[str])`
-  > beside any `spawn` is _E9097 NotImplemented: main(args) in a program that uses concurrency_. `main` runs
-  > as **coroutine 0**, and every scheduler entry shim takes a nullary function pointer, so there is nowhere
-  > to thread `args` through; a concurrent program reads its configuration from the environment or a file
-  > until one exists.
+  A program that `spawn`s takes command-line arguments like any other: `main` runs as **coroutine 0**,
+  and `fn main(args: list[str])` receives its `args` there.
 
 - **Captures are restricted** to **immutable values and `Ref` values** (channels, `Ref[T]`) — a `mut`
   reference cannot cross `spawn`, so coroutines never share mutable Zerg state (no data races). What

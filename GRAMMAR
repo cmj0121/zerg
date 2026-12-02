@@ -501,9 +501,15 @@ range-bound  ::= '-'? literal | identifier          # a compile-time constant bo
 # what a variant IS. 'Red' alone names nothing: two enums may each declare one, and which of
 # them a bare name meant was decided by whatever happened to be in scope, so declaring a
 # variant in one file could silently change what a pattern in another file matched. A BARE
-# name in pattern position is therefore ALWAYS a fresh binding, and nothing here has to be
-# resolved to be parsed — the same rule, and the same reason, as the postfix '[' of group 4.
+# name alone in pattern position is therefore ALWAYS a fresh binding, and nothing here has to
+# be resolved to be parsed — the same rule, and the same reason, as the postfix '[' of group 4.
 # (Names are case-free, so capitalization was never what decided this.)
+#
+# A bare name WITH a payload list, 'Left(v)', is a variant all the same: the SHAPE decides it,
+# never scope. It names a variant of the subject's enum, the one place an enum is already
+# answered, so another file's enum cannot change what it matches. A name that enum does not
+# declare is an error (E4018 when another enum declares it, E4065 when none does), never a
+# binding. Without a payload the name is the binding above: 'Red' binds, 'Color.Red' matches.
 #
 # The qualification must be TRUE: 'Color.Apple' names a variant of another enum and is an
 # error — and now it can only be an error, never a fresh binding.
@@ -521,6 +527,7 @@ pattern      ::= sub-pattern ( '|' sub-pattern )*       # or-pattern binds same 
 sub-pattern  ::= pattern-core ( 'as' identifier )?
 pattern-core ::= variant-pat | struct-pat | tuple-pat | list-pat | literal-pat | binding-pat | '_'
 variant-pat  ::= type-name '.' identifier ( '(' pattern-list ')' )?   # Color.Red, Either.Left(v)
+               | identifier '(' pattern-list ')'                  # Left(v): the subject's enum
 # On a Result[T] scrutinee the two sides may also be named 'Ok' and 'Err': 'Ok(v)' is the Left
 # arm and 'Err(e)' the Right, mixing freely with 'Left'/'Right'. On any other Either both are
 # refused (E3132) — a plain Either has no success side. 'Err' is still a type everywhere else.

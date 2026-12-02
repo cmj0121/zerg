@@ -13,6 +13,13 @@
 # compiler still compiles itself to the same C (`fixpoint`), and that the concurrency
 # corpus is clean under the sanitizers (`sanitizers`).
 #
+# TWO TIERS. A pull request and a push to `main` run the PR tier: every job without an `if:`,
+# side by side, each building its own toolchain. The release tier is the jobs whose `if:`
+# names it, and they run only before a release — on the tag, on a `workflow_dispatch`, and
+# nightly — because each of their gates costs minutes a run and a pull request waited on
+# all of them. `make gates` holds every gate on the board to exactly one tier, and
+# RELEASE_GATES in mk/gates.mk to the release tier's gates.
+#
 # It runs on Linux (x86_64) and macOS (arm64) so both the portable POSIX-C runtime
 # and both coroutine context-switch asm variants (ctx_x86_64.S / ctx_arm64.S) are
 # exercised — the same C codegen target that lets Zerg cross-compile through `cc`.
@@ -41,7 +48,30 @@ on:
   # said six about the same set and the set was thirteen — because two prose counts of one
   # list drift apart the moment a step is added to either. `make gates` counts them and names
   # them on every run.
+  #
+  # It takes `tier`, and `release.yml` leaves it at its default: the release tier is the jobs
+  # whose `if:` names it, and a tag runs them on the commit it names.
   workflow_call:
+    inputs:
+      tier:
+        description: "pr runs the pull-request tier; release adds the release tier"
+        type: string
+        default: release
+
+  # By hand, on any branch: `gh workflow run ci.yml --ref <branch>` asks the release tier of a
+  # branch before it is tagged, which is the way to run a release-only gate on a change to it.
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "pr runs the pull-request tier; release adds the release tier"
+        type: choice
+        options: [release, pr]
+        default: release
+
+  # And every night on `main`, so a release-only gate that went red says so within a day of
+  # the change that broke it rather than on the day of the tag.
+  schedule:
+    - cron: "17 19 * * *"
 
 permissions:
   contents: read
@@ -49,7 +79,10 @@ permissions:
 concurrency:
   # A release must not be cancelled by a later push, so the group carries the ref that started
   # it and in-progress cancellation is off for a tag.
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  #
+  # The event is in the group too: the nightly release tier and a push to `main` share a ref,
+  # and without it the next merge would cancel the night's run halfway through.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
@@ -138,11 +171,6 @@ jobs:
       - name: Every example is named in the index a reader opens
         run: make examples-index
 
-      # 2.4 GB to produce 3.6 MB of C, rediscovered by hand twice. The ceiling is a regression
-      # alarm for the accumulation shape, not a target.
-      - name: The compiler emits its own C under a memory ceiling
-        run: make mem-peak
-
       # A release's body is rendered from the changelog on the day of the tag. This asks the
       # invariant behind that every day instead: the changelog has a section for the version
       # this build reports.
@@ -205,8 +233,15 @@ jobs:
       - name: Every gate is on the board, and the board is run
         run: make gates
 
-  bootstrap-and-examples:
-    name: bootstrap + examples (${{ matrix.os }})
+  # THE BOARD WAS ONE JOB, run serially on two runners, and a pull request waited on it for
+  # 45 to 60 minutes. It is four jobs now, side by side, each paying for its own `make build`
+  # — a few minutes, bought back many times over by not standing in one queue.
+  #
+  # This one is the PLATFORM half: what the runtime, the C it is compiled with, the linker and
+  # the debugger answer differently on Linux (x86_64) and macOS (arm64). It is the only job of
+  # the four that always runs on both, because these are the questions whose answer differs.
+  toolchain:
+    name: toolchain (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -229,20 +264,6 @@ jobs:
 
       - name: Smoke-check the bootstrap binary
         run: ./bin/zerg0 --help
-
-      # --- 2. check the bootstrap is working -------------------------------------
-      - name: Test the bootstrap
-        run: make -C src/bootstrap test
-
-      # --- 3. check the runtime is working, as C ---------------------------------
-      # This suite compiles csrc/ with the host cc and runs it, which is the only place
-      # the runtime is exercised as C rather than as a by-product of a Zerg program. It
-      # holds TestSchedulerCompilesAndRuns, TestChannelsCompileAndRun and
-      # TestConcurrencyStress — the scheduler's only race gate — and it had never run on
-      # CI, on either platform, though the root fan-out — `make suites` — has reached it
-      # since the day src/runtime/Makefile existed.
-      - name: Test the runtime
-        run: make -C src/runtime test
 
       # --- 4. the seed's actual contract: it builds the self-hosting compiler ----
       # Nothing else in this pipeline exercises src/compiler/, so a seed change that
@@ -275,14 +296,6 @@ jobs:
       # since a program that reaches cc and is rejected there still "fails".
       - name: Every program that must be refused, is
         run: make refuse
-
-      # --- 7b. the programs that are not Zerg at all -----------------------------
-      # `refuse` covers forms this compiler has not built. This covers programs the
-      # LANGUAGE rejects — a write to an immutable binding, and the rest of the rules the
-      # self-hosting compiler shipped without. Every other job here compiles well-formed
-      # programs only, which is why that whole class went unseen.
-      - name: Every program that is not Zerg, is rejected
-        run: make reject
 
       # The other half of the nesting bound: a program AT it builds, on the 8 MB stack a
       # reader's shell gives, for every shape a program can nest.
@@ -327,6 +340,80 @@ jobs:
       # and `reject` above write theirs.
       - name: No value outlives the scope that made it
         run: make mem-check
+
+      # `bin/zerg` is a real target, so thirty-one gates no longer recompile a tree that has
+      # not changed. The prerequisite list is the whole of that change: a gate running against
+      # a stale binary reports green for a tree it did not test.
+      - name: The build is rebuilt for every file that can change it
+        run: make build-deps-check
+
+      # The cache is keyed by the compiler that filled it. Two compilers, two keys —
+      # otherwise a stale object outlives the compiler that produced it.
+      - name: The build cache names the compiler that filled it
+        run: make cache-key-check
+
+      # A binary for a platform that is not the runner's: the other architecture of its own
+      # system. macOS reaches it with the clang it ships; Linux needs the GNU cross compiler,
+      # which is a tool on this machine and nothing the binary links. Installed, not checked
+      # for, for the reason cloc is below — the apt index is refreshed if it can be.
+      - name: Install the aarch64 cross compiler (linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update || echo "apt-get update did not complete; installing from the index as it stands"
+          ./scripts/retry.sh 3 sudo apt-get install -y gcc-aarch64-linux-gnu
+
+      - name: zerg build --target builds a binary for another platform
+        run: make cross
+
+      # The digest that names every cached object, held to FIPS 180-4's vectors and to the
+      # system tool. It needs a built compiler, which is why it is here and not in the
+      # text-only job.
+      - name: The pure-Zerg digest is the digest everyone else computes
+        run: make sha256
+
+      # `suites` is the seed's Go tests and the runtime's C suite, which compiles csrc/ with the
+      # host cc and runs it — the scheduler's only race gate. It is in THIS job because both
+      # are questions about the platform, and this is the job that runs on both.
+      # The unit suites, which `make examples` above does not reach: the Go seed's
+      # tests and the runtime's C tests. It answered to `make test` until that name
+      # became the whole board; a step here runs one gate, never the board.
+      - name: Unit suites, seed and runtime
+        run: make suites
+
+  # The checks that read the compiler's own sources, the docs and the installed tree. A pull
+  # request asks them on Linux; the release tier widens the matrix to macOS as well, so a
+  # release still answers every one of them on both platforms.
+  checks:
+    name: checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((inputs.tier == 'release' || github.event_name == 'schedule') && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: src/bootstrap/go.mod
+          cache-dependency-path: src/bootstrap/go.sum
+
+      # --- 4. the seed's actual contract: it builds the self-hosting compiler ----
+      # Nothing else in this pipeline exercises src/compiler/, so a seed change that
+      # breaks the one thing the seed exists for would otherwise pass CI.
+      - name: Build the self-hosting compiler with the seed
+        run: make build
+
+      # --- 7b. the programs that are not Zerg at all -----------------------------
+      # `refuse` covers forms this compiler has not built. This covers programs the
+      # LANGUAGE rejects — a write to an immutable binding, and the rest of the rules the
+      # self-hosting compiler shipped without. Every other job here compiles well-formed
+      # programs only, which is why that whole class went unseen.
+      - name: Every program that is not Zerg, is rejected
+        run: make reject
 
       # --- 7b'. the compiler's own sources are canonical -------------------------
       # fmt-corpus and fmt-tokens both need the private corpus, so the formatter's rules
@@ -376,30 +463,6 @@ jobs:
       - name: The served pages are the pages --html writes
         run: make doc-serve
 
-      # `bin/zerg` is a real target, so thirty-one gates no longer recompile a tree that has
-      # not changed. The prerequisite list is the whole of that change: a gate running against
-      # a stale binary reports green for a tree it did not test.
-      - name: The build is rebuilt for every file that can change it
-        run: make build-deps-check
-
-      # The cache is keyed by the compiler that filled it. Two compilers, two keys —
-      # otherwise a stale object outlives the compiler that produced it.
-      - name: The build cache names the compiler that filled it
-        run: make cache-key-check
-
-      # A binary for a platform that is not the runner's: the other architecture of its own
-      # system. macOS reaches it with the clang it ships; Linux needs the GNU cross compiler,
-      # which is a tool on this machine and nothing the binary links. Installed, not checked
-      # for, for the reason cloc is below — the apt index is refreshed if it can be.
-      - name: Install the aarch64 cross compiler (linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update || echo "apt-get update did not complete; installing from the index as it stands"
-          ./scripts/retry.sh 3 sudo apt-get install -y gcc-aarch64-linux-gnu
-
-      - name: zerg build --target builds a binary for another platform
-        run: make cross
-
       # `make install` also teaches cloc the Zerg language, and `install-check` holds it to
       # counting some — so cloc has to BE here. It is installed rather than checked for
       # because the check it would replace is a skip, and a skipped assertion is green on
@@ -429,12 +492,6 @@ jobs:
       - name: The installed toolchain works, and uninstall takes it away
         run: make install-check
 
-      # The unit suites, which `make examples` above does not reach: the Go seed's
-      # tests and the runtime's C tests. It answered to `make test` until that name
-      # became the whole board; a step here runs one gate, never the board.
-      - name: Unit suites, seed and runtime
-        run: make suites
-
       # And the runner those suites will eventually be written in. A test runner that
       # cannot detect a failing test is the ultimate gate that measures nothing, so this
       # asks it about the four ways a test fails to hold — a broken assertion, a crash, an
@@ -453,30 +510,37 @@ jobs:
       - name: The compiler library's own suites
         run: make compiler-test
 
-      # The digest that names every cached object, held to FIPS 180-4's vectors and to the
-      # system tool. It needs a built compiler, which is why it is here and not in the
-      # text-only job.
-      - name: The pure-Zerg digest is the digest everyone else computes
-        run: make sha256
+  # The private corpus, and the gates over it that a pull request can afford: each one a
+  # sweep of minutes at most. Same matrix rule as `checks`.
+  corpus:
+    name: corpus (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((inputs.tier == 'release' || github.event_name == 'schedule') && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: src/bootstrap/go.mod
+          cache-dependency-path: src/bootstrap/go.sum
+
+      # --- 4. the seed's actual contract: it builds the self-hosting compiler ----
+      # Nothing else in this pipeline exercises src/compiler/, so a seed change that
+      # breaks the one thing the seed exists for would otherwise pass CI.
+      - name: Build the self-hosting compiler with the seed
+        run: make build
 
       - name: Fetch test-data submodule
         id: corpus_fetch
         env:
           TESTDATA_TOKEN: ${{ secrets.TESTDATA_TOKEN }}
         run: ./scripts/ci-fetch-testdata.sh corpus
-
-      # --- 7b''. and the two compilers agree about the programs that ARE Zerg ----
-      # `reject` makes the seed the oracle for what must be turned away. Nothing asked the
-      # same question about what must be ACCEPTED, so `int("42")` parsed a string in the
-      # seed and cast the string's POINTER in the compiler that ships — two different
-      # answers to one program, under a full board of green gates.
-      #
-      # AFTER the fetch, and not before it: the target passes the corpus as a glob, so
-      # running it earlier compared the 12 examples and silently nothing else — three
-      # quarters of the programs it pays a rebuild for. It is deliberately not gated on
-      # `available`, because the examples half works on a fork with no corpus at all.
-      - name: The seed and the shipping compiler agree
-        run: make oracle
 
       # --- 7b'''. and the second implementation of GRAMMAR reads them too ---------
       # The tree-sitter grammar is the one thing here that cannot be held to the compiler by
@@ -536,14 +600,6 @@ jobs:
           TS: ${{ steps.ts.outputs.dir }}/node_modules/.bin/tree-sitter
         run: REQUIRE=1 make treesitter
 
-      # --- 7c. and the ones nobody wrote by hand ---------------------------------
-      # The reject list holds the mistakes somebody thought of. This breaks the corpus's
-      # working programs and holds the results to the same contract, which is how an enum
-      # payload whose type was not a type name was found.
-      - name: Break the working programs and hold the contract
-        if: steps.corpus_fetch.outputs.available == 'true'
-        run: make reject-fuzz
-
       # --- 7c'. and the two STAGES agree about all of them ------------------------
       # `--emit check` runs the rules without lowering the program to C, which is what the
       # language server asks on every keystroke batch. The danger of a second answer is not
@@ -553,13 +609,6 @@ jobs:
       - name: The check stage finds what the build finds
         if: steps.corpus_fetch.outputs.available == 'true'
         run: make check-equal
-
-      # And the same question one step out: does the OUTPUT depend on how the build was
-      # invoked. `zerg build src/…/zergc.zg` and the same file named absolutely are one
-      # program, and the C used to differ by 450 KB with the module tags shifted. It needs
-      # the toolchain, so it rides here rather than with the source-reading gates.
-      - name: The same program, however its entry was spelled
-        run: make entry-path
 
       # --- 7c'. every GRAMMAR chapter is read, or refused by name ---------------
       # test-data/conformance is one file per chapter of GRAMMAR — every form it derives,
@@ -579,18 +628,6 @@ jobs:
       - name: Every GRAMMAR production is read, or refused by name
         if: steps.corpus_fetch.outputs.available == 'true'
         run: make productions
-
-      # --- 7c''. and the ones it BUILDS run ---------------------------------------
-      #
-      # `productions` above is the AST stage and says so in its own summary; this is the half
-      # that runs the form. It sits HERE, behind `corpus_fetch`, and not in the docs job where
-      # it was first written: that job never fetches the corpus, so the gate reported
-      # "test-data/behaviour is not there — nothing checked", exited 0, and turned green on its
-      # first CI run having measured nothing. The absent-corpus exit is right for a private
-      # submodule and is exactly why the step has to be where the corpus is.
-      - name: Every form this compiler builds has a program that runs it
-        if: steps.corpus_fetch.outputs.available == 'true'
-        run: make behaviour
 
       # --- 7c'''. and what GRAMMAR does NOT derive is refused ---------------------
       # Every step above asks about programs that ARE Zerg, so none of them can see an
@@ -648,6 +685,86 @@ jobs:
         if: steps.corpus_fetch.outputs.available == 'true'
         run: make corpus
 
+  # THE RELEASE TIER. The gates that each cost several minutes a run and answer a question a
+  # pull request rarely changes the answer to — the two compilers agreeing, the desugared
+  # corpus, the language server's sessions — run before a release rather than on every push:
+  # on the tag (`release.yml` calls this file with `tier: release`), on a `workflow_dispatch`,
+  # and every night on `main`, so a regression waits a day for its signal and never a release.
+  #
+  # A JOB IS IN THIS TIER BY ITS `if:` AND BY NOTHING ELSE, and that line is spelled exactly
+  # one way. `make gates` reads it: a gate in a job with any other condition is in no tier it
+  # knows, and RELEASE_GATES in mk/gates.mk must name exactly the gates these jobs run.
+  release-board:
+    name: release board (${{ matrix.os }})
+    if: ${{ inputs.tier == 'release' || github.event_name == 'schedule' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: src/bootstrap/go.mod
+          cache-dependency-path: src/bootstrap/go.sum
+
+      # --- 4. the seed's actual contract: it builds the self-hosting compiler ----
+      # Nothing else in this pipeline exercises src/compiler/, so a seed change that
+      # breaks the one thing the seed exists for would otherwise pass CI.
+      - name: Build the self-hosting compiler with the seed
+        run: make build
+
+      - name: Fetch test-data submodule
+        id: corpus_fetch
+        env:
+          TESTDATA_TOKEN: ${{ secrets.TESTDATA_TOKEN }}
+        run: ./scripts/ci-fetch-testdata.sh oracle
+
+      # --- 7b''. and the two compilers agree about the programs that ARE Zerg ----
+      # `reject` makes the seed the oracle for what must be turned away. Nothing asked the
+      # same question about what must be ACCEPTED, so `int("42")` parsed a string in the
+      # seed and cast the string's POINTER in the compiler that ships — two different
+      # answers to one program, under a full board of green gates.
+      #
+      # AFTER the fetch, and not before it: the target passes the corpus as a glob, so
+      # running it earlier compared the 12 examples and silently nothing else — three
+      # quarters of the programs it pays a rebuild for. It is deliberately not gated on
+      # `available`, because the examples half works on a fork with no corpus at all.
+      - name: The seed and the shipping compiler agree
+        run: make oracle
+
+      # --- 7c. and the ones nobody wrote by hand ---------------------------------
+      # The reject list holds the mistakes somebody thought of. This breaks the corpus's
+      # working programs and holds the results to the same contract, which is how an enum
+      # payload whose type was not a type name was found.
+      - name: Break the working programs and hold the contract
+        if: steps.corpus_fetch.outputs.available == 'true'
+        run: make reject-fuzz
+
+      # And the same question one step out: does the OUTPUT depend on how the build was
+      # invoked. `zerg build src/…/zergc.zg` and the same file named absolutely are one
+      # program, and the C used to differ by 450 KB with the module tags shifted. It needs
+      # the toolchain, so it rides here rather than with the source-reading gates.
+      - name: The same program, however its entry was spelled
+        run: make entry-path
+
+      # --- 7c''. and the ones it BUILDS run ---------------------------------------
+      #
+      # `productions` above is the AST stage and says so in its own summary; this is the half
+      # that runs the form. It sits HERE, behind `corpus_fetch`, and not in the docs job where
+      # it was first written: that job never fetches the corpus, so the gate reported
+      # "test-data/behaviour is not there — nothing checked", exited 0, and turned green on its
+      # first CI run having measured nothing. The absent-corpus exit is right for a private
+      # submodule and is exactly why the step has to be where the corpus is.
+      - name: Every form this compiler builds has a program that runs it
+        if: steps.corpus_fetch.outputs.available == 'true'
+        run: make behaviour
+
       # --- 8b. the sugar and the core it is defined as ---------------------------
       # Every gate above compiles each program ONE way. GRAMMAR defines `return x if c`, a
       # while-`for` and a range-`for` as something else, the emitter lowers each surface
@@ -667,6 +784,22 @@ jobs:
       # ledger says why.
       - name: The language server says what the compiler says
         run: make lsp
+
+  # The release tier's Linux half: what needs no corpus and no second platform.
+  release-linux:
+    name: release checks (linux)
+    if: ${{ inputs.tier == 'release' || github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 2.4 GB to produce 3.6 MB of C, rediscovered by hand twice. The ceiling is a regression
+      # alarm for the accumulation shape, not a target — and an alarm that takes a whole
+      # rebuild under a meter to sound, so it sounds before a release rather than on every push.
+      - name: The compiler emits its own C under a memory ceiling
+        run: make mem-peak
 
   # The C dialect the emitted code is compiled with. `-std=c17` is the default and what
   # every other job here uses, so this exists for the OTHER leg: the specification names

@@ -456,11 +456,16 @@ list-pat-elem ::= pattern | '..' identifier?
   `[a, b]`、`[head, ..tail]`、`[..init, last]`、`[]`——**至多一個 `..`**;`..name` 把略過的一段綁成 list,裸 `..`
   丟棄（struct 的 `..` 只忽略、不綁）。pattern 位置的 `..` 是 **rest**,與值層的 range `..` 不同。
 - **variant 或 binding** 由**語法**決定,永不由 scope 決定:variant **一律由它的 enum 指名**——`Color.Red`、
-  `Shape.Line(5)`——因為那個配對就是 variant 本身。pattern 位置的**裸名字一律是新的 binding**。`Red` 單獨一個
-  什麼都沒指名:兩個 enum 可以各宣告一個,而裸名字究竟指哪一個,是由當下 scope 裡剛好有什麼決定的——所以在
+  `Shape.Line(5)`——因為那個配對就是 variant 本身。pattern 位置**單獨的裸名字一律是新的 binding**;帶
+  payload list 的則從 subject 取得它的 enum（見下）。`Red` 單獨一個什麼都沒指名:兩個 enum 可以各宣告一個,而裸名字究竟指哪一個,是由當下 scope 裡剛好有什麼決定的——所以在
   某個檔案宣告一個 variant,可能靜默改變另一個檔案裡某個 pattern 匹配的東西。名字**大小寫自由**,而決定這件事
   的從來不是大小寫。因此 pattern 文法不需符號表即可剖析。從 0.2.0 起,這對**整個語言**都成立,而不只是 pattern:
   宣告出來的型別,名字就是一個普通的 identifier,一個名字的意思由宣告它的東西決定（見[型別](../core/types.zh-TW.md)）。
+- **帶 payload list 的裸名字是 variant。** `Left(v)`、`Some(v)`、`Node(Leaf(a), _)` 比對的是 **subject 的 enum**
+  裡的 variant,因為讓它成為 variant 的是那個 payload list:決定的是形狀,不是 scope。subject 的型別已經回答了是
+  哪一個 enum,所以別的檔案裡的宣告改變不了這個 arm 匹配的東西,文法也仍然不需符號表即可剖析。那個 enum 沒有
+  宣告的名字是錯誤,永遠不會變成 binding:另一個 enum 宣告了它是 _E4018_,沒有任何 enum 宣告它是 _E4065_。沒有
+  payload list 時,裸名字又回到 binding:`Red =>` 綁定 subject,`Color.Red =>` 才是比對它。
 - **這個限定必須為真。** `Color.Apple` 指的是另一個 enum 的 variant,那是錯誤——而且現在它只能是錯誤,不會退化
   成一個新的 binding。`Nope.Red` 也是,它的限定符根本沒有指到任何 enum:前者是 _E4018_、後者是 _E4074_,因為被檢查的是**寫出來的那個
   名字**,而不只是它前面那個 variant。(在 0.2.0 之前第二種不是——parser 讀了那個 enum 名字就把它丟掉,所以

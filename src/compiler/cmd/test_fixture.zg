@@ -105,16 +105,30 @@ pub struct Tst {
 	pub need: list[str]
 }
 
+# Bnch is one `#[bench]`: its name and where it was written. It takes no parameter, so there is
+# nothing else to know — the driver calls it bare, as many times as the measurement asks.
+pub struct Bnch {
+	pub name: str
+	pub path: str
+	pub line: int
+	pub col: int
+}
+
 # plan_pkg reads one package's declarations and resolves them, appending a sentence to `errs`
 # for every parameter that names no fixture, every parameter whose type is not what its
 # fixture produces, and every circle. It is called twice per run — once for the whole tree
 # before anything executes, and once by build_pkg with the answers it needs — because a plan is
 # cheap and a second copy of the resolution would be a second place the rule is written down.
-pub fn plan_pkg(root: str, p: test_pkg.Pkg, only: str, mut &fixts: list[Fixt], mut &tests: list[Tst], mut &errs: list[str]) {
+#
+# A `#[bench]` is CHECKED whether or not this run measures it, and KEPT only when it does
+# (`bench`): a benchmark is part of its package's source either way, so a malformed one is
+# refused on every run rather than on the first run that asked for it.
+pub fn plan_pkg(root: str, p: test_pkg.Pkg, only: str, bench: bool, mut &fixts: list[Fixt], mut &tests: list[Tst], mut &benches: list[Bnch], mut &errs: list[str]) {
 	mut own: list[bool] = []
 	files := pkg_files(root, p, own)
-	pkg_decls(files, own, fixts, tests, errs)
+	pkg_decls(files, own, fixts, tests, benches, errs)
 	keep_only(only, tests)
+	keep_benches(bench, only, benches)
 
 	mut order: list[str] = []
 	fix_order(fixts, order, errs)
@@ -168,6 +182,18 @@ fn keep_only(only: str, mut &tests: list[Tst]) {
 	tests = kept
 }
 
+# keep_benches is keep_only for the benchmarks, by the same prefix rule — and, without
+# `--bench`, none of them: a benchmark that is not measured is not written into the driver.
+fn keep_benches(bench: bool, only: str, mut &benches: list[Bnch]) {
+	mut kept: list[Bnch] = []
+	for b in benches {
+		if bench and test.has_prefix(b.name, only) {
+			kept.append(b)
+		}
+	}
+	benches = kept
+}
+
 # ancestors_of is the directories strictly between `root` and `dir`, `root` included and `dir`
 # excluded, outermost first. A package's own `fixtures_test.zg` is already among its sources,
 # which is why the directory itself is left out.
@@ -214,13 +240,17 @@ fn ancestors_of(root: str, dir: str) -> list[str] {
 # here that reads the list: an ancestor's `fixtures_test.zg` is copied into every package below
 # it, and its `#[test]` functions would otherwise run once per descendant directory instead of
 # once, in the directory that wrote them.
-fn pkg_decls(files: list[str], own: list[bool], mut &fixts: list[Fixt], mut &tests: list[Tst], mut &errs: list[str]) {
+fn pkg_decls(files: list[str], own: list[bool], mut &fixts: list[Fixt], mut &tests: list[Tst], mut &benches: list[Bnch], mut &errs: list[str]) {
 	mut i := 0
 	for i < files.len() {
 		f := files[i]
 		tree := zerg.parse_at(source.read_source(f), f)
 		for fd in tree.fns {
-			if fd.is_fixture {
+			if fd.is_bench {
+				if own[i] {
+					benches.append(mk_bench(fd, errs))
+				}
+			} else if fd.is_fixture {
 				fixts.append(mk_fixture(fd, errs))
 			} else if fd.is_test and own[i] {
 				tests.append(mk_test(fd, errs))
@@ -304,6 +334,28 @@ fn mk_test(fd: zerg.FnDecl, mut &errs: list[str]) -> Tst {
 	}
 	mut need: list[str] = []
 	return Tst(fd.name, fd.path, fd.line, fd.col, pnames, ptys, isctx, need)
+}
+
+# mk_bench reads one `#[bench]` declaration, and refuses the three shapes the runner cannot
+# measure honestly, each with a place and before anything runs:
+#
+#   a parameter    the driver calls a benchmark bare, as often as the measurement asks, so
+#                  there is nothing to fill one with — a fixture would be built once and then
+#                  timed with everything else, which is not what its author measured
+#   a return type  dropped by a call written as a statement, `mk_test`'s reason
+#   another role   `#[bench, test]` would run one function both ways; it is one or the other
+fn mk_bench(fd: zerg.FnDecl, mut &errs: list[str]) -> Bnch {
+	at := f"{fd.path}:{fd.line}:{fd.col}"
+	if fd.params.len() > 0 {
+		errs.append(f"{at}: the benchmark `{fd.name}` declares a parameter — a `#[bench]` is called bare, as many times as the measurement needs, so it takes none; build what it works on inside it, or in a constant")
+	}
+	if fd.has_ret {
+		errs.append(f"{at}: the benchmark `{fd.name}` declares `-> {zerg.ty_name(fd.ret)}` and nothing reads it — the driver calls a benchmark as a statement, so the value would be dropped; drop the return type")
+	}
+	if fd.is_test or fd.is_fixture {
+		errs.append(f"{at}: `{fd.name}` is a `#[bench]` and a `#[test]` or `#[fixture]` at once — a function is measured or run, not both; split it into two")
+	}
+	return Bnch(fd.name, fd.path, fd.line, fd.col)
 }
 
 # fix_index is where a fixture of this name is, or -1.

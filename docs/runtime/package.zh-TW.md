@@ -567,6 +567,25 @@ built: …_，而這一輪以非零結束：一個根本沒能跑的測試，絕
 範例跟著走訪找到的 package 走，所以一個沒有自己測試的 module 不會被碰到；那些要用 `zerg doc --check`。帶著
 `--only` 的一輪是按名字挑測試，而範例沒有名字，所以一個也不跑。
 
+#### Benchmark
+
+**`#[bench]`** 是 `zerg test` 會**量測**的函式（[Decorators](../core/decorators.zh-TW.md)），而且只在
+**`--bench`** 之下：沒有它，一輪就只是測試，benchmark 跟著它的 package 一起編譯、但從不被呼叫。它**不帶參數**、
+也不宣告回傳型別——它被裸呼叫，量測需要幾次就呼叫幾次——兩者任一都會在任何東西執行之前帶位置被拒絕，就像
+`#[test]` 的回傳型別一樣。`--only` 用挑測試的同一條字首規則挑 benchmark。
+
+**Benchmark 在所有測試之後、一次一個地執行**，各自在它 package 自己的 binary 裡。在其他 package 的測試共用機器
+時量到的數字量的是機器，所以不論 `--jobs` 怎麼設，在每個測試行程結束之前沒有任何 benchmark 會開始。一個
+benchmark 被呼叫 `n` 次，`n` 一路增加到一輪迴圈持續一秒為止，回報時帶著花了幾次執行與一次的時間：
+
+```text
+pkg/lib/lib_test.zg
+  bench bench_sum              2485531 runs  484.97 ns/op
+```
+
+raise 的 benchmark——`assert` 也算——是 `FAIL` 並附上原因，這一輪以 `1` 結束；超過行程上限（每個 benchmark
+一份 `--timeout`）的是 `STUCK`。在 `--bench` 之下的一輪最後多一行：它量測了幾個 benchmark。
+
 #### 排除
 
 一般建置一個 `*_test.zg` 都不編——檔名在讀取 module 目錄的地方比對，兩個編譯器都是——所以測試宣告的任何東西都到不了
@@ -578,7 +597,7 @@ normal build compiles none_，兩者都帶位置。E3084 不會進一步說「�
 測試檔從任何地方都 import 不得，包含另一個測試檔——白箱測試共享它所屬 module 的命名空間、完全不需要 import 就摸得到
 內部，這正是為什麼 `zerg test` 是「多編幾個檔案」的問題，而不是「放寬某條可見性規則」的問題。
 
-> **[not yet]** 上述之外還有兩件事：benchmark，以及**同時跑同一個 package 的兩個測試**
+> **[not yet]** 上述之外還有一件事：**同時跑同一個 package 的兩個測試**
 > ——package 之間依 `--jobs` 同時跑，但一個 package 裡的測試是循序的，`ctx.parallel()` 還沒建，等它落地時，
 > 共用同一個 fixture 的測試將共用同一份實例。
 >

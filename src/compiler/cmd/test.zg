@@ -31,6 +31,7 @@ pub fn test_cmd() -> cli.Command {
 		.opt("k", "only", "run only the tests whose name begins with this", "")
 		.opt("t", "timeout", "seconds one test may take before it is reported STUCK", "60")
 		.opt("j", "jobs", "how many packages' tests run at once", "4")
+		.flag("b", "bench", "measure the `#[bench]` functions too, one at a time, once every test has run")
 		.add(cli.positional("path", "the directory to search, or one `.zg` file — its package runs (default: the current directory)"))
 		.run(do_test)
 	)
@@ -41,9 +42,10 @@ fn do_test(c: cli.Ctx) -> int {
 	only := c.get("only")
 	secs := c.int_of("timeout", TEST_TIMEOUT)
 	jobs := c.int_of("jobs", TEST_PROCS)
-	return run_tests(args[0], only, secs, jobs) if args.len() > 0
+	bench := c.has("bench")
+	return run_tests(args[0], only, secs, jobs, bench) if args.len() > 0
 
-	return run_tests(".", only, secs, jobs)
+	return run_tests(".", only, secs, jobs, bench)
 }
 
 # --- the test runner ------------------------------------------------------------------------
@@ -120,7 +122,7 @@ fn do_test(c: cli.Ctx) -> int {
 # is 5, which is an artifact of its history (2 interrupted, 3 internal error, 4 usage) and not
 # a thing to copy — this ladder is dense, and 3 is the next rung.
 
-fn run_tests(root: str, only: str, secs: int, jobs: int) -> int {
+fn run_tests(root: str, only: str, secs: int, jobs: int, bench: bool) -> int {
 	# A PATH THAT IS NOT THERE IS NOT AN EMPTY TREE. The walk (test_pkg.zg) reads a missing directory as
 	# a directory with nothing in it — that is what the runtime's listing answers, deliberately,
 	# because its other caller is probing a search path — so `zerg test tset/` would report "no
@@ -165,8 +167,9 @@ fn run_tests(root: str, only: str, secs: int, jobs: int) -> int {
 	for p in pkgs {
 		mut fixts: list[test_fixture.Fixt] = []
 		mut tests: list[test_fixture.Tst] = []
-		test_fixture.plan_pkg(base, p, only, fixts, tests, errs)
-		chosen = chosen + tests.len()
+		mut benches: list[test_fixture.Bnch] = []
+		test_fixture.plan_pkg(base, p, only, bench, fixts, tests, benches, errs)
+		chosen = chosen + tests.len() + benches.len()
 	}
 	if errs.len() > 0 {
 		for e in errs {
@@ -189,8 +192,8 @@ fn run_tests(root: str, only: str, secs: int, jobs: int) -> int {
 	# would be left running with nobody to report it or take its files away.
 	mut built: list[Built] = []
 	for p in pkgs {
-		b := build_pkg(base, p, only, secs)
-		if b.names.len() > 0 {
+		b := build_pkg(base, p, only, bench, secs)
+		if b.names.len() > 0 or b.benches.len() > 0 {
 			built.append(b)
 		}
 	}
@@ -220,7 +223,20 @@ fn run_tests(root: str, only: str, secs: int, jobs: int) -> int {
 		done = done + 1
 	}
 
-	if passed + failed + skipped + stuck == 0 {
+	# THE BENCHMARKS RUN LAST AND ONE AT A TIME. A measurement taken while other packages' tests
+	# share the machine measures the machine, so none starts before every test process has
+	# ended, and no two run at once whatever `--jobs` says.
+	mut measured := 0
+	for b in built {
+		continue if b.benches.len() == 0
+
+		if run_benches(b, secs, measured, failed, stuck) {
+			stop_all(built, live, live.len())
+		}
+		rm_built(b)
+	}
+
+	if passed + failed + skipped + stuck + measured == 0 {
 		io.ewrite(f"zerg: no tests: nothing under `{root}` declares a `#[test]`\n")
 		return walkdir.NOTHING_FOUND
 	}
@@ -234,6 +250,9 @@ fn run_tests(root: str, only: str, secs: int, jobs: int) -> int {
 	# assertion — nothing was decided — and folding it into the failures would make a hung test
 	# and a broken one the same number.
 	io.println(f"{passed} passed, {failed} failed, {skipped} skipped, {stuck} timed out")
+	if bench {
+		io.println(f"{measured} measured")
+	}
 	return 1 if failed > 0 or stuck > 0
 
 	return 0
@@ -320,6 +339,7 @@ struct Built {
 	pub examples: bool
 	pub names: list[str]
 	pub at: list[str]
+	pub benches: list[test_fixture.Bnch]
 	pub bin: str
 	pub rep: str
 	pub sel: str
@@ -330,7 +350,8 @@ struct Built {
 fn built_none(p: test_pkg.Pkg) -> Built {
 	mut names: list[str] = []
 	mut at: list[str] = []
-	return Built(p, false, names, at, "", "", "", "", "")
+	mut benches: list[test_fixture.Bnch] = []
+	return Built(p, false, names, at, benches, "", "", "", "", "")
 }
 
 # build_pkg plans one package and builds its test binary. A package with no test chosen in it
@@ -339,15 +360,16 @@ fn built_none(p: test_pkg.Pkg) -> Built {
 # The driver is the LAST file of the entry unit, so the whole package is one scope and a test
 # function needs no `pub` to be reachable from it. That is the same arrangement a white-box test
 # already has with the module it tests, applied one file further.
-fn build_pkg(root: str, p: test_pkg.Pkg, only: str, secs: int) -> Built {
+fn build_pkg(root: str, p: test_pkg.Pkg, only: str, bench: bool, secs: int) -> Built {
 	# `errs` is EMPTY BY THE TIME THIS RUNS and is taken only because plan_pkg has to put its
 	# findings somewhere: run_tests planned every package before it ran any of them, and a run
 	# holding one unresolved parameter never reaches here at all.
 	mut fixts: list[test_fixture.Fixt] = []
 	mut tests: list[test_fixture.Tst] = []
+	mut benches: list[test_fixture.Bnch] = []
 	mut errs: list[str] = []
-	test_fixture.plan_pkg(root, p, only, fixts, tests, errs)
-	return built_none(p) if tests.len() == 0
+	test_fixture.plan_pkg(root, p, only, bench, fixts, tests, benches, errs)
+	return built_none(p) if tests.len() == 0 and benches.len() == 0
 
 	mut names: list[str] = []
 	mut at: list[str] = []
@@ -380,7 +402,7 @@ fn build_pkg(root: str, p: test_pkg.Pkg, only: str, secs: int) -> Built {
 	# generated file has no need of an argument: whatever a run would have passed, the run
 	# also wrote the file.
 	guard {
-		io.write_file(drv, bytearray(test_driver.gen_driver(fixts, tests, rep, sel, secs)))
+		io.write_file(drv, bytearray(test_driver.gen_driver(fixts, tests, benches, rep, sel, secs)))
 	}
 
 	mut files: list[str] = []
@@ -433,7 +455,7 @@ fn build_pkg(root: str, p: test_pkg.Pkg, only: str, secs: int) -> Built {
 		Either.Right(_) => units_none()
 	}
 	unit.link_units(units, drv, bin, TEST_JOBS, layout.host_cc(false, false), unit.no_link())
-	return Built(p, only == "", names, at, bin, rep, sel, out, err)
+	return Built(p, only == "", names, at, benches, bin, rep, sel, out, err)
 }
 
 # Live is a package's test process: the pid to wait on, and the moment its limit counts from.
@@ -548,9 +570,129 @@ fn finish_pkg(b: Built, code: int, secs: int, mut &passed: int, mut &failed: int
 	# the binary and the report belong to THIS run: the next one writes them again from whatever
 	# the test files then declare, and a stale one left behind is a test binary that answers for
 	# a program nobody has any more. The driver and the inherited copies went when they had been
-	# read.
-	rm_built(b)
+	# read. A package with benchmarks keeps them until those have been measured, after every
+	# test of the run.
+	if b.benches.len() == 0 {
+		rm_built(b)
+	}
 	return false
+}
+
+# run_benches measures one package's benchmarks: its binary again, told by the select file to
+# run them and no test, under a process limit of `--timeout` per benchmark. A benchmark that
+# raised is FAIL with the reason, and one the process ended without a record for is STUCK when
+# the limit killed it and CRASH otherwise — the same three words a test gets, for the same
+# three reasons. It answers true when the run was interrupted.
+fn run_benches(b: Built, secs: int, mut &measured: int, mut &failed: int, mut &stuck: int) -> bool {
+	rm_file(b.rep)
+	guard {
+		io.write_file(b.sel, bytearray(test_driver.BENCH_SELECT))
+	}
+	mut argv: list[str] = []
+	argv.append(b.bin)
+	limit := process_limit(secs, b.benches.len())
+	code := run_limited(argv, b.out, b.err, limit)
+	return true if code == PROC_STOPPED
+
+	io.write(read_or_empty(b.out))
+	io.ewrite(read_or_empty(b.err))
+
+	mut names: list[str] = []
+	mut verdict: list[str] = []
+	mut text: list[str] = []
+	mut said: list[str] = []
+	for bn in b.benches {
+		names.append(bn.name)
+		verdict.append("")
+		text.append("")
+		said.append("")
+	}
+	mut at := -1
+	for ln in lines_of(read_or_empty(b.rep)) {
+		if has_prefix(ln, "B ") {
+			at = name_index(names, drop_tag(ln))
+		} else if at >= 0 and has_prefix(ln, "V ") {
+			verdict[at] = drop_tag(ln)
+		} else if at >= 0 and has_prefix(ln, "R ") {
+			said[at] = drop_tag(ln)
+		} else if at >= 0 and has_prefix(ln, "M ") {
+			text[at] = f"{text[at]}{drop_tag(ln)}\n"
+		}
+	}
+
+	mut seen := ""
+	mut i := 0
+	for i < names.len() {
+		if b.benches[i].path != seen {
+			seen = b.benches[i].path
+			io.println(seen)
+		}
+		if verdict[i] == "ok" {
+			io.println(f"  bench {pad_name(names[i])}{per_op(said[i])}")
+			measured = measured + 1
+		} else {
+			mut v := verdict[i]
+			if v == "" and code == PROC_LATE {
+				v = "timeout"
+				text[i] = f"the benchmark process did not finish within {limit}s and was killed — nothing was measured; raise the limit with `zerg test --timeout`\n"
+			} else if v == "" {
+				v = "crash"
+				text[i] = f"the benchmark process ended with status {code} before this benchmark was measured\n"
+			}
+			io.println(f"  {verdict_word(v)} {names[i]}")
+			for ln in lines_of(text[i]) {
+				io.println("        " + ln)
+			}
+			if v == "timeout" {
+				stuck = stuck + 1
+			} else {
+				failed = failed + 1
+			}
+		}
+		i = i + 1
+	}
+	return false
+}
+
+# per_op renders an `R <runs> <ns>` record as the two numbers a reader compares: how many runs
+# the measurement took and the time of one, to a hundredth of a nanosecond — a body faster than
+# one nanosecond is a body the loop mostly measures, and `0 ns/op` would hide exactly that.
+fn per_op(rec: str) -> str {
+	mut parts: list[str] = []
+	mut cur: list[byte] = []
+	for c in bytearray(rec) {
+		if c == b' ' {
+			parts.append(str(cur))
+			cur = []
+		} else {
+			cur.append(c)
+		}
+	}
+	parts.append(str(cur))
+	return rec if parts.len() != 2
+
+	n := int_of(parts[0])
+	ns := int_of(parts[1])
+	return rec if n <= 0
+
+	hundredths := ns * 100 / n
+	frac := hundredths % 100
+	mut tail := f"{frac}"
+	if frac < 10 {
+		tail = "0" + tail
+	}
+	return f"{n} runs  {hundredths / 100}.{tail} ns/op"
+}
+
+# int_of reads the decimal digits the driver wrote; anything else reads as 0.
+fn int_of(s: str) -> int {
+	mut out := 0
+	for c in bytearray(s) {
+		return 0 if c < b'0' or c > b'9'
+
+		out = out * 10 + int(c) - int(b'0')
+	}
+	return out
 }
 
 # pkg_examples holds the package's module to its `##` examples, as one more test reported

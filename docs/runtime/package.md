@@ -702,6 +702,28 @@ The examples ride on the packages the walk finds, so a module with no test of it
 --check` is the command for those. A run under `--only` asks for tests by name, an example has none, and it runs
 none.
 
+#### Benchmarks
+
+A **`#[bench]`** is a function `zerg test` **measures** ([Decorators](../core/decorators.md)), and only under
+**`--bench`**: without it a run is the tests, and a benchmark is compiled with its package and never called. It
+takes **no parameter** and declares no return type — it is called bare, as many times as the measurement needs —
+and either one is refused with a place before anything runs, the way a `#[test]`'s return type is. `--only` picks
+benchmarks by the prefix rule it picks tests by.
+
+**Benchmarks run after every test, one at a time**, each in its package's own binary. A measurement taken while
+other packages' tests share the machine measures the machine, so none starts before every test process has ended,
+whatever `--jobs` says. A benchmark is called `n` times, `n` growing until one loop lasts a second, and reported with
+the runs that took and the time of one:
+
+```text
+pkg/lib/lib_test.zg
+  bench bench_sum              2485531 runs  484.97 ns/op
+```
+
+A benchmark that raises — an `assert` included — is `FAIL` with the reason, and the run exits `1`; one that outlasts
+its process's limit, `--timeout` per benchmark, is `STUCK`. A run under `--bench` ends with one more line, the
+number of benchmarks it measured.
+
 #### The exclusion
 
 A normal build compiles no `*_test.zg` — the name is matched where a module's directory is read, in both
@@ -715,10 +737,9 @@ A test file is not importable from anywhere, a sibling test file included — a 
 module's namespace and reaches its internals with no import at all, which is what makes `zerg test` a
 matter of compiling more files rather than of relaxing a visibility rule.
 
-> **[not yet]** Two things past the above: benchmarks, and **running two tests of one package at once** —
-> packages run at once under `--jobs`, but the tests inside one are serial, `ctx.parallel()` is unbuilt
-> (_E3131 the method `parallel` on a Context_), and when it lands tests sharing a fixture will share one
-> instance of it.
+> **[not yet]** One thing past the above: **running two tests of one package at once** — packages run at
+> once under `--jobs`, but the tests inside one are serial, `ctx.parallel()` is unbuilt (_E3131 the method
+> `parallel` on a Context_), and when it lands tests sharing a fixture will share one instance of it.
 >
 > A claim over two containers is inside what is built: `assert xs == ys` compares two lists, maps, sets or
 > tuples and reports both sides when they differ. `assert (xs == ys)` is the same test reporting its source

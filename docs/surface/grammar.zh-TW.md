@@ -589,8 +589,9 @@ V]`。同一套
   而兩種都合法之後它就無從移除。decorator 也**自成一行**:它是 statement list 的一個項目,所以有分隔符把它和它所領的
   項目分開。decorator 是**固定、compiler 擁有**的集合——使用者不可自訂(Zerg 無 macro);**未知或拼錯的 decorator
   是編譯錯誤**(`E2076`),絕不被默默丟棄，而這是封閉集合的永久規則，不是等待實作的形式。今日已實作:`#[derive]`、
-  `#[obj]`、`#[sealed]`、`#[test]`、`#[fixture]` 與 `#[allow]`;layout 指令(`#[repr]` / `#[packed]` / `#[align]`)
-  是保留名稱，在實作前會被識別並拒絕——**[not yet]**,_E9005_。`#[` 是唯一不算註解的 `#`——lexer peek 一字元即分辨。
+  `#[obj]`、`#[sealed]`、`#[test]`、`#[fixture]`、`#[bench]` 與 `#[allow]`;layout 指令(`#[repr]` / `#[packed]` /
+  `#[align]`)是保留名稱，在實作前會被識別並拒絕——**[not yet]**,_E9005_。`#[` 是唯一不算註解的 `#`——lexer peek
+  一字元即分辨。
 
 ## Group 8 — Null-safety & Errors
 

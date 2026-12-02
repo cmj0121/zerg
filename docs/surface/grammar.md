@@ -685,10 +685,10 @@ deco-arg    ::= type-name | const-expr        # derive(Encode, Decode), align(16
   the statement list, so a separator divides it from what it leads. Decorators are a **fixed,
   compiler-owned set** — users cannot define new ones (Zerg has no macros); an **unknown or misspelled
   decorator is a compile error** (`E2076`), never silently dropped, and that is a permanent rule of the closed
-  set rather than a form awaiting a build. `#[derive]`, `#[obj]`, `#[sealed]`, `#[test]`, `#[fixture]` and
-  `#[allow]` are the ones the compiler reads; the layout directives (`#[repr]` / `#[packed]` / `#[align]`) are
-  reserved names, recognized-and-rejected until built — **[not yet]**, _E9005_. `#[` is the one `#` that is
-  not a comment — the lexer peeks one character.
+  set rather than a form awaiting a build. `#[derive]`, `#[obj]`, `#[sealed]`, `#[test]`, `#[fixture]`,
+  `#[bench]` and `#[allow]` are the ones the compiler reads; the layout directives (`#[repr]` / `#[packed]` /
+  `#[align]`) are reserved names, recognized-and-rejected until built — **[not yet]**, _E9005_. `#[` is the one
+  `#` that is not a comment — the lexer peeks one character.
 
 ## Group 8 — Null-safety & Errors
 

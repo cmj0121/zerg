@@ -251,7 +251,7 @@ pub fn c_origin_path(mut &em: emit.Emitter, path: str) -> str {
 # file may name it", so a SIBLING reading a name its own file did not declare is outside it in
 # exactly the way another module is — and one comparison answers both. The reader's own file
 # is quiet for the reason its own module used to be: that is what private means.
-fn chk_across_modules(mut &em: emit.Emitter, at_path: str, decl_path: str) -> bool {
+pub fn chk_across_modules(mut &em: emit.Emitter, at_path: str, decl_path: str) -> bool {
 	# A SYNTHETIC PATH IS QUIET ON BOTH SIDES. `<derive>` and `<builtin>` are trees the
 	# compiler wrote, so neither is a file a reader could have put a `pub` in, and a rule that
 	# guessed there would refuse a program for a reason nobody can act on. It was `c_mod_of`
@@ -473,12 +473,19 @@ pub fn chk_ty_hidden(mut &em: emit.Emitter, nm: str) -> bool {
 # is `pub` and every field is. The silence is chk_across_modules', which is what lets the
 # declaring file, its `_test.zg` files and a derived expansion keep building one.
 pub fn chk_ctor_sealed(mut &em: emit.Emitter, nm: str) {
-	return if not emit.c_ty_sealed(em, nm)
+	sealed := emit.c_ty_sealed(em, nm)
+	return if not sealed and not emit.c_has_new(em, nm)
 
 	decl_path := emit.c_ty_path(em, nm)
 	return if not chk_across_modules(em, em.at_path, decl_path)
 
-	chk_at(em, rule.Rule.SealedConstructor, f"`{nm}(…)` is sealed — `#[sealed]` makes the field-wise constructor private to `{decl_path}`, so build one through a public associated fn of `{nm}`")
+	# `New` seals the field-wise constructor the way `#[sealed]` does, and leaves `T(a)` standing
+	# for its own `new` (emit.c_new_sugar), so what reaches here is every other shape
+	mut why := f"`#[sealed]` makes the field-wise constructor private to `{decl_path}`, so build one through a public associated fn of `{nm}`"
+	if not sealed {
+		why = f"`{nm}` implements `New`, which makes the field-wise constructor private to `{decl_path}`, so build one with a single value, `{nm}(a)` or `{nm}.new(a)`"
+	}
+	chk_at(em, rule.Rule.SealedConstructor, f"`{nm}(…)` is sealed — {why}")
 }
 
 # chk_ty_exported is the OTHER sentence, and it is not the same rule read backwards: "a

@@ -914,8 +914,28 @@ func (p *parser) parseCall(callee ast.Expr) ast.Expr {
 		})
 	}
 	rp := p.expect(token.RParen)
-	return spanned(&ast.Call{Callee: callee, Args: args},
-		token.Span{Start: callee.Span().Start, End: rp.Span.End})
+	sp := token.Span{Start: callee.Span().Start, End: rp.Span.End}
+	if conv := scalarNew(callee); conv != nil && len(args) == 1 && args[0].Name == "" {
+		// A scalar's `new` is its conversion under a guard (docs/core/types.md): `int.new(s)`
+		// is `guard { int(s) }`, read so here as the shipping compiler's p_method reads it.
+		call := spanned(&ast.Call{Callee: conv, Args: args}, sp)
+		body := spanned(&ast.Block{Stmts: []ast.Stmt{spanned(&ast.ExprStmt{X: call}, sp)}}, sp)
+		return spanned(&ast.GuardExpr{Body: body}, sp)
+	}
+	return spanned(&ast.Call{Callee: callee, Args: args}, sp)
+}
+
+// scalarNew answers the scalar `int` names when callee is `int.new`, and nil otherwise.
+func scalarNew(callee ast.Expr) *ast.Ident {
+	f, ok := callee.(*ast.Field)
+	if !ok || f.Name != "new" {
+		return nil
+	}
+	id, ok := f.X.(*ast.Ident)
+	if !ok || preludeRole(id.Name) != "a built-in scalar type" {
+		return nil
+	}
+	return id
 }
 
 // parseArg parses one call argument, named when an 'identifier :' leads it.

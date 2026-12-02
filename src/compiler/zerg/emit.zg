@@ -7704,6 +7704,12 @@ fn c_check_named_types(mut &em: Emitter, f: ast.File, sites: list[Site]) {
 		raise c_diag_at(fn_i.path, fn_i.line, fn_i.col, rule.Rule.NotYetImplOnBuiltin, f"NotImplemented: an `impl` on the built-in type `{fn_i.recv}` — this compiler gives a method a declared struct or enum receiver (GRAMMAR#impl-decl)") if fn_i.recv != "" and parser.is_conv(fn_i.recv)
 	}
 
+	# A SCALAR'S `new` IS BUILT IN — `int.new(s)` is `guard { int(s) }` (parser.p_method) — so
+	# an impl that wrote another one would never be the one called.
+	for ip in f.impls {
+		raise c_diag_at(ip.path, ip.line, ip.col, rule.Rule.NewOnScalar, f"`impl New` on the built-in type `{ip.target}` — a scalar's `{ip.target}.new(x)` is its conversion `guard {{ {ip.target}(x) }}`, built in, and a program cannot add another") if ip.on == "New" and parser.is_conv(ip.target)
+	}
+
 	for s in sites {
 		c_check_site(em, s)
 	}
@@ -16127,7 +16133,40 @@ fn c_call_type(mut &em: Emitter, name: str, args: list[ast.Expr], l: int, c: int
 		raise c_diag(em, rule.Rule.NoSuchTypeToConstruct, f"`{name}` is {c_ty_kind_word(em, name)} and a call does not construct one — a construction names a `struct`")
 	}
 
+	# `T(a)` OUTSIDE T'S FILE IS `T.new(a)!` once T implements `New` (docs/core/types.md): the
+	# abort carries the very `Err` `new` answered. Inside the file the call stays field-wise,
+	# which is what `new`'s own body builds its answer with. Any other shape outside is the
+	# field-wise constructor, and c_construct refuses it as sealed.
+	return c_expr(em, ast.Expr.EForce(ast.Expr.EMethod(ast.Expr.EIdent(name, l, c), "new", args, l, c)), sb) if c_new_sugar(em, name, args)
+
 	return c_construct(em, name, args, sb)
+}
+
+# c_has_new is whether a declared type implements `New`, at any argument.
+pub fn c_has_new(mut &em: Emitter, nm: str) -> bool {
+	mut i := 0
+	for i < em.impl_on.len() {
+		return true if em.impl_target[i] == nm and c_app_base(em.impl_on[i]) == "New"
+		i = i + 1
+	}
+	return false
+}
+
+# c_tpl_has_new is c_has_new for a generic type, whose impls are templates.
+fn c_tpl_has_new(mut &em: Emitter, nm: str) -> bool {
+	for ip in em.impl_tpls {
+		return true if ip.on == "New" and c_app_base(ip.target) == nm
+	}
+	return false
+}
+
+# c_new_sugar is whether `name(args)` is the one shape `New` answers: a single positional value,
+# written outside the file that declares `name`.
+fn c_new_sugar(mut &em: Emitter, name: str, args: list[ast.Expr]) -> bool {
+	return false if args.len() != 1 or c_named_arg_name(args[0]) != ""
+	return false if not c_has_new(em, name)
+
+	return check.chk_across_modules(em, em.at_path, c_ty_path(em, name))
 }
 
 fn c_call_generic(mut &em: Emitter, name: str, args: list[ast.Expr], l: int, c: int, sb: Subst, bare: bool) -> str {
@@ -16141,6 +16180,11 @@ fn c_call_gen_struct(mut &em: Emitter, name: str, args: list[ast.Expr], l: int, 
 	if em.want_index {
 		c_nx_use(em, l, c, name, c_nx_tk(em, name))
 	}
+
+	# A TEMPLATE'S `New` IS NOT BUILT. Outside the file its `Box(a)` would be `Box.new(a)!`, which
+	# does not resolve through a template's spec impl, and building it field-wise instead would
+	# step round the very `new` the type wrote to validate.
+	raise c_diag(em, rule.Rule.NotYetGenericNew, f"NotImplemented: `{name}(…)` outside its file, and the generic `{name}` implements `New` — the call would be `{name}.new(…)!`, and a generic type's `new` is not reached through the bare type yet (docs/core/types.md)") if c_tpl_has_new(em, name) and check.chk_across_modules(em, em.at_path, c_ty_path(em, name))
 	return c_gen_construct(em, name, args, sb)
 }
 
@@ -30065,7 +30109,7 @@ fn c_emit_file_at(f: ast.File, ms: Mods, mut &diags: list[ast.Diag]) -> str {
 # point of doing it this way — a hand-built one is a second spelling of what the parser
 # produces, and the two drift the day a spec grows a field. Three lines through the real
 # parser cannot disagree with the real parser.
-const ZG_BUILTIN_SPECS := "spec Into[T] {\n\tfn into() -> T\n}\n\nspec Eq {\n\tfn eq(o: This) -> bool\n\tfn ne(o: This) -> bool\n}\n\nspec Ord: Eq {\n\tfn less(o: This) -> bool\n}\n\nspec Hash {\n\tfn hash() -> uint\n}\n"
+const ZG_BUILTIN_SPECS := "spec Into[T] {\n\tfn into() -> T\n}\n\nspec New[A] {\n\tfn This.new(a: A) -> Result[This]\n}\n\nspec Eq {\n\tfn eq(o: This) -> bool\n\tfn ne(o: This) -> bool\n}\n\nspec Ord: Eq {\n\tfn less(o: This) -> bool\n}\n\nspec Hash {\n\tfn hash() -> uint\n}\n"
 
 # c_with_builtin_specs adds them to a program that does not declare them itself. A program IS
 # allowed to declare its own `Into` or `Eq` — the check is by name, so a spec by that name

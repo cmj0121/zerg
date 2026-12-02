@@ -376,11 +376,12 @@ shipping compiler rather than a part of it (the line
 | `E3162` | `#[obj]` on a spec that declares an associated fn                                                     |
 | `E3163` | `for mut` binds each element in place, and a … has no slots to bind                                   |
 | `E3164` | `for mut` walks a place spelled by names, fields and literal indexes, and this `…` is not one         |
-| `E3165` | `…(…)` is sealed — `#[sealed]` makes the field-wise constructor private to `…`                        |
+| `E3165` | `…(…)` is sealed — `#[sealed]`, or an `impl New`, makes the field-wise constructor private to `…`     |
 | `E3166` | `…` is not a Zerg type — the integers are `int`, `uint`, `byte` and `rune` and the float is `float`   |
 | `E3167` | `…[T]` is not a Zerg built-in — every primitive's size is fixed by the language                       |
 | `E3168` | `del …` inside a loop that `…` was declared outside of — the next iteration would use it              |
 | `E3169` | `del …` inside the `for … in` that walks it — the loop reads its operand on the way out               |
+| `E3170` | `impl New` on the built-in type `…` — a scalar's `new` is its conversion, guarded, and built in       |
 | `E4001` | `…` outside of a loop: it belongs to a `for`, and a `select` arm is not one                           |
 | `E4002` | a `from` cause is an `Err`, and … is not one                                                          |
 | `E4004` | `…(…)` names one side of an `Either`, which holds exactly one value                                   |
@@ -543,6 +544,7 @@ shipping compiler rather than a part of it (the line
 | `E9120` | `…` is left out of the C header: the boundary has no C form for it yet — a warning                    |
 | `E9121` | the foreign binding `…` cannot cross yet: the boundary has no C form for …                            |
 | `E9122` | a value generic parameter `…: …` on a type                                                            |
+| `E9123` | `…(…)` outside its file, and the generic `…` implements `New`                                         |
 
 They are reported the moment a file is **read**, before its imports are scanned — scanning
 them parses, and a parser handed unreadable text can only say something untrue about it.

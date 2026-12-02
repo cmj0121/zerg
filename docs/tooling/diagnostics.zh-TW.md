@@ -351,11 +351,12 @@ seed 全程維持句子比對:代碼是語言的契約,而 seed 是建置正式�
 | `E3162` | 宣告了 associated fn 的 spec 上的 `#[obj]`                                                            |
 | `E3163` | `for mut` 就地綁定每個元素,而 … 沒有可綁定的槽位                                                      |
 | `E3164` | `for mut` 走訪以名字、欄位與字面索引拼出的 place,而這個 `…` 不是                                      |
-| `E3165` | `…(…)` 是 sealed 的——`#[sealed]` 讓依欄位的 constructor 只屬於 `…`                                    |
+| `E3165` | `…(…)` 是 sealed 的——`#[sealed]` 或 `impl New` 讓依欄位的 constructor 只屬於 `…`                      |
 | `E3166` | `…` 不是 Zerg 型別——整數是 `int`、`uint`、`byte` 與 `rune`,浮點數是 `float`                           |
 | `E3167` | `…[T]` 不是 Zerg 的 built-in——每個原始型別的大小都由語言固定                                          |
 | `E3168` | 在迴圈裡 `del …`,而 `…` 宣告在迴圈之外——下一圈會在 del 之後用到它                                     |
 | `E3169` | 在走訪它的 `for … in` 裡 `del …`——迴圈離開時還會讀它的運算元                                          |
+| `E3170` | 內建型別 `…` 上的 `impl New`——scalar 的 `new` 就是加上 guard 的轉換,而且是內建的                      |
 | `E4001` | `break` / `continue` 在它所屬的迴圈之外                                                               |
 | `E4002` | `raise … from` 的 cause 不是 `Err`                                                                    |
 | `E4004` | `…(…)` names one side of an `Either`, which holds exactly one value                                   |
@@ -518,6 +519,7 @@ seed 全程維持句子比對:代碼是語言的契約,而 seed 是建置正式�
 | `E9120` | `…` 不放進 C 標頭檔:邊界上還沒有它的 C 形式——是警告,函式庫照樣建置                                    |
 | `E9121` | foreign binding `…` 還無法跨過:邊界上還沒有 … 的 C 形式                                               |
 | `E9122` | 型別上的值 generic 參數 `…: …`                                                                        |
+| `E9123` | 在檔案之外的 `…(…)`,而泛型 `…` 實作了 `New`                                                           |
 
 它們在檔案被**讀進來**的當下就報告，早於掃描它的 import——掃描 import 會 parse，而一個拿到
 讀不懂的文字的 parser，只能說出不真實的話。它以前說的正是這種話：`` `b'b` is not an

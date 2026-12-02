@@ -8283,6 +8283,43 @@ impl Cents {
 }
 EOF
 
+# An `impl New` seals the same constructor. Outside the file `Pair(a)` is `Pair.new(a)!`, so the
+# one shape left to refuse is every other: two values here, where the field-wise constructor
+# would take them and the declaring file still does.
+reject a-constructor-sealed-by-new-given-two-values E3165 at=4:2 <<'EOF'
+import "./pair"
+
+fn main() {
+	p := pair.Pair(1, 2)
+	print pair.Pair(3).a + p.a
+}
+--- pair/mod.zg
+pub struct Pair {
+	pub a: int
+	pub b: int
+}
+
+impl New[int] for Pair {
+	fn This.new(a: int) -> Result[Pair] {
+		return Either.Left(Pair(a, a))
+	}
+}
+EOF
+
+# A scalar's `new` is its conversion under a guard, read so by the parser, so an impl written
+# beside it is a second `new` no call reaches.
+reject an-impl-new-on-a-scalar E3170 <<'EOF'
+impl New[str] for int {
+	fn This.new(a: str) -> Result[int] {
+		return Either.Left(a.len())
+	}
+}
+
+fn main() {
+	print int.new("12") ?? 0
+}
+EOF
+
 # A no-argument directive written twice in one comma list says nothing the first did not, and a
 # list that means the same with an item gone is two spellings for one thing.
 reject a-decorator-repeated-in-its-list E2095 <<'EOF'

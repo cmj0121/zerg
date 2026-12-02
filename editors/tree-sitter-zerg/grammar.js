@@ -870,9 +870,8 @@ module.exports = grammar({
 				$.wildcard_pattern,
 			),
 
-		// `Either.Left(v)` and the bare `Full(v)`. GRAMMAR#variant-pat spells the qualified form
-		// only, and the compiler's parser reads both — a variant is reachable unqualified inside
-		// the module that declares it, which is how the corpus writes one.
+		// `Either.Left(v)` and the bare `Full(v)`, both spelled by GRAMMAR#variant-pat: the bare
+		// one, with its payload list, names a variant of the subject's enum.
 		variant_pattern: ($) =>
 			choice(
 				seq(

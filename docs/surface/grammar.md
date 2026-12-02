@@ -520,13 +520,20 @@ list-pat-elem ::= pattern | '..' identifier?
   drops it (a struct's `..` only ignores, never binds). In pattern position `..` is **rest**, distinct from
   the value-level range `..`.
 - **Variant vs binding** is decided by the **syntax**, never by scope: a variant is **always named by its
-  enum** — `Color.Red`, `Shape.Line(5)` — because that pair is what a variant **is**. A **bare** name in
-  pattern position is **always a fresh binding**. `Red` alone names nothing: two enums may each declare one,
-  and which of them a bare name meant was decided by whatever happened to be in scope, so declaring a variant
-  in one file could silently change what a pattern in another file matched. Names are **case-free**, and
+  enum** — `Color.Red`, `Shape.Line(5)` — because that pair is what a variant **is**. A **bare** name alone
+  in pattern position is **always a fresh binding**; one with a payload list takes its enum from the subject
+  (below). `Red` alone names nothing: two enums may each declare one, and which of them a bare name meant was
+  decided by whatever happened to be in scope, so declaring a variant in one file could silently change what
+  a pattern in another file matched. Names are **case-free**, and
   capitalization was never what decided this. The pattern grammar therefore parses without a symbol table.
   Since 0.2.0 that is true of the whole language rather than of patterns alone: a declared type's name is
   an ordinary identifier, and what a name means is what declared it ([Types](../core/types.md)).
+- **A bare name with a payload list is a variant.** `Left(v)`, `Some(v)` and `Node(Leaf(a), _)` match a variant
+  of the **subject's enum**, because the payload list is what makes them one: the shape decides, not scope. The
+  subject's type has already answered which enum, so no other file's declaration can change what the arm
+  matches, and the grammar still parses without a symbol table. A name that enum does not declare is an
+  error, never a binding: _E4018_ when another enum declares it, _E4065_ when none does. Without a payload
+  list the bare name is a binding again: `Red =>` binds the subject, `Color.Red =>` matches it.
 - **The qualification must be true.** `Color.Apple` names a variant of another enum and is an error — and now
   it can only be an error, never a fresh binding. So is `Nope.Red`, whose qualifier names no enum at all:
   the first is _E4018_ and the second _E4074_, because what is checked is the NAME that was written and

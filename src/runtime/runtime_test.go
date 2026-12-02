@@ -1016,6 +1016,69 @@ static int64_t prog_main(void) {
 int main(void) { return zrt_sched_main_int(prog_main); }
 `
 
+// TestSchedMainArgs covers the scheduler's args entry: main runs as coroutine 0 and still
+// receives the list zrt_os_args built, hands it to a coroutine it spawns, and the _int shim
+// carries main's answer out as the exit status. The list holds two arguments, so a shim that
+// handed main an empty or stale list answers a different count.
+func TestSchedMainArgs(t *testing.T) {
+	want := "main 2\nworker 2\n"
+	for _, tc := range []struct {
+		name, entry, prog string
+		code              int
+	}{
+		{"nil", "zrt_sched_main_args_nil", "prog_nil", 0},
+		{"int", "zrt_sched_main_args_int", "prog_int", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := strings.NewReplacer("ENTRY", tc.entry, "PROG", tc.prog).Replace(schedArgsC)
+			bin := buildConcurrent(t, "sched_args_"+tc.name, src)
+			for _, w := range workerModes {
+				out, code := runBounded(t, bin, w, 20*time.Second)
+				if out != want || code != tc.code {
+					t.Errorf("ZRT_WORKERS=%q: out=%q exit=%d, want %q exit=%d", w, out, code, want, tc.code)
+				}
+			}
+		})
+	}
+}
+
+// schedArgsC: main reports the count it was handed, a worker reports it back over a
+// channel, and main drops its list. ENTRY is the shim under test and PROG the shape it takes.
+const schedArgsC = `
+#include "zergrt.h"
+#include <stdio.h>
+
+typedef struct { zrt_chan *out; long n; } wenv;
+
+static void worker(void *env) {
+    wenv *e = (wenv *)env;
+    zrt_chan_send(e->out, &e->n);
+    zrt_chan_sender_release(e->out);
+}
+
+static int64_t prog_int(zrt_list args) {
+    long n = (long)zrt_list_len(&args);
+    printf("main %ld\n", n);
+    zrt_chan *out = zrt_chan_new(sizeof(long), 1, NULL);
+    wenv *e = (wenv *)zrt_alloc(sizeof(wenv));
+    e->out = zrt_chan_sender_copy(out);
+    e->n = n;
+    zrt_spawn(worker, e, NULL);
+    long got = 0;
+    zrt_chan_recv(out, &got);
+    printf("worker %ld\n", got);
+    zrt_list_drop(&args);
+    return got;
+}
+
+static void prog_nil(zrt_list args) { (void)prog_int(args); }
+
+int main(void) {
+    char *argv[] = {"prog", "one", "two", NULL};
+    return ENTRY(PROG, zrt_os_args(3, argv));
+}
+`
+
 // TestDeadlockIsACleanAbort covers DeadlockError as the spec writes it: an abort like any
 // other, so it unwinds, runs the pending `defer`s, and a `guard` catches it with the
 // DeadlockError kind rather than the process dying uncatchably where it stood.

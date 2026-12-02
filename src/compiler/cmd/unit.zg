@@ -72,8 +72,25 @@ pub fn unit_paths(units: list[Unit]) -> list[str] {
 # own object, then one link. A unit whose object is already in the cache is not compiled
 # again — which is the whole point of splitting the build up, since most rebuilds change
 # one module and leave the rest exactly as they were.
-pub fn link_program(entry: str, output: str, jobs: int, cc: layout.Cc) {
-	link_units(load_units(entry), entry, output, jobs, cc)
+pub fn link_program(entry: str, output: str, jobs: int, cc: layout.Cc, ln: Link) {
+	link_units(load_units(entry), entry, output, jobs, cc, ln)
+}
+
+# Link is what a build names beyond the program and the runtime (docs/runtime/ffi.md, "Linking
+# a C library"): the vendored C sources compiled beside it, and the flags that name a library,
+# a directory to find one in, or a framework. The BUILD names them, never a binding module —
+# a binding states which symbols it calls, and which library provides them is a fact about the
+# machine it is built on. Empty is the default build, which links nothing new.
+pub struct Link {
+	pub srcs: list[str]
+	pub flags: list[str]
+}
+
+# no_link is the Link of a build that names nothing: every build but an explicit `zerg build`.
+pub fn no_link() -> Link {
+	mut srcs: list[str] = []
+	mut flags: list[str] = []
+	return Link(srcs, flags)
 }
 
 # link_units is link_program with the units already in hand, and it is split out for the ONE
@@ -84,7 +101,7 @@ pub fn link_program(entry: str, output: str, jobs: int, cc: layout.Cc) {
 #
 # `entry` is still passed, because the no-`fn main` finding below is about a FILE and has to
 # name one.
-pub fn link_units(units: list[Unit], entry: str, output: str, jobs: int, cc: layout.Cc) {
+pub fn link_units(units: list[Unit], entry: str, output: str, jobs: int, cc: layout.Cc, ln: Link) {
 	# BEFORE anything is parsed: a token the lexer could not read is an error about text,
 	# and a parser handed the wreckage can only say something untrue about it
 	mut lex: list[zerg.Diag] = []
@@ -159,8 +176,25 @@ pub fn link_units(units: list[Unit], entry: str, output: str, jobs: int, cc: lay
 			todo_o.append(obj)
 		}
 	}
+
+	# A VENDORED C SOURCE IS COMPILED ON EVERY BUILD. Its object is named by the source's bytes
+	# and path, but what it means also depends on the headers it includes, which this driver
+	# never reads — a cached object would outlive an edit to one of them.
+	for vc in ln.srcs {
+		obj := cache_path(file_key(vc, "vendored " + vc, cc))
+		objs.append(obj)
+		todo_c.append(vc)
+		todo_o.append(obj)
+	}
 	compile_batch(todo_c, todo_o, jobs, cc)
-	if __zrt_exec(link_objs_argv(objs, output, cc)) != 0 {
+
+	# the library flags go AFTER every object: a GNU linker resolves a library only against the
+	# undefined symbols of the objects before it
+	mut argv := link_objs_argv(objs, output, cc)
+	for fl in ln.flags {
+		argv.append(fl)
+	}
+	if __zrt_exec(argv) != 0 {
 		io.ewrite("zerg: link failed\n")
 		__zrt_exit(1)
 	}

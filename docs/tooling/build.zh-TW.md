@@ -7,7 +7,12 @@
 zerg build main.zg              # 一個程式，未最佳化：cc 以它的預設等級編譯這份 C
 zerg build --release main.zg    # 同一個程式，C 以 -O2 編譯
 zerg build -g main.zg           # 加上除錯資訊，讓除錯器停在 .zg 的某一行
+zerg build db.zg -l sqlite3     # 連結一個外部 binding 呼叫的 C 函式庫
 ```
+
+`-l`、`-L`、`--framework` 與入口旁的 vendored `.c` 是連結輸入，只有 `--emit bin` 接受它們：
+[連結 C 函式庫](../runtime/ffi.zh-TW.md#連結-c-函式庫)說明每一項交給連結的形式，以及為什麼由建置、而非 binding
+模組，來指名函式庫。
 
 ## 最佳化
 

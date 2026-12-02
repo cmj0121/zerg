@@ -295,6 +295,14 @@ jobs:
       - name: A C file includes a library's header, links, and runs
         run: make ffi-export
 
+      # The import edge: `zerg build` links what `-l`, `-L`, `--framework` and a vendored `.c`
+      # name. The chapter's sqlite program needs a libsqlite3, which both runners carry, so
+      # neither may skip it.
+      - name: zerg build links the C libraries a foreign binding calls
+        env:
+          FFI_LINK_REQUIRE_SQLITE: "1"
+        run: make ffi-link
+
       # A declaration's C name is `zg_<name>`, which is that header's ABI; a name the emitter
       # makes for itself is `zgh_`, and grows linearly with its key. The compiler's own lexer
       # reads its sources and a nested fixture is built, so it rides with the toolchain.

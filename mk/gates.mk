@@ -20,7 +20,7 @@
 # to each other.
 
 .PHONY: suites test-runner stdlib-test compiler-test install-check examples corpus fixpoint sanitize-conc sanitize-corpus \
-	mem-check refuse reject ffi-export stop-place oracle lsp editor-align treesitter desugar gates reject-fuzz \
+	mem-check refuse reject ffi-export ffi-link stop-place oracle lsp editor-align treesitter desugar gates reject-fuzz \
 	check-equal fmt-corpus fmt-self fmt-tokens fmt-roundtrip docs-links docs-mirror docs-zerg docs-refused \
 	grammar-cites grammar-cited grammar-keywords grammar-mirror refusal-cites docs-repeat generic-walks sha256 layering conformance productions \
 	counterexamples behaviour version-check cache-key-check cross error-codes-check seed-gaps lint-check \
@@ -378,6 +378,13 @@ ffi-export:                     # a C file includes a --emit lib header, links, 
 	$(MAKE) build
 	./scripts/ffi-export-check.sh
 
+# The import edge's other half: a binding names symbols, and the BUILD names the library that
+# provides them (docs/runtime/ffi.md, "Linking a C library"). A vendored `.c`, `-L`/`-l` against
+# a library the gate builds, both ways a link fails, and the chapter's own sqlite program.
+ffi-link:                       # zerg build links the C libraries a foreign binding calls
+	$(MAKE) build
+	./scripts/ffi-link-check.sh
+
 # The place a stop names is the one runtime answer no golden can hold: a golden records text and
 # a build chooses the path, so `run_stderr` (scripts/lib/runcmp.sh) reads past it everywhere else.
 # This is where it is read. Each case holds a second statement the answer could wrongly be.
@@ -479,7 +486,7 @@ gates:                          # every gate is on the board, and the board is r
 	./scripts/gates-check.sh
 
 # `version-check` sits straight after `build` because it reads bin/ rather than filling it.
-LINUX_GATES ?= build version-check suites test-runner stdlib-test compiler-test examples corpus desugar lsp editor-align treesitter install-check refuse reject nesting ffi-export stop-place oracle reject-fuzz check-equal fmt-corpus fmt-tokens fmt-roundtrip fmt-self lint lint-check doc-check doc-serve fixpoint docs-links docs-mirror docs-repeat docs-zerg docs-refused generic-walks grammar-cites grammar-cited grammar-keywords grammar-mirror refusal-cites layering stmt-walk cname-space elide dead-code entry-path examples-index conformance productions counterexamples behaviour error-codes-check seed-gaps deviation-check marker-codes chapter-codes method-gaps build-deps-check cache-key-check cross sha256 gates mem-check mem-peak release-notes release-sums formula sanitize-conc sanitize-corpus
+LINUX_GATES ?= build version-check suites test-runner stdlib-test compiler-test examples corpus desugar lsp editor-align treesitter install-check refuse reject nesting ffi-export ffi-link stop-place oracle reject-fuzz check-equal fmt-corpus fmt-tokens fmt-roundtrip fmt-self lint lint-check doc-check doc-serve fixpoint docs-links docs-mirror docs-repeat docs-zerg docs-refused generic-walks grammar-cites grammar-cited grammar-keywords grammar-mirror refusal-cites layering stmt-walk cname-space elide dead-code entry-path examples-index conformance productions counterexamples behaviour error-codes-check seed-gaps deviation-check marker-codes chapter-codes method-gaps build-deps-check cache-key-check cross sha256 gates mem-check mem-peak release-notes release-sums formula sanitize-conc sanitize-corpus
 
 # THE GATES CI TURNS A PULL REQUEST AWAY ON THAT NEED NO BOARD, asked before pushing rather
 # than answered forty minutes after. `lint` asks nothing about layout and nothing about the

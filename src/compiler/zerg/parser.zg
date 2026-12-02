@@ -1472,8 +1472,9 @@ pub fn parse_at(src: str, path: str) -> ast.File {
 			# with no declaration under it, about the declaration it had just been given
 			is_test := p_deco_has(pending, "#test")
 			is_fixture := p_deco_has(pending, "#fixture")
+			is_bench := p_deco_has(pending, "#bench")
 			pending = []
-			fns.append(parse_fn_at(p, t, is_pub, "", false, in_unsafe, is_test, is_fixture, false, ""))
+			fns.append(parse_fn_at(p, t, is_pub, "", false, in_unsafe, is_test, is_fixture, is_bench, false, ""))
 		} else if p_at(p, token.Kind.Struct) {
 			# a struct may be declared `pub` (GRAMMAR#struct-decl), and the marker is CARRIED.
 			# It used to be read and dropped, because type visibility was not enforced and a
@@ -1733,10 +1734,10 @@ fn p_deco_fits(mut &p: Parser, nm: str) -> bool {
 	return p_at(p, token.Kind.Struct) or p_at(p, token.Kind.Enum) or p_at(p, token.Kind.Spec)
 }
 
-# p_deco_on_fn is whether a pending entry belongs on a `fn` — `#[test]` and `#[fixture]`, the
-# two decorators `zerg test` reads.
+# p_deco_on_fn is whether a pending entry belongs on a `fn` — `#[test]`, `#[fixture]` and
+# `#[bench]`, the three decorators `zerg test` reads.
 fn p_deco_on_fn(nm: str) -> bool {
-	return nm == "#test" or nm == "#fixture"
+	return nm == "#test" or nm == "#fixture" or nm == "#bench"
 }
 
 # p_deco_stacked is the ONE decorator-per-item refusal, written once and raised from the two
@@ -1803,6 +1804,7 @@ fn p_deco_says(nm: str) -> str {
 	return "#[obj]" if nm == "#obj"
 	return "#[test]" if nm == "#test"
 	return "#[fixture]" if nm == "#fixture"
+	return "#[bench]" if nm == "#bench"
 	return "#[sealed]" if nm == "#sealed"
 
 	return f"#[derive({nm})]"
@@ -2325,7 +2327,7 @@ fn parse_spec(mut &p: Parser, start: token.Token, is_pub: bool) -> ast.SpecDecl 
 				raise p_assoc_reads_this(p, mt, sig.name) if sig.is_assoc and p.saw_this
 
 				p.saw_this = outer_this or p.saw_this
-				reqs.append(ast.FnDecl(sig.name, sig.recv, sig.params, sig.has_ret, sig.ret, b, sig.is_pub, sig.path, sig.line, sig.col, sig.tparams, sig.tbounds, sig.in_unsafe, false, false, true, sig.is_assoc, "", sig.name_line, sig.name_col, e.line, e.col, ""))
+				reqs.append(ast.FnDecl(sig.name, sig.recv, sig.params, sig.has_ret, sig.ret, b, sig.is_pub, sig.path, sig.line, sig.col, sig.tparams, sig.tbounds, sig.in_unsafe, false, false, false, true, sig.is_assoc, "", sig.name_line, sig.name_col, e.line, e.col, ""))
 			} else {
 				reqs.append(sig)
 			}
@@ -2404,7 +2406,7 @@ fn parse_init(mut &p: Parser, at: int) -> ast.FnDecl {
 	mut params: list[ast.Param] = []
 	body := parse_block(p)
 	e := p_ended(p)
-	return ast.FnDecl(init_name(at), "", params, false, ast.Ty.TVoid, body, false, p.path, kw.line, kw.col, [], [], false, false, false, true, false, "", 0, 0, e.line, e.col, "")
+	return ast.FnDecl(init_name(at), "", params, false, ast.Ty.TVoid, body, false, p.path, kw.line, kw.col, [], [], false, false, false, false, true, false, "", 0, 0, e.line, e.col, "")
 }
 
 # with_name is the binding a NAMELESS `with` gets, and is_with_name is how a rule that reads
@@ -2825,6 +2827,13 @@ fn parse_deco_item(mut &p: Parser, mut &pending: list[str]) {
 		return
 	}
 
+	# `#[bench]` takes no arguments and goes on a `fn`, the third decorator `zerg test` reads: a
+	# function it MEASURES under `--bench`, and one `zerg build` never reaches either.
+	if name == "bench" {
+		p_deco_marker(p, pending, nt, name)
+		return
+	}
+
 	# `#[allow(L…)]` IS THE ONE DECORATOR THIS COMPILER READS AND NEVER USES. It names lint
 	# codes to suppress over the statement it leads, and what a code MEANS is the linter's to
 	# know — so the whole of the parser's job is to accept the name and attribute no meaning to
@@ -2874,7 +2883,7 @@ fn parse_deco_item(mut &p: Parser, mut &pending: list[str]) {
 	# own code had already bought back one bullet above (#87).
 	raise p_diag_at(p, nt.line, nt.col, rule.Rule.NotYetDecoratorLayout, f"NotImplemented: the decorator `#[{name}]` — it is a reserved LAYOUT decorator (in-memory width, padding and alignment against an external ABI) and this compiler does not build it, so the type is laid out as it would be without it (GRAMMAR#deco-item)") if name == "repr" or name == "packed" or name == "align"
 
-	raise p_diag_at(p, nt.line, nt.col, rule.Rule.DecoratorUnknown, f"the decorator `#[{name}]` — the set is closed and compiler-owned, so an unknown name is not a directive this compiler has yet to build; it reads `#[derive(…)]`, `#[obj]`, `#[sealed]`, `#[test]`, `#[fixture]` and `#[allow(…)]`, and no other") if name != "derive"
+	raise p_diag_at(p, nt.line, nt.col, rule.Rule.DecoratorUnknown, f"the decorator `#[{name}]` — the set is closed and compiler-owned, so an unknown name is not a directive this compiler has yet to build; it reads `#[derive(…)]`, `#[obj]`, `#[sealed]`, `#[test]`, `#[fixture]`, `#[bench]` and `#[allow(…)]`, and no other") if name != "derive"
 
 	# `#[derive]` AND `#[derive()]` ASK FOR NOTHING, and were given it: the arguments are what
 	# a derive IS — the specs to generate — so a bare one was read, dropped, and the type went
@@ -3089,7 +3098,7 @@ fn parse_impl(mut &p: Parser, mut &fns: list[ast.FnDecl], mut &impls: list[ast.I
 			recv_mut = true
 		}
 		if p_at(p, token.Kind.Fn) {
-			fns.append(parse_fn_at(p, it, is_pub, target, recv_mut, fn_unsafe, false, false, sp == "", p_impl_spec_of(sp, args)))
+			fns.append(parse_fn_at(p, it, is_pub, target, recv_mut, fn_unsafe, false, false, false, sp == "", p_impl_spec_of(sp, args)))
 		} else if p_at(p, token.Kind.Ident) and peek_kind(p, 1) == token.Kind.Walrus {
 			# `LIMIT := 5` — an associated VALUE (GRAMMAR#val-bind). It is a module constant that
 			# belongs to a TYPE: the same declaration in every way but its name, so it is read by
@@ -3150,7 +3159,7 @@ fn p_impl_spec_of(sp: str, args: list[ast.Ty]) -> str {
 	return ast.spec_key(sp, args)
 }
 
-fn parse_fn_at(mut &p: Parser, start: token.Token, is_pub: bool, recv: str, recv_mut: bool, in_unsafe: bool, is_test: bool, is_fixture: bool, assoc_ok: bool, spec_of: str) -> ast.FnDecl {
+fn parse_fn_at(mut &p: Parser, start: token.Token, is_pub: bool, recv: str, recv_mut: bool, in_unsafe: bool, is_test: bool, is_fixture: bool, is_bench: bool, assoc_ok: bool, spec_of: str) -> ast.FnDecl {
 	head := parse_fn_head_at(p, start, is_pub, recv, recv_mut, in_unsafe, not assoc_ok)
 
 	# THE MARK IS A SPEC'S. An inherent `impl` already has its one spelling — the body decides
@@ -3174,7 +3183,7 @@ fn parse_fn_at(mut &p: Parser, start: token.Token, is_pub: bool, recv: str, recv
 	if assoc_ok and not is_assoc {
 		params = p_with_receiver(recv, recv_mut, head.params)
 	}
-	return ast.FnDecl(head.name, head.recv, params, head.has_ret, head.ret, body, head.is_pub, head.path, head.line, head.col, head.tparams, head.tbounds, head.in_unsafe, is_test, is_fixture, true, is_assoc, spec_of, head.name_line, head.name_col, e.line, e.col, "")
+	return ast.FnDecl(head.name, head.recv, params, head.has_ret, head.ret, body, head.is_pub, head.path, head.line, head.col, head.tparams, head.tbounds, head.in_unsafe, is_test, is_fixture, is_bench, true, is_assoc, spec_of, head.name_line, head.name_col, e.line, e.col, "")
 }
 
 # p_is_rendering names the two methods the LANGUAGE declares rather than the author:
@@ -3344,7 +3353,7 @@ fn parse_fn_head_at(mut &p: Parser, start: token.Token, is_pub: bool, recv: str,
 	}
 	mut none: list[ast.Stmt] = []
 	e := p_ended(p)
-	return ast.FnDecl(name, recv, params, has_ret, ret, none, is_pub, p.path, start.line, start.col, tparams, tbounds, in_unsafe, false, false, false, is_assoc, "", nt.line, nt.col, e.line, e.col, "")
+	return ast.FnDecl(name, recv, params, has_ret, ret, none, is_pub, p.path, start.line, start.col, tparams, tbounds, in_unsafe, false, false, false, false, is_assoc, "", nt.line, nt.col, e.line, e.col, "")
 }
 
 # parse_block counts a nesting level per block, since statements nest through blocks and

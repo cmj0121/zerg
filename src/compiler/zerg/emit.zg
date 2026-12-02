@@ -23323,7 +23323,7 @@ fn c_lambda_cap_nx(mut &em: Emitter, caps: list[str]) -> list[int] {
 
 # c_lambda_decl is the declaration the closure is lifted into.
 fn c_lambda_decl(mut &em: Emitter, name: str, allps: list[ast.Param], has_ret: bool, ret: ast.Ty, body: list[ast.Stmt]) -> ast.FnDecl {
-	return ast.FnDecl(name, "", allps, has_ret, ret, body, false, em.at_path, em.at_line, em.at_col, [], [], em.in_unsafe_fn, false, false, true, false, "", 0, 0, 0, 0, "")
+	return ast.FnDecl(name, "", allps, has_ret, ret, body, false, em.at_path, em.at_line, em.at_col, [], [], em.in_unsafe_fn, false, false, false, true, false, "", 0, 0, 0, 0, "")
 }
 
 # c_lambda_value is the closure's value, once its body is lifted.
@@ -29697,7 +29697,7 @@ fn c_foreign_decl(c: ast.ConstDecl, sym: str) -> ast.FnDecl {
 	}
 	none: list[ast.Stmt] = []
 	nostr: list[str] = []
-	return ast.FnDecl(c.name, "", params, not c_is_nil_ty(ret), ret, none, c.is_pub, c.path, c.line, c.col, nostr, nostr, true, false, false, true, false, "", c.name_line, c.name_col, c.end_line, c.end_col, sym)
+	return ast.FnDecl(c.name, "", params, not c_is_nil_ty(ret), ret, none, c.is_pub, c.path, c.line, c.col, nostr, nostr, true, false, false, false, true, false, "", c.name_line, c.name_col, c.end_line, c.end_col, sym)
 }
 
 fn c_is_ref_ty(t: ast.Ty) -> bool {
@@ -30191,7 +30191,7 @@ fn c_default_method(sp: ast.SpecDecl, ip: ast.ImplDecl, req: ast.FnDecl) -> ast.
 	for pm in req.params {
 		ps.append(ast.Param(pm.name, c_spec_subst(pm.ty, sp, ip), pm.is_ref, pm.has_def, pm.def, pm.line, pm.col))
 	}
-	return ast.FnDecl(req.name, ip.target, ps, req.has_ret, c_spec_subst(req.ret, sp, ip), generic.subst_this(ast.Ty.TNamed(ip.target), req.body), req.is_pub, req.path, req.line, req.col, req.tparams, req.tbounds, req.in_unsafe, false, false, true, req.is_assoc, c_impl_spec_of(ip), req.name_line, req.name_col, req.end_line, req.end_col, req.foreign)
+	return ast.FnDecl(req.name, ip.target, ps, req.has_ret, c_spec_subst(req.ret, sp, ip), generic.subst_this(ast.Ty.TNamed(ip.target), req.body), req.is_pub, req.path, req.line, req.col, req.tparams, req.tbounds, req.in_unsafe, false, false, false, true, req.is_assoc, c_impl_spec_of(ip), req.name_line, req.name_col, req.end_line, req.end_col, req.foreign)
 }
 
 # c_inherited_by is the IMPL a seated default is a member of — its index in `f.impls` — and -1

@@ -670,6 +670,12 @@ pub struct FnDecl {
 	# drift from the rule that enforces it.
 	pub is_fixture: bool
 
+	# is_bench is whether this function was declared under `#[bench]` — the decorator that marks
+	# a function `zerg test --bench` MEASURES (docs/runtime/package.md). A third flag beside the
+	# two above, for their reason: one discovery walk reads all three, and E2063 keeps any two of
+	# them off one item.
+	pub is_bench: bool
+
 	# has_body separates a spec's REQUIRED member from its PROVIDED one, which an empty `body`
 	# cannot: `fn f() { }` is a provided method that does nothing, and a signature with no body
 	# is a requirement — two different things with the same empty statement list. Everywhere

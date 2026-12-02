@@ -1,0 +1,200 @@
+# The `codec` suite — every primitive's row, written and read back, and the cursor's own moves.
+#
+# WHITE-BOX, as src/stdlib/strings_test.zg sets out: this file is a file of the `codec` module,
+# so its names are called bare.
+#
+# EACH ROW IS ASKED FOR ITS BYTES AND FOR ITS ROUND TRIP. The bytes are the ones
+# docs/core/derive.md prints, so a row that moved fails here before any derive is involved; the
+# round trip is what a derived `decode` relies on.
+
+import "math"
+
+fn bytes_of_int(v: int) -> list[byte] {
+	mut out := Encoder()
+	v.encode(out)
+	return out.bytes
+}
+
+fn int_back(v: int) -> int {
+	mut src := Decoder(bytes_of_int(v))
+	return int.decode(src)!
+}
+
+fn float_back(v: float) -> float {
+	mut out := Encoder()
+	v.encode(out)
+	mut src := Decoder(out.bytes)
+	back := float.decode(src)!
+	assert src.remaining() == 0
+	return back
+}
+
+fn float_wire(v: float) -> list[byte] {
+	mut out := Encoder()
+	v.encode(out)
+	return out.bytes
+}
+
+# is_neg_zero tells -0.0 from 0.0, which `==` calls equal: only the sign of the infinity a
+# division by it answers differs.
+fn is_neg_zero(v: float) -> bool {
+	return v == 0.0 and 1.0 / v < 0.0
+}
+
+# --- int, uint, bool, byte, str -----------------------------------------------------------
+
+#[test]
+fn test_int_is_eight_little_endian_bytes() {
+	assert bytes_of_int(1) == [byte(1), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)]
+	assert bytes_of_int(-1) == [byte(255), byte(255), byte(255), byte(255), byte(255), byte(255), byte(255), byte(255)]
+	assert int_back(0) == 0
+	assert int_back(-7) == -7
+	assert int_back(9223372036854775807) == 9223372036854775807
+	assert int_back(-9223372036854775807 - 1) == -9223372036854775807 - 1
+}
+
+#[test]
+fn test_uint_round_trips_at_its_top() {
+	mut out := Encoder()
+	uint(18446744073709551615).encode(out)
+	uint(2).encode(out)
+	assert out.bytes.len() == 16
+	mut src := Decoder(out.bytes)
+	assert uint.decode(src)! == uint(18446744073709551615)
+	assert uint.decode(src)! == uint(2)
+}
+
+#[test]
+fn test_bool_is_one_byte_and_refuses_any_other() {
+	mut out := Encoder()
+	true.encode(out)
+	false.encode(out)
+	assert out.bytes == [byte(1), byte(0)]
+	mut src := Decoder(out.bytes)
+	assert bool.decode(src)!
+	assert not bool.decode(src)!
+	mut bad := Decoder([byte(2)])
+	r := bool.decode(bad)
+	assert match r {
+		Left(_)  => false
+		Right(_) => true
+	}
+}
+
+#[test]
+fn test_byte_is_itself() {
+	mut out := Encoder()
+	byte(200).encode(out)
+	assert out.bytes == [byte(200)]
+	mut src := Decoder(out.bytes)
+	assert byte.decode(src)! == byte(200)
+	r := byte.decode(src)
+	assert match r {
+		Left(_)  => false
+		Right(_) => true
+	}
+}
+
+#[test]
+fn test_str_is_a_byte_count_then_utf8() {
+	mut out := Encoder()
+	"ab".encode(out)
+	"".encode(out)
+	"ann é".encode(out)
+	assert out.bytes.len() == 10 + 8 + 8 + 6
+	assert out.bytes[8] == b'a'
+	mut src := Decoder(out.bytes)
+	assert str.decode(src)! == "ab"
+	assert str.decode(src)! == ""
+	assert str.decode(src)! == "ann é"
+	assert src.remaining() == 0
+}
+
+#[test]
+fn test_str_fails_on_a_count_past_the_input() {
+	mut out := Encoder()
+	uint(3).encode(out)
+	out.bytes.append(b'a')
+	mut src := Decoder(out.bytes)
+	r := str.decode(src)
+	assert match r {
+		Left(_)  => false
+		Right(_) => true
+	}
+}
+
+# --- float --------------------------------------------------------------------------------
+
+#[test]
+fn test_float_is_its_binary64_bits_little_endian() {
+	assert float_wire(1.0) == [byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(240), byte(63)]
+	assert float_wire(-2.5) == [byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(4), byte(192)]
+	assert float_wire(0.1) == [byte(154), byte(153), byte(153), byte(153), byte(153), byte(153), byte(185), byte(63)]
+	assert float_wire(-0.0) == [byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(128)]
+	assert float_wire(math.ldexp(1.0, -1074)) == [byte(1), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)]
+}
+
+#[test]
+fn test_float_round_trips_normal_values() {
+	assert float_back(1.0) == 1.0
+	assert float_back(-2.5) == -2.5
+	assert float_back(0.1) == 0.1
+	assert float_back(1.7976931348623157e308) == 1.7976931348623157e308
+	assert float_back(math.ldexp(1.0, -1022)) == math.ldexp(1.0, -1022)
+	assert float_back(123456.789e-200) == 123456.789e-200
+}
+
+#[test]
+fn test_float_round_trips_subnormals() {
+	assert float_back(math.ldexp(1.0, -1074)) == math.ldexp(1.0, -1074)
+	assert float_back(math.ldexp(3.0, -1060)) == math.ldexp(3.0, -1060)
+	assert float_back(-math.ldexp(1.0, -1023)) == -math.ldexp(1.0, -1023)
+}
+
+#[test]
+fn test_float_keeps_the_sign_of_zero_and_infinity() {
+	assert float_back(0.0) == 0.0
+	assert not is_neg_zero(float_back(0.0))
+	assert is_neg_zero(float_back(-0.0))
+	assert float_back(math.inf()) == math.inf()
+	assert float_back(-math.inf()) == -math.inf()
+}
+
+#[test]
+fn test_float_nan_comes_back_a_nan() {
+	x := float_back(math.nan())
+	assert x != x
+}
+
+# --- the cursor ---------------------------------------------------------------------------
+
+#[test]
+fn test_advance_moves_without_copying_and_answers_where_it_was() {
+	mut src := Decoder([byte(1), byte(2), byte(3), byte(4)])
+	assert src.advance(1)! == 0
+	assert src.advance(2)! == 1
+	assert src.remaining() == 1
+	r := src.advance(2)
+	assert match r {
+		Left(_)  => false
+		Right(_) => true
+	}
+	assert src.remaining() == 1
+	n := src.advance(-1)
+	assert match n {
+		Left(_)  => false
+		Right(_) => true
+	}
+}
+
+#[test]
+fn test_presence_reads_00_and_01_only() {
+	mut src := Decoder([byte(0), byte(1), byte(2)])
+	assert not src.presence()!
+	assert src.presence()!
+	r := src.presence()
+	assert match r {
+		Left(_)  => false
+		Right(e) => f"{e}" == "codec: an optional's presence is `00` or `01`, and byte 2 is 2"
+	}
+}

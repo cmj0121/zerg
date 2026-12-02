@@ -1513,6 +1513,16 @@ fn main() {
 }
 EOF
 
+# `#[bench]` is the third decorator about a `fn`, and above a statement it gets the sentence
+# `#[test]` does rather than the unknown-decorator one it had before it was built.
+reject bench-leading-a-statement E2062 '`#[bench]`' at=2:2 <<'EOF'
+fn main() {
+	#[bench]
+	n := 1
+	print n
+}
+EOF
+
 # ONE DECORATOR PER ITEM. Stacking parsed in both compilers and said exactly what the comma
 # list says — two spellings for one thing, which is what `zerg fmt` exists to remove and what
 # it cannot remove once both are legal.

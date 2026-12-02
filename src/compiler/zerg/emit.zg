@@ -30721,14 +30721,25 @@ fn c_derive_params(prog: ast.File, target: str) -> list[str] {
 	return []
 }
 
-# c_derive_head is the `impl[T] ` prefix, empty for a target that has no parameters, and
-# c_derive_applied is `Box[T]` where the target is spelled. Both answer plainly for an ordinary
-# type, which is what keeps every existing derive byte-identical.
-fn c_derive_head(prog: ast.File, target: str) -> str {
+# c_derive_head is `impl[T] S for Box[T]` — or `impl S for P` for a target with no parameters,
+# which is what keeps every ordinary derive byte-identical — and c_derive_applied is `Box[T]`
+# where the target is spelled. `bounded` puts the spec on each parameter, `impl[T: Eq]`,
+# because the body asks it of a value of one: unbounded, `Box[N]` with `N` lacking `Eq` was built
+# and its `==` on a `T` refused inside `<derive:FILE>`, a file the reader never wrote. Bounded, the
+# template impl is simply no impl for `Box[N]`, and the use asking for one is refused (#519).
+fn c_derive_head(prog: ast.File, target: str, nm: str, bounded: bool) -> str {
 	tps := c_derive_params(prog, target)
-	return "impl " if tps.len() == 0
+	return f"impl {nm} for {target}" if tps.len() == 0
 
-	return f"impl[{parser.join_commas(tps)}] "
+	mut bs: list[str] = []
+	for tp in tps {
+		if bounded {
+			bs.append(f"{tp}: {nm}")
+		} else {
+			bs.append(tp)
+		}
+	}
+	return f"impl[{parser.join_commas(bs)}] {nm} for {c_derive_applied(prog, target)}"
 }
 
 fn c_derive_applied(prog: ast.File, target: str) -> str {
@@ -30755,9 +30766,8 @@ fn c_derive_ord(all: ast.File, prog: ast.File, target: str) -> str {
 	c_derive_ord_needs_eq(prog, target)
 
 	body := c_derive_ord_body(all, prog, target)
-	head := c_derive_head(prog, target)
 	ty := c_derive_applied(prog, target)
-	return f"{head}Ord for {ty} {{\n\tfn less(o: {ty}) -> bool {{\n\t\treturn {body}\n\t}}\n}}\n"
+	return f"{c_derive_head(prog, target, "Ord", true)} {{\n\tfn less(o: {ty}) -> bool {{\n\t\treturn {body}\n\t}}\n}}\n"
 }
 
 # c_derive_ord_needs_eq says the precondition in the reader's own file. `spec Ord: Eq` makes
@@ -30971,9 +30981,7 @@ fn c_derive_ord_payload_cmp(n: int, i: int) -> str {
 # (c_hashed_check).
 fn c_derive_hash(all: ast.File, prog: ast.File, target: str) -> str {
 	body := c_derive_hash_body(all, prog, target)
-	head := c_derive_head(prog, target)
-	ty := c_derive_applied(prog, target)
-	return f"{head}Hash for {ty} {{\n\tfn hash() -> uint {{\n\t\treturn {body}\n\t}}\n}}\n"
+	return f"{c_derive_head(prog, target, "Hash", false)} {{\n\tfn hash() -> uint {{\n\t\treturn {body}\n\t}}\n}}\n"
 }
 
 fn c_derive_hash_body(all: ast.File, prog: ast.File, target: str) -> str {
@@ -31189,7 +31197,7 @@ fn c_derive_decorated(prog: ast.File, n: str, sp: str) -> bool {
 
 # c_codec_arg_without is the first type argument of the applied field type `n` that has no
 # `nm`, or "". A DERIVED codec impl on a generic type bounds every parameter by its spec
-# (c_codec_head), so `Box[int]` has no `Encode` and a field of it has nothing to delegate to —
+# (c_derive_head), so `Box[int]` has no `Encode` and a field of it has nothing to delegate to —
 # refused here, at the field, rather than as E4010 inside the generated body. A parameter of
 # the type being derived is bounded by that impl's own head, so it passes.
 fn c_codec_arg_without(all: ast.File, tps: list[str], nm: str, n: str) -> str {
@@ -31309,23 +31317,10 @@ fn c_codec_dec_opt(all: ast.File, prog: ast.File, target: str, tps: list[str], m
 	return out + f"{ind}\t{dst} = {w}\n{ind}}}\n"
 }
 
-# c_codec_head is `impl[T: S] S for Box[T]` — each parameter bounded by the spec, since the
-# body calls the spec's member on a value of it — or `impl S for P`.
-fn c_codec_head(prog: ast.File, target: str, nm: str) -> str {
-	tps := c_derive_params(prog, target)
-	return f"impl {nm} for {target}" if tps.len() == 0
-
-	mut bs: list[str] = []
-	for tp in tps {
-		bs.append(f"{tp}: {nm}")
-	}
-	return f"impl[{parser.join_commas(bs)}] {nm} for {c_derive_applied(prog, target)}"
-}
-
 fn c_derive_encode(all: ast.File, prog: ast.File, target: str) -> str {
 	mut g := CodecGen(c_codec_ns(all, prog, target, "Encode"), 0)
 	body := c_derive_encode_body(all, prog, target, g)
-	return f"{c_codec_head(prog, target, "Encode")} {{\n\tfn encode(mut &out: {g.ns}.Encoder) {{\n{body}\t}}\n}}\n"
+	return f"{c_derive_head(prog, target, "Encode", true)} {{\n\tfn encode(mut &out: {g.ns}.Encoder) {{\n{body}\t}}\n}}\n"
 }
 
 fn c_derive_encode_body(all: ast.File, prog: ast.File, target: str, mut &g: CodecGen) -> str {
@@ -31381,7 +31376,7 @@ fn c_derive_decode(all: ast.File, prog: ast.File, target: str) -> str {
 	mut g := CodecGen(c_codec_ns(all, prog, target, "Decode"), 0)
 	ty := c_derive_applied(prog, target)
 	body := c_derive_decode_body(all, prog, target, g)
-	return f"{c_codec_head(prog, target, "Decode")} {{\n\tfn This.decode(mut &src: {g.ns}.Decoder) -> Result[{ty}] {{\n{body}\t}}\n}}\n"
+	return f"{c_derive_head(prog, target, "Decode", true)} {{\n\tfn This.decode(mut &src: {g.ns}.Decoder) -> Result[{ty}] {{\n{body}\t}}\n}}\n"
 }
 
 fn c_derive_decode_body(all: ast.File, prog: ast.File, target: str, mut &g: CodecGen) -> str {
@@ -31436,9 +31431,8 @@ fn c_derive_decode_variants(all: ast.File, prog: ast.File, ed: ast.EnumDecl, tar
 
 fn c_derive_eq(prog: ast.File, target: str) -> str {
 	body := c_derive_eq_body(prog, target)
-	head := c_derive_head(prog, target)
 	ty := c_derive_applied(prog, target)
-	return f"{head}Eq for {ty} {{\n\tfn eq(o: {ty}) -> bool {{\n\t\treturn {body}\n\t}}\n\n\tfn ne(o: {ty}) -> bool {{\n\t\treturn not this.eq(o)\n\t}}\n}}\n"
+	return f"{c_derive_head(prog, target, "Eq", true)} {{\n\tfn eq(o: {ty}) -> bool {{\n\t\treturn {body}\n\t}}\n\n\tfn ne(o: {ty}) -> bool {{\n\t\treturn not this.eq(o)\n\t}}\n}}\n"
 }
 
 fn c_derive_eq_body(prog: ast.File, target: str) -> str {

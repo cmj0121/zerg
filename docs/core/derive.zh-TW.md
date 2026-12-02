@@ -130,7 +130,9 @@ impl Show for Shape {
 
 標在**泛型**目標上的 derive,會為它的每一次實例化各推導一份:`#[derive(Eq)] struct Box[T]` 是一個用該型別自己的
 參數寫出來的實作,並如同任何 `impl[T]` 那樣依每次實例化被具現(見 [Spec 與 Generics](specs.zh-TW.md))。它讀一次
-結構,而答案跟著引數走——`Box[int]` 比的是它的 `int`,`Box[str]` 比的是它的 `str`。
+結構,而答案跟著引數走——`Box[int]` 比的是它的 `int`,`Box[str]` 比的是它的 `str`。每個參數都以該 spec 為
+bound,`impl[T: Eq] Eq for Box[T]`,因為本體要對它的值問這個 spec:`N` 沒有 `Eq` 時,`Box[N]` 或 `Box[Box[N]]`
+都沒有 `Eq`,要它的 `==` 就在寫下的地方被拒絕(_E4010_)。
 
 **`From`** 是其中唯一不讀型別自身結構、而讀變體的:在 `enum` 上它生成每個變體所蘊含的那個轉換,對每個帶單一
 payload 的變體各一份 `impl Into[E] for P`,於是一層的錯誤只要 `e.into()` 就成為呼叫者的,不必為每個變體手寫一次

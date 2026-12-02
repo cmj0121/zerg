@@ -11100,6 +11100,25 @@ fn main() {
 }
 EOF
 
+# A DERIVED `Eq` ON A GENERIC TYPE IS THAT BOUNDED IMPL: `#[derive(Eq)] struct Bx[T]` writes
+# `impl[T: Eq] Eq for Bx[T]`, so `Bx[Bx[P]]` misses it for the `P` one level down and the `==`
+# is refused where it is written. Unbounded, the impl was built at `Bx[P]` and its `==` on a
+# `P` refused as E4020 inside the derived source, drawn at the decorator on line 5.
+reject a-derived-eq-at-a-nested-argument-without-eq E4010 '`Bx[P]` does not implement `Eq`, which `Bx[T]`' at=11:2 <<'EOF'
+struct P {
+	pub x: int
+}
+
+#[derive(Eq)]
+struct Bx[T] {
+	pub v: T
+}
+
+fn main() {
+	print Bx(Bx(P(1))) == Bx(Bx(P(1)))
+}
+EOF
+
 # A SPEC'S PROVIDED METHOD COMES WITH THE IMPL, so a template impl whose bound is missed seats
 # no default either: `greet` on `Bx[N]` is refused for the bound, as `name` is. With an `Eq`
 # or `Ord` bound the instance was built and the default answered (#519).

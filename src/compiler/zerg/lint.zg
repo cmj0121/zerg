@@ -483,7 +483,7 @@ pub fn is_test_file(name: str) -> bool {
 # that runs, and style advice is what a reader learns to scroll past.
 fn lint_ships_a_test(f: ast.File, mut &out: list[Finding]) {
 	for fd in f.fns {
-		if (fd.is_test or fd.is_fixture) and not is_test_file(fd.path) {
+		if (fd.is_test or fd.is_fixture or fd.is_bench) and not is_test_file(fd.path) {
 			out.append(Finding("warning", fd.path, fd.line, fd.col, "L601", f"`{fd.name}` is a `{deco_of(fd)}` outside a `*_test.zg` file, so it SHIPS — it is compiled into the binary like any other function, nothing calls it, and its `import \"testing\"` travels with it; move it to a `*_test.zg` file beside its module if that is not what you meant"))
 		}
 	}
@@ -511,11 +511,12 @@ fn lint_ships_an_assert(mut &toks: list[token.Token], path: str, mut &out: list[
 	}
 }
 
-# deco_of spells which of the two decorators a declaration carries, for the one sentence that
-# has to name it. They cannot both be on one item — a decorator leads a declaration and there
+# deco_of spells which of the three decorators a declaration carries, for the one sentence that
+# has to name it. No two of them can be on one item — a decorator leads a declaration and there
 # is one per item (E2063) — so the question has an answer.
 fn deco_of(fd: ast.FnDecl) -> str {
 	return "#[fixture]" if fd.is_fixture
+	return "#[bench]" if fd.is_bench
 
 	return "#[test]"
 }
@@ -995,7 +996,7 @@ fn lint_dead_fns(f: ast.File, calls: list[str], ids: list[str], mut &out: list[F
 		# `init` is called by the generated main, the same way the runtime calls `main`
 		if fd.is_pub or fd.name == "main" or parser.is_init_name(fd.name) {
 			continue_marker()
-		} else if fd.is_test or fd.is_fixture {
+		} else if fd.is_test or fd.is_fixture or fd.is_bench {
 			# A `#[test]` AND A `#[fixture]` ARE CALLED BY THE DRIVER `zerg test` GENERATES,
 			# which is not in the source and never will be — so every test function in the tree
 			# read as dead private code, and a test file could not be linted at all.

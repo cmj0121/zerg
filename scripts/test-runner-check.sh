@@ -1632,11 +1632,90 @@ ostat=$?
 [ "$ostat" -eq 0 ] && ! printf '%s\n' "$only" | grep -q 'examples of'
 say "--only ran a module's examples (status $ostat): $only" $?
 
+# --- benchmarks ----------------------------------------------------------------------------
+#
+# A `#[bench]` IS MEASURED ONLY WHEN ASKED. Without `--bench` the run is the tests, and the
+# benchmarks beside them are compiled and never called; with it, each one is reported with how
+# many runs the measurement took and the time of one. `bench_broken` raises, so a benchmark
+# run goes red for the reason a test run does, and `--only` picks benchmarks by the prefix rule
+# it picks tests by.
+mkdir -p "$tmp/bench/lib" "$tmp/bench/bad"
+cat >"$tmp/bench/lib/lib.zg" <<'EOF'
+pub fn sum(n: int) -> int {
+	mut t := 0
+	mut i := 0
+	for i < n {
+		t = t + i
+		i = i + 1
+	}
+	return t
+}
+EOF
+cat >"$tmp/bench/lib/lib_test.zg" <<'EOF'
+#[test]
+fn test_sum() {
+	assert sum(4) == 6
+}
+
+#[bench]
+fn bench_sum() {
+	assert sum(100) == 4950
+}
+
+#[bench]
+fn bench_broken() {
+	assert sum(3) == 4
+}
+EOF
+cat >"$tmp/bench/bad/bad_test.zg" <<'EOF'
+#[bench]
+fn bench_takes(n: int) {
+}
+
+#[bench]
+fn bench_gives() -> int {
+	return 1
+}
+EOF
+
+bq=$("$ZERG" test "$tmp/bench/lib" 2>&1)
+bqstat=$?
+[ "$bqstat" -eq 0 ] && printf '%s\n' "$bq" | grep -q '^  ok    test_sum$' && ! printf '%s\n' "$bq" | grep -q 'bench_'
+say "a run without --bench measured a benchmark, or did not pass (status $bqstat): $bq" $?
+
+bm=$("$ZERG" test --bench "$tmp/bench/lib" 2>&1)
+bmstat=$?
+[ "$bmstat" -eq 1 ]
+say "a benchmark that raised did not fail the run (status $bmstat): $bm" $?
+
+printf '%s\n' "$bm" | grep -Eq '^  bench bench_sum +[0-9]+ runs  [0-9]+\.[0-9][0-9] ns/op$'
+say "a benchmark was not reported with its runs and its time per run: $bm" $?
+
+printf '%s\n' "$bm" | grep -q '^  FAIL  bench_broken$' && printf '%s\n' "$bm" | grep -q 'assert sum(3) == 4'
+say "the benchmark that raised was not reported FAIL with its claim: $bm" $?
+
+printf '%s\n' "$bm" | grep -q '^1 measured$' && printf '%s\n' "$bm" | grep -q '^  ok    test_sum$'
+say "a benchmark run did not run the tests too, or did not count what it measured: $bm" $?
+
+bo=$("$ZERG" test --bench --only bench_sum "$tmp/bench/lib" 2>&1)
+bostat=$?
+[ "$bostat" -eq 0 ] && ! printf '%s\n' "$bo" | grep -q 'bench_broken' && printf '%s\n' "$bo" | grep -q '^  bench bench_sum '
+say "--only did not pick the benchmark it named and only that one (status $bostat): $bo" $?
+
+bb=$("$ZERG" test --bench "$tmp/bench/bad" 2>&1)
+bbstat=$?
+[ "$bbstat" -eq 2 ] && printf '%s\n' "$bb" | grep -q 'bad_test\.zg:2:1: the benchmark `bench_takes` declares a parameter' &&
+	printf '%s\n' "$bb" | grep -q 'bad_test\.zg:6:1: the benchmark `bench_gives` declares `-> int`'
+say "a benchmark with a parameter or a return type was not refused with a place (status $bbstat): $bb" $?
+
+[ -z "$(find "$tmp/bench" -name 'zerg_test_driver_*')" ]
+say "a benchmark run left its driver beside the package" $?
+
 # --- the floor -----------------------------------------------------------------------------
 #
-# 124 assertions today. The floor is what keeps this from reporting success after a rewrite
+# 132 assertions today. The floor is what keeps this from reporting success after a rewrite
 # that stops asserting — the failure every gate here is written against, one level up.
-MIN_ASSERTS=${MIN_ASSERTS:-124}
+MIN_ASSERTS=${MIN_ASSERTS:-132}
 total=$((pass + fail))
 if [ "$total" -lt "$MIN_ASSERTS" ]; then
 	printf 'test-runner-check: %s assertions were made, below the floor of %s — the gate did not run itself\n' \
@@ -1650,4 +1729,4 @@ if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
 
-printf 'test-runner-check: %s assertions — both paths, a failure, a skip, a crash, an early exit and an empty tree that says so in its status, packages run at once and reported in order, `##` examples held as a test, a run pointed at one file, a module named after its own directory, a user `stdlib/` directory however it is spelled, a `#[test]` written outside a `*_test.zg` and one declaring a return type, and a fixture built once, chained, torn down in reverse, broken, unnamed and circular\n' "$total"
+printf 'test-runner-check: %s assertions — both paths, a failure, a skip, a crash, an early exit and an empty tree that says so in its status, packages run at once and reported in order, `##` examples held as a test, a run pointed at one file, a module named after its own directory, a user `stdlib/` directory however it is spelled, a `#[test]` written outside a `*_test.zg` and one declaring a return type, a fixture built once, chained, torn down in reverse, broken, unnamed and circular, and a `#[bench]` measured only when asked, failing when it raises and refused when it takes a parameter or returns\n' "$total"

@@ -26893,7 +26893,7 @@ fn c_el_list_row(mut &em: Emitter, name: str, sb: Subst, lo: int) -> int {
 
 	# and spelled as a C name: the guard reads it ahead of the loop, where an expression a
 	# parameter's default was bound to would be evaluated a second time
-	return -1 if not parser.strings_has_prefix(em.env_cnames[row], "zg_")
+	return -1 if not c_is_c_ident(em.env_cnames[row])
 
 	for r in em.ref_rows {
 		return -1 if r == row

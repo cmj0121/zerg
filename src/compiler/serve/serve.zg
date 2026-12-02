@@ -1,8 +1,8 @@
 # `zerg doc --serve <port>`: the pages `--html` writes, answered over HTTP on 127.0.0.1.
 #
-# ONE CONNECTION AT A TIME, and no `spawn`: a `main(args)` program that uses concurrency is
-# refused (E9097), and the compiler would overflow a coroutine's stack. With no scheduler every
-# wait in `net` blocks in place, so the loop is accept, read, route, write, release, and again.
+# ONE CONNECTION AT A TIME, and no `spawn`: the compiler would overflow a coroutine's stack.
+# With no scheduler every wait in `net` blocks in place, so the loop is accept, read, route,
+# write, release, and again.
 # A connection that sends nothing holds the loop until it closes, since `net` has no deadline.
 #
 # THE HTTP IS THE SUBSET A BROWSER AND `curl` NEED: the request line is read, and of the headers

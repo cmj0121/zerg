@@ -55,6 +55,7 @@ make                            # ./bin/zerg
 | [`27_ffi.zg`](27_ffi.zg)                 | 在 `unsafe` group 裡綁定的 C 符號，以及它交回的 `handle` |
 | [`28_echo.zg`](28_echo.zg)               | TCP echo：`net.listen`、`accept`、`net.dial` 與 park     |
 | [`29_parallel.zg`](29_parallel.zg)       | 分散給多個 coroutine 再收回的 matrix-vector 乘法         |
+| [`30_args.zg`](30_args.zg)               | 會 spawn 的程式裡的 `main(args)`：每個引數一個 coroutine |
 
 ## 模組這一層
 

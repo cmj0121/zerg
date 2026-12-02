@@ -1,0 +1,59 @@
+# 30 — Command-line arguments in a program that spawns.
+#
+# `fn main(args: list[str])` receives what the program was run with, the
+# program's own name left out, so `args[0]` is the first real argument. That
+# holds in a concurrent program too: `main` runs as the first coroutine, and
+# the list is handed to it there like any other parameter.
+#
+# Each argument goes to a coroutine of its own, which measures it and sends the
+# answer back with the position it came from. The answers arrive in whatever
+# order the workers finish, and the position is what puts them back in order.
+#
+# Run with no arguments, it measures three words of its own:
+#
+#     zerg build examples/30_args.zg -o args && ./args coroutine 0 ünïcode
+#
+# beyond-the-seed: a directional channel end, as in `11_coroutines`.
+
+# Size is one worker's answer: which argument it measured, and what it found.
+struct Size {
+	pub at: int
+	pub bytes: int
+}
+
+fn measure(out: chan[Size]<-, at: int, word: str) {
+	out <- Size(at: at, bytes: bytearray(word).len())
+}
+
+fn main(args: list[str]) {
+	mut words := args
+
+	if words.len() == 0 {
+		words = ["zerg", "spawns", "workers"]
+	}
+
+	# one coroutine per argument; the channel holds every answer, so no worker
+	# waits on the gatherer
+	results := chan[Size](words.len())
+
+	for at in 0..words.len() {
+		spawn measure(results, at, words[at])
+	}
+
+	mut bytes: list[int] = []
+
+	for _ in words {
+		bytes.append(0)
+	}
+
+	# receiving as many answers as there were arguments IS the join
+	for _ in words {
+		s := (<-results)!
+
+		bytes[s.at] = s.bytes
+	}
+
+	for at in 0..words.len() {
+		print f"{words[at]}: {bytes[at]}"
+	}
+}

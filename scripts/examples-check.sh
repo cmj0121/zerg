@@ -89,7 +89,17 @@ for src in "$@"; do
 		continue
 	fi
 
-	run_capture "$OUTDIR/got" "$out"
+	# AN EXAMPLE THAT READS ITS COMMAND LINE IS RUN WITH ONE, from `<path>.args` beside its
+	# expected output, one argument a line: run bare, `main(args)` sees an empty list and the
+	# comparison could not tell a program that never received its arguments from one that did.
+	argv=()
+	args="$CORPUS/$(printf '%s' "$src" | sed 's|^examples/||; s|\.zg$|.args|')"
+	if [ -f "$args" ]; then
+		while IFS= read -r a; do
+			argv+=("$a")
+		done <"$args"
+	fi
+	run_capture "$OUTDIR/got" "$out" ${argv[@]+"${argv[@]}"}
 	rc=$?
 
 	want="$CORPUS/$(printf '%s' "$src" | sed 's|^examples/||; s|\.zg$|.out|')"

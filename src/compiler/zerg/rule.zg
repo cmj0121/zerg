@@ -648,7 +648,6 @@ pub enum Rule {
 	# share `E9077` with "a range as a value", which is built now and is a different finding.
 	NotYetArraySlice = 9117
 	NotYetIsErrorKind = 9078
-	NotYetMainArgsWithConcurrency = 9097
 	NotYetSpawnOfUnknownName = 9099
 	NotYetMapMethod = 9100
 	NotYetSpawnOfBinding = 9103

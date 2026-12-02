@@ -450,8 +450,9 @@ Zerg **不設兩值之間的 instance-identity 測試**：copy-by-value 下值�
 **`is`** 關鍵字問的是另一件事——existential 上的**型別身分**測試 `x is T`（見型別測試）——「這裡 box 的是哪個具體
 型別？」，而非「這兩個是不是同一個值？」。
 
-> **[not yet]** 本節所描述的內建 spec 裡,編譯器恰好只宣告了四個:上面的 **`Eq`**、下面的 **`Ord`** 與 **`Hash`**,以及
-> **`Into[T]`**（見 [型別轉換](types.zh-TW.md#into--一個普通的轉換-spec)）。`Error`、`Iterator` / `Iterable`、sealed 的
+> **[not yet]** 本節所描述的內建 spec 裡,編譯器宣告的是:上面的 **`Eq`**、下面的 **`Ord`** 與 **`Hash`**、
+> **`Into[T]`**（見 [型別轉換](types.zh-TW.md#into--一個普通的轉換-spec)）以及 **`New[A]`**
+> （見 [型別轉換](types.zh-TW.md#new--checked-建構式)）。`Error`、`Iterator` / `Iterable`、sealed 的
 > `Ref`,以及每一個運算子 spec——`Add`、`Sub`、`Mul`、`Div`、`BitAnd`、`BitOr`、`BitXor`、`Not`、`Shl`、`Shr`——根本不以宣
 > 告的形式存在,所以它們指名不了:`impl BitAnd for P` 報 _error: E3013 no spec named `BitAnd`_,也就是「沒有人寫過這個
 > spec」的普通訊息。沒有 `Ord` 的型別是被運算子、而不是被 spec 擋下:`P(1) < P(2)` 報的是 _E3044 operator `<` orders two
@@ -499,6 +500,10 @@ fn main() {
   因為 `display` 是語言給的**渲染**、不是型別去實作的 spec。那跟「每個型別都有答案」不是同一句話:**channel**、**函式值**
   與 **nil** 根本沒有渲染,而複合值與 `enum` 會結構化渲染（見
   [Format](../runtime/format.zh-TW.md)）。另見 [型別轉換](types.zh-TW.md#into--一個普通的轉換-spec)。
+- **`New[A]`**——checked 建構式:`fn This.new(a: A) -> Result[This]`。實作它的型別可以由一個 `A` 建出:
+  `T.new(a)` 回答結果,在自己的檔案之外 `T(a)` 則是 `T.new(a)!`;此時逐欄建構式被封在那個檔案裡。每個 scalar
+  都有內建的 `new`,也就是加上 `guard` 的轉換(`int.new(s)` 就是 `guard { int(s) }`),程式不能再加一個
+  (_E3170_)。見 [型別轉換](types.zh-TW.md#new--checked-建構式)。
 
 **`Ref`——copy-by-ref（sealed）。** 與上面每個 spec 不同，實作它不加行為——它改變值的**表徵（representation）**。`Ref`
 型別是 **reference-counted**：複製是對共享計數 ++、而非深拷貝，它的 `drop(this)` 在最後一個持有者的 scope 退出時

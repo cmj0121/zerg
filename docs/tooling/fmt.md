@@ -307,6 +307,7 @@ indented illustration stay comment.
 | `F408` | an or-pattern over consecutive integers becomes the range it is                | on      |
 | `F409` | a bare block that opens with a binding becomes the `with` it is sugar for      | on      |
 | `F410` | a run of bindings is ordered `const`, then `mut`, then the immutable ones      | on      |
+| `F411` | a guarded scalar conversion becomes the `new` it is                            | on      |
 
 **`F410`** sorts a run of bindings by what each one SAYS about its name — `const` first, then
 `mut`, then the immutable ones — because four spellings say four different things and a reader
@@ -675,6 +676,19 @@ binding's **`defer`**: `with` carries no teardown of its own, so a rule that fol
 Both are **token rules**, and [`L105`](lint.md) is the reason to say so: `with` expands in the PARSER, so by the
 time there is an AST there is no `with` left to lint. Every rule about this form reads tokens for that
 reason, the linter's included.
+
+**`F411`** is `F409`'s move on a sugar defined by a parser reading: a scalar's `new` **is** its conversion under a
+`guard` ([Type Conversion](../core/types.md#new--the-checked-constructor)), so a guard holding only the
+conversion is written as the `new` it already is.
+
+```text
+n := guard { int(s) } ?? 0   →   n := int.new(s) ?? 0
+```
+
+It fires only when the guard holds the conversion and nothing else. A second statement, an operator after the
+call, two arguments, or a comment anywhere inside is a block that says more than `new` does, and stays. A
+declared type's `guard { T(x) }` is never rewritten: whether `T` implements `New`, and whether the line sits in
+`T`'s own file — where `T(x)` is the field-wise constructor — are facts a token pass does not have.
 
 ## Which rules can be switched off
 

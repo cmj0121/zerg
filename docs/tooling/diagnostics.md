@@ -529,7 +529,6 @@ shipping compiler rather than a part of it (the line
 | `E9071` | the default on field `…` reads the field `…`                                                          |
 | `E9075` | a generic `type …[…] = …`                                                                             |
 | `E9078` | `is …` names no type to compare against                                                               |
-| `E9097` | main(args) in a program that uses concurrency                                                         |
 | `E9099` | … of the method `…` on a built-in receiver, which a thunk does not reach                              |
 | `E9100` | the container method `…` on a map or a set                                                            |
 | `E9103` | a `spawn`/`defer` of `…`, a binding that HOLDS a function                                             |
@@ -719,6 +718,10 @@ fixed by the language and `p.offset(n)` counts pointees, so nothing names a layo
 it was written. A function's is read from an argument's `[T; N]` and monomorphized like a type parameter;
 a type's is written in type position, which reads no value yet, and that half took the fresh `E9122`.
 
+**One retired the day the scheduler took the args (#463).** `E9097` refused `fn main(args: list[str])` in a
+program that uses concurrency: `main` runs as coroutine 0, and every scheduler entry shim took a nullary
+function. The scheduler has an entry per shape that takes the args list now, so `main` receives it there.
+
 **One retired with its rule rather than to another range.** `E2060` refused a declared type whose
 name did not begin with a capital, and that rule was the whole of how the language separated its
 two namespaces — a capitalised name was a type, a lower-case one a value. The rule is gone: a name
@@ -846,6 +849,7 @@ name now is the prelude rule (`E2061`), which is about the name rather than abou
 | `E9063` | `E3166` | not an unbuilt form: the five scalars are fixed widths already         |
 | `E9046` | `E3167` | not an unbuilt form: no program names a layout                         |
 | `E9029` | —       | the form was built: a function's value parameter, read from `[T; N]`   |
+| `E9097` | —       | the form was built: a concurrent `main` takes the args as coroutine 0  |
 
 **One of them moved nowhere**, and it is the only row whose second column is empty. `E3047`
 reported a prefix operator on a `type X = Y` — _operator `not` has no meaning on `Flag`_ — on

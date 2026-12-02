@@ -13468,14 +13468,6 @@ fn main() -> str {
 }
 EOF
 
-reject main-with-args-in-a-program-that-uses-concurrency E9097 <<'EOF'
-fn main(args: list[str]) {
-	ch := chan[int](1)
-	ch <- 1
-	print <-ch ?? 0
-}
-EOF
-
 # THE NAME IS THE ASSERTION. A closure's capture is a name the enclosing function BOUND and
 # nothing else: a name nobody bound is the body's own to resolve, so it is told what it would
 # be told outside a closure. It was once refused as a capture with no type, and so were a

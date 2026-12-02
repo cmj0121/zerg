@@ -376,11 +376,9 @@ fn build_pkg(root: str, p: test_pkg.Pkg, only: str, secs: int) -> Built {
 	out := layout.join_path(test_dir(), key + ".out")
 	err := layout.join_path(test_dir(), key + ".err")
 
-	# THE TWO PATHS ARE BAKED INTO THE DRIVER rather than handed to it on the command line,
-	# and that is not a preference: `E9097 NotImplemented: main(args) in a program that uses
-	# concurrency` — a `fn main(args)` and a `spawn` cannot be in one program in this
-	# compiler, and the driver now has both. A generated file has no need of an argument
-	# anyway: whatever a run would have passed, the run also wrote the file.
+	# THE TWO PATHS ARE BAKED INTO THE DRIVER rather than handed to it on the command line. A
+	# generated file has no need of an argument: whatever a run would have passed, the run
+	# also wrote the file.
 	guard {
 		io.write_file(drv, bytearray(test_driver.gen_driver(fixts, tests, rep, sel, secs)))
 	}
@@ -597,9 +595,9 @@ fn pkg_examples(p: test_pkg.Pkg, secs: int, mut &passed: int, mut &failed: int, 
 # run_one runs a single named test in a process of its own — the isolated path, which is the
 # only thing that survives a test taking the process with it.
 #
-# THE NAME TRAVELS IN A FILE for the reason the driver's paths do: the driver cannot read a
-# command line (E9097), so the one thing that varies between these runs is written where the
-# driver looks for it.
+# THE NAME TRAVELS IN A FILE for the reason the driver's paths do: the driver reads no command
+# line, so the one thing that varies between these runs is written where the driver looks for
+# it.
 #
 # ITS LIMIT IS `process_limit` FOR ONE TEST. A process that outlasts it is killed, with what it
 # started, and the test is reported STUCK — the driver's own deadline could not report it, so

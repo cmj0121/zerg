@@ -1366,6 +1366,7 @@ pub fn parse_at(src: str, path: str) -> ast.File {
 	mut enums: list[ast.EnumDecl] = []
 	mut specs: list[ast.SpecDecl] = []
 	mut impls: list[ast.ImplDecl] = []
+	mut inherent_tpls: list[ast.ImplDecl] = []
 	mut types: list[ast.TypeDecl] = []
 	mut fns: list[ast.FnDecl] = []
 	mut consts: list[ast.ConstDecl] = []
@@ -1512,7 +1513,7 @@ pub fn parse_at(src: str, path: str) -> ast.File {
 			# an `impl` fulfils a spec rather than declaring a new name, so GRAMMAR#impl-decl
 			# derives no `pub` for it — visibility lives on the spec and on the type
 			raise p_diag_at(p, t.line, t.col, rule.Rule.PubOnImpl, "`pub` does not go on an `impl` block — an `impl` fulfils a spec, and visibility lives on the `spec` and the type it is for") if is_pub
-			parse_impl(p, fns, impls, consts, in_unsafe)
+			parse_impl(p, fns, impls, inherent_tpls, consts, in_unsafe)
 		} else if p_at(p, token.Kind.Type) {
 			types.append(parse_typedecl(p, t, is_pub))
 		} else if p_at(p, token.Kind.Hash) {
@@ -1652,7 +1653,7 @@ pub fn parse_at(src: str, path: str) -> ast.File {
 	# not the end of the file, because that is where the reader has to go.
 	raise p_diag_at(p, unsafe_line, unsafe_col, rule.Rule.UnsafeGroupUnterminated, "this module-level `unsafe { … }` group is never closed — a group marks a context and the context has to end, or every declaration after it is read as being inside") if in_unsafe
 
-	return ast.File(imports, structs, enums, specs, impls, fns, types, consts, derive_on, derive_spec, derive_at, stmts, p.ty_quals, p.ty_apps, p.ty_uses, p.tp_scopes, p.blocks, p.calls)
+	return ast.File(imports, structs, enums, specs, impls, fns, types, consts, derive_on, derive_spec, derive_at, stmts, p.ty_quals, p.ty_apps, p.ty_uses, p.tp_scopes, p.blocks, p.calls, inherent_tpls)
 }
 
 # p_take_top_stmt records a top-level statement for the build to refuse, and is the one
@@ -2902,7 +2903,7 @@ fn parse_deco_item(mut &p: Parser, mut &pending: list[str]) {
 	raise p_diag_at(p, dt.line, dt.col, rule.Rule.DeriveNamesNoSpec, "a `#[derive]` names the specs to generate — GRAMMAR#deco-item takes the arguments, and a derive with none asks for nothing while reading as though it asked for something") if pending.len() == before
 }
 
-fn parse_impl(mut &p: Parser, mut &fns: list[ast.FnDecl], mut &impls: list[ast.ImplDecl], mut &consts: list[ast.ConstDecl], in_unsafe: bool) {
+fn parse_impl(mut &p: Parser, mut &fns: list[ast.FnDecl], mut &impls: list[ast.ImplDecl], mut &inherent_tpls: list[ast.ImplDecl], mut &consts: list[ast.ConstDecl], in_unsafe: bool) {
 	kw := cur(p)
 	p_advance(p) # 'impl'
 
@@ -3110,6 +3111,12 @@ fn parse_impl(mut &p: Parser, mut &fns: list[ast.FnDecl], mut &impls: list[ast.I
 		e := p_ended(p)
 		ip := impls[ip_at]
 		impls[ip_at] = ast.ImplDecl(ip.on, ip.args, ip.target, ip.tparams, ip.tbounds, ip.path, ip.line, ip.col, e.line, e.col, ip.keyed)
+	} else if tp_names.len() > 0 {
+		# AN INHERENT `impl[T: X]` KEEPS ITS BOUNDS beside the methods, which carry the target
+		# and nothing else: the extent is what tells the emitter which methods are its (#519).
+		e := p_ended(p)
+		mut noargs: list[ast.Ty] = []
+		inherent_tpls.append(ast.ImplDecl("", noargs, target, tp_names, tp_bounds, p.path, kw.line, kw.col, e.line, e.col, false))
 	}
 	p.impl_ty = outer
 	p_tp_scope(p, kw, tp_names.len() + maybe)

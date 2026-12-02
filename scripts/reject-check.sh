@@ -11209,6 +11209,75 @@ fn main() {
 }
 EOF
 
+# AN INHERENT `impl[T: X]` KEEPS ITS BOUND: `impl[T: Show] Box[T]` is no impl for `Box[N]` while
+# `N` has no `Show`, so its methods are not there and a use is refused for the bound, even one
+# whose body never asks for it. The bound was dropped, `get` was built at `Box[N]` and refused
+# inside the impl as E3131, and `Box.make(N(1))` was accepted (#519).
+reject an-inherent-template-impl-at-an-argument-without-its-bound E4010 '`N` does not implement `Show`, which `Box[T]`' at=35:2 <<'EOF'
+spec Show {
+	fn show() -> str
+}
+
+struct P {
+	pub v: int
+}
+
+impl Show for P {
+	fn show() -> str {
+		return "p"
+	}
+}
+
+struct N {
+	pub v: int
+}
+
+struct Box[T] {
+	pub x: T
+}
+
+impl[T: Show] Box[T] {
+	fn get() -> str {
+		return this.x.show()
+	}
+
+	fn size() -> int {
+		return this.x.v
+	}
+}
+
+fn main() {
+	print Box(P(1)).get()
+	print Box(N(1)).size()
+}
+EOF
+
+# and an associated fn of it is reached through the type, which solves the same `Box[N]`
+reject an-inherent-template-impl-assoc-fn-at-an-argument-without-its-bound E4010 '`N` does not implement `Show`, which `Box[T]`' at=20:2 <<'EOF'
+spec Show {
+	fn show() -> str
+}
+
+struct N {
+	pub v: int
+}
+
+struct Box[T] {
+	pub x: T
+}
+
+impl[T: Show] Box[T] {
+	fn make(x: T) -> Box[T] {
+		return Box(x)
+	}
+}
+
+fn main() {
+	b := Box.make(N(1))
+	print b.x.v
+}
+EOF
+
 # THE TWO SIDES ARE ONE TYPE. A literal is typed by its own elements and not by the operand
 # beside it, so a `list[byte]` and `[1, 2]` are two kinds of value, and an empty literal has
 # nothing to be typed by at all.

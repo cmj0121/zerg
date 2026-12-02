@@ -4582,6 +4582,13 @@ fn c_with_impl_insts(mut &em: Emitter, f: ast.File, record: bool, alone: bool, m
 	}
 	if record {
 		em.tpl_plain = impls
+
+		# AN INHERENT ONE IS A ROW TOO, so its methods are kept out where its bound is missed
+		# and a use that asks for one is refused for the bound (c_tpl_meth_unmet). It
+		# materializes no ImplDecl: there is no spec to register.
+		for ip in f.inherent_tpls {
+			em.impl_tpls.append(ip)
+		}
 	}
 
 	# THE METHODS COME OUT WITH THEM. A body written against `Box[T]` names a receiver that is
@@ -4830,15 +4837,19 @@ fn c_tpl_has(mut &em: Emitter, nm: str, b: str) -> bool {
 	return r >= 0 and c_tpl_unmet_of(em, r, nm) == ""
 }
 
-# c_tpl_fn_owner is the row of impl_tpls a template method belongs to, or -1 for an inherent
-# one. A method the implementer wrote sits in the impl's block — but every derive of a file is
-# parsed at one `<derive:FILE>` path from its own line 1, so `Eq` and `Encode` on one `Box[T]`
-# overlap, and the spec that requires the method's name is what tells them apart. A seated
-# DEFAULT (c_default_method) keeps the spec member's place instead, which is how it is found.
+# c_tpl_fn_owner is the row of impl_tpls a template method belongs to, or -1 for one of an
+# inherent `impl Box[T]` with no parameters of its own, which has no bound to keep. An inherent
+# `impl[T: X]`'s row is found by its extent alone: no derive writes one. A method the
+# implementer wrote sits in the impl's block — but every derive of a file is parsed at one
+# `<derive:FILE>` path from its own line 1, so `Eq` and `Encode` on one `Box[T]` overlap, and
+# the spec that requires the method's name is what tells them apart. A seated DEFAULT
+# (c_default_method) keeps the spec member's place instead, which is how it is found.
 fn c_tpl_fn_owner(mut &em: Emitter, f: ast.File, m: ast.FnDecl) -> int {
 	mut i := 0
 	for i < em.impl_tpls.len() {
 		ip := em.impl_tpls[i]
+		return i if ip.on == "" and m.spec_of == "" and ip.target == m.recv and ip.path == m.path and m.line >= ip.line and m.line <= ip.end_line
+
 		at := c_derive_spec_at(f, ip.on)
 		if ip.target == m.recv and at >= 0 {
 			sp := f.specs[at]
@@ -4913,7 +4924,7 @@ fn c_tpl_methods_late(mut &em: Emitter, applied: str) {
 	for ii < em.impl_tpls.len() {
 		ip := em.impl_tpls[ii]
 		ii = ii + 1
-		continue if c_app_base(applied) != c_app_base(ip.target) or c_impls(em, applied, ast.spec_key(ip.on, ip.args)) or c_tpl_unmet_ix(em, ii - 1, ai, applied) != ""
+		continue if ip.on == "" or c_app_base(applied) != c_app_base(ip.target) or c_impls(em, applied, ast.spec_key(ip.on, ip.args)) or c_tpl_unmet_ix(em, ii - 1, ai, applied) != ""
 
 		em.impl_on.append(ast.spec_key(ip.on, ip.args))
 		em.impl_target.append(applied)
@@ -15079,6 +15090,12 @@ fn c_assoc_call(mut &em: Emitter, tn: str, meth: str, args: list[ast.Expr], l: i
 		c_nx_use(em, l, c, meth, c_nx_sig(em, r))
 	}
 
+	# AN `impl[T: X]`'s BOUND KEPT IT OUT: `Box.make(N(1))` solved `Box[N]`, whose `make` is
+	# not there because `N` misses `X`, and that is the finding (#519).
+	if r < 0 {
+		unmet := c_tpl_meth_unmet(em, meth, tn)
+		raise c_bound_unmet(em, unmet) if unmet != ""
+	}
 	raise c_diag(em, rule.Rule.NoSuchAssociatedFn, f"`{tn}` declares no `{meth}` — an `impl` of it declares the methods and associated fns it has, and they share one namespace (GRAMMAR#impl-decl)") if r < 0
 	if not em.sig_assoc[r] {
 		c_refuse_method_through_type(em, tn, meth)
@@ -29884,6 +29901,7 @@ pub fn merge_asts(fs: list[ast.File]) -> ast.File {
 	mut enums: list[ast.EnumDecl] = []
 	mut specs: list[ast.SpecDecl] = []
 	mut impls: list[ast.ImplDecl] = []
+	mut inherent_tpls: list[ast.ImplDecl] = []
 	mut fns: list[ast.FnDecl] = []
 	mut consts: list[ast.ConstDecl] = []
 	mut types: list[ast.TypeDecl] = []
@@ -29937,6 +29955,9 @@ pub fn merge_asts(fs: list[ast.File]) -> ast.File {
 		for ip in f.impls {
 			impls.append(ip)
 		}
+		for ip in f.inherent_tpls {
+			inherent_tpls.append(ip)
+		}
 		for fnd in f.fns {
 			fns.append(fnd)
 		}
@@ -29960,7 +29981,7 @@ pub fn merge_asts(fs: list[ast.File]) -> ast.File {
 	# because it reads one file at a time, and the length is part of the TYPE — so it has to
 	# become a number before anything compares two types, and this is the one door every path
 	# into the emitter goes through.
-	return generic.gen_resolve_lens(ast.File(imports, structs, enums, specs, impls, fns, types, consts, derive_on, derive_spec, derive_at, stmts, ty_quals, ty_apps, ty_uses, tp_scopes, blocks, calls))
+	return generic.gen_resolve_lens(ast.File(imports, structs, enums, specs, impls, fns, types, consts, derive_on, derive_spec, derive_at, stmts, ty_quals, ty_apps, ty_uses, tp_scopes, blocks, calls, inherent_tpls))
 }
 
 fn c_emit_file_at(f: ast.File, ms: Mods, mut &diags: list[ast.Diag]) -> str {
@@ -33169,6 +33190,12 @@ pub fn c_with_file_types(ft: FileTypes, f: ast.File) -> ast.File {
 		d.args = c_ren_tys(r, ip.args)
 		d.target = c_ren_text(r, ip.target)
 		out.impls.append(d)
+	}
+	out.inherent_tpls = []
+	for ip in f.inherent_tpls {
+		mut d := ip
+		d.target = c_ren_text(c_ft_for(ft, ip.path), ip.target)
+		out.inherent_tpls.append(d)
 	}
 	out.fns = []
 	for fd in f.fns {

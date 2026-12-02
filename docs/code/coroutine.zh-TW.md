@@ -26,10 +26,8 @@ obj.run()`)、或一個**帶命名空間**的函式(`spawn mod.work()`),與 `def
   `defer` 以同樣方式捕獲，在 `defer` 那一行。**值被快照，handle 被共享** —— `zerg lint` 以 `L301` 說出這件事。
 - **Fire-and-forget**——runtime 從不追蹤或 join 該 coroutine；要得知結果，它必須把結果送進一條觀察者持有的 channel。
 
-  > **[not yet]** 會 `spawn` 的程式不能同時收命令列引數：`fn main(args: list[str])` 與任何 `spawn` 並存都是
-  > _E9097 NotImplemented: main(args) in a program that uses concurrency_。`main` 是以 **coroutine 0** 執行的，
-  > 而每一個 scheduler entry shim 都收一個無參數的函式指標，`args` 無處可穿過去;在這樣的 shim 出現之前,並行程式
-  > 從環境變數或檔案讀取設定。
+  會 `spawn` 的程式和其他程式一樣收命令列引數：`main` 是以 **coroutine 0** 執行的，
+  `fn main(args: list[str])` 就在那裡收到它的 `args`。
 
 - **捕獲受限**於 **immutable 值與 `Ref` 值**（channel、`Ref[T]`）——`mut` ref 無法跨越 `spawn`，所以 coroutine 不會
   共享可變的 Zerg 狀態（不會有 data race）。什麼能跨越邊界、以及如何跨越，見下一節 **共享與 memory model**。

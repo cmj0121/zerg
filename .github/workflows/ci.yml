@@ -301,6 +301,11 @@ jobs:
       - name: The program's names alone are spelled under zg_, and generated names stay linear
         run: make cname-space
 
+      # Inside `for i in 0..xs.len()` an immutable list's `xs[i]` is read with no check, and a
+      # second list behind one guard ahead of the loop; the near misses must still raise.
+      - name: A counted loop drops only the index checks it proves
+        run: make elide
+
       # --- 7b-stop. the place a stop names ---------------------------------------
       # What the goldens read past, and `zerg build -g`: lldb on macOS, objdump on Linux.
       - name: A stop names its statement, and -g resolves a Zerg line

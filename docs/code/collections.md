@@ -134,6 +134,39 @@ negative `i` included, and `m.get(k)` answers the value or nothing — so the `m
 reads a map with no `k in m` in front of it, and neither form aborts. What comes back is a **copy**, as every
 optional a program holds is. A `set` has no `get`: `has` is the whole of what it can be asked.
 
+### Checks a loop proves
+
+Every `xs[i]` checks its index, and inside a counted loop that check can be the loop condition said again.
+Where it provably is, the compiler leaves it out; the answer, and the iteration an `IndexError` is raised on,
+never change. There is no switch that turns the checks off.
+
+The proof needs all of these:
+
+- the loop is `for i in <literal>..hi` — an exclusive range whose start is an integer literal, so `i` is
+  never negative;
+- the read is `xs[i]`, with `i` that loop's own variable, and it reads rather than writes;
+- `xs` is an **immutable** list — a by-value parameter or a binding without `mut` — bound before the loop.
+  Its length cannot change while the loop runs, because a list is a value and no other holder can resize
+  this one.
+
+When `hi` is `xs.len()` itself, the read has no check at all. Any other such list is checked **once**, ahead
+of the loop: if it is at least `hi` long, a copy of the loop with no checks runs; if not, the original loop
+runs with every check, and raises where it always did. So a dot product checks nothing per element:
+
+```zerg
+fn dot(xs: list[int], ys: list[int]) -> int {
+    mut s := 0
+    for i in 0..xs.len() {
+        s = s + xs[i] * ys[i]
+    }
+    return s
+}
+```
+
+A body that holds another loop is not copied, so its reads of a second list keep their checks. Everything
+else keeps them too: an inclusive or open range, a `mut` list, `xs[i + 1]`, a start that is not a literal. Arithmetic
+is not elided: `+`, `-` and `*` still raise `OverflowError`. `make elide` holds both halves.
+
 ## Slicing — read-only subranges
 
 A **subrange** — `xs.slice(a, b)`, the elements `[a, b)` — is an ordinary **read-only `list[T]` value**,

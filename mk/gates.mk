@@ -24,7 +24,7 @@
 	check-equal fmt-corpus fmt-self fmt-tokens fmt-roundtrip docs-links docs-mirror docs-zerg docs-refused \
 	grammar-cites grammar-cited grammar-keywords grammar-mirror refusal-cites docs-repeat generic-walks sha256 layering conformance productions \
 	counterexamples behaviour version-check cache-key-check cross error-codes-check seed-gaps lint-check \
-	deviation-check marker-codes cname-space nesting \
+	deviation-check marker-codes cname-space elide nesting \
 	chapter-codes method-gaps \
 	doc-check doc-serve stmt-walk entry-path examples-index mem-peak release-notes release-sums formula \
 	precheck
@@ -479,7 +479,7 @@ gates:                          # every gate is on the board, and the board is r
 	./scripts/gates-check.sh
 
 # `version-check` sits straight after `build` because it reads bin/ rather than filling it.
-LINUX_GATES ?= build version-check suites test-runner stdlib-test compiler-test examples corpus desugar lsp editor-align treesitter install-check refuse reject nesting ffi-export stop-place oracle reject-fuzz check-equal fmt-corpus fmt-tokens fmt-roundtrip fmt-self lint lint-check doc-check doc-serve fixpoint docs-links docs-mirror docs-repeat docs-zerg docs-refused generic-walks grammar-cites grammar-cited grammar-keywords grammar-mirror refusal-cites layering stmt-walk cname-space dead-code entry-path examples-index conformance productions counterexamples behaviour error-codes-check seed-gaps deviation-check marker-codes chapter-codes method-gaps build-deps-check cache-key-check cross sha256 gates mem-check mem-peak release-notes release-sums formula sanitize-conc sanitize-corpus
+LINUX_GATES ?= build version-check suites test-runner stdlib-test compiler-test examples corpus desugar lsp editor-align treesitter install-check refuse reject nesting ffi-export stop-place oracle reject-fuzz check-equal fmt-corpus fmt-tokens fmt-roundtrip fmt-self lint lint-check doc-check doc-serve fixpoint docs-links docs-mirror docs-repeat docs-zerg docs-refused generic-walks grammar-cites grammar-cited grammar-keywords grammar-mirror refusal-cites layering stmt-walk cname-space elide dead-code entry-path examples-index conformance productions counterexamples behaviour error-codes-check seed-gaps deviation-check marker-codes chapter-codes method-gaps build-deps-check cache-key-check cross sha256 gates mem-check mem-peak release-notes release-sums formula sanitize-conc sanitize-corpus
 
 # THE GATES CI TURNS A PULL REQUEST AWAY ON THAT NEED NO BOARD, asked before pushing rather
 # than answered forty minutes after. `lint` asks nothing about layout and nothing about the
@@ -633,6 +633,12 @@ nesting:                        # every shape nested as deep as the bound allows
 cname-space:                    # a `zg_` name is the program's own; a generated one is `zgh_`, linear in its key
 	$(MAKE) build
 	./scripts/cname-space-check.sh
+
+# A counted loop drops the `xs[i]` checks it can prove and no others: a dot product's guarded
+# loop is read in the C it emits, and every near miss to the proof must still raise IndexError.
+elide:                          # a counted loop drops only the index checks it proves
+	$(MAKE) build
+	./scripts/elide-check.sh
 
 # Thirty-three example programs sat here and no document linked to any of them; `examples/README.md`
 # is the door now, and an index of forty-six names is a list written twice. This is the direction

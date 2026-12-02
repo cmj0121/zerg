@@ -21,6 +21,7 @@ import "./rule"
 import (
 	"ascii"
 	"strconv"
+	"strings"
 )
 
 # Emitter carries the per-function variable environment (name -> type) and the
@@ -910,6 +911,14 @@ pub struct Emitter {
 	# spec_decls is the whole program's specs, kept from c_build_spec_vts so a witness table
 	# for an instantiation minted inside a body (c_spec_vt_late) is built from the same decl.
 	pub spec_decls: list[ast.SpecDecl]
+
+	# THE CHECKS A COUNTED LOOP HAS PROVEN, for the innermost one being emitted (c_el_claim).
+	# el is the loop whose body is being lowered; el_next is the claim c_forrange hands its
+	# body, which c_loop_block takes on entry; el_done is that body's frame as it ended, which
+	# c_forrange reads back to decide whether to version the loop.
+	pub el: Elide
+	pub el_next: Elide
+	pub el_done: Elide
 }
 
 # Subst is an active set of identifier substitutions: an EIdent whose name appears in
@@ -2667,6 +2676,11 @@ fn c_reset_env(mut &em: Emitter) {
 	em.frz_idxs = []
 	em.frz_paths = []
 	em.frz_roots = []
+
+	# a counted loop's claim is about rows of the environment just cleared
+	em.el = c_el_none()
+	em.el_next = c_el_none()
+	em.el_done = c_el_none()
 
 	# scope 0 is the module: the constants below live there and it is open in every
 	# function. c_fn opens one more for the parameters, and the body block one after that.
@@ -14155,7 +14169,8 @@ fn c_index(mut &em: Emitter, target: ast.Expr, idx: ast.Expr, sb: Subst) -> str 
 		em.lv_write = false
 		ix := c_expr(em, idx, sb)
 		em.lv_write = w
-		return f"(*({ct}*){at}(&({tgt}), {ix}))"
+		checked := f"(*({ct}*){at}(&({tgt}), {ix}))"
+		return c_el_read(em, target, idx, w, sb, checked, f"((({ct}*)({tgt}).data)[{ix}])")
 	}
 
 	# A CALL OR CONVERSION RESULT IS AN RVALUE: it is materialised so its address can be
@@ -23193,6 +23208,7 @@ fn c_lambda(mut &em: Emitter, ps: list[ast.Param], has_ret: bool, ret: ast.Ty, b
 	saved_frz_roots := em.frz_roots
 	saved_walk := em.walk_idxs
 	em.walk_idxs = []
+	saved_el := em.el
 
 	# and the active substitution with them. It belongs to the block expression that opened
 	# it, and inside a function lifted OUT of that block its names mean nothing — the values
@@ -23217,6 +23233,7 @@ fn c_lambda(mut &em: Emitter, ps: list[ast.Param], has_ret: bool, ret: ast.Ty, b
 	em.frz_paths = saved_frz_paths
 	em.frz_roots = saved_frz_roots
 	em.walk_idxs = saved_walk
+	em.el = saved_el
 	em.used_fnptr = true
 
 	return c_lambda_value(em, name, caps, cps, ps, has_ret, ret, cvals)
@@ -26741,14 +26758,15 @@ fn c_forrange(mut &em: Emitter, var: str, iter: ast.Expr, body: list[ast.Stmt], 
 	# the C name the binding actually took: a second loop over the same source name is a
 	# SHADOWING binding, and c_add_var gives it `zg_v__1` rather than `zgt_v`
 	cv := c_var_cname(em, var)
+	em.el_next = c_el_claim(em, iter, em.env_names.len() - 1)
 
 	# LOW FIRST. Only the high bound used to be materialised and the low one stayed in the
 	# `for` initialiser, which C runs after the declaration above it — so `for i in a()..b()`
 	# called `b` and then `a`, while the same two calls written `a() + b()` in the same
 	# program ran left to right, as every other operand pair in the language does.
-	mut out := head + c_forrange_loop(em, iter, cv, in2)
-	out = out + c_loop_block(em, body, in2 + "    ")
-	out = out + in2 + "}\n"
+	loop := c_forrange_loop(em, iter, cv, in2)
+	whole := loop + c_loop_block(em, body, in2 + "    ") + in2 + "}\n"
+	out := head + c_el_version(em, em.el_done, whole, in2)
 	c_scope_close(em, outer_scope)
 	return out + ind + "}\n"
 }
@@ -26789,6 +26807,174 @@ fn c_forrange_loop(mut &em: Emitter, iter: ast.Expr, cv: str, in2: str) -> str {
 		out = out + in2 + head + "zgt_more = (" + cv + " != zgt_hi), " + cv + " += zgt_more) {\n"
 	} else {
 		out = out + in2 + "for (int64_t " + cv + " = zgt_lo; " + cv + " < zgt_hi; " + cv + "++) {\n"
+	}
+	return out
+}
+
+# --- the checks a counted loop proves (docs/code/collections.md#checks-a-loop-proves) -------
+#
+# `xs[i]` checks its index on every read, and in `for i in 0..xs.len()` that check is the loop
+# condition said twice. Elision is only for what is PROVEN, never for what is likely: the
+# answer a program gives, and the iteration an `IndexError` is raised on, do not change.
+#
+# THE PROOF RESTS ON AN IMMUTABLE LIST. A list is a value, and a binding that cannot be written
+# holds the same length from the moment it is bound to the end of its scope: nothing in the
+# body — a call, a closure, another task — can grow or shrink THIS holder, because every other
+# holder unshares before it writes. A `mut` binding or a `mut &` parameter could, so the proof
+# does not reach one, and neither does a name a `match` arm substitutes as text.
+
+# Elide is one counted loop's claim. var_row is the loop variable's environment row, or -1 for
+# a loop that claims nothing; cover_row is the list whose `.len()` is the upper bound, whose
+# reads need no check at all, or -1. env_lo is the first row bound inside the loop: a list
+# must be bound before it for its length to be read ahead of it. guards are the rows of the
+# other lists read at `[i]`, and nested whether the body holds a loop, which is what stops the
+# body being written twice. Each guarded read is written into the body as a TOKEN — `(@zgt_elN@)`,
+# which is no C at all, so one that escaped its loop would stop cc rather than run — and toks,
+# fasts and slows are the token, the read with no check and the read with it, row for row.
+pub struct Elide {
+	pub var_row: int
+	pub cover_row: int
+	pub env_lo: int
+	pub guards: list[int]
+	pub nested: bool
+	pub toks: list[str]
+	pub fasts: list[str]
+	pub slows: list[str]
+}
+
+fn c_el_none() -> Elide {
+	return Elide(-1, -1, 0, [], false, [], [], [])
+}
+
+# c_el_claim is what `for i in <iter>` can prove, with var_row the row just given to `i`. A
+# claim needs a closed, exclusive range from a literal — which is never negative, a minus being
+# an operator of its own — so every `i` the body sees is in [lo, hi) and at least 0.
+fn c_el_claim(mut &em: Emitter, iter: ast.Expr, var_row: int) -> Elide {
+	return c_el_none() if c_range_incl(iter) or ast.is_nil_lit(c_range_hi(iter))
+
+	lo := c_range_lo(iter)
+	is_lit := match lo {
+		Expr.EInt(_, _, _) => true
+		_ => false
+	}
+	return c_el_none() if not is_lit
+
+	mut cover := -1
+	name := c_el_len_of(c_range_hi(iter))
+	if name != "" {
+		cover = c_el_list_row(em, name, c_nosub(), var_row)
+	}
+	return Elide(var_row, cover, var_row, [], false, [], [], [])
+}
+
+# c_el_len_of is the name `<name>.len()` asks about, or "" for any other bound.
+fn c_el_len_of(e: ast.Expr) -> str {
+	return match e {
+		Expr.EMethod(r, m, args, _, _) => c_el_len_call(r, m, args)
+		_ => ""
+	}
+}
+
+fn c_el_len_call(recv: ast.Expr, m: str, args: list[ast.Expr]) -> str {
+	return "" if m != "len" or args.len() > 0
+
+	return c_ident_name(recv)
+}
+
+# c_el_list_row is the row `name` reads, when it is an immutable list bound before row `lo` and
+# named by its binding rather than by a substitution; -1 when it is not one the proof reaches.
+fn c_el_list_row(mut &em: Emitter, name: str, sb: Subst, lo: int) -> int {
+	return -1 if c_el_subbed(em, name, sb)
+
+	row := c_live_idx(em, name)
+
+	return -1 if row < 0 or row >= lo
+	return -1 if em.env_mut[row] or not c_is_list(em.env_tys[row])
+
+	# and spelled as a C name: the guard reads it ahead of the loop, where an expression a
+	# parameter's default was bound to would be evaluated a second time
+	return -1 if not c_is_c_ident(em.env_cnames[row])
+
+	for r in em.ref_rows {
+		return -1 if r == row
+	}
+	return row
+}
+
+# c_el_subbed is whether `name` is a substitution's — spliced in as text, with no row of its own.
+fn c_el_subbed(mut &em: Emitter, name: str, sb: Subst) -> bool {
+	for n in sb.names {
+		return true if n == name
+	}
+	for n in em.sub.names {
+		return true if n == name
+	}
+	return false
+}
+
+# c_el_read lowers the read `target[idx]` given its two spellings: `fast` when the innermost
+# counted loop proves the index in range, `checked` when nothing does, and a token c_el_version
+# resolves when the loop's guard decides. A write keeps its check: it is the path that unshares.
+fn c_el_read(mut &em: Emitter, target: ast.Expr, idx: ast.Expr, write: bool, sb: Subst, checked: str, fast: str) -> str {
+	return checked if write or em.el.var_row < 0
+
+	iv := c_ident_name(idx)
+
+	return checked if iv == "" or c_el_subbed(em, iv, sb)
+	return checked if c_live_idx(em, iv) != em.el.var_row
+
+	tn := c_ident_name(target)
+	return checked if tn == ""
+
+	row := c_el_list_row(em, tn, sb, em.el.env_lo)
+
+	return checked if row < 0
+	return fast if row == em.el.cover_row
+
+	mut seen := false
+	for g in em.el.guards {
+		seen = seen or g == row
+	}
+	if not seen {
+		em.el.guards.append(row)
+	}
+	tok := "(@" + c_tmp(em, "zgt_el") + "@)"
+	em.el.toks.append(tok)
+	em.el.fasts.append(fast)
+	em.el.slows.append(checked)
+	return tok
+}
+
+# c_el_version writes a counted loop given the frame its body ended with. A loop whose reads
+# needed no guard is written once. One that did is written TWICE, behind the guard read once
+# ahead of it: every guarded list is at least as long as the upper bound, so no `[i]` can miss.
+# The copy that runs when the guard fails keeps every check, which is what keeps the raise on
+# the iteration that makes it. A body holding a loop is not doubled — nesting would double it
+# again per level — and its guarded reads all take their checks.
+fn c_el_version(mut &em: Emitter, done: Elide, whole: str, ind: str) -> str {
+	return whole if done.toks.len() == 0
+
+	slow := c_el_resolve(whole, done.toks, done.slows)
+	return slow if done.nested
+
+	mut cond := ""
+	for g in done.guards {
+		if cond != "" {
+			cond = cond + " && "
+		}
+		cond = cond + f"zgt_hi <= (int64_t)zrt_list_len(&({em.env_cnames[g]}))"
+	}
+	fast := c_el_resolve(whole, done.toks, done.fasts)
+	return f"{ind}if ({cond}) {{\n{fast}{ind}}} else {{\n{slow}{ind}}}\n"
+}
+
+# c_el_resolve writes each token of a loop's body as the read it stands for in this copy.
+fn c_el_resolve(whole: str, toks: list[str], reads: list[str]) -> str {
+	mut out := whole
+	mut k := 0
+	for k < toks.len() {
+		out = strings.replace(out, toks[k], reads[k])
+		k = k + 1
 	}
 	return out
 }
@@ -28039,7 +28225,16 @@ fn c_loop_block(mut &em: Emitter, body: list[ast.Stmt], ind: str) -> str {
 	mark := c_new_mark(em)
 	saved := c_loop_enter(em, mark)
 	em.force_mark = mark
+
+	# the enclosing counted loop learns it holds a loop, and this body gets the claim its own
+	# loop made for it — none, unless that loop is a c_forrange that made one
+	em.el.nested = true
+	outer_el := em.el
+	em.el = em.el_next
+	em.el_next = c_el_none()
 	out := c_block(em, body, ind)
+	em.el_done = em.el
+	em.el = outer_el
 	c_loop_leave(em, saved)
 	c_live_merge(em, entry)
 	return out
@@ -33432,7 +33627,7 @@ fn c_emit_unit_as(prog0: ast.File, own0: ast.File, ft: FileTypes, ms: Mods, whol
 	# is what makes that invariant hold for a multi-unit program, at the place it already lives,
 	# and it is what lets the declaration passes below go back to reading the WHOLE program.
 	seen := diags.len()
-	mut em := Emitter([], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], false, false, false, false, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], 0, [], 0, [], [], false, "", "", [], [], ast.Ty.TVoid, 0, "", 0, 0, 0, 0, "", diags, 0, 0, [], [], [], [], [], false, 0, false, "", 0, false, false, [], [], [], [], [], [], [], [], [], [], [], "", want_lints, [], [], [], [], [], [], [], [], [], [], [], [], false, 0, [], [], "", c_nosub(), [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], false, ast.no_index(), [], [], [], [], [], [], [], [], [], [], [], [], false, [], [], [], [], [], [], [], [], [], [], [], "", [], [], 0, 0, [], -1, 0, -1, -1, [], false, 0, [], [], [], [], c_pg_none(), [], [], [], [], [], [], [], [], [], [])
+	mut em := Emitter([], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], false, false, false, false, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], 0, [], 0, [], [], false, "", "", [], [], ast.Ty.TVoid, 0, "", 0, 0, 0, 0, "", diags, 0, 0, [], [], [], [], [], false, 0, false, "", 0, false, false, [], [], [], [], [], [], [], [], [], [], [], "", want_lints, [], [], [], [], [], [], [], [], [], [], [], [], false, 0, [], [], "", c_nosub(), [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], false, ast.no_index(), [], [], [], [], [], [], [], [], [], [], [], [], false, [], [], [], [], [], [], [], [], [], [], [], "", [], [], 0, 0, [], -1, 0, -1, -1, [], false, 0, [], [], [], [], c_pg_none(), [], [], [], [], [], [], [], [], [], [], c_el_none(), c_el_none(), c_el_none())
 
 	# ASSIGNED, NOT PASSED. Every argument above is a zero value, and `layering` asserts that
 	# — it lines the call up with the fields by KIND, which only works while nothing in it

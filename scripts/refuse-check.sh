@@ -1339,12 +1339,10 @@ fn main() {
 }
 EOF
 
+# An INHERENT method on a built-in is what stays refused; a spec's impl on one is built, which
+# is how `codec` gives each primitive its row.
 expect "$ZERG" impl-on-a-primitive E9047 <<'EOF'
-spec Tag {
-	fn tag() -> int
-}
-
-impl Tag for int {
+impl int {
 	fn tag() -> int {
 		return 1
 	}
@@ -4348,12 +4346,12 @@ fn main() {
 }
 EOF
 
-expect "$ZERG" derive-encode-over-a-float E4124 'the field `r` is a `float`' <<'EOF'
+expect "$ZERG" derive-encode-over-a-rune E4124 'the field `r` is a `rune`' <<'EOF'
 import "codec"
 
 #[derive(Encode)]
 struct P {
-	pub r: float
+	pub r: rune
 }
 
 fn main() {
@@ -4362,12 +4360,12 @@ fn main() {
 EOF
 
 # A `[T; N]` has a row, and its element is held to the rule a field is.
-expect "$ZERG" derive-decode-over-an-array-of-floats E4124 'an element of the field `r` is a `float`' <<'EOF'
+expect "$ZERG" derive-decode-over-an-array-of-runes E4124 'an element of the field `r` is a `rune`' <<'EOF'
 import "codec"
 
 #[derive(Decode)]
 struct P {
-	pub r: [float; 2]
+	pub r: [rune; 2]
 }
 
 fn main() {

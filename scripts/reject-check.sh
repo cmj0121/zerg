@@ -10955,10 +10955,11 @@ fn main() {
 }
 EOF
 
-# A DERIVED `Encode` ON A GENERIC TYPE is `impl[T: Encode]`, and a built-in type has no impl of
-# the spec, so `Bx[int]` has no `encode` and the call asking for one is the finding — at the
-# call, not inside the `<derive>` file the reader never wrote (docs/core/derive.md).
-reject a-derived-encode-at-a-built-in-argument E4010 '`int` does not implement `Encode`, which `Bx[T]`' at=12:2 <<'EOF'
+# A DERIVED `Encode` ON A GENERIC TYPE is `impl[T: Encode]`, and a `rune` is the built-in with no
+# row and so no impl of the spec, so `Bx[rune]` has no `encode` and the call asking for one is
+# the finding — at the call, not inside the `<derive>` file the reader never wrote
+# (docs/core/derive.md).
+reject a-derived-encode-at-a-built-in-argument E4010 '`rune` does not implement `Encode`, which `Bx[T]`' at=12:2 <<'EOF'
 import "codec"
 
 #[derive(Encode)]
@@ -10968,13 +10969,13 @@ struct Bx[T] {
 
 fn main() {
 	mut o := codec.Encoder()
-	b: Bx[int] = Bx(3)
+	b: Bx[rune] = Bx('a')
 	print b.v
 	b.encode(o)
 }
 EOF
 
-reject a-derived-encode-on-an-enum-at-a-built-in-argument E4010 '`str` does not implement `Encode`, which `M[T]`' at=12:2 <<'EOF'
+reject a-derived-encode-on-an-enum-at-a-built-in-argument E4010 '`rune` does not implement `Encode`, which `M[T]`' at=12:2 <<'EOF'
 import "codec"
 
 #[derive(Encode)]
@@ -10985,15 +10986,15 @@ enum M[T] {
 
 fn main() {
 	mut o := codec.Encoder()
-	m: M[str] = M.B(M.A("a"))
+	m: M[rune] = M.B(M.A('a'))
 	m.encode(o)
 }
 EOF
 
-# and a DERIVED PARENT asks it of its field: `Bx[int]` has no `Encode` to delegate to, so the
+# and a DERIVED PARENT asks it of its field: `Bx[rune]` has no `Encode` to delegate to, so the
 # field is refused at the parent's declaration (E4124, as a field of a type with no `Encode`
 # is), not as E4010 inside the body the derive generated.
-reject a-derived-encode-over-a-field-at-a-built-in-argument E4124 'the field `b` is a `Bx[int]`, and `int` has no `Encode`' at=9:1 <<'EOF'
+reject a-derived-encode-over-a-field-at-a-built-in-argument E4124 'the field `b` is a `Bx[rune]`, and `rune` has no `Encode`' at=9:1 <<'EOF'
 import "codec"
 
 #[derive(Encode)]
@@ -11003,22 +11004,22 @@ struct Bx[T] {
 
 #[derive(Encode)]
 struct W {
-	pub b: Bx[int]
+	pub b: Bx[rune]
 }
 
 fn main() {
 	mut o := codec.Encoder()
-	W(Bx(3)).encode(o)
+	W(Bx('a')).encode(o)
 }
 EOF
 
-reject a-derived-encode-from-a-module-at-a-built-in-argument E4010 '`int` does not implement `Encode`, which `Bx[T]`' at=7:2 <<'EOF'
+reject a-derived-encode-from-a-module-at-a-built-in-argument E4010 '`rune` does not implement `Encode`, which `Bx[T]`' at=7:2 <<'EOF'
 import "./lib/ge"
 import "codec"
 
 fn main() {
 	mut o := codec.Encoder()
-	b := ge.Bx(3)
+	b := ge.Bx('a')
 	b.encode(o)
 }
 --- lib/ge.zg

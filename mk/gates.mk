@@ -64,7 +64,7 @@ test-runner:                    # the test runner can see a test that fails
 # `zerg test` over a tree it finds no test in prints `no tests` and EXITS 0. So a walk that
 # broke, a directory that moved, or a suite somebody deleted all leave this target green for
 # having asked nothing — the one failure a test gate must not have.
-STDLIB_TEST_MIN ?= 174
+STDLIB_TEST_MIN ?= 239
 
 stdlib-test:                    # the standard library's own suites, and a floor under them
 	$(MAKE) build

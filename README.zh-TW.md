@@ -138,6 +138,8 @@ park 之前會一直佔住一個 worker（[coroutine](docs/code/coroutine.zh-TW.
 就是 `make help gates` 列出的那些 target；**`make test`** 跑整塊板，而 `make gates` 是用來擋下「只是掛在板上、
 其實沒人跑」的關卡。推送之前，**`make precheck`** 會跑 CI 會擋下 pull request 的快速關卡——排版、錯誤碼目錄、
 文件——幾分鐘就有結果，不必等一輪 CI。
+pull request 的 CI 只跑板上的快速層；`mk/gates.mk` 的 `RELEASE_GATES` 列出的關卡只在 release 前執行——打 tag、
+`workflow_dispatch` 與每晚的排程。
 
 ## 授權（License）
 

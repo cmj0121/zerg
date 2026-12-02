@@ -40,7 +40,7 @@ runtime's own primitives, never by FFI-binding libc or anything else.
 | `make suites`            | each subdirectory's own unit suite (the seed's `go test` included) and examples |
 | `make lint` / `make fmt` | `zerg lint --strict` over every source this repo writes / rewrite them in place |
 | `make fixpoint`          | the compiler still emits the same C for itself                                  |
-| `make gates`             | every gate is on the board and in CI                                            |
+| `make gates`             | every gate is on the board and in exactly one CI tier (PR or release)           |
 | `make linux-ci`          | the board in a Linux container, as CI runs it (needs docker)                    |
 
 A gate that needs the corpus fails without the `test-data/` submodule (`git submodule update --init`). Wait on a long
@@ -108,6 +108,9 @@ stashes race and silently erase each other's edits. The parent lints and commits
 
 ## Gates and measurement
 
+- CI has two tiers. A pull request and a push to `main` run the PR tier; the gates on `RELEASE_GATES` in `mk/gates.mk`
+  run only in the release tier — the tag (`release.yml`), `gh workflow run ci.yml --ref <branch>`, and nightly. A
+  change to what a release-only gate measures: run it locally and dispatch the release tier before merging.
 - Never report a gate green from a status you did not read. Run gates one at a time, each printing its own OK/FAIL
   (`make <g> && echo OK || echo FAIL`), and `tee` the output to a file. `make a; echo $?` reports echo's status.
   Watch one CI run with `gh run watch <id>`, not `gh pr checks --watch`.

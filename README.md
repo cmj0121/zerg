@@ -154,6 +154,8 @@ where it belongs in the specification. The gates that keep those markers honest 
 `make help gates` lists; **`make test`** runs the whole board, and `make gates` is what stops a gate
 from being on it in name only. Before pushing, **`make precheck`** asks the fast gates CI turns a pull
 request away on — formatting, the error catalogue, the docs — in a few minutes rather than a CI run.
+A pull request's CI runs the fast tier of the board; the gates `RELEASE_GATES` names in `mk/gates.mk` run only
+before a release — on the tag, on a `workflow_dispatch` and nightly.
 
 ## License
 

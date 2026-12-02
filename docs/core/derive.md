@@ -304,7 +304,7 @@ number `int(v)` reads, including one written `= n`. When any variant carries a p
 `map` and a `set` have no row, a `chan`, a `Ref`, a `fn` and a handle are identities rather than values,
 and a declared type delegates only when it has the spec itself. A field whose type is an applied generic
 type, `Box[P]` for a `P` that derives both, encodes through its own `encode`, and its `decode` is
-refused: `Box.decode(src)` has no argument that mentions `T`, so nothing could decide it. A derived
+refused: the derived body reads it where no position says which `T`, and no argument mentions it. A derived
 `Encode` on `Box` asks it of every type argument, so a field of type `Box[int]` is _E4124_ at the
 parent's declaration, since `int` has no `Encode`.
 
@@ -321,9 +321,9 @@ Bytes left over after the value are **not** a failure of `decode`: a nested valu
 it, so whether the input should end there is the caller's question, answered by `src.remaining()`.
 
 On a **generic** type each parameter is bounded by the spec — `impl[T: Encode] Encode for Box[T]` — and a
-built-in type has no impl of it, so calling `encode` on a `Box[int]` is _E4010_ at the call. Calling a
-derived `decode` on one is _E4009_: a type parameter is solved from a call's arguments, and
-`Box.decode(src)` has none that mentions it.
+built-in type has no impl of it, so calling `encode` on a `Box[int]` is _E4010_ at the call. A derived
+`decode` on one has no argument that mentions `T`, so it takes `T` from where its answer lands:
+`r: Result[Box[P]] = Box.decode(src)` decodes a `Box[P]`, and `r := Box.decode(src)` is _E4009_.
 
 When the wire format must differ — a different key, a field deliberately left off the wire —
 **hand-write the impl instead of deriving**; it replaces the generated one, so there is still one

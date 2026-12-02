@@ -63,11 +63,15 @@ These notes carry the rules into the language:
   a value this way (a carrier, a spec's box); it never converts one.
 - **A spec-typed position builds.** The spec's box goes around the value, one way — no cast comes back,
   and the one question left is `is` ([Specs & Generics](specs.md#type-tests--is)).
-- **A call solves its own parameters.** `T` comes from the arguments, never from where the answer
-  lands: `x: float = id(5)` solves `T = int` (the literal defaults at `x: T`), and the `int` answer is
-  then refused at the binding — write `float(id(5))`. The demand neither solves `T` nor converts the
-  answer: **inference is local**, twice over.
-- **A generic enum's variant is the one exception, and it is narrow.** A **variant solves the parameters
+- **A call's arguments solve first, and where the answer lands fills the rest.** `T` comes from the
+  arguments wherever one mentions it: `x: float = id(5)` solves `T = int` (the literal defaults at
+  `x: T`), and the `int` answer is then refused at the binding — write `float(id(5))`. A parameter no
+  argument decides comes from the position, the declared result matched against the position's type:
+  with `fn mk[T: Zero]() -> T`, `a: A = mk()` is `mk[A]`. A position is a typed binding, a `return`, or
+  an argument whose parameter mentions none of its callee's type parameters; `a := mk()` has none and
+  is _E4009_. The demand never revises what the arguments solved and never converts the answer:
+  **inference is local**, twice over.
+- **A generic enum's variant has the same shape, and it is narrow.** A **variant solves the parameters
   it mentions and the position supplies the rest**: `e: Either[int, str] = Either.Left(1)` takes `Y` from
   the binding, because no variant of a sum type mentions every parameter — that is what a sum type IS.
   The struct rule does not carry over, and `E4095` says why: every value of a struct carries every field,
@@ -78,8 +82,8 @@ These notes carry the rules into the language:
   A list or map literal joins what its variant elements solve, and the elements must agree, so a
   disagreement is refused whatever the order. A generic call reads such a variant against the parameter
   type it declares: with the `Two` and `P` of [Types](types.md), `gt[T](t: Two[T, int])` given
-  `Two.L(P(1))` solves `T = P` from `L`. Where a generic call's answer lands still solves nothing:
-  `tp(gk([Two.L(P(7))]))` is _E3156_, though `tp` takes a `Two[P, int]`.
+  `Two.L(P(1))` solves `T = P` from `L`. Where a generic call's answer lands never reaches the
+  arguments the call is solved from: `tp(gk([Two.L(P(7))]))` is _E3156_, though `tp` takes a `Two[P, int]`.
 - **An untyped list literal is typed as a binding types it.** A list literal with no declared type takes
   the type `xs := […]` gives it wherever it stands — an element of a tuple or of another such list, a
   `print` or `for` operand — and is refused where the binding would be: `(1, [1, "s"])` is _E3036_ exactly

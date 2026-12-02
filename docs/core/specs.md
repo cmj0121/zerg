@@ -162,8 +162,9 @@ A parameter's **bound** is kept by both shapes alike: `impl[T: Show] Box[T]` is 
 An **associated fn** of such an impl is reached through the bare type — `Box.make(3)` — since a postfix `[…]`
 is an index and never type arguments. The impl's parameters are solved from the call as a generic `fn`'s
 are, so `Box.make(3)` is `Box[int]`'s `make`. A parameter the fn never writes, in its signature or its body,
-has nothing to decide — `fn one() -> int` is one body under every `T` — and one it writes that no argument
-decides is refused (_E4009_).
+has nothing to decide — `fn one() -> int` is one body under every `T`. One it writes that no argument
+decides is taken from where the answer lands, so `b: Box[int] = Box.empty()` is `Box[int]`'s `empty`, and
+with no position it is refused (_E4009_).
 
 A target reached **through a module** — `impl Show for shape.P` — is the ordinary way to make a foreign
 type satisfy an interface you own, and the orphan rule above is what allows it: the impl is in the spec's
@@ -416,8 +417,9 @@ receiver to mutate (_E2090_), and a body reading `this` has no instance to read 
 takes no mark, since the body decides there (_E2089_). `#[obj]` holds a value's methods and delegating derive
 hands a call to a variant's payload, and with no receiver neither has anything to work from (_E3162_, _E3161_).
 
-> **[not yet]** A type parameter is solved from a call's arguments, so `fn mk[T: Zero]() -> T`, with no argument
-> mentioning `T`, is _E4009_ at the call: nothing yet says which type, and a position's expected type does not.
+A type parameter no argument mentions is solved where the answer lands
+([Type System](type-system.md#how-a-type-is-decided)): `fn mk[T: Zero]() -> T` called as `a: A = mk()` is
+`mk[A]`, and `a := mk()`, with no position to say which type, is _E4009_ at the call.
 
 A provided body is held to field-blindness at the **spec**, where it is written: reading `this.n` there is
 _E3138 `Greet.hello` reads `this.n`, and a spec is field-blind_. The mistake is in the spec and not in any one

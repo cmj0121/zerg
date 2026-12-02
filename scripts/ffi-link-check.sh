@@ -8,6 +8,9 @@
 #   vendored + lib  a `.c` beside the entry is compiled and linked, and `-L`/`-l` find a static
 #                   library this gate builds; the program calls one symbol from each and prints
 #                   both answers, so a build that linked only one of them fails at the link.
+#   buffer          a vendored `.c` fills a `mut &list[int]` in place and sums a `list[float]`
+#                   it is lent read-only; the program prints what C wrote, read back as Zerg
+#                   values, and a copy taken before the call, which the write must not reach.
 #   missing lib     `-l` naming a library nowhere on the search path stops at
 #                   `zerg: link failed`, AFTER the linker's own line naming that library.
 #   missing symbol  the same program without its vendored `.c` stops the same way, after the
@@ -99,6 +102,50 @@ else
 	ok
 fi
 
+# --- buffer ------------------------------------------------------------------------------
+
+cat >"$tmp/vendor/fill.c" <<'EOF'
+#include <stddef.h>
+#include <stdint.h>
+int64_t c_fill(int64_t *out, size_t n, int64_t base) {
+	for (size_t i = 0; i < n; i++) out[i] = base + (int64_t)(i * i);
+	return (int64_t)n;
+}
+double c_sum(const double *xs, size_t n) {
+	double s = 0;
+	for (size_t i = 0; i < n; i++) s += xs[i];
+	return s;
+}
+EOF
+cat >"$tmp/fill.zg" <<'EOF'
+import "ffi"
+
+unsafe {
+	fill: fn (mut &list[int], int) -> int = ffi.symbol("c_fill")
+	sum: fn (list[float]) -> float = ffi.symbol("c_sum")
+}
+
+fn main() {
+	mut squares: list[int] = [0, 0, 0, 0, 0]
+	before := squares
+	print unsafe { fill(squares, 100) }
+	print squares
+	print before
+	print unsafe { sum([1.5, 2.25, 0.25]) }
+}
+EOF
+
+cases=$((cases + 1))
+if ! out=$("$ZERG" build -o "$tmp/fill" "$tmp/fill.zg" "$tmp/vendor/fill.c" 2>&1); then
+	bad "BUILD     buffer — did not build: ${out%%$'\n'*}"
+elif ! got=$("$tmp/fill" 2>&1); then
+	bad "RUN       buffer — exited non-zero: ${got%%$'\n'*}"
+elif [ "$got" != $'5\n[100, 101, 104, 109, 116]\n[0, 0, 0, 0, 0]\n4' ]; then
+	bad "OUTPUT    buffer — wanted C's writes read back and the copy untouched, got: $(printf '%s' "$got" | tr '\n' ' ')"
+else
+	ok
+fi
+
 # --- the two ways a link fails ----------------------------------------------------------
 
 link_fails "missing lib" zg_no_such_lib -o "$tmp/nolib" "$tmp/calls.zg" "$tmp/vendor/triple.c" -L "$tmp/lib" -l zgtwice -l zg_no_such_lib
@@ -167,8 +214,8 @@ else
 fi
 
 # A FLOOR under the cases, so a harness that stopped reaching them cannot pass on none.
-if [ "$cases" -lt 6 ]; then
-	echo "ffi-link-check: ran $cases case(s), below the floor of 6" >&2
+if [ "$cases" -lt 7 ]; then
+	echo "ffi-link-check: ran $cases case(s), below the floor of 7" >&2
 	exit 1
 fi
 

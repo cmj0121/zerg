@@ -4511,14 +4511,27 @@ fn main() {
 }
 EOF
 
-# A FOREIGN SIGNATURE THE BOUNDARY HAS NO FORM FOR YET (docs/runtime/ffi.md). A `list` crosses
-# by the chapter's table as a pointer and a length, and a `str` coming OUT of C is a copy whose
-# validity C has to vouch for; neither is built, and each is refused where the binding is.
-expect "$ZERG" a-foreign-binding-takes-a-list E9121 'no form for `list[int]`' <<'EOF'
+# A FOREIGN SIGNATURE THE BOUNDARY HAS NO FORM FOR YET (docs/runtime/ffi.md). A `list` of a
+# fixed-width number crosses INTO C as a buffer, a pointer and a length; one C hands back has no
+# length the boundary could trust, a `list[str]` has no C layout, and a `str` coming OUT of C is
+# a copy whose validity C has to vouch for. None is built, and each is refused at the binding.
+expect "$ZERG" a-foreign-binding-answers-a-list E9121 'no form for `list[int]`' <<'EOF'
 import "ffi"
 
 unsafe {
-	sum: fn(list[int]) -> int = ffi.symbol("sum")
+	digits: fn(int) -> list[int] = ffi.symbol("digits")
+}
+
+fn main() {
+	print 1
+}
+EOF
+
+expect "$ZERG" a-foreign-binding-takes-a-list-of-str E9121 'no form for `list[str]`' <<'EOF'
+import "ffi"
+
+unsafe {
+	join: fn(mut &list[str]) -> int = ffi.symbol("join")
 }
 
 fn main() {

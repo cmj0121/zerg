@@ -29720,12 +29720,32 @@ fn c_foreign_class(mut &em: Emitter, t: ast.Ty, into_c: bool, mut &why: str) -> 
 	return c_export_class(em, t, none, why)
 }
 
+# c_foreign_buffer is the C element type of a foreign PARAMETER that crosses as a buffer, or ""
+# when it is not one. A `list` of a fixed-width number is laid out in its buffer exactly as C
+# lays out an array of that number, so the boundary lends C the list's own storage — a
+# pointer and its length — rather than a copy. Nothing else is: a `bool`'s width is the C
+# compiler's to choose, and an element that owns storage has no C form at all.
+fn c_foreign_buffer(t: ast.Ty) -> str {
+	return match c_list_elem(t) {
+		Ty.TByte  => "uint8_t"
+		Ty.TInt   => "int64_t"
+		Ty.TUint  => "uint64_t"
+		Ty.TFloat => "double"
+		Ty.TRune  => "int32_t"
+		_         => ""
+	}
+}
+
 # c_foreign_check refuses a foreign signature that does not cross, at the binding, under the
-# code its class names. A `mut &` parameter is written back, so it crosses both ways.
+# code its class names. A `mut &` parameter is written back, so it crosses both ways; a buffer
+# parameter crosses either way (c_foreign_buffer), and only as a parameter — a list C hands
+# back has no length the boundary could trust, so a buffer return stays the table's refusal.
 fn c_foreign_check(mut &em: Emitter, fn_d: ast.FnDecl) {
 	mut worst := EX_CROSSES
 	mut why := ""
 	for pm in fn_d.params {
+		continue if c_foreign_buffer(pm.ty) != ""
+
 		mut w := ""
 		k := c_foreign_class(em, pm.ty, not pm.is_ref, w)
 		if k > worst {
@@ -29764,6 +29784,12 @@ fn c_foreign_check(mut &em: Emitter, fn_d: ast.FnDecl) {
 # on the way in and wrapped on the way back, and a `mut &handle?` is lent as a `void**` and
 # written back after the call. A by-value parameter that owns storage (a `str`) is the callee's
 # own, as every by-value parameter is, so it is given back once the call has returned.
+#
+# A BUFFER IS TWO C ARGUMENTS, its data and its length (c_foreign_buffer). By value it is lent
+# read-only for the call. A `mut &` one is lent writable, and the list's buffer is copy-on-write:
+# another holder may share it, and a write C made would then be seen through that holder's
+# name too. So the boundary unshares it first, which makes the storage C writes this list's
+# alone — the uniqueness a write needs is established here, not demanded of the program.
 fn c_foreign_fn(mut &em: Emitter, fn_d: ast.FnDecl) -> str {
 	em.at_path = fn_d.path
 	c_mark(em, fn_d.name_line, fn_d.name_col)
@@ -29781,7 +29807,20 @@ fn c_foreign_fn(mut &em: Emitter, fn_d: ast.FnDecl) -> str {
 		pm := fn_d.params[i]
 		zn := f"zgf_{i}"
 		zps.append(f"{c_param_ctype(pm)} {zn}")
-		if c_is_handle_opt(pm.ty) {
+		buf := c_foreign_buffer(pm.ty)
+		if buf != "" and pm.is_ref {
+			eps.append(f"{buf}*")
+			eps.append("size_t")
+			pre = pre + f"    zrt_list_unshare({zn});\n"
+			args.append(f"({buf}*){zn}->data")
+			args.append(f"{zn}->len")
+		} else if buf != "" {
+			eps.append(f"const {buf}*")
+			eps.append("size_t")
+			args.append(f"(const {buf}*){zn}.data")
+			args.append(f"{zn}.len")
+			post = post + f"    {c_drop_thunk(em, pm.ty)}(&{zn});\n"
+		} else if c_is_handle_opt(pm.ty) {
 			cn := c_opt_name(em, ast.Ty.TNamed("handle"))
 			if pm.is_ref {
 				eps.append("void**")

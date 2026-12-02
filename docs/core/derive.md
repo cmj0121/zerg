@@ -276,6 +276,7 @@ the `T` of a present `T?` — uses the same row, and an auto-boxed recursive slo
 | `byte`    | the byte                                               |
 | `str`     | a `uint` byte count, then those UTF-8 bytes            |
 | `list[T]` | a `uint` element count, then each element              |
+| `[T; N]`  | its `N` elements, in order, and no count               |
 | `T?`      | one byte: `0` is nil, `1` is present, then the `T`     |
 | struct    | its fields, in declaration order, and nothing else     |
 | enum      | its tag as an `int`, then each payload value, in order |
@@ -284,6 +285,11 @@ An `int` is the signed 64-bit. `1` is `01 00 00 00 00 00 00 00`, and `-1` is `ff
 A `uint` is the unsigned 64-bit, and a count is one of those: a `str` counts **bytes**, not code points,
 and writes no trailing NUL, so `"ab"` is `02 00 00 00 00 00 00 00 61 62`. An empty `str` or an empty
 `list` is eight `00` bytes and then nothing.
+
+A `[T; N]` writes no count, because its length is in the type and the reader already has it: a
+`[byte; 4]` holding `1 2 3 4` is exactly `01 02 03 04`. That is the row a fixed-length field of an
+external format needs, such as a 16-byte block of packed nibbles. A length known only at run time is
+a `list[T]`, whose count is on the wire.
 
 A `T?` is one byte, `00` for nil and `01` for present, and the `T` follows only when that byte is `01`.
 Nil as an `int?` is `00`. A present `7` is `01` and then the eight bytes of the `int` `7`. This is not
@@ -300,8 +306,8 @@ number `int(v)` reads, including one written `= n`. When any variant carries a p
 `04 00 00 00 00 00 00 00`. `enum Shape { Dot; Line(int) }` writes `Line(3)` as the eight bytes of `int`
 `1` and then the eight bytes of `int` `3`, and writes `Dot` as the eight bytes of `int` `0`.
 
-**What has no row is refused at the field** (_E4124_): a `rune`, a `float`, a tuple, a fixed array, a
-`map` and a `set` have no row, a `chan`, a `Ref`, a `fn` and a handle are identities rather than values,
+**What has no row is refused at the field** (_E4124_): a `rune`, a `float`, a tuple, a `map` and a
+`set` have no row, a `chan`, a `Ref`, a `fn` and a handle are identities rather than values,
 and a declared type delegates only when it has the spec itself. A field whose type is an applied generic
 type, `Box[P]` for a `P` that derives both, encodes through its own `encode`, and its `decode` is
 refused: `Box.decode(src)` has no argument that mentions `T`, so nothing could decide it. A derived

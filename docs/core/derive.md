@@ -258,9 +258,19 @@ fn main() {
 
 `Encoder` collects the bytes in `bytes`, and `Decoder(bytes)` reads them back from the front. Both are
 concrete types rather than specs: a spec parameter is a box, and a box behind `mut &` would dispatch every
-byte. The derived `encode` writes each field's row in declaration order; a field whose type is declared
-calls that type's own `encode`, and `decode` the same through `T.decode(src)`. A built-in type has no impl
-to delegate to (_E9047_), so its row is written at the field.
+byte. The derived `encode` writes each field's row in declaration order by calling that field's own
+`f.encode(out)`, and `decode` reads it back through `F.decode(src)`, whether `F` is declared or built in.
+
+**Every primitive answers both.** `codec` implements `Encode` and `Decode` for `int`, `uint`, `float`,
+`bool`, `byte` and `str`, with the rows below, so `int.decode(src)?` and `x.encode(out)` are how any value
+is read and written, by a derive and by a hand-written impl alike. A `list`, a `[T; N]` and an optional have
+no impl of their own: the derive writes their count, nothing, or presence byte, then calls the element's.
+`Decoder` keeps four methods a hand-written impl builds on:
+
+- `remaining()` is the number of bytes left;
+- `advance(n)` moves past `n` bytes without copying them and answers the index they start at;
+- `count()` reads a `str`'s or a `list`'s checked count;
+- `presence()` reads an optional's `00` / `01`.
 
 A sum type derives over its variants the same way — **tag, then payload**.
 
@@ -274,6 +284,7 @@ the `T` of a present `T?` — uses the same row, and an auto-boxed recursive slo
 | `uint`    | 8 bytes, little-endian, unsigned                       |
 | `bool`    | one byte: `00` is false, `01` is true                  |
 | `byte`    | the byte                                               |
+| `float`   | 8 bytes, little-endian, the IEEE-754 binary64 bits     |
 | `str`     | a `uint` byte count, then those UTF-8 bytes            |
 | `list[T]` | a `uint` element count, then each element              |
 | `[T; N]`  | its `N` elements, in order, and no count               |
@@ -285,6 +296,13 @@ An `int` is the signed 64-bit. `1` is `01 00 00 00 00 00 00 00`, and `-1` is `ff
 A `uint` is the unsigned 64-bit, and a count is one of those: a `str` counts **bytes**, not code points,
 and writes no trailing NUL, so `"ab"` is `02 00 00 00 00 00 00 00 61 62`. An empty `str` or an empty
 `list` is eight `00` bytes and then nothing.
+
+A `float` is the binary64 bit pattern as a little-endian `uint`, so `1.0` is `00 00 00 00 00 00 f0 3f`
+and `-0.0` is `00 00 00 00 00 00 00 80`. Both directions are arithmetic: `encode` finds the sign, exponent
+and mantissa by scaling by powers of two, and `decode` rebuilds the value with `math.ldexp`. Neither
+reinterprets bytes in memory. Every finite value, either zero and either infinity comes back bit for
+bit, subnormals included. A NaN is written as the one quiet NaN `00 00 00 00 00 00 f8 7f`, so it comes
+back a NaN without its sign or payload.
 
 A `[T; N]` writes no count, because its length is in the type and the reader already has it: a
 `[byte; 4]` holding `1 2 3 4` is exactly `01 02 03 04`. That is the row a fixed-length field of an
@@ -306,13 +324,13 @@ number `int(v)` reads, including one written `= n`. When any variant carries a p
 `04 00 00 00 00 00 00 00`. `enum Shape { Dot; Line(int) }` writes `Line(3)` as the eight bytes of `int`
 `1` and then the eight bytes of `int` `3`, and writes `Dot` as the eight bytes of `int` `0`.
 
-**What has no row is refused at the field** (_E4124_): a `rune`, a `float`, a tuple, a `map` and a
-`set` have no row, a `chan`, a `Ref`, a `fn` and a handle are identities rather than values,
+**What has no row is refused at the field** (_E4124_): a `rune`, a tuple, a `map` and a `set` have
+no row, a `chan`, a `Ref`, a `fn` and a handle are identities rather than values,
 and a declared type delegates only when it has the spec itself. A field whose type is an applied generic
 type, `Box[P]` for a `P` that derives both, encodes through its own `encode`, and its `decode` is
 refused: `Box.decode(src)` has no argument that mentions `T`, so nothing could decide it. A derived
-`Encode` on `Box` asks it of every type argument, so a field of type `Box[int]` is _E4124_ at the
-parent's declaration, since `int` has no `Encode`.
+`Encode` on `Box` asks it of every type argument, so a field of type `Box[rune]` is _E4124_ at the
+parent's declaration, since `rune` has no `Encode`. A `Box[int]` field encodes through `int`'s.
 
 **What `decode` fails on.** Each of these is the `Result`'s failure, never an abort:
 
@@ -326,10 +344,11 @@ parent's declaration, since `int` has no `Encode`.
 Bytes left over after the value are **not** a failure of `decode`: a nested value always has bytes after
 it, so whether the input should end there is the caller's question, answered by `src.remaining()`.
 
-On a **generic** type each parameter is bounded by the spec — `impl[T: Encode] Encode for Box[T]` — and a
-built-in type has no impl of it, so calling `encode` on a `Box[int]` is _E4010_ at the call. Calling a
-derived `decode` on one is _E4009_: a type parameter is solved from a call's arguments, and
-`Box.decode(src)` has none that mentions it.
+On a **generic** type each parameter is bounded by the spec — `impl[T: Encode] Encode for Box[T]`. A
+primitive meets the bound through its `codec` impl, so `Box(3).encode(out)` writes the `int`, while a
+`Box[rune]` has no `encode` and the call is _E4010_. Calling a derived `decode` on a `Box[int]` is
+_E4009_: a type parameter is solved from a call's arguments, and `Box.decode(src)` has none that
+mentions it.
 
 When the wire format must differ — a different key, a field deliberately left off the wire —
 **hand-write the impl instead of deriving**; it replaces the generated one, so there is still one

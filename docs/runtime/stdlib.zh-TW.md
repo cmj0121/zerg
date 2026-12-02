@@ -331,15 +331,17 @@ derive 出的 `Encode` 寫出、derive 出的 `Decode` 讀回的線上格式—�
 derive 其中任一個 spec 的檔案要 import 這個模組。`Encode` 是 `fn encode(mut &out: Encoder)`,`Decode` 是
 `fn This.decode(mut &src: Decoder) -> Result[This]`。
 
-| 成員                                          | 說明                                      |
-| --------------------------------------------- | ----------------------------------------- |
-| `Encoder()`、`.bytes`                         | 目前已寫出的位元組                        |
-| `put_int` `put_uint` `put_str` `put_bool`     | 各寫一列;`put_byte` 寫一個位元組          |
-| `Decoder(bytes)`、`.at`、`remaining()`        | 位元組上的游標,以及還剩多少               |
-| `take_int` `take_uint` `take_str` `take_byte` | 各讀一列,回傳 `Result`                    |
-| `take_count()`、`take_flag(what)`             | 經檢查的個數;`00`/`01` 位元組,讀成 `bool` |
+| 成員                                   | 說明                                                 |
+| -------------------------------------- | ---------------------------------------------------- |
+| `Encoder()`、`.bytes`                  | 目前已寫出的位元組                                   |
+| `Decoder(bytes)`、`.at`、`remaining()` | 位元組上的游標,以及還剩多少                          |
+| `advance(n) -> Result[int]`            | 跳過 `n` 個位元組而不複製;回答它們開始的位置         |
+| `count() -> Result[int]`               | `str` 或 `list` 的個數,對照剩餘位元組檢查            |
+| `presence() -> Result[bool]`           | optional 的 `00`/`01` 位元組                         |
+| `x.encode(out)`、`T.decode(src)`       | 一列,`int` `uint` `float` `bool` `byte` `str` 也一樣 |
 
-每個 `take_*` 都回傳 `Result`,所以過短或格式錯誤的輸入是一個值,絕不是 abort。
+每個 primitive 的列都是這裡的一個 `impl Encode` 與 `impl Decode`,所以 `int.decode(src)?` 讀出一個 `int`。
+每次讀取都回傳 `Result`,所以過短或格式錯誤的輸入是一個值,絕不是 abort。
 
 ## `net`
 

@@ -146,8 +146,13 @@ is what the bare-name key used to make impossible.
 > has no name at all — it is a container over an element — so `list[T]` implementing `Iterator`, the line
 > above, is specification rather than something `zerg` builds.
 >
-> A target that is not a declared type at all is refused for the same reason — _E9047 NotImplemented: an
-> `impl` on the built-in type `int` — this compiler gives a method a declared struct or enum receiver_.
+> An **inherent** `impl` on a type that is not declared at all is refused for the same reason — _E9047
+> NotImplemented: an `impl` on the built-in type `int` — this compiler gives a method a declared struct or
+> enum receiver_.
+
+A **spec's** `impl` on a built-in scalar is built: the spec is the program's, which is what coherence
+asks. `codec`'s `impl Encode for int` is one, and it is what `int.decode(src)` and `x.encode(out)` reach.
+A scalar meets a bound through such an impl, so `Box[int]` meets `T: Encode`.
 
 An `impl` carrying its **own** type parameters is built, which is what `GRAMMAR#impl-decl` puts them there
 for: `impl[T] Show for Box[T]` is ONE implementation standing for every instantiation of its target, and it

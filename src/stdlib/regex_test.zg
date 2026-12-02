@@ -1,0 +1,284 @@
+# The `regex` suite — the syntax the module promises, the match it chooses, the offsets it
+# answers, the patterns it refuses, and the claim it is built for: linear time.
+#
+# WHITE-BOX, for the reason src/stdlib/strings_test.zg sets out: this file is a file of the
+# `regex` module, so `compile` is called unqualified and `search` — which answers the steps the
+# VM took — is reachable for the linear-time tests.
+#
+# THE PRE-TOKENIZER CASES ARE THE MOTIVATING USE. A BPE tokenizer splits text with GPT-2's or
+# Llama 3's pattern before it merges, and the expected pieces below are the ones the reference
+# implementations (Python's `regex` module, which backtracks) cut the same strings into.
+import (
+	"strings"
+	"testing"
+)
+
+fn pieces(p: str, s: str) -> str {
+	return strings.join(compile(p).find_all(s), "|")
+}
+
+const GPT2 := "'s|'t|'re|'ve|'m|'ll|'d| ?\\p{L}+| ?\\p{N}+| ?[^\\s\\p{L}\\p{N}]+|\\s+(?!\\S)|\\s+"
+
+const LLAMA3 := "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}{1,3}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"
+
+# --- the pre-tokenizer patterns -----------------------------------------------------------
+
+#[test]
+fn test_gpt2_pattern_splits_words_numbers_and_spaces() {
+	got := compile(GPT2).find_all("Hello world's   end!! 123")
+	assert strings.join(got, "|") == "Hello| world|'s|  | end|!!| 123"
+}
+
+# `\s+(?!\S)` leaves the last space of a run for the word after it, and a run at the very end
+# is taken whole: the lookahead succeeds where there is no next character.
+#[test]
+fn test_gpt2_pattern_keeps_the_space_before_a_word() {
+	assert pieces(GPT2, "a   b") == "a|  | b"
+	assert pieces(GPT2, "a   ") == "a|   "
+}
+
+#[test]
+fn test_gpt2_pattern_on_unicode_text() {
+	assert pieces(GPT2, "日本語 テスト ٣٤ é\u{3000}x") == "日本語| テスト| ٣٤| é|\u{3000}|x"
+}
+
+#[test]
+fn test_llama3_pattern_groups_digits_by_three_and_folds_contractions() {
+	assert pieces(LLAMA3, "I'M here 1234567 ok") == "I|'M| here| |123|456|7| ok"
+}
+
+#[test]
+fn test_llama3_pattern_takes_newlines_apart_from_spaces() {
+	assert pieces(LLAMA3, "ok\n\n  yes") == "ok|\n\n| | yes"
+}
+
+# --- matching on code points --------------------------------------------------------------
+
+#[test]
+fn test_property_letter_is_unicode() {
+	re := compile("^\\p{L}+$")
+	assert re.is_match("abc")
+	assert re.is_match("日本語")
+	assert re.is_match("Ελληνικά")
+	assert re.is_match("é")
+	assert not re.is_match("a1")
+	assert not re.is_match("a b")
+	assert compile("^\\pL$").is_match("ж")
+	assert compile("^\\P{L}$").is_match("7")
+	assert not compile("^\\P{L}$").is_match("ж")
+}
+
+#[test]
+fn test_property_number_is_unicode() {
+	re := compile("^\\p{N}+$")
+	assert re.is_match("0123456789")
+	assert re.is_match("٣٤")
+	assert re.is_match("Ⅻ")
+	assert re.is_match("½")
+	assert not re.is_match("x")
+	assert compile("^[^\\p{N}]$").is_match("x")
+}
+
+#[test]
+fn test_dot_is_one_code_point_and_not_a_newline() {
+	assert compile("^.$").is_match("語")
+	assert compile("^..$").is_match("😀a")
+	assert not compile("^.$").is_match("\n")
+}
+
+#[test]
+fn test_spans_are_byte_offsets() {
+	sp := compile("本").find("日本語") ?? Span(-1, -1)
+	assert sp.start == 3
+	assert sp.end == 6
+	all := compile("\\p{L}").find_all_spans("aé語")
+	assert all.len() == 3
+	assert all[1].start == 1
+	assert all[2].start == 3
+	assert all[2].end == 6
+}
+
+#[test]
+fn test_space_class_is_unicode_white_space() {
+	assert compile("^\\s+$").is_match(" \t\n\u{a0}\u{3000}")
+	assert not compile("\\S").is_match(" \u{3000}")
+}
+
+# --- the syntax ---------------------------------------------------------------------------
+
+#[test]
+fn test_ascii_class_escapes() {
+	assert pieces("\\d+", "a12b3") == "12|3"
+	assert pieces("\\w+", "foo_1 bar") == "foo_1|bar"
+	assert pieces("\\D+", "a12b3") == "a|b"
+	assert pieces("\\W+", "foo, bar") == ", "
+	assert not compile("\\d").is_match("٣")
+}
+
+#[test]
+fn test_bracket_classes() {
+	assert pieces("[a-c]+", "xxabcabcz") == "abcabc"
+	assert pieces("[^a-c]+", "abxyzc") == "xyz"
+	assert pieces("[]a]+", "]a]b") == "]a]"
+	assert pieces("[a-]+", "a-b") == "a-"
+	assert pieces("[\\d.]+", "v1.25!") == "1.25"
+	assert pieces("[\\x41-\\x43]+", "ABCD") == "ABC"
+}
+
+#[test]
+fn test_counted_repetition() {
+	assert pieces("a{2}", "aaaaa") == "aa|aa"
+	assert pieces("a{2,}", "a aaa") == "aaa"
+	assert pieces("a{1,3}", "aaaaa") == "aaa|aa"
+	assert pieces("a{,2}", "a{,2}") == "a{,2}"
+	assert pieces("x{", "x{") == "x{"
+}
+
+#[test]
+fn test_lazy_repetition_prefers_fewer() {
+	assert pieces("a+?", "aaa") == "a|a|a"
+	assert pieces("<.*?>", "<a><b>") == "<a>|<b>"
+	assert pieces("<.*>", "<a><b>") == "<a><b>"
+	assert pieces("a??b", "ab") == "ab"
+}
+
+#[test]
+fn test_case_insensitive_flag() {
+	assert pieces("(?i)hello", "HeLLo hello") == "HeLLo|hello"
+	assert pieces("(?i:a)b", "ab Ab aB") == "ab|Ab"
+	assert pieces("(?i)[a-c]+", "xABcx") == "ABc"
+	assert pieces("(?:(?i)a)a", "Aa AA") == "Aa"
+}
+
+#[test]
+fn test_anchors_are_the_ends_of_the_text() {
+	assert pieces("^a|b$", "aab") == "a|b"
+	assert not compile("^b").is_match("ab")
+	assert compile("^$").is_match("")
+	assert not compile("a$").is_match("a\n")
+}
+
+#[test]
+fn test_lookahead_of_one_class() {
+	assert pieces("a(?=b)", "ab ac") == "a"
+	assert pieces("a(?!b)", "ab ac") == "a"
+	assert (compile("a(?!b)").find("ab ac") ?? Span(-1, -1)).start == 3
+	assert pieces("a(?!.)", "aa") == "a"
+}
+
+#[test]
+fn test_hex_escapes() {
+	assert compile("\\x{65e5}\\x41").is_match("日A")
+	assert compile("\\t\\n").is_match("\t\n")
+	assert compile("\\.\\*").is_match(".*")
+}
+
+# --- the match chosen ---------------------------------------------------------------------
+
+# Leftmost-first, as a backtracking engine chooses: at the leftmost start the earlier
+# alternative wins even where a later one would match longer — and the first arm here has to
+# take the SECOND arm of the group after it to match at all.
+#[test]
+fn test_leftmost_first_alternation() {
+	assert pieces("(a|ab)(c|bcd)", "abcd") == "abcd"
+	assert pieces("a|ab", "ab") == "a"
+	assert pieces("ab|a", "ab") == "ab"
+	assert pieces("x*", "") == ""
+}
+
+# An empty match right where the previous one ended is skipped, as Go's `FindAll` skips it.
+#[test]
+fn test_empty_matches_after_a_match_are_skipped() {
+	assert compile("a*").find_all("baaa").len() == 2
+	assert compile("a*").find_all("baaab").len() == 3
+	assert compile("").find_all("日本").len() == 3
+}
+
+#[test]
+fn test_find_answers_nil_without_a_match() {
+	assert (compile("z").find("abc") ?? Span(7, 7)).start == 7
+	assert not compile("z").is_match("abc")
+	assert compile("z").find_all("abc").len() == 0
+}
+
+# --- the refusals -------------------------------------------------------------------------
+
+#[test]
+fn test_refusals_are_value_errors() {
+	for p in ["(a", "a)", "[ab", "a**", "*a", "\\1", "\\b", "(?<=a)b", "(?P<n>a)", "(?=ab)", "\\p{Lu}", "[b-a]", "a{3,2}", "a{1001}", "\\x{110000}", "\\xZZ", "a\\"] {
+		e := testing.assert_raises(guard { compile(p) })
+		assert e is ValueError
+	}
+}
+
+#[test]
+fn test_nesting_is_bounded() {
+	deep := strings.repeat("(", MAX_DEPTH) + "a" + strings.repeat(")", MAX_DEPTH)
+	assert compile(deep).is_match("a")
+	e1 := testing.assert_raises(guard { compile(f"({deep})") })
+	assert e1 is ValueError
+	e := testing.assert_raises(guard { compile(strings.repeat("(", 10000) + "a" + strings.repeat(")", 10000)) })
+	assert e is ValueError
+}
+
+#[test]
+fn test_program_size_is_bounded() {
+	e := testing.assert_raises(guard { compile("(?:(?:a{1000}){1000}){1000}") })
+	assert e is ValueError
+}
+
+# --- linear time --------------------------------------------------------------------------
+#
+# `(a*)*b` against a run of `a` with no `b` is the pattern that sends a backtracking engine
+# through every way of splitting the run — exponential in its length. Here each step is bounded
+# by the program's length, so the steps for a run twice as long are at most twice as many (plus
+# the constant the program's first step adds), and every run stays under length times program.
+
+fn run_of(c: str, n: int) -> list[rune] {
+	mut out: list[rune] = []
+	for _ in 0..n {
+		out.append(runearray(c)[0])
+	}
+	return out
+}
+
+fn steps_on(re: Regex, n: int) -> int {
+	m := re.search(run_of("a", n), 0)
+	assert m[0] == -1
+	return m[2]
+}
+
+#[test]
+fn test_nested_star_is_linear() {
+	re := compile("(a*)*b")
+	m := re.ops.len()
+	s1 := steps_on(re, 2000)
+	s2 := steps_on(re, 4000)
+	s4 := steps_on(re, 8000)
+	assert s1 <= 2 * 2000 * m
+	assert s2 <= 2 * s1 + 2 * m
+	assert s4 <= 2 * s2 + 2 * m
+	assert s4 <= 2 * 8000 * m
+}
+
+#[test]
+fn test_nested_plus_is_linear() {
+	re := compile("(?:a+a+)+b")
+	m := re.ops.len()
+	s1 := steps_on(re, 3000)
+	s2 := steps_on(re, 6000)
+	assert s2 <= 2 * s1 + 2 * m
+	assert s2 <= 2 * 6000 * m
+}
+
+# A whole-text search against the long run answers at all — it is the call a backtracking
+# engine would not return from.
+#[test]
+fn test_pathological_pattern_answers() {
+	mut s: list[byte] = []
+	for _ in 0..20000 {
+		s.append(b'a')
+	}
+	assert not compile("(a*)*b").is_match(str(s))
+	assert not compile("(a|aa)*c").is_match(str(s))
+}

@@ -1,0 +1,78 @@
+# The `unicode` suite — the generated tables asked at the code points a wrong table would get
+# wrong: the edges of a range, a range that is one code point, and the first and last range of
+# each table.
+#
+# WHITE-BOX, for the reason src/stdlib/strings_test.zg sets out: this file is a file of the
+# `unicode` module, so the tables and `in_ranges` are reachable.
+
+#[test]
+fn test_tables_are_sorted_and_disjoint() {
+	for t in [LETTER, NUMBER, WHITE_SPACE] {
+		assert t.len() > 0
+		assert t.len() % 2 == 0
+		mut i := 0
+		for i < t.len() {
+			assert t[i] <= t[i + 1]
+			if i > 0 {
+				assert t[i] > t[i - 1] + 1
+			}
+			i = i + 2
+		}
+	}
+}
+
+#[test]
+fn test_letters_across_scripts() {
+	for r in runearray("aZéßЖωא語かカ한ـ") {
+		assert is_letter(r)
+	}
+	for r in runearray("0 _-!٣\u{3000}😀") {
+		assert not is_letter(r)
+	}
+}
+
+# The ASCII fast path and the table agree on every ASCII code point.
+#[test]
+fn test_ascii_fast_path_agrees_with_the_tables() {
+	for c in 0..128 {
+		r := rune(c)
+		assert is_letter(r) == in_ranges(LETTER, c)
+		assert is_number(r) == in_ranges(NUMBER, c)
+	}
+}
+
+#[test]
+fn test_numbers_beyond_ascii_digits() {
+	for r in runearray("09٠٩۴३Ⅻ½²①") {
+		assert is_number(r)
+	}
+	for r in runearray("aх/ ") {
+		assert not is_number(r)
+	}
+}
+
+#[test]
+fn test_white_space() {
+	for r in runearray(" \t\n\r\u{b}\u{c}\u{85}\u{a0}\u{2028}\u{3000}") {
+		assert is_white_space(r)
+	}
+	for r in runearray("x\u{200b}_") {
+		assert not is_white_space(r)
+	}
+}
+
+# The edges of the table: a code point just outside the first range and past the last.
+#[test]
+fn test_table_edges() {
+	assert not in_ranges(LETTER, LETTER[0] - 1)
+	assert in_ranges(LETTER, LETTER[0])
+	last := LETTER[LETTER.len() - 1]
+	assert in_ranges(LETTER, last)
+	assert not in_ranges(LETTER, last + 1)
+	assert not is_letter(rune(0x10ffff))
+}
+
+#[test]
+fn test_version_is_stated() {
+	assert version() != ""
+}

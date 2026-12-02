@@ -75,6 +75,7 @@ Phase-1 bootstrap 實作其子集，所以每個特性都帶一個**狀態標記
 | [Desugar 規則](tooling/desugar.zh-TW.md) | `zerg desugar` 的每一條規則及其代碼           |
 | [Language Server](tooling/lsp.zh-TW.md)  | `zerg lsp`——它回答什麼,以及什麼讓它保持誠實   |
 | [文件工具](tooling/doc.zh-TW.md)         | `zerg doc`——一個 module 露出什麼,在終端機上讀 |
+| [建置](tooling/build.zh-TW.md)           | `zerg build`——cc 被告知什麼,以及 `--release`  |
 
 ## 型別（Types）
 

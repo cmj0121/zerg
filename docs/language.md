@@ -79,6 +79,7 @@ other chapter relies on. Read it first.
 | [Desugar Rules](tooling/desugar.md)           | every rule `zerg desugar` applies, and its code          |
 | [Language Server](tooling/lsp.md)             | `zerg lsp` — what it answers, and what holds it honest   |
 | [Documentation Tool](tooling/doc.md)          | `zerg doc` — what a module exposes, read from a terminal |
+| [Build](tooling/build.md)                     | `zerg build` — what cc is told, and `--release`          |
 
 ## Types
 

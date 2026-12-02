@@ -71,6 +71,20 @@ void zrt_tls_load(const zrt_tls *in) {
 	zrt_stack_limit_put(in->stack_lim);
 }
 
+/* ZRT_NOIPA: never inlined nor analysed across (GCC's noipa; clang has only noinline). A
+ * function that touches a thread-local and runs after a park must be one of these, or be
+ * reached only through zrt_tls_cur: inlined into a caller that crossed a park, its TLS address
+ * is the one an optimising cc computed before the switch, the worker the coroutine left. */
+#if defined(__clang__)
+#define ZRT_NOIPA __attribute__((noinline))
+#elif defined(__GNUC__) && __GNUC__ >= 8
+#define ZRT_NOIPA __attribute__((noipa))
+#elif defined(__GNUC__)
+#define ZRT_NOIPA __attribute__((noinline))
+#else
+#define ZRT_NOIPA
+#endif
+
 /* THE PROBE'S LIMIT (#480). The bundle owns it — a coroutine migrates, and its limit with
  * it — and ZRT_PROBE reads a per-thread mirror of the mounted one, so every write goes
  * through zrt_stack_limit_put and the two cannot drift. Darwin's mirror is a pthread TSD
@@ -88,30 +102,28 @@ __attribute__((constructor)) static void zrt_stack_key_init(void) {
 	zrt_stack_key = (uintptr_t)k;
 }
 
-void zrt_stack_limit_put(char *lim) {
-	g_tls.stack_lim = lim;
+ZRT_NOIPA void zrt_stack_limit_put(char *lim) {
+	zrt_tls_cur()->stack_lim = lim;
 	(void)pthread_setspecific((pthread_key_t)zrt_stack_key, lim);
 }
 #else
 ZRT_THREAD_LOCAL char *zrt_stack_lim_tls;
 
-void zrt_stack_limit_put(char *lim) {
-	g_tls.stack_lim = lim;
+ZRT_NOIPA void zrt_stack_limit_put(char *lim) {
+	zrt_tls_cur()->stack_lim = lim;
 	zrt_stack_lim_tls = lim;
 }
 #endif
 
-/* never inlined nor analysed across (GCC's noipa; clang has only noinline): a caller that
- * crossed a park must get THIS worker's bundle, not a TLS address computed before the switch */
-#if defined(__clang__)
-__attribute__((noinline))
-#elif defined(__GNUC__) && __GNUC__ >= 8
-__attribute__((noipa))
-#elif defined(__GNUC__)
-__attribute__((noinline))
-#endif
+/* see ZRT_NOIPA, above zrt_stack_limit_put. noinline is not enough on clang: it infers that
+ * the function reads no memory and answers one address, and hoists the call out of a loop
+ * whose body parks (zrt_unwind_to at -O2 popped the old worker's stack). The empty volatile
+ * asm is a side effect it cannot see through, so every call is made where it is written. */
+ZRT_NOIPA
 zrt_tls *zrt_tls_cur(void) {
-	return &g_tls;
+	zrt_tls *t = &g_tls;
+	__asm__ volatile("" : "+r"(t) : : "memory");
+	return t;
 }
 
 static void pend_reset(zrt_tls *t) {
@@ -172,9 +184,16 @@ void zrt_defer(void (*fn)(void *env), void *env) {
 	g_tls.len++;
 }
 
+/* A cleanup can park and resume on another worker, so the bundle is re-read after every one
+ * (zrt_tls_cur). Spelled `g_tls`, an optimising cc computes the TLS address once, before the
+ * loop, and the rest of the unwind pops the cleanup stack of the worker it started on. */
 void zrt_unwind_to(size_t mark) {
-	while (g_tls.len > mark) {
-		zrt_cleanup c = g_tls.stack[--g_tls.len];
+	for (;;) {
+		zrt_tls *t = zrt_tls_cur();
+		if (t->len <= mark) {
+			return;
+		}
+		zrt_cleanup c = t->stack[--t->len];
 		c.fn(c.env);
 	}
 }
@@ -284,11 +303,13 @@ static void zrt_stack_land(const zrt_frame *h) {
  * further abort inside this drain lands on the same handler and resumes the entries it
  * left. */
 static void land_drain(const zrt_frame *h) {
-	g_tls.pbase = h->pmark;
-	g_tls.dactive = false;
+	/* the unwind before this can have parked: the bundle is this worker's, read now */
+	zrt_tls *t = zrt_tls_cur();
+	t->pbase = h->pmark;
+	t->dactive = false;
 	zrt_drain_run();
 	/* the drain can park and resume on another worker: re-read the bundle */
-	zrt_tls *t = zrt_tls_cur();
+	t = zrt_tls_cur();
 	t->pbase = h->pbase;
 	t->dactive = h->dactive;
 	zrt_stack_land(h);

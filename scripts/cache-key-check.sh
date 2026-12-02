@@ -112,12 +112,36 @@ if [[ "$plain" == "$changed" ]]; then
 	exit 1
 fi
 
-# EVERYTHING THAT BUILDS THE COMPILE ARGV IS IN THE KEY. No build can vary the dialect flags from
-# outside, so this half is asked of the source: each `cc_…` helper `cc_object_argv` calls to put
-# together the command is named in `unit_key`'s body. A flag added to cc_dialect then changes the
-# key by construction; a helper added beside it that the key does not read fails here. The two it
-# calls today are `cc_head` — the compiler, its `--target=` and the dialect, which the link line
-# opens with too — and `cc_dialect`; the floor is those two.
+# `--release` IS THE ONE DIALECT FLAG A BUILD CHOOSES: it adds -O2, and an unoptimised build that
+# read back an optimised object (or the other way round) would hand back a binary it was not
+# asked for. So the same program, the same compiler and the same runtime are built both ways, and
+# the program unit's key must differ.
+build_into "$tmp/c5" "$PATH" >/dev/null
+unopt=$(prog_keys "$tmp/c5")
+rm -rf "$tmp/c6"
+ZERG_CACHE="$tmp/c6" "$ZERG" build --release "$tmp/p.zg" -o "$tmp/out" >/dev/null 2>&1 || {
+	printf 'cache-key-check: the --release build failed\n' >&2
+	exit 1
+}
+opt=$(prog_keys "$tmp/c6")
+
+if [[ -z "$unopt" || -z "$opt" ]]; then
+	printf 'cache-key-check: no program unit was cached by the --release comparison\n' >&2
+	exit 1
+fi
+
+if [[ "$unopt" == "$opt" ]]; then
+	printf 'cache-key-check: the same program key with and without --release — %s\n' "$opt" >&2
+	printf 'cache-key-check: -O2 is not in the key, so a release build reads back unoptimised objects\n' >&2
+	exit 1
+fi
+
+# EVERYTHING THAT BUILDS THE COMPILE ARGV IS IN THE KEY. Apart from `--release`, no build can vary
+# the dialect flags from outside, so this half is asked of the source: each `cc_…` helper
+# `cc_object_argv` calls to put together the command is named in `unit_key`'s body. A flag added
+# to cc_dialect then changes the key by construction; a helper added beside it that the key does
+# not read fails here. The two it calls today are `cc_head` — the compiler, its `--target=` and
+# the dialect, which the link line opens with too — and `cc_dialect`; the floor is those two.
 fn_body() {
 	awk -v F="$2" '$0 ~ "^(pub )?fn " F "\\(" { on = 1; next } on && /^}/ { exit } on { print }' "$1"
 }
@@ -140,4 +164,4 @@ if [[ $n -lt 2 ]]; then
 	exit 1
 fi
 
-printf 'cache-key-check: two compilers, two keys; two headers, two program keys; every argv helper keyed — the cache names what filled it\n'
+printf 'cache-key-check: two compilers, two keys; two headers, two program keys; --release, its own key; every argv helper keyed — the cache names what filled it\n'

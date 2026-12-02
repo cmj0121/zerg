@@ -487,13 +487,15 @@ LINUX_GATES ?= build version-check suites test-runner stdlib-test compiler-test 
 # `fmt-self` or `error-codes-check` — and that is what most red pull requests were.
 #
 # THE SET IS CI'S AND NOT A CHOICE MADE HERE: every gate the workflow runs in a job that sets
-# up no toolchain, and `fmt-self`. `make gates` holds this list to the workflow, so a step
-# added to those jobs is added here or excused there with its reason.
+# up no toolchain, and `fmt-self` and `cname-space`: each reads only sources through the
+# `bin/zerg` that `fmt-self` builds anyway, in seconds, yet CI asks it only after the long
+# bootstrap job. `make gates` holds this list to the workflow, so a step added to those jobs
+# is added here or excused there with its reason.
 #
 # It is NOT on the board: every name in it already is, and a board that ran it would ask each
 # of them twice. Each gate prints its own OK or FAIL, a failing one prints what it said, and
 # all of them run, so one run shows every failure.
-PRECHECK_GATES ?= fmt-self error-codes-check docs-links docs-mirror grammar-cites grammar-cited generic-walks docs-repeat refusal-cites grammar-mirror grammar-keywords layering stmt-walk dead-code examples-index release-notes release-sums formula seed-gaps deviation-check marker-codes chapter-codes method-gaps gates
+PRECHECK_GATES ?= fmt-self error-codes-check docs-links docs-mirror grammar-cites grammar-cited generic-walks docs-repeat refusal-cites grammar-mirror grammar-keywords layering stmt-walk cname-space dead-code examples-index release-notes release-sums formula seed-gaps deviation-check marker-codes chapter-codes method-gaps gates
 
 precheck:                       # the fast gates CI turns a pull request away on, before pushing
 	@fail=""; for t in $(PRECHECK_GATES); do \

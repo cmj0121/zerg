@@ -4361,6 +4361,20 @@ fn main() {
 }
 EOF
 
+# A `[T; N]` has a row, and its element is held to the rule a field is.
+expect "$ZERG" derive-decode-over-an-array-of-floats E4124 'an element of the field `r` is a `float`' <<'EOF'
+import "codec"
+
+#[derive(Decode)]
+struct P {
+	pub r: [float; 2]
+}
+
+fn main() {
+	print 1
+}
+EOF
+
 expect "$ZERG" derive-decode-over-a-map-payload E4124 'the payload of `B` is a `map[str, int]`' <<'EOF'
 import "codec"
 

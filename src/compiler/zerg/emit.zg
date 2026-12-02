@@ -31390,8 +31390,8 @@ fn c_derive_has_hash(prog: ast.File, n: str) -> bool {
 # a bare name, as every impl's is.
 #
 # EVERY ROW IS WRITTEN AT THE FIELD. A built-in type has no impl to delegate to (E9047), so an
-# `int`, a `str`, a `list` and an optional are the codec calls their rows name, recursing into
-# the element; a declared type delegates to its own `encode` / `decode`.
+# `int`, a `str`, a `list`, a `[T; N]` and an optional are the codec calls their rows name,
+# recursing into the element; a declared type delegates to its own `encode` / `decode`.
 #
 # A DECODE FAILURE IS A VALUE: each read answers a `Result` and `?` passes a failure on, so a
 # derived `decode` never aborts on its input.
@@ -31500,21 +31500,22 @@ fn c_codec_named(all: ast.File, prog: ast.File, target: str, tps: list[str], nm:
 }
 
 fn c_codec_no_row(prog: ast.File, target: str, nm: str, what: str, t: ast.Ty) -> str {
-	return c_codec_field_refused(prog, target, nm, f"{what} is a `{ast.ty_name(t)}`, which has no row on the wire — an `int`, a `uint`, a `str`, a `bool`, a `byte`, a `list`, an optional and a declared type with `{nm}` do")
+	return c_codec_field_refused(prog, target, nm, f"{what} is a `{ast.ty_name(t)}`, which has no row on the wire — an `int`, a `uint`, a `str`, a `bool`, a `byte`, a `list`, a `[T; N]`, an optional and a declared type with `{nm}` do")
 }
 
 # c_codec_enc writes one value's encoding, as statements at `ind`.
 fn c_codec_enc(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, x: str, ind: str) -> str {
 	return match t {
-		Ty.TInt      => f"{ind}out.put_int({x})\n"
-		Ty.TUint     => f"{ind}out.put_uint({x})\n"
-		Ty.TStr      => f"{ind}out.put_str({x})\n"
-		Ty.TBool     => f"{ind}out.put_bool({x})\n"
-		Ty.TByte     => f"{ind}out.put_byte({x})\n"
-		Ty.TList(e)  => c_codec_enc_list(all, prog, target, tps, g, what, e, x, ind)
-		Ty.TOpt(e)   => c_codec_enc_opt(all, prog, target, tps, g, what, e, x, ind)
-		Ty.TNamed(n) => c_codec_enc_named(all, prog, target, tps, what, n, x, ind)
-		_            => c_codec_no_row(prog, target, "Encode", what, t)
+		Ty.TInt       => f"{ind}out.put_int({x})\n"
+		Ty.TUint      => f"{ind}out.put_uint({x})\n"
+		Ty.TStr       => f"{ind}out.put_str({x})\n"
+		Ty.TBool      => f"{ind}out.put_bool({x})\n"
+		Ty.TByte      => f"{ind}out.put_byte({x})\n"
+		Ty.TList(e)   => c_codec_enc_list(all, prog, target, tps, g, what, e, x, ind)
+		Ty.TArr(e, _) => c_codec_enc_arr(all, prog, target, tps, g, what, e, x, ind)
+		Ty.TOpt(e)    => c_codec_enc_opt(all, prog, target, tps, g, what, e, x, ind)
+		Ty.TNamed(n)  => c_codec_enc_named(all, prog, target, tps, what, n, x, ind)
+		_             => c_codec_no_row(prog, target, "Encode", what, t)
 	}
 }
 
@@ -31530,6 +31531,15 @@ fn c_codec_enc_list(all: ast.File, prog: ast.File, target: str, tps: list[str], 
 	return out + f"{ind}}}\n"
 }
 
+# c_codec_enc_arr writes a `[T; N]` as its N elements and no count: the length is in the type,
+# so the reader already knows it.
+fn c_codec_enc_arr(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, e: ast.Ty, x: str, ind: str) -> str {
+	v := c_codec_fresh(g)
+	mut out := f"{ind}for {v} in {x} {{\n"
+	out = out + c_codec_enc(all, prog, target, tps, g, f"an element of {what}", e, v, ind + "\t")
+	return out + f"{ind}}}\n"
+}
+
 fn c_codec_enc_opt(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, e: ast.Ty, x: str, ind: str) -> str {
 	v := c_codec_fresh(g)
 	mut out := f"{ind}match {x} {{\n{ind}\tnil => {{\n{ind}\t\tout.put_byte(byte(0))\n{ind}\t}}\n{ind}\t{v} => {{\n{ind}\t\tout.put_byte(byte(1))\n"
@@ -31540,15 +31550,16 @@ fn c_codec_enc_opt(all: ast.File, prog: ast.File, target: str, tps: list[str], m
 # c_codec_dec writes the statements that read one value and bind it to `dst`, at `ind`.
 fn c_codec_dec(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, dst: str, ind: str) -> str {
 	return match t {
-		Ty.TInt      => f"{ind}{dst} := src.take_int()?\n"
-		Ty.TUint     => f"{ind}{dst} := src.take_uint()?\n"
-		Ty.TStr      => f"{ind}{dst} := src.take_str()?\n"
-		Ty.TBool     => f"{ind}{dst} := src.take_flag(\"a `bool`\")?\n"
-		Ty.TByte     => f"{ind}{dst} := src.take_byte()?\n"
-		Ty.TList(e)  => c_codec_dec_list(all, prog, target, tps, g, what, t, e, dst, ind)
-		Ty.TOpt(e)   => c_codec_dec_opt(all, prog, target, tps, g, what, t, e, dst, ind)
-		Ty.TNamed(n) => f"{ind}{dst} := {c_codec_named(all, prog, target, tps, "Decode", what, n)}.decode(src)?\n"
-		_            => c_codec_no_row(prog, target, "Decode", what, t)
+		Ty.TInt       => f"{ind}{dst} := src.take_int()?\n"
+		Ty.TUint      => f"{ind}{dst} := src.take_uint()?\n"
+		Ty.TStr       => f"{ind}{dst} := src.take_str()?\n"
+		Ty.TBool      => f"{ind}{dst} := src.take_flag(\"a `bool`\")?\n"
+		Ty.TByte      => f"{ind}{dst} := src.take_byte()?\n"
+		Ty.TList(e)   => c_codec_dec_list(all, prog, target, tps, g, what, t, e, dst, ind)
+		Ty.TArr(e, _) => c_codec_dec_arr(all, prog, target, tps, g, what, t, e, dst, ind)
+		Ty.TOpt(e)    => c_codec_dec_opt(all, prog, target, tps, g, what, t, e, dst, ind)
+		Ty.TNamed(n)  => f"{ind}{dst} := {c_codec_named(all, prog, target, tps, "Decode", what, n)}.decode(src)?\n"
+		_             => c_codec_no_row(prog, target, "Decode", what, t)
 	}
 }
 
@@ -31559,6 +31570,23 @@ fn c_codec_dec_list(all: ast.File, prog: ast.File, target: str, tps: list[str], 
 	mut out := f"{ind}{n} := src.take_count()?\n{ind}mut {dst}: {ast.ty_name(t)} = []\n{ind}mut {i} := 0\n{ind}for {i} < {n} {{\n"
 	out = out + c_codec_dec(all, prog, target, tps, g, f"an element of {what}", e, w, ind + "\t")
 	return out + f"{ind}\t{dst}.append({w})\n{ind}\t{i} = {i} + 1\n{ind}}}\n"
+}
+
+# c_codec_dec_arr reads a `[T; N]`'s N elements. An element type has no zero value to fill the
+# array with before the reads, so the first element read is the fill and the rest overwrite it
+# in place. An empty array has no first element and reads nothing, though its element type is
+# still held to the rule, as the `encode` beside it holds it.
+fn c_codec_dec_arr(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, e: ast.Ty, dst: str, ind: str) -> str {
+	i := c_codec_fresh(g)
+	w := c_codec_fresh(g)
+	f := c_codec_fresh(g)
+	mut out := c_codec_dec(all, prog, target, tps, g, f"an element of {what}", e, f, ind)
+
+	return f"{ind}{dst}: {ast.ty_name(t)} = []\n" if c_arr_key(t) == "0"
+
+	out = out + f"{ind}mut {dst}: {ast.ty_name(t)} = [{f}; {c_arr_key(t)}]\n{ind}mut {i} := 1\n{ind}for {i} < {dst}.len() {{\n"
+	out = out + c_codec_dec(all, prog, target, tps, g, f"an element of {what}", e, w, ind + "\t")
+	return out + f"{ind}\t{dst}[{i}] = {w}\n{ind}\t{i} = {i} + 1\n{ind}}}\n"
 }
 
 fn c_codec_dec_opt(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, e: ast.Ty, dst: str, ind: str) -> str {

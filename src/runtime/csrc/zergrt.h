@@ -1937,6 +1937,13 @@ int zrt_sched_main(zrt_main_fn fn);
 int zrt_sched_main_nil(void (*fn)(void));
 int zrt_sched_main_int(int64_t (*fn)(void));
 
+/* zrt_sched_main_args_nil / _args_int are _nil and _int for a `main(args)`: the list
+ * zrt_os_args built is handed to main inside coroutine 0, on the terms zrt_main_run_args
+ * hands it on — main owns it. A Result main needs no third: `zerg` carries it out as an
+ * int64 exit code through _args_int. */
+int zrt_sched_main_args_nil(void (*fn)(zrt_list), zrt_list args);
+int zrt_sched_main_args_int(int64_t (*fn)(zrt_list), zrt_list args);
+
 /* zrt_sched_run starts the scheduler and runs fn as the first coroutine (coroutine 0),
  * with the same lifetime the _main shims have: fn's end ends the program. Unlike them
  * it maps no return value to an exit code — the `zerg test` driver (Phase 1i) uses it

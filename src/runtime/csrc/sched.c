@@ -1201,6 +1201,43 @@ int zrt_sched_main_int(int64_t (*fn)(void)) {
 	return g_exit_code;
 }
 
+/* The _args pair is _nil and _int for a main taking the command-line args list, which is
+ * stashed beside the function pointer for the thunk to hand on. main owns the list as its
+ * by-value parameter, exactly as under zrt_main_run_args, so its own scope exit frees it.
+ * There is no Result shape: `zerg` carries a Result main out as an int64 exit code. */
+static void (*g_main_args_nil)(zrt_list);
+static int64_t (*g_main_args_int)(zrt_list);
+static zrt_list g_main_args;
+
+static void main_thunk_args_nil(void *env) {
+	(void)env;
+	g_main_args_nil(g_main_args);
+	g_exit_code = 0;
+}
+
+static void main_thunk_args_int(void *env) {
+	(void)env;
+	g_exit_code = (int)g_main_args_int(g_main_args);
+}
+
+int zrt_sched_main_args_nil(void (*fn)(zrt_list), zrt_list args) {
+	sched_init();
+	g_main_args_nil = fn;
+	g_main_args = args;
+	spawn_coro(main_thunk_args_nil, NULL, NULL, true);
+	sched_drain();
+	return g_exit_code;
+}
+
+int zrt_sched_main_args_int(int64_t (*fn)(zrt_list), zrt_list args) {
+	sched_init();
+	g_main_args_int = fn;
+	g_main_args = args;
+	spawn_coro(main_thunk_args_int, NULL, NULL, true);
+	sched_drain();
+	return g_exit_code;
+}
+
 /* the test-driver body pointer, run as coroutine 0 by zrt_sched_run. */
 static void (*g_run_body)(void);
 

@@ -31,8 +31,8 @@ Four rules hold for every decorator, whatever it names.
 
 ## The set
 
-`#[derive]`, `#[obj]`, `#[sealed]`, `#[test]`, `#[fixture]` and `#[allow]` are the decorators the compiler
-reads. The layout directives are **[not yet]** and refused by name (Reserved, below), and any other name is
+`#[derive]`, `#[obj]`, `#[sealed]`, `#[test]`, `#[fixture]`, `#[bench]` and `#[allow]` are the decorators the
+compiler reads. The layout directives are **[not yet]** and refused by name (Reserved, below), and any other name is
 _E2076_: a permanent rule of the closed set, not a form waiting to be built.
 
 - **`#[derive(Spec, …)]`** — on a `struct` / `enum`. Generates the canonical impl of each named blessed spec
@@ -63,6 +63,10 @@ _E2076_: a permanent rule of the closed set, not a form waiting to be built.
   **produces**. Every other parameter **names another fixture**. It is read **wherever it is written**,
   exactly as a `#[test]` is, and the same **L601** applies. See
   [Modules, Packages & Programs](../runtime/package.md).
+- **`#[bench]`** — on a `fn`, and it belongs in a `*_test.zg`. Marks the function as a **benchmark**, which
+  `zerg test --bench` calls as many times as a measurement needs and reports with the time of one call. It takes
+  **no parameter** and **returns nothing**, and either is refused by `zerg test` with a place. It is read wherever it
+  is written, and the same **L601** applies. See [Modules, Packages & Programs](../runtime/package.md).
 - **`#[allow(Lxxx, …)]`** — on any **statement**, declarations included. Suppresses the named **lint**
   findings over that statement, and over its block when it has one: the scope is the size of the statement
   it leads, which is one rule rather than a choice between a line and a scope. It does not reach the next

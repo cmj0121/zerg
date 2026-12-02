@@ -177,6 +177,96 @@ for t in $board; do
 		note "\`make $t\` is on the board and has no recipe — the board would report it OK"
 done
 
+# CLAUSE 2b — every gate on the board runs in exactly one CI TIER.
+#
+# The board stopped being one serial job: a pull request runs the PR tier, and the gates that
+# cost minutes a run wait for the release tier — the tag, a `workflow_dispatch`, the nightly
+# run. Clause 2 asks only that a step EXISTS, so a gate moved into a job that never runs, or
+# behind a condition nobody triggers, would still pass it. This asks which tier each step is in.
+#
+# A JOB'S TIER IS ITS `if:`. No job-level `if:` is the PR tier; exactly RELEASE_IF is the
+# release tier; anything else is a tier this script does not know, and a gate there is in none.
+# The tier belongs to the job and not the step, so a step-level condition on the event or the
+# tier input is a finding too: it would move one gate out of its job's tier without saying so.
+RELEASE_IF="\${{ inputs.tier == 'release' || github.event_name == 'schedule' }}"
+
+# One line per job (`J<TAB>job<TAB>tier<TAB>ubuntu?`), per setup-go (`S<TAB>job`), per gate
+# step (`G<TAB>job<TAB>gate`) and per step that conditions on the tier (`X<TAB>job<TAB>line`).
+awk -v rel="$RELEASE_IF" '
+	function flush() { if (job != "") print "J\t" job "\t" tier "\t" ubu }
+	/^jobs:/ { on = 1; next }
+	!on { next }
+	/^  [a-z][a-z0-9-]*:[ \t]*$/ { flush(); job = $1; sub(/:$/, "", job); tier = "pr"; ubu = "no"; next }
+	/^    if:/ { v = $0; sub(/^    if:[ \t]*/, "", v); tier = (v == rel) ? "release" : "unknown"; next }
+	/ubuntu-/ { ubu = "yes" }
+	/^      [ -] *if:.*(inputs\.tier|github\.event_name)/ { print "X\t" job "\t" $0; next }
+	/^        if:.*(inputs\.tier|github\.event_name)/ { print "X\t" job "\t" $0; next }
+	/uses: actions\/setup-go/ { print "S\t" job; next }
+	/run: ([A-Z_]+=[^ ]+ )*make (-j[0-9]+ )?[a-z][a-z0-9-]*[ \t]*$/ {
+		g = $0; sub(/.*make (-j[0-9]+ )?/, "", g); sub(/[ \t]*$/, "", g); print "G\t" job "\t" g
+	}
+	END { flush() }
+' "$WORKFLOW" >"$tmp/tiers"
+
+# gate<TAB>tier<TAB>ubuntu?, one line per step that runs it
+awk -F '\t' '
+	$1 == "J" { tier[$2] = $3; ubu[$2] = $4; next }
+	$1 == "G" { n++; job[n] = $2; gate[n] = $3 }
+	END { for (i = 1; i <= n; i++) print gate[i] "\t" tier[job[i]] "\t" ubu[job[i]] }
+' "$tmp/tiers" | sort -u >"$tmp/gate-tiers"
+
+n_rel_jobs=$(awk -F '\t' '$1 == "J" && $3 == "release"' "$tmp/tiers" | grep -c . || true)
+n_pr_jobs=$(awk -F '\t' '$1 == "J" && $3 == "pr"' "$tmp/tiers" | grep -c . || true)
+# A FLOOR on the reading: a workflow whose jobs stopped parsing has no tiers, and every gate
+# would then be reported missing — loud, but about the wrong thing.
+if [ "$n_pr_jobs" -eq 0 ] || [ "$n_rel_jobs" -eq 0 ]; then
+	note "the workflow's tiers did not extract — $n_pr_jobs PR-tier jobs, $n_rel_jobs release-tier jobs"
+fi
+
+while IFS="$(printf '\t')" read -r _ job line; do
+	note "job \`$job\` conditions a step on the event or the tier ($(printf '%s' "$line" | sed 's/^ *//')) — a gate's tier is its job's \`if:\`, never a step's"
+done < <(grep '^X' "$tmp/tiers")
+
+awk -F '\t' '$1 == "J" && $3 == "unknown" { print $2 }' "$tmp/tiers" >"$tmp/unknown-jobs"
+while read -r job; do
+	note "job \`$job\` has an \`if:\` that is neither the PR tier (none) nor the release tier ($RELEASE_IF) — its gates are in no tier"
+done <"$tmp/unknown-jobs"
+
+# `build` is the exception, and the only one: it is the step every toolchain job opens with,
+# in both tiers, because a job is a fresh machine. It is still held to the PR tier below.
+for t in $board; do
+	[ "$t" = build ] && continue
+	tiers=$(awk -F '\t' -v g="$t" '$1 == g && $2 != "unknown" { print $2 }' "$tmp/gate-tiers" | sort -u | paste -sd ' ' -)
+	case $tiers in
+	'') note "\`make $t\` is on the board and runs in no CI tier — put its step in a PR-tier job, or in a release-tier one and on RELEASE_GATES" ;;
+	*' '*) note "\`make $t\` runs in both tiers — the release tier runs beside the PR tier, so the second step asks it twice" ;;
+	esac
+done
+
+# THE LIST A READER IS GIVEN. RELEASE_GATES names the gates a pull request does not wait for,
+# and it is held to the release-tier jobs in both directions, so the list in the makefile is
+# the tier rather than a description of it.
+# shellcheck disable=SC2086 # $MAKEFILES is a list of paths and is meant to split
+release_list=$(grep -hoE '^RELEASE_GATES \?= .*' $MAKEFILES | sed 's/^RELEASE_GATES ?= //' | tr ' ' '\n' | grep -v '^$' | sort -u)
+release_tier=$(awk -F '\t' '$2 == "release" && $1 != "build" { print $1 }' "$tmp/gate-tiers" | sort -u)
+for t in $release_tier; do
+	printf '%s\n' "$release_list" | grep -qx "$t" ||
+		note "\`make $t\` runs in the release tier and RELEASE_GATES does not name it"
+done
+for t in $release_list; do
+	printf '%s\n' "$release_tier" | grep -qx "$t" ||
+		note "\`make $t\` is on RELEASE_GATES and no release-tier job runs it"
+done
+
+# AND WHAT A PULL REQUEST MAY NOT GO WITHOUT: the two verbs every commit must pass and the
+# gates `make precheck` asks are in the PR tier, on Linux — where glibc's feature-test macros
+# and LeakSanitizer have teeth and macOS shows nothing.
+# shellcheck disable=SC2086 # $MAKEFILES is a list of paths and is meant to split
+for t in build lint $(grep -hoE '^PRECHECK_GATES \?= .*' $MAKEFILES | sed 's/^PRECHECK_GATES ?= //'); do
+	awk -F '\t' -v g="$t" '$1 == g && $2 == "pr" && $3 == "yes" { f = 1 } END { exit !f }' "$tmp/gate-tiers" ||
+		note "\`make $t\` must run in the PR tier on ubuntu, and no PR-tier ubuntu job runs it"
+done
+
 if [ "$fail" -ne 0 ]; then
 	printf 'gates-check: a gate is defined, or listed, but not run\n' >&2
 	exit 1
@@ -332,37 +422,30 @@ while IFS="$(printf '\t')" read -r sc why; do
 	note "$sc runs an external tool and its failure does not carry the tool's own output — \"$why\""
 done <"$tmp/shows-not"
 
-# CLAUSE 6 — `make precheck` asks what CI's toolchain-free jobs ask.
+# CLAUSE 6 — `make precheck` asks what CI's toolchain-free PR-tier jobs ask.
 #
 # It is the list a change is checked against before it is pushed, and a list that is a copy of
 # the workflow drifts the day a step is added to it. So the set is DERIVED: every gate the
-# workflow runs in a job that sets up no Go toolchain. Each one is on PRECHECK_GATES or is
-# named below with the reason it is left to CI — and each name on PRECHECK_GATES is on the
-# board, so the precheck can never ask a question the board does not.
-cat >"$tmp/not-precheck" <<'LEDGER'
-mem-peak	it builds the compiler again under a memory meter, the one gate of those jobs that takes minutes, and it answers only a memory regression
-LEDGER
+# workflow runs in a PR-tier job that sets up no Go toolchain. Each one is on PRECHECK_GATES or
+# is named below with the reason it is left to CI — and each name on PRECHECK_GATES is on the
+# board, so the precheck can never ask a question the board does not. A release-tier job is
+# not read: what a pull request does not wait for, a push does not either.
+#
+# The ledger is empty while every such gate is on the list; a line here is a decision to leave
+# one to CI, with its reason. (`mem-peak` had one, and left for the release tier instead.)
+: >"$tmp/not-precheck"
 
 # shellcheck disable=SC2086 # $MAKEFILES is a list of paths and is meant to split
 precheck=$(grep -hoE '^PRECHECK_GATES \?= .*' $MAKEFILES | sed 's/^PRECHECK_GATES ?= //' | tr ' ' '\n' | grep -v '^$' | sort -u)
 
-# One line per job header (`job<TAB>-`), per setup-go step (`job<TAB>GO`) and per gate step
-# (`job<TAB>gate`). A job is a two-space key under `jobs:`.
-awk '
-	/^jobs:/ { on = 1; next }
-	!on { next }
-	/^  [a-z][a-z0-9-]*:[ \t]*$/ { job = $1; sub(/:$/, "", job); print job "\t-"; next }
-	/uses: actions\/setup-go/ { print job "\tGO"; next }
-	/run: ([A-Z_]+=[^ ]+ )*make (-j[0-9]+ )?[a-z][a-z0-9-]*[ \t]*$/ {
-		g = $0; sub(/.*make (-j[0-9]+ )?/, "", g); sub(/[ \t]*$/, "", g); print job "\t" g
-	}
-' "$WORKFLOW" >"$tmp/jobs"
+# Read from the same extraction clause 2b classified the jobs with.
 cheap=$(awk -F '\t' '
-	$2 == "GO" { go[$1] = 1; next }
-	$2 != "-" { n++; job[n] = $1; gate[n] = $2 }
-	END { for (i = 1; i <= n; i++) if (!(job[i] in go)) print gate[i] }
-' "$tmp/jobs" | sort -u)
-n_go=$(awk -F '\t' '$2 == "GO"' "$tmp/jobs" | grep -c . || true)
+	$1 == "J" { tier[$2] = $3; next }
+	$1 == "S" { go[$2] = 1; next }
+	$1 == "G" { n++; job[n] = $2; gate[n] = $3 }
+	END { for (i = 1; i <= n; i++) if (tier[job[i]] == "pr" && !(job[i] in go)) print gate[i] }
+' "$tmp/tiers" | sort -u)
+n_go=$(grep -c '^S' "$tmp/tiers" || true)
 
 # A FLOOR, on both halves of the reading: an extraction that stops matching finds no cheap
 # gate, which PRECHECK_GATES covers trivially, and one that stops seeing setup-go counts every
@@ -388,8 +471,11 @@ for t in $precheck; do
 		note "\`make $t\` is on PRECHECK_GATES and not on the board — the precheck asks a question CI does not"
 done
 
-printf 'gates-check: make precheck asks %s gates — every toolchain-free CI gate but %s\n' \
-	"$(printf '%s\n' "$precheck" | grep -c .)" "$(ledger_read "$tmp/not-precheck" | cut -f1 | paste -sd ' ' -)"
+left=$(ledger_read "$tmp/not-precheck" | cut -f1 | paste -sd ' ' -)
+printf 'gates-check: make precheck asks %s gates — every toolchain-free PR-tier CI gate%s\n' \
+	"$(printf '%s\n' "$precheck" | grep -c .)" "${left:+ but $left}"
+printf 'gates-check: the release tier alone runs %s — %s\n' \
+	"$(printf '%s\n' "$release_tier" | grep -c .)" "$(printf '%s\n' "$release_tier" | paste -sd ' ' -)"
 
 printf 'gates-check: %s of them run only when the private corpus was fetched — %s\n' \
 	"$n_cond" "$(printf '%s\n' "$conditional" | tr '\n' ' ')"

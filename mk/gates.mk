@@ -16,8 +16,8 @@
 #
 # WHAT A GATE OWES: a `# comment` on its own line saying what it holds — that is the
 # text `make help gates` prints and the only description a reader gets — a name on
-# LINUX_GATES, and a step in .github/workflows/ci.yml. `make gates` holds all three
-# to each other.
+# LINUX_GATES, and a step in .github/workflows/ci.yml in exactly one of its two tiers.
+# `make gates` holds all three to each other.
 
 .PHONY: suites test-runner stdlib-test compiler-test install-check examples corpus fixpoint sanitize-conc sanitize-corpus \
 	mem-check refuse reject ffi-export ffi-link stop-place oracle lsp editor-align treesitter desugar gates reject-fuzz \
@@ -487,6 +487,16 @@ gates:                          # every gate is on the board, and the board is r
 
 # `version-check` sits straight after `build` because it reads bin/ rather than filling it.
 LINUX_GATES ?= build version-check suites test-runner stdlib-test compiler-test examples corpus desugar lsp editor-align treesitter install-check refuse reject nesting ffi-export ffi-link stop-place oracle reject-fuzz check-equal fmt-corpus fmt-tokens fmt-roundtrip fmt-self lint lint-check doc-check doc-serve fixpoint docs-links docs-mirror docs-repeat docs-zerg docs-refused generic-walks grammar-cites grammar-cited grammar-keywords grammar-mirror refusal-cites layering stmt-walk cname-space elide dead-code entry-path examples-index conformance productions counterexamples behaviour error-codes-check seed-gaps deviation-check marker-codes chapter-codes method-gaps build-deps-check cache-key-check cross sha256 gates mem-check mem-peak release-notes release-sums formula sanitize-conc sanitize-corpus
+
+# THE GATES A PULL REQUEST DOES NOT WAIT FOR. Each costs minutes on a CI runner, and together
+# they held every pull request for most of an hour; they run in ci.yml's release tier instead —
+# on the tag, on a `workflow_dispatch` and nightly on `main` — and `make <gate>` asks any of
+# them locally. A change to what one of them measures is checked with
+# `gh workflow run ci.yml --ref <branch>` before it merges, since its pull request will not.
+#
+# The list is not a choice made here either: `make gates` holds it to the gates the workflow's
+# release-tier jobs run, in both directions, and every other gate on the board to the PR tier.
+RELEASE_GATES ?= desugar lsp oracle behaviour entry-path reject-fuzz mem-peak
 
 # THE GATES CI TURNS A PULL REQUEST AWAY ON THAT NEED NO BOARD, asked before pushing rather
 # than answered forty minutes after. `lint` asks nothing about layout and nothing about the

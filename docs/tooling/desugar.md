@@ -55,6 +55,7 @@ this is a command of its own rather than a `--desugar` mode on `fmt`.
 | `D103` | a range-`for` becomes the infinite `for` it is sugar for    | no     |
 | `D104` | an `assert` becomes the guarded raise it is sugar for       | yes    |
 | `D105` | an f-string becomes the `str` concatenation it is sugar for | yes    |
+| `D106` | a whole slice becomes the slice from the start it is        | yes    |
 
 `D105` writes out what the PARSER builds for an f-string — `f"a{x}b"` is `"a" + str(x) + "b"` —
 so a hole's tail is written as the call it stands for: `{x!s}` is `x.display()`, `{x!r}` is
@@ -255,6 +256,15 @@ A hole's tail is written as the call it stands for — `{x!s}` is `x.display()`,
 `x.debug()` — and the expression is **parenthesized**, because `x + 1` with a `.debug()` on the end
 of it is a call on `1`. The `=` form prefixes the expression's own **source text**, which is a fact
 only the text has.
+
+### `D106` — a whole slice becomes the slice from the start
+
+`xs[..]` is defined as `xs[0..]`, and the parser builds the one node for both, so the C is the same.
+It is `F412` read backwards, on `F412`'s test of what an index is.
+
+```text
+ys := xs[..]   →   ys := xs[0..]
+```
 
 ## What it declines, and why
 

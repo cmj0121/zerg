@@ -937,25 +937,9 @@ impl P {
 fn main() { print P(1).get() }
 EOF
 
-# A FIELD DEFAULT IS BUILT; a field default that reads ANOTHER FIELD is not, and it is the
-# same shape docs/code/functions.md records for a parameter default reading an earlier
-# parameter. The default is materialised at the construction, where a field is not a name in
-# scope — so with a module constant of the same name it would quietly read that instead.
-expect "$ZERG" field-default-reading-an-earlier-field E9071 <<'EOF'
-a := 100
-
-struct P {
-	pub a: int
-	pub b: int = a * 2
-}
-
-fn main() { print P(3).b }
-EOF
-
-# THE OTHER HALF OF THAT NUMBER (#87). `fnames` is every field including this one and the ones
-# after it, so a default reading ITSELF and one reading a LATER field both wore the same
-# `NotImplemented:` — and evaluation is left to right, so neither has a value to read in any
-# order. There is no day that code would have retired on.
+# A FIELD DEFAULT MAY READ AN EARLIER FIELD, and only an earlier one (#87, #467). Evaluation is
+# left to right at the construction, so a default reading ITSELF or a LATER field has no value
+# to read in any order — a wrong program, never a form waiting to be built.
 expect "$ZERG" field-default-reading-a-later-field E4080 <<'EOF'
 struct P {
 	pub a: int = 1

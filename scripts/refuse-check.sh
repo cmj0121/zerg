@@ -4271,8 +4271,53 @@ impl S for P {
 }
 
 fn main() {
-	x: P = mk()
+	x := mk()
 	print x.n
+}
+EOF
+
+# WHERE THE ANSWER LANDS FILLS ONLY WHAT THE ARGUMENTS LEFT OPEN (docs/core/type-system.md). The
+# case above has no position; these have one that may not decide. An argument whose parameter
+# mentions its callee's type parameter is being solved, not a position, so `wrap(mk())` leaves
+# `mk`'s `T` open; and a parameter the arguments solved keeps their answer, so `id(5)` is an
+# `int` refused at a `float` binding rather than an `id[float]`.
+expect "$ZERG" generic-landing-into-a-generic-parameter E4009 <<'EOF'
+spec S {
+	fn This.make() -> This
+}
+
+fn mk[T: S]() -> T {
+	return T.make()
+}
+
+fn wrap[T](x: T) -> T {
+	return x
+}
+
+struct P {
+	pub n: int
+}
+
+impl S for P {
+	fn This.make() -> P {
+		return P(1)
+	}
+}
+
+fn main() {
+	x: P = wrap(mk())
+	print x.n
+}
+EOF
+
+expect "$ZERG" generic-landing-does-not-revise E3033 'cannot bind int to a float binding' <<'EOF'
+fn id[T](x: T) -> T {
+	return x
+}
+
+fn main() {
+	x: float = id(5)
+	print x
 }
 EOF
 

@@ -919,6 +919,21 @@ pub struct Emitter {
 	pub el: Elide
 	pub el_next: Elide
 	pub el_done: Elide
+
+	# land is the typed position whose value is being checked and lowered, and the place of the
+	# generic call that value is (c_land_at). It supplies the type parameters that call's
+	# arguments leave open, and nothing else (docs/core/type-system.md).
+	pub land: Land
+}
+
+# Land is a POSITION'S TYPE and the place of the one generic call written there, or l == 0 when
+# the value is no such call. It is keyed by the call's place rather than handed down, because
+# the call is reached by inference and lowering alike, each walking from the position on its
+# own — and a call nested in its arguments is at another place, so it never sees this one.
+pub struct Land {
+	pub ty: ast.Ty
+	pub l: int
+	pub c: int
 }
 
 # Subst is an active set of identifier substitutions: an EIdent whose name appears in
@@ -1361,8 +1376,8 @@ fn c_into_shaped(mut &em: Emitter, want: ast.Ty, e0: ast.Expr, e: ast.Expr, sb: 
 # `Into` is a spec a type opts into, and no built-in type opts in — deliberately, and for two
 # separate reasons. Between two numbers the conversion is written `T(x)`: that is the whole of
 # Option B, and an `.into()` beside it would need the POSITION to say which target it meant,
-# which docs/core/type-system.md forbids in the same breath ("a demand never solves a type
-# parameter"). And to text there is nothing to opt into at all: `display` is a built-in value
+# which docs/core/type-system.md forbids in the same breath (the demand "never converts the
+# answer"). And to text there is nothing to opt into at all: `display` is a built-in value
 # rendering rather than a spec, so `str(x)` answers for every type and needs no bound.
 #
 # It reads the RECEIVER's type rather than the name alone, because a user type that implements
@@ -5995,20 +6010,96 @@ fn c_is_generic(mut &em: Emitter, name: str) -> bool {
 # The type arguments are solved from what the call actually passes, so `assert_eq(1, 1)`
 # needs no `[int]` written; the specialization is then an ordinary function and the call to
 # it is an ordinary call, checked against a signature with real types in it.
-fn c_instantiate(mut &em: Emitter, name: str, args: list[ast.Expr]) -> str {
+#
+# `land` is the type of the position the call is written in, or unknown (c_land_for). The
+# arguments solve first, and it fills only what they left open: `x: float = id(5)` is still an
+# `int` refused at the binding, and `a: A = mk()` is `mk[A]`.
+fn c_instantiate(mut &em: Emitter, name: str, args: list[ast.Expr], land: ast.Ty) -> str {
 	tpl := em.gen_tpls[c_generic_row(em, name)]
 	c_check_tpl_arity(em, name, tpl, args.len())
-	mut actuals: list[ast.Ty] = []
-	for a in args {
-		actuals.append(c_infer(em, a))
-	}
 	mut decls: list[ast.Ty] = []
 	for pm in tpl.params {
 		decls.append(pm.ty)
 	}
+	mut actuals: list[ast.Ty] = []
+	mut i := 0
+	for i < args.len() {
+		actuals.append(c_infer_arg(em, tpl.tparams, decls, i, args[i]))
+		i = i + 1
+	}
 	sol := c_solve_open_variants(em, tpl.tparams, generic.gen_solve(tpl.tparams, decls, actuals, em.ty_apps), decls, args)
+
+	# AN ARGUMENT THAT NEEDS THE PARAMETER IS REFUSED BEFORE THE LANDING IS READ: the landing
+	# solves the call, and never passes down into an argument the call is solved from — so
+	# `tp(gk([Two.L(P(7))]))` is still E3156 though `tp` takes a `Two[P, int]`.
 	c_gen_variants_unpositioned(em, tpl.tparams, sol, decls, args)
-	return c_instantiate_at(em, name, sol)
+	return c_instantiate_at(em, name, c_land_fill(em, tpl.tparams, sol, tpl.ret, land))
+}
+
+# c_infer_arg is the type of the i-th argument of a generic call being solved. A parameter whose
+# declared type mentions none of the call's type parameters is a position like any other, so a
+# generic call written there takes it as its landing; one that does mention them is being solved,
+# and is no position yet.
+fn c_infer_arg(mut &em: Emitter, tparams: list[str], decls: list[ast.Ty], i: int, a: ast.Expr) -> ast.Ty {
+	return c_infer(em, a) if i >= decls.len()
+	for tp in tparams {
+		return c_infer(em, a) if generic.ment_ty(tp, em.ty_apps, decls[i])
+	}
+	old := c_land_at(em, decls[i], a)
+	t := c_infer(em, a)
+	em.land = old
+	return t
+}
+
+fn c_land_none() -> Land {
+	return Land(ast.Ty.TUnknown, 0, 0)
+}
+
+# c_land_at makes `want` the position `e` is written in, and answers the one it replaces, which
+# the caller puts back once the value is checked and lowered. Only the two calls whose type
+# parameters can be left open are recorded — a generic `fn`'s with none written, and an
+# associated fn's reached through a type's name — at the place of the name they call.
+fn c_land_at(mut &em: Emitter, want: ast.Ty, e: ast.Expr) -> Land {
+	old := em.land
+	em.land = match e {
+		Expr.ECall(_, _, ts, l, c) => c_land_place(want, ts.len() == 0, l, c)
+		Expr.EMethod(t, _, _, l, c) => c_land_place(want, c_ident_name(t) != "", l, c)
+		_ => c_land_none()
+	}
+	return old
+}
+
+fn c_land_place(want: ast.Ty, ok: bool, l: int, c: int) -> Land {
+	return Land(want, l, c) if ok and l > 0
+
+	return c_land_none()
+}
+
+# c_land_for is the type the call whose name is at (l, c) lands in, or unknown when that call is
+# not the value of the position being checked — a call nested in its arguments is at another
+# place, and a synthesized one at none.
+fn c_land_for(mut &em: Emitter, l: int, c: int) -> ast.Ty {
+	return em.land.ty if l > 0 and l == em.land.l and c == em.land.c
+
+	return ast.Ty.TUnknown
+}
+
+# c_land_fill solves what `sol` left open from where the answer lands: the declared result `ret`
+# against the position's type `land`. A parameter the arguments solved keeps their answer, so
+# the landing never revises a type (docs/core/type-system.md, "inference is local").
+fn c_land_fill(mut &em: Emitter, tparams: list[str], sol: list[ast.Ty], ret: ast.Ty, land: ast.Ty) -> list[ast.Ty] {
+	return sol if c_is_unknown(land)
+
+	got := generic.gen_solve(tparams, [ret], [land], em.ty_apps)
+	mut out := sol
+	mut i := 0
+	for i < out.len() and i < got.len() {
+		if c_is_unknown(out[i]) {
+			out[i] = got[i]
+		}
+		i = i + 1
+	}
+	return out
 }
 
 # c_check_tpl_arity counts a generic call BEFORE it is solved (#519). Solving pairs each
@@ -6097,7 +6188,8 @@ fn c_check_inst_budget(mut &em: Emitter, name: str) {
 
 # c_check_solved refuses a call that leaves a type parameter unanswered. Guessing one would
 # make the program compile as something nobody wrote, and the parameter is unanswered
-# precisely because no argument mentions it — which is a call that has not said what it means.
+# precisely because no argument mentions it and no position it lands in decides it — which is a
+# call that has not said what it means.
 fn c_check_solved(mut &em: Emitter, tpl: ast.FnDecl, sol: list[ast.Ty]) {
 	mut i := 0
 	for i < sol.len() {
@@ -6106,7 +6198,7 @@ fn c_check_solved(mut &em: Emitter, tpl: ast.FnDecl, sol: list[ast.Ty]) {
 		# decide every parameter. The sentence says "this call", and without a place there was
 		# no way to tell which one.
 		if c_is_unknown(sol[i]) {
-			c_refuse_undecided(em, tpl.tparams[i], tpl.name, "no argument's type mentions it")
+			c_refuse_undecided(em, tpl.tparams[i], tpl.name, "no argument's type mentions it and no typed position the answer lands in decides it")
 		}
 		i = i + 1
 	}
@@ -6769,7 +6861,7 @@ fn c_gen_meth_resolved(mut &em: Emitter, recv: str, meth: str, target: ast.Expr,
 	for a in args {
 		actuals.append(a)
 	}
-	return c_sig_meth_of(c_instantiate(em, key, actuals))
+	return c_sig_meth_of(c_instantiate(em, key, actuals, ast.Ty.TUnknown))
 }
 
 fn c_meth_resolved(mut &em: Emitter, recv: str, meth: str) -> str {
@@ -15106,7 +15198,7 @@ fn c_enum_of(mut &em: Emitter, en: str, meth: str, args: list[ast.Expr], sb: Sub
 # receiver to be called on, and an associated fn reached through an instance has nowhere to put
 # one — so each names what the declaration is and what the other spelling would be.
 fn c_assoc_call(mut &em: Emitter, tn: str, meth: str, args: list[ast.Expr], l: int, c: int, sb: Subst) -> str {
-	key := c_assoc_key(em, tn, meth, args)
+	key := c_assoc_key(em, tn, meth, args, c_land_for(em, l, c))
 	r := c_sig_row(em, key)
 	if em.want_index {
 		c_nx_use(em, l, c, meth, c_nx_sig(em, r))
@@ -15135,7 +15227,7 @@ fn c_assoc_call(mut &em: Emitter, tn: str, meth: str, args: list[ast.Expr], l: i
 # it has no receiver, so there is nothing to put in front of them. A generic METHOD reached this
 # way is refused before solving, because solving without its `this` pairs the first written
 # argument with it.
-fn c_assoc_key(mut &em: Emitter, tn: str, meth: str, args: list[ast.Expr]) -> str {
+fn c_assoc_key(mut &em: Emitter, tn: str, meth: str, args: list[ast.Expr], land: ast.Ty) -> str {
 	key := c_sig_key(tn, meth)
 
 	# a member of a PARAMETERIZED spec is keyed with its arguments, as a method's is. A generic fn
@@ -15145,7 +15237,7 @@ fn c_assoc_key(mut &em: Emitter, tn: str, meth: str, args: list[ast.Expr]) -> st
 	if not c_gen_is_assoc(em, key) {
 		c_refuse_method_through_type(em, tn, meth)
 	}
-	return c_instantiate(em, key, args)
+	return c_instantiate(em, key, args, land)
 }
 
 # c_assoc_fn_key is the signature key of `Type.f` written WITHOUT a call — an associated fn taken
@@ -15172,7 +15264,7 @@ fn c_assoc_fn_key(mut &em: Emitter, tn: str, fld: str) -> str {
 			}
 		}
 		mut noargs: list[ast.Expr] = []
-		recv = c_gen_assoc_recv(em, tn, fld, noargs)
+		recv = c_gen_assoc_recv(em, tn, fld, noargs, ast.Ty.TUnknown)
 	}
 
 	key := c_sig_key(recv, fld)
@@ -15220,12 +15312,12 @@ fn c_assoc_fn_value(mut &em: Emitter, target: ast.Expr, tn: str, key: str, l: in
 # type arguments (GRAMMAR#postfix). Its impl's parameters are solved from the call, the way a
 # generic `fn`'s are (docs/core/specs.md), and the answer is the instantiation the associated fn
 # is seated on (c_gen_assoc_recv).
-fn c_assoc_type(mut &em: Emitter, target: ast.Expr, meth: str, args: list[ast.Expr]) -> str {
+fn c_assoc_type(mut &em: Emitter, target: ast.Expr, meth: str, args: list[ast.Expr], land: ast.Ty) -> str {
 	tn := c_ident_name(target)
 
 	return "" if tn == ""
 	return tn if c_is_struct_name(em, tn)
-	return c_gen_assoc_recv(em, tn, meth, args) if c_gen_struct_row(em, tn) >= 0
+	return c_gen_assoc_recv(em, tn, meth, args, land) if c_gen_struct_row(em, tn) >= 0
 
 	# AN ENUM AND A TYPEDEF ARE TYPES TOO, and each may declare one, which is what lets a spec ask
 	# for it of any implementer (c_enum_declares_fn says what an enum's own name keeps).
@@ -15253,7 +15345,7 @@ fn c_assoc_type(mut &em: Emitter, target: ast.Expr, meth: str, args: list[ast.Ex
 #
 # A name no template impl declares comes back as the base, so c_assoc_call reports the missing
 # member in its own words.
-fn c_gen_assoc_recv(mut &em: Emitter, base: str, meth: str, args: list[ast.Expr]) -> str {
+fn c_gen_assoc_recv(mut &em: Emitter, base: str, meth: str, args: list[ast.Expr], land: ast.Ty) -> str {
 	r := c_impl_tpl_fn_row(em, base, meth)
 	return base if r < 0
 
@@ -15272,7 +15364,7 @@ fn c_gen_assoc_recv(mut &em: Emitter, base: str, meth: str, args: list[ast.Expr]
 		actuals.append(c_infer(em, a))
 	}
 
-	sol := generic.gen_solve(tps, decls, actuals, em.ty_apps)
+	sol := c_land_fill(em, tps, generic.gen_solve(tps, decls, actuals, em.ty_apps), m.ret, land)
 
 	mut names: list[str] = []
 	mut tys: list[ast.Ty] = []
@@ -15282,7 +15374,7 @@ fn c_gen_assoc_recv(mut &em: Emitter, base: str, meth: str, args: list[ast.Expr]
 			names.append(tps[i])
 			tys.append(sol[i])
 		} else if generic.gen_mentions(tps[i], em.ty_apps, m) {
-			c_refuse_undecided(em, tps[i], base, f"`{base}.{meth}` writes it and no argument's type mentions it")
+			c_refuse_undecided(em, tps[i], base, f"`{base}.{meth}` writes it, no argument's type mentions it and no typed position the answer lands in decides it")
 		}
 		i = i + 1
 	}
@@ -15400,7 +15492,7 @@ fn c_free_method(mut &em: Emitter, target: ast.Expr, meth: str, args: list[ast.E
 	# used to be "the method `make` on a ?": the target is a type rather than a value, so
 	# inference had nothing to name and the message pointed at the hole rather than at the form.
 	tn := c_ident_name(target)
-	at := c_assoc_type(em, target, meth, args)
+	at := c_assoc_type(em, target, meth, args, c_land_for(em, l, c))
 	if at != "" {
 		if em.want_index {
 			c_nx_type_name(em, target, tn)
@@ -15802,14 +15894,14 @@ fn c_call_type_args(mut &em: Emitter, name: str, args: list[ast.Expr], ts: list[
 # c_infer_call_written is the same choice for the pass that types a call rather than emits
 # it. Both have to instantiate, because the specialization's signature is what carries the
 # return type, and both have to pick the SAME one.
-fn c_infer_call_written(mut &em: Emitter, name: str, args: list[ast.Expr], ts: list[ast.Ty]) -> ast.Ty {
+fn c_infer_call_written(mut &em: Emitter, name: str, args: list[ast.Expr], ts: list[ast.Ty], land: ast.Ty) -> ast.Ty {
 	c_no_type_arg_list(em, name, ts)
 
 	# It stays SILENT where the emit side reports: a written type argument on a name that is
 	# not generic is one mistake, and one diagnostic is what it should produce.
 	return c_lookup_sig_ret(em, c_instantiate_at(em, name, ts)) if ts.len() > 0 and c_is_generic(em, name)
 
-	return c_infer_call(em, name, args)
+	return c_infer_call(em, name, args, land)
 }
 
 # c_call_val lowers a call whose CALLEE IS AN EXPRESSION — `fs[0](1)`, a lambda called where
@@ -16173,7 +16265,7 @@ fn c_call_generic(mut &em: Emitter, name: str, args: list[ast.Expr], l: int, c: 
 	if em.want_index {
 		c_nx_use(em, l, c, c_tpl_written(name), c_nx_template(em, name))
 	}
-	return c_call(em, c_instantiate(em, name, args), args, 0, 0, sb, bare)
+	return c_call(em, c_instantiate(em, name, args, c_land_for(em, l, c)), args, 0, 0, sb, bare)
 }
 
 fn c_call_gen_struct(mut &em: Emitter, name: str, args: list[ast.Expr], l: int, c: int, sb: Subst) -> str {
@@ -17547,11 +17639,23 @@ fn c_call_releasing(mut &em: Emitter, cfn: str, key: str, args: list[ast.Expr], 
 # `idx` is the PARAMETER's index and `pos` is the argument's place as written — they differ
 # by one on a method, whose receiver fills parameter 0 without appearing at the call. The
 # first is what reads the parameter table; the second is what a diagnostic may say out loud.
+#
+# A PARAMETER IS A POSITION, so a generic call written as the argument takes the parameter's type
+# as its landing (c_land_at) — the parameter of a call already solved, which `fname` names.
 fn c_arg(mut &em: Emitter, fname: str, idx: int, pos: int, a: ast.Expr, sb: Subst) -> str {
 	# the one place that reads the row directly rather than through the per-column
 	# helpers: it needs two answers about the same parameter, and asking twice would walk
 	# the whole program's parameter table twice for every argument of every call
 	row := c_param_row(em, fname, idx)
+	return c_arg_at(em, fname, row, pos, a, sb) if row < 0
+
+	old := c_land_at(em, em.pr_ty[row], a)
+	out := c_arg_at(em, fname, row, pos, a, sb)
+	em.land = old
+	return out
+}
+
+fn c_arg_at(mut &em: Emitter, fname: str, row: int, pos: int, a: ast.Expr, sb: Subst) -> str {
 
 	# the check is handed the row's TYPE rather than the name and index it would look the
 	# row up from — the scan above is the one this function exists not to repeat
@@ -20259,13 +20363,13 @@ fn c_infer_binary_node(mut &em: Emitter, e: ast.Expr) -> ast.Ty {
 
 fn c_infer_link(mut &em: Emitter, e: ast.Expr) -> ast.Ty {
 	return match e {
-		Expr.ECall(name, args, ts, _, _) => c_infer_call_written(em, name, args, ts)
+		Expr.ECall(name, args, ts, l, c) => c_infer_call_written(em, name, args, ts, c_land_for(em, l, c))
 		Expr.ECallVal(callee, _)         => c_infer_call_val(em, callee)
 
 		# the name decides WHICH parameter, never WHAT TYPE — so the type is the value's, and
 		# a named argument answers whatever it would have answered written positionally
 		Expr.ENamedArg(_, x, _, _) => c_infer(em, x)
-		Expr.EMethod(target, meth, args, _, _) => c_infer_methcall(em, target, meth, args)
+		Expr.EMethod(target, meth, args, l, c) => c_infer_methcall(em, target, meth, args, c_land_for(em, l, c))
 		Expr.EField(target, fld, _, _) => c_field_ty_of(em, target, fld)
 		Expr.EOptChain(target, fld, _, _) => c_optchain_ty(em, target, fld)
 		Expr.EOptMethod(target, meth, args, l, c) => c_optmethod_ty(em, target, meth, args, l, c)
@@ -20312,7 +20416,7 @@ fn c_infer_coalesce(mut &em: Emitter, a: ast.Expr, b: ast.Expr) -> ast.Ty {
 	return c_carrier_elem(c_infer(em, a))
 }
 
-fn c_infer_methcall(mut &em: Emitter, target: ast.Expr, meth: str, args: list[ast.Expr]) -> ast.Ty {
+fn c_infer_methcall(mut &em: Emitter, target: ast.Expr, meth: str, args: list[ast.Expr], land: ast.Ty) -> ast.Ty {
 	# `E.of(n)` is partial, so it answers `E?` — see c_enum_of
 	en := c_ident_name(target)
 	if en != "" and c_is_enum_name(em, en) and not c_enum_declares_fn(em, en, meth) {
@@ -20345,8 +20449,8 @@ fn c_infer_methcall(mut &em: Emitter, target: ast.Expr, meth: str, args: list[as
 	# below has nothing to infer from: `c_infer` of a type name answers `?`, and every arm past
 	# it reads that. The row is what carries the answer, and it is keyed the way a method's is —
 	# an associated fn shares its type's namespace.
-	sn := c_assoc_type(em, target, meth, args)
-	return c_lookup_sig_ret(em, c_assoc_key(em, sn, meth, args)) if sn != ""
+	sn := c_assoc_type(em, target, meth, args, land)
+	return c_lookup_sig_ret(em, c_assoc_key(em, sn, meth, args, land)) if sn != ""
 
 	tty := c_infer(em, target)
 	recv := c_recv_name(em, tty)
@@ -20385,9 +20489,9 @@ fn c_infer_ns_call(mut &em: Emitter, target: ast.Expr, meth: str, args: list[ast
 		r := c_sig_row_in(em, c_ns_scope(em, c_ident_name(target), meth), c_sig_key("", meth))
 		return c_sig_row_ret(em, r) if r >= 0 and em.sig_mod[r] == mod
 	}
-	return c_infer_call(em, gk, args) if gk != ""
+	return c_infer_call(em, gk, args, ast.Ty.TUnknown) if gk != ""
 
-	return c_infer_call(em, meth, args)
+	return c_infer_call(em, meth, args, ast.Ty.TUnknown)
 }
 
 # c_elem_ty is what `x[i]` yields: a map indexes to its VALUE type, a list to its element.
@@ -20452,7 +20556,7 @@ fn c_list_method_ret(mut &em: Emitter, meth: str, tty: ast.Ty) -> ast.Ty {
 	return ast.Ty.TNil
 }
 
-fn c_infer_call(mut &em: Emitter, name: str, args: list[ast.Expr]) -> ast.Ty {
+fn c_infer_call(mut &em: Emitter, name: str, args: list[ast.Expr], land: ast.Ty) -> ast.Ty {
 	# `set(xs)` answers a set of the list's element. An EMPTY one answers nothing here and is
 	# refused where it is written: the element would have to come from the position, which is
 	# the same machinery `{:}` needs and does not have for this form yet.
@@ -20485,7 +20589,7 @@ fn c_infer_call(mut &em: Emitter, name: str, args: list[ast.Expr]) -> ast.Ty {
 	# table, find nothing, and come back unknown: `print id("hi")` then took the integer path
 	# and showed a pointer. Instantiating is keyed by the mangled name and idempotent, so
 	# asking here costs the first ask and nothing after it.
-	return c_lookup_sig_ret(em, c_instantiate(em, name, args)) if c_is_generic(em, name)
+	return c_lookup_sig_ret(em, c_instantiate(em, name, args, land)) if c_is_generic(em, name)
 
 	# AND THE GENERIC TYPE'S CONSTRUCTOR, beside the generic fn for the same reason it sits
 	# beside it on the emission path: both are a template named at a call and solved from what
@@ -24088,7 +24192,7 @@ fn c_callee_raw(mut &em: Emitter, x: ast.Expr, what: str) -> Callee {
 	# than going through c_call, so a template's name reached cc as an undeclared function —
 	# it has no symbol, having been taken out of the program. `chk_callsite` was looking up
 	# the same absent key, so the arity and argument rules were skipped as well.
-	return c_callee_gen(em, c_instantiate(em, n, c_call_args_of(x)), x) if n != "" and c_is_generic(em, n)
+	return c_callee_gen(em, c_instantiate(em, n, c_call_args_of(x), ast.Ty.TUnknown), x) if n != "" and c_is_generic(em, n)
 	if n != "" {
 		c_chk_callable(em, n, what)
 
@@ -24128,7 +24232,7 @@ fn c_callee_raw(mut &em: Emitter, x: ast.Expr, what: str) -> Callee {
 				# so without this a `spawn two.least(…)` of a template private to `two.zg`
 				# reached it (#391). The bare-name rule is not this path's: the qualifier is
 				# already written, as it is on the ordinary namespaced call.
-				inst := c_instantiate(em, gk, margs)
+				inst := c_instantiate(em, gk, margs, ast.Ty.TUnknown)
 				c_chk_visible_fn(em, inst, c_sig_row(em, inst))
 				return c_callee_gen(em, inst, x)
 			}
@@ -27538,7 +27642,18 @@ fn c_formap(mut &em: Emitter, var: str, iter: ast.Expr, ct: ast.Ty, body: list[a
 	return out + in2 + f"zrt_unwind_to({mark});\n" + ind + "}\n"
 }
 
+# A DECLARED TYPE IS A POSITION, and a generic call written as the value takes it as its landing
+# (c_land_at): `a: A = mk()` is `mk[A]`. A bare binding is no position, so `a := mk()` is E4009.
 fn c_let(mut &em: Emitter, name: str, ty: ast.Ty, has_type: bool, is_mut: bool, is_const: bool, ival: ast.Expr, ind: str) -> str {
+	return c_let_bind(em, name, ty, has_type, is_mut, is_const, ival, ind) if not has_type
+
+	old := c_land_at(em, ty, ival)
+	out := c_let_bind(em, name, ty, has_type, is_mut, is_const, ival, ind)
+	em.land = old
+	return out
+}
+
+fn c_let_bind(mut &em: Emitter, name: str, ty: ast.Ty, has_type: bool, is_mut: bool, is_const: bool, ival: ast.Expr, ind: str) -> str {
 	# RE-DECLARATION IS LEGAL, same block included (docs/core/memory.md): the initializer
 	# below is rendered before c_add_var appends the new row, so the RHS reads the OLD
 	# binding, the name then rebinds afresh, and the old row's storage pays at scope exit
@@ -28056,48 +28171,10 @@ fn c_return(mut &em: Emitter, has_val: bool, e: ast.Expr, ind: str) -> str {
 		return f"{pre}{ind}return {nv};\n"
 	}
 	if has_val and not ast.is_nil_lit(e) {
-		# the returned expression's type is wanted twice — once to check it against the
-		# signature, and again on the two conditions that rarely coincide, a channel return
-		# type and a defer to unwind past. chk_returned answers with what it inferred, so
-		# the walk happens once rather than once per asker.
-		et := check.chk_returned(em, e)
-		ret_chan := ast.ty_is_chan(em.fn_ret)
-		if ret_chan {
-			c_chan_check(em, et, em.fn_ret, check.CHK_ANSWER)
-		}
-
-		# a carrier result FITS the value rather than rendering it: `Left(v)` and `Right(e)`
-		# have no type of their own to render as, so the declared result is what decides what
-		# they mean — and asking c_expr first would refuse them before that happened
-		# c_fit_copied, not c_expr: the caller OWNS what it is handed. c_arg copies into a
-		# call so that returning a by-value local needn't copy again — but a borrowed one is
-		# not a local, and `fn leak(mut &xs: list[int]) -> list[int] { return xs }` handed
-		# back a second name for the caller's own buffer. It is also the site that gives a
-		# bare `return []` the declared element type; without it the list had elemsz 0 and
-		# every later append memcpy'd nothing.
-		mut v := ""
-		if ret_chan {
-			v = c_expr(em, e, c_nosub())
-		} else {
-			v = c_fit_copied(em, check.CHK_ANSWER, em.fn_ret, e, c_nosub())
-		}
-
-		# A channel travelling OUT is a handle the caller will own, so it carries a reference
-		# of its own — taken by the RETURN TYPE's direction, which is what makes
-		# `fn source() -> <-chan[int] { ch := chan[int](); spawn p(ch); return ch }` work:
-		# the caller gets a receive-only holder, `ch`'s own send end goes with this scope, and
-		# the producer is left as the last sender. Without the copy the release below would
-		# take the count the caller is about to rely on.
-		if ret_chan {
-			v = c_chan_into(em, e, v, et, c_chan_dir(em.fn_ret))
-		}
-		return f"{ind}return {v};\n" if pre == ""
-
-		# the temporary takes the DECLARED result type, not the expression's: a bare value
-		# returned from `-> int?` is FITTED into the carrier by c_fit_copied above, so typing
-		# the temporary from what was written declares an int64_t and assigns a carrier to it
-		rt := c_type(em.fn_ret)
-		return ind + "{ " + rt + " zgt_rv = " + v + ";\n" + pre + ind + "return zgt_rv; }\n"
+		old := c_land_at(em, em.fn_ret, e)
+		out := c_return_value(em, e, pre, ind)
+		em.land = old
+		return out
 	}
 
 	# A VALUELESS RETURN FROM A FUNCTION THAT DECLARES A RESULT. `c_ret_type` gives such a
@@ -28113,6 +28190,52 @@ fn c_return(mut &em: Emitter, has_val: bool, e: ast.Expr, ind: str) -> str {
 	raise c_diag(em, rule.Rule.ReturnWithoutValue, f"a `return` with no value, in a function declared to answer {ast.ty_name(em.fn_ret)} — every `return` in it has to carry one") if not c_is_nil_ty(em.fn_ret)
 
 	return f"{pre}{ind}return;\n"
+}
+
+# c_return_value is a `return` that carries a value, at the position the signature declares.
+fn c_return_value(mut &em: Emitter, e: ast.Expr, pre: str, ind: str) -> str {
+	# the returned expression's type is wanted twice — once to check it against the
+	# signature, and again on the two conditions that rarely coincide, a channel return
+	# type and a defer to unwind past. chk_returned answers with what it inferred, so
+	# the walk happens once rather than once per asker.
+	et := check.chk_returned(em, e)
+	ret_chan := ast.ty_is_chan(em.fn_ret)
+	if ret_chan {
+		c_chan_check(em, et, em.fn_ret, check.CHK_ANSWER)
+	}
+
+	# a carrier result FITS the value rather than rendering it: `Left(v)` and `Right(e)`
+	# have no type of their own to render as, so the declared result is what decides what
+	# they mean — and asking c_expr first would refuse them before that happened
+	# c_fit_copied, not c_expr: the caller OWNS what it is handed. c_arg copies into a
+	# call so that returning a by-value local needn't copy again — but a borrowed one is
+	# not a local, and `fn leak(mut &xs: list[int]) -> list[int] { return xs }` handed
+	# back a second name for the caller's own buffer. It is also the site that gives a
+	# bare `return []` the declared element type; without it the list had elemsz 0 and
+	# every later append memcpy'd nothing.
+	mut v := ""
+	if ret_chan {
+		v = c_expr(em, e, c_nosub())
+	} else {
+		v = c_fit_copied(em, check.CHK_ANSWER, em.fn_ret, e, c_nosub())
+	}
+
+	# A channel travelling OUT is a handle the caller will own, so it carries a reference
+	# of its own — taken by the RETURN TYPE's direction, which is what makes
+	# `fn source() -> <-chan[int] { ch := chan[int](); spawn p(ch); return ch }` work:
+	# the caller gets a receive-only holder, `ch`'s own send end goes with this scope, and
+	# the producer is left as the last sender. Without the copy the release below would
+	# take the count the caller is about to rely on.
+	if ret_chan {
+		v = c_chan_into(em, e, v, et, c_chan_dir(em.fn_ret))
+	}
+	return f"{ind}return {v};\n" if pre == ""
+
+	# the temporary takes the DECLARED result type, not the expression's: a bare value
+	# returned from `-> int?` is FITTED into the carrier by c_fit_copied above, so typing
+	# the temporary from what was written declares an int64_t and assigns a carrier to it
+	rt := c_type(em.fn_ret)
+	return ind + "{ " + rt + " zgt_rv = " + v + ";\n" + pre + ind + "return zgt_rv; }\n"
 }
 
 # Each branch is analysed from the SAME entry liveness and the two ends are joined, so a
@@ -33792,7 +33915,7 @@ fn c_emit_unit_as(prog0: ast.File, own0: ast.File, ft: FileTypes, ms: Mods, whol
 	# is what makes that invariant hold for a multi-unit program, at the place it already lives,
 	# and it is what lets the declaration passes below go back to reading the WHOLE program.
 	seen := diags.len()
-	mut em := Emitter([], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], false, false, false, false, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], 0, [], 0, [], [], false, "", "", [], [], ast.Ty.TVoid, 0, "", 0, 0, 0, 0, "", diags, 0, 0, [], [], [], [], [], false, 0, false, "", 0, false, false, [], [], [], [], [], [], [], [], [], [], [], "", want_lints, [], [], [], [], [], [], [], [], [], [], [], [], false, 0, [], [], "", c_nosub(), [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], false, ast.no_index(), [], [], [], [], [], [], [], [], [], [], [], [], false, [], [], [], [], [], [], [], [], [], [], [], "", [], [], 0, 0, [], -1, 0, -1, -1, [], false, 0, [], [], [], [], c_pg_none(), [], [], [], [], [], [], [], [], [], [], c_el_none(), c_el_none(), c_el_none())
+	mut em := Emitter([], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], false, false, false, false, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], 0, [], 0, [], [], false, "", "", [], [], ast.Ty.TVoid, 0, "", 0, 0, 0, 0, "", diags, 0, 0, [], [], [], [], [], false, 0, false, "", 0, false, false, [], [], [], [], [], [], [], [], [], [], [], "", want_lints, [], [], [], [], [], [], [], [], [], [], [], [], false, 0, [], [], "", c_nosub(), [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], false, ast.no_index(), [], [], [], [], [], [], [], [], [], [], [], [], false, [], [], [], [], [], [], [], [], [], [], [], "", [], [], 0, 0, [], -1, 0, -1, -1, [], false, 0, [], [], [], [], c_pg_none(), [], [], [], [], [], [], [], [], [], [], c_el_none(), c_el_none(), c_el_none(), c_land_none())
 
 	# ASSIGNED, NOT PASSED. Every argument above is a zero value, and `layering` asserts that
 	# — it lines the call up with the fields by KIND, which only works while nothing in it

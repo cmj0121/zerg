@@ -136,8 +136,9 @@ bound 被拒收(_E4010_),即使那個本體從未用到它。
 
 這種 impl 的 **associated fn** 經由不帶參數的型別取用——`Box.make(3)`——因為後綴的 `[…]` 是索引,從來不是型別
 參數。impl 的參數如同泛型 `fn` 的參數,由呼叫解出,所以 `Box.make(3)` 就是 `Box[int]` 的 `make`。fn 在簽名與
-本體中都沒寫到的參數沒有東西要決定——`fn one() -> int` 在每個 `T` 之下都是同一個本體;寫到了卻沒有任何引數能
-決定的參數則被拒收(_E4009_)。
+本體中都沒寫到的參數沒有東西要決定——`fn one() -> int` 在每個 `T` 之下都是同一個本體。寫到了卻沒有任何引數
+能決定的參數,取自答案落地的位置,所以 `b: Box[int] = Box.empty()` 就是 `Box[int]` 的 `empty`;沒有位置時
+則被拒收(_E4009_)。
 
 以 bound 為條件、涵蓋「所有滿足某 spec 的型別」的 **blanket 實作不提供**,以保持解析可判定;也**沒有「所有型別都
 有」的實作**,包含上面那個 per-type opt-in 的 `Eq`。
@@ -344,8 +345,9 @@ fn main() {
 `impl` 不寫標記,因為那裡由 body 決定(_E2089_)。`#[obj]` 持有值的方法,delegating derive 把呼叫交給 variant 的
 payload,沒有 receiver 時兩者都無從運作(_E3162_、_E3161_)。
 
-> **[not yet]** 型別參數由呼叫的引數解出,所以 `fn mk[T: Zero]() -> T` 沒有引數提到 `T`,在呼叫處是 _E4009_:目前
-> 沒有東西能指定是哪個型別,所在位置的預期型別也不行。
+沒有引數提到的型別參數,在答案落地的位置解出([型別系統](type-system.zh-TW.md#一個型別如何被決定)):
+`fn mk[T: Zero]() -> T` 以 `a: A = mk()` 呼叫就是 `mk[A]`,而 `a := mk()` 沒有位置指出是哪個型別,
+在呼叫處是 _E4009_。
 
 provided body 的 field-blind 是在**寫下它的 spec 上**被檢查的：在那裡讀 `this.n` 會拿到
 _E3138 `Greet.hello` reads `this.n`, and a spec is field-blind_。錯在 spec 而不在任何一個 implementer——這個 body

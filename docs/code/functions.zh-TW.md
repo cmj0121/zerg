@@ -45,10 +45,6 @@ fn main() {
 覆蓋掉的註記。而一個**遇不到**這種位置的 closure 無處可取,那是錯誤、不是猜測:`f := fn (x) { … }` 會報
 _E3081 the closure parameter `x` has no type, and this position gives it none_。
 
-> **[not yet]** 這個值停在模組邊界上。透過另一個模組指名的函式只是一個**呼叫目標**：`text.make(1)` 編得過，而
-> 寫在它上一行的 `f := text.make` 會報 _E3084 module `text` has no `make`_——解析限定名字的成員查找寫在呼叫那條
-> 路上，裸名字那條路從來沒學會它。所以跨模組的函式可以被呼叫，卻不能被綁定、傳遞或存起來。
-
 不是名字的被呼叫者是一個運算式。透過容器裡的函式**值**呼叫已經建置——`fs[0](x)`,以及索引是一個名字的
 `fs[i](x)`——optional method call `p?.m(…)` 也已建置：只有 `p` 存在時才呼叫 `m`（見[錯誤](errors.zh-TW.md)）。使用點
 的顯式型別引數——`id[int](7)`——已經離開這個語言:postfix 的中括號一律是索引（見[文法](../surface/grammar.zh-TW.md)）,

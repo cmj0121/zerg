@@ -453,13 +453,6 @@ package **cycles be rejected**.
 > question, checked against the module that DECLARED the member, which is why a private one is refused
 > naming its real owner rather than the module the program wrote.
 >
-> **[not yet]** A cross-module function is a **call target only**: `other.helper(x)` works and
-> `f := other.helper` reports that the module has no such member, so the first-class value this section
-> promises stops at the module boundary. The sentence is also untrue of the module — it HAS the name,
-> and a module CONSTANT reads as a value in the same program — so whatever happens to the capability,
-> the refusal owes a sentence about the value form rather than about the member (#69). It is _E9106
-> NotImplemented: module `m` declares the function `f`, and a module's function is not a value here_.
->
 > **[not yet]** A REMOTE package is refused at the import: a path naming a host is _E9105
 > NotImplemented: a remote package — the path names a host, and resolving one needs a package layer this
 > compiler has not built_. It resolves the standard library and this project, and nothing else.

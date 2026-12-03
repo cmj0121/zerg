@@ -11914,6 +11914,7 @@ fn c_binexpr(mut &em: Emitter, oper: str, a: ast.Expr, b: ast.Expr, sb: Subst) -
 	ta := c_infer(em, a)
 	check.chk_binary(em, oper, ta, c_infer(em, b), a, b)
 
+	return c_expr(em, c_bit_call(oper, a, b), sb) if c_has_bit_impl(em, oper, ta)
 	return c_str_binexpr(em, oper, a, b, sb) if c_is_str(ta) and (oper == "+" or c_is_cmp_op(oper))
 	return c_cmp_binexpr(em, oper, a, b, ta, sb) if c_is_cmp_op(oper)
 
@@ -20884,6 +20885,7 @@ fn c_infer_binary(mut &em: Emitter, oper: str, a: ast.Expr, b: ast.Expr) -> ast.
 	tb := c_infer(em, b)
 
 	return ast.Ty.TStr if oper == "+" and c_is_str(ta)
+	return c_infer(em, c_bit_call(oper, a, b)) if c_has_bit_impl(em, oper, ta)
 
 	# WHAT AN EXPRESSION'S TYPE IS, IS DECIDED BY ITS OPERANDS — docs/core/types.md, and the
 	# rule is the one every typed position uses: the operands are already one type, or one of
@@ -30232,7 +30234,7 @@ fn c_emit_file_at(f: ast.File, ms: Mods, mut &diags: list[ast.Diag]) -> str {
 # point of doing it this way — a hand-built one is a second spelling of what the parser
 # produces, and the two drift the day a spec grows a field. Three lines through the real
 # parser cannot disagree with the real parser.
-const ZG_BUILTIN_SPECS := "spec Into[T] {\n\tfn into() -> T\n}\n\nspec New[A] {\n\tfn This.new(a: A) -> Result[This]\n}\n\nspec Eq {\n\tfn eq(o: This) -> bool\n\tfn ne(o: This) -> bool\n}\n\nspec Ord: Eq {\n\tfn less(o: This) -> bool\n}\n\nspec Hash {\n\tfn hash() -> uint\n}\n"
+const ZG_BUILTIN_SPECS := "spec Into[T] {\n\tfn into() -> T\n}\n\nspec New[A] {\n\tfn This.new(a: A) -> Result[This]\n}\n\nspec Eq {\n\tfn eq(o: This) -> bool\n\tfn ne(o: This) -> bool\n}\n\nspec Ord: Eq {\n\tfn less(o: This) -> bool\n}\n\nspec Hash {\n\tfn hash() -> uint\n}\n\nspec BitAnd {\n\tfn bitand(o: This) -> This\n}\n\nspec BitOr {\n\tfn bitor(o: This) -> This\n}\n\nspec BitXor {\n\tfn bitxor(o: This) -> This\n}\n\nspec Shl {\n\tfn shl(n: int) -> This\n}\n\nspec Shr {\n\tfn shr(n: int) -> This\n}\n"
 
 # c_with_builtin_specs adds them to a program that does not declare them itself. A program IS
 # allowed to declare its own `Into` or `Eq` — the check is by name, so a spec by that name
@@ -32100,6 +32102,45 @@ pub fn c_has_ord(mut &em: Emitter, t: ast.Ty) -> bool {
 	return false if nm == ""
 
 	return c_impls(em, nm, "Ord")
+}
+
+# c_bit_spec is the spec a bitwise operator desugars to (docs/core/specs.md), or "" for an
+# operator that is not one of the five. `~` is not here: its `Not` is not declared.
+pub fn c_bit_spec(oper: str) -> str {
+	return "BitAnd" if oper == "&"
+	return "BitOr" if oper == "|"
+	return "BitXor" if oper == "^"
+	return "Shl" if oper == "<<"
+	return "Shr" if oper == ">>"
+
+	return ""
+}
+
+# c_has_bit_impl is whether `t` answers the bitwise operator `oper` through its spec's impl.
+pub fn c_has_bit_impl(mut &em: Emitter, oper: str, t: ast.Ty) -> bool {
+	sp := c_bit_spec(oper)
+	nm := c_named_of(t)
+	return false if sp == "" or nm == ""
+
+	return c_impls(em, nm, sp)
+}
+
+# c_bit_call is the call a bitwise operator on a declared type desugars to — `a & b` is
+# `a.bitand(b)`, the one method its spec requires. It is handed back to c_expr and c_infer,
+# so the receiver copy, the argument check and the result type all come from the one place
+# a written call gets them, as `c_eq_call`'s do.
+fn c_bit_call(oper: str, a: ast.Expr, b: ast.Expr) -> ast.Expr {
+	mut meth := "shr"
+	if oper == "&" {
+		meth = "bitand"
+	} else if oper == "|" {
+		meth = "bitor"
+	} else if oper == "^" {
+		meth = "bitxor"
+	} else if oper == "<<" {
+		meth = "shl"
+	}
+	return ast.Expr.EMethod(a, meth, [b], 0, 0)
 }
 
 # c_lowered is the C a step produced — or NOTHING, when this walk is checking rather than

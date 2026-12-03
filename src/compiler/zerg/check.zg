@@ -3855,8 +3855,13 @@ pub fn chk_binary(mut &em: emit.Emitter, oper: str, ta: ast.Ty, tb: ast.Ty, ea: 
 	}
 
 	if chk_is_bitwise(oper) {
+		# A DECLARED TYPE ANSWERS IT THROUGH ITS SPEC (docs/core/specs.md): `a & b` is the
+		# call `a.bitand(b)`, so what the right operand must be is that method's parameter,
+		# and the call's own argument rule says so when it is not.
+		return if emit.c_has_bit_impl(em, oper, ta)
+
 		if chk_wrong_int(ta) or chk_wrong_int(tb) {
-			chk_at(em, rule.Rule.OpWantsInt, f"operator `{oper}` takes int operands, and these are {ast.ty_name(ta)} and {ast.ty_name(tb)}")
+			chk_at(em, rule.Rule.OpWantsInt, f"operator `{oper}` takes int operands{chk_bit_spec_hint(oper, ta)}, and these are {ast.ty_name(ta)} and {ast.ty_name(tb)}")
 		}
 		return
 	}
@@ -4084,6 +4089,14 @@ fn chk_is_arith(oper: str) -> bool {
 	return true if oper == "//"
 
 	return oper == "+" or oper == "-" or oper == "*" or oper == "/" or oper == "%"
+}
+
+# chk_bit_spec_hint names the spec a declared left operand would answer the operator by,
+# because for that operand the missing impl is what the reader changes, not the operand.
+fn chk_bit_spec_hint(oper: str, ta: ast.Ty) -> str {
+	return "" if emit.c_named_of(ta) == ""
+
+	return f" or a left operand that implements `{emit.c_bit_spec(oper)}`"
 }
 
 fn chk_is_bitwise(oper: str) -> bool {

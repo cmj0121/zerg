@@ -118,8 +118,12 @@ fn main() {
 > 根本沒有名字——它是一個容器加上元素型別——所以上一行說的「`list[T]` 可以實作 `Iterator`」是規範,而不是
 > `zerg` 已經建好的東西。
 >
-> 一個根本不是已宣告型別的目標,因同一個理由被指名拒收——_E9047 NotImplemented: an `impl` on the built-in type
-> `int` — this compiler gives a method a declared struct or enum receiver_。
+> 在根本不是已宣告型別的目標上寫 **inherent** `impl`,因同一個理由被指名拒收——_E9047 NotImplemented: an
+> `impl` on the built-in type `int` — this compiler gives a method a declared struct or enum receiver_。
+
+內建 scalar 上的 **spec** `impl` 則建好了:spec 是這個程式的,而 coherence 要求的就是這個。`codec` 的
+`impl Encode for int` 就是一例,`int.decode(src)` 與 `x.encode(out)` 呼叫到的正是它。scalar 經由這樣的 impl
+滿足 bound,所以 `Box[int]` 滿足 `T: Encode`。
 
 帶著**自己**型別參數的 `impl` 建好了,而那正是 `GRAMMAR#impl-decl` 把參數放在那裡的用途:
 `impl[T] Show for Box[T]` 是**一個**實作,代表它的目標的每一次實例化,並且如同泛型 `fn` 依每次呼叫特化那樣、依每次

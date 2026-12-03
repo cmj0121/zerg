@@ -4423,6 +4423,13 @@ fn c_impl_holding(impls: list[ast.ImplDecl], fn_d: ast.FnDecl) -> int {
 	return -1
 }
 
+# c_in_spec_impl is whether a method was written inside an `impl S for T` rather than an
+# inherent `impl T`.
+fn c_in_spec_impl(impls: list[ast.ImplDecl], fn_d: ast.FnDecl) -> bool {
+	at := c_impl_holding(impls, fn_d)
+	return at >= 0 and impls[at].on != ""
+}
+
 fn c_pos_before(l1: int, c1: int, l2: int, c2: int) -> bool {
 	return l1 < l2 or (l1 == l2 and c1 <= c2)
 }
@@ -4808,6 +4815,10 @@ pub fn c_tpl_spec_unmet(mut &em: Emitter, nm: str, sp: str) -> str {
 # one (#519).
 fn c_tpl_meets(mut &em: Emitter, t: ast.Ty, b: str) -> bool {
 	return c_tpl_meets_op(em, t, b) if b == "Eq" or b == "Ord"
+
+	# a scalar's impl is a plain one, read where a declared type's is
+	sn := ast.ty_name(t)
+	return c_tpl_has(em, sn, b) if parser.is_conv(sn)
 
 	nm := c_named_of(t)
 
@@ -6306,6 +6317,11 @@ fn c_satisfies(mut &em: Emitter, t: ast.Ty, bound: str) -> bool {
 	return c_eq_legal(em, t) if bound == "Eq"
 	return c_ord_legal(em, t) if bound == "Ord"
 
+	# a SCALAR meets any other bound the way a declared type does, through a spec's impl on it
+	# (c_check_named_types) — `codec`'s `impl Encode for int` is what lets `Box[int]` encode
+	nm := ast.ty_name(t)
+	return c_impls(em, nm, bound) if parser.is_conv(nm)
+
 	return c_impls(em, c_named_of(t), bound)
 }
 
@@ -7775,7 +7791,7 @@ fn c_check_named_types(mut &em: Emitter, f: ast.File, sites: list[Site]) {
 		# It is the first caller of "an `impl` may sit on a type this program did not declare",
 		# and `#[derive(From)]` is what asked: it generates `impl Into[E] for int` for a variant
 		# carrying an `int`, which this rule turned away about a target rather than a payload.
-		continue if fn_i.spec_of != ""
+		continue if fn_i.spec_of != "" or c_in_spec_impl(f.impls, fn_i)
 
 		raise c_diag_at(fn_i.path, fn_i.line, fn_i.col, rule.Rule.NotYetImplOnBuiltin, f"NotImplemented: an `impl` on the built-in type `{fn_i.recv}` — this compiler gives a method a declared struct or enum receiver (GRAMMAR#impl-decl)") if fn_i.recv != "" and parser.is_conv(fn_i.recv)
 	}
@@ -15301,6 +15317,10 @@ fn c_assoc_type(mut &em: Emitter, target: ast.Expr, meth: str, args: list[ast.Ex
 	# for it of any implementer (c_enum_declares_fn says what an enum's own name keeps).
 	return tn if c_is_typedef(em, tn) and c_declares_fn(em, tn, meth)
 	return tn if c_is_enum_name(em, tn) and c_enum_declares_fn(em, tn, meth)
+
+	# A BUILT-IN TYPE declares one only through a spec's impl (c_check_named_types), which is
+	# how `int.decode(src)` reaches `codec`'s.
+	return tn if parser.is_conv(tn) and c_declares_fn(em, tn, meth)
 
 	raise c_assoc_on_spec(em, tn, meth, "the spec's own name") if c_is_spec_name(em, tn) and c_spec_declares_assoc(em, tn, meth)
 
@@ -30232,7 +30252,8 @@ pub fn c_spec_subst(t: ast.Ty, sp: ast.SpecDecl, ip: ast.ImplDecl) -> ast.Ty {
 }
 
 fn c_subst_named(n: str, sp: ast.SpecDecl, ip: ast.ImplDecl) -> ast.Ty {
-	return ast.Ty.TNamed(ip.target) if n == "This"
+	# a built-in target is its own type, never a declared name that spells it
+	return parser.p_ty_of_name(ip.target) if n == "This"
 
 	mut i := 0
 	for i < sp.params.len() {
@@ -31512,9 +31533,10 @@ fn c_derive_has_hash(prog: ast.File, n: str) -> bool {
 # impl written here spells the cursor through the name that import bound. The spec position is
 # a bare name, as every impl's is.
 #
-# EVERY ROW IS WRITTEN AT THE FIELD. A built-in type has no impl to delegate to (E9047), so an
-# `int`, a `str`, a `list` and an optional are the codec calls their rows name, recursing into
-# the element; a declared type delegates to its own `encode` / `decode`.
+# EVERY FIELD DELEGATES. A primitive's row is `codec`'s own `impl Encode for int` and the rest,
+# so an `int` field is `x.encode(out)` and `int.decode(src)` exactly as a declared type's is. A
+# `list`, a `[T; N]` and an optional have no impl to delegate to, so their framing — a count,
+# nothing, a presence byte — is written here, recursing into the element.
 #
 # A DECODE FAILURE IS A VALUE: each read answers a `Result` and `?` passes a failure on, so a
 # derived `decode` never aborts on its input.
@@ -31571,9 +31593,10 @@ fn c_derive_decorated(prog: ast.File, n: str, sp: str) -> bool {
 
 # c_codec_arg_without is the first type argument of the applied field type `n` that has no
 # `nm`, or "". A DERIVED codec impl on a generic type bounds every parameter by its spec
-# (c_derive_head), so `Box[int]` has no `Encode` and a field of it has nothing to delegate to —
-# refused here, at the field, rather than as E4010 inside the generated body. A parameter of
-# the type being derived is bounded by that impl's own head, so it passes.
+# (c_derive_head), so `Box[N]` for an `N` without one has no `Encode`, and a field of it has
+# nothing to delegate to — refused here, at the field, rather than as E4010 inside the
+# generated body. A parameter of the type being derived is bounded by that impl's own head,
+# so it passes.
 fn c_codec_arg_without(all: ast.File, tps: list[str], nm: str, n: str) -> str {
 	for row in all.ty_apps {
 		if row.name == n {
@@ -31590,6 +31613,7 @@ fn c_codec_arg_without(all: ast.File, tps: list[str], nm: str, n: str) -> str {
 fn c_codec_arg_bad(all: ast.File, tps: list[str], nm: str, a: ast.Ty) -> str {
 	an := c_named_of(a)
 
+	return "" if c_codec_scalar(a)
 	return ast.ty_name(a) if an == ""
 	return "" if c_name_in(tps, an)
 
@@ -31599,6 +31623,19 @@ fn c_codec_arg_bad(all: ast.File, tps: list[str], nm: str, a: ast.Ty) -> str {
 	return "" if b == an or not c_derive_decorated(all, b, nm)
 
 	return c_codec_arg_without(all, tps, nm, an)
+}
+
+# c_codec_scalar is whether `t` is a primitive with a row, which `codec` implements both specs for.
+fn c_codec_scalar(t: ast.Ty) -> bool {
+	return match t {
+		Ty.TInt   => true
+		Ty.TUint  => true
+		Ty.TFloat => true
+		Ty.TStr   => true
+		Ty.TBool  => true
+		Ty.TByte  => true
+		_         => false
+	}
 }
 
 # c_codec_named is what a declared field type delegates to: its own name, which `encode` is
@@ -31623,21 +31660,19 @@ fn c_codec_named(all: ast.File, prog: ast.File, target: str, tps: list[str], nm:
 }
 
 fn c_codec_no_row(prog: ast.File, target: str, nm: str, what: str, t: ast.Ty) -> str {
-	return c_codec_field_refused(prog, target, nm, f"{what} is a `{ast.ty_name(t)}`, which has no row on the wire — an `int`, a `uint`, a `str`, a `bool`, a `byte`, a `list`, an optional and a declared type with `{nm}` do")
+	return c_codec_field_refused(prog, target, nm, f"{what} is a `{ast.ty_name(t)}`, which has no row on the wire — an `int`, a `uint`, a `float`, a `str`, a `bool`, a `byte`, a `list`, a `[T; N]`, an optional and a declared type with `{nm}` do")
 }
 
 # c_codec_enc writes one value's encoding, as statements at `ind`.
 fn c_codec_enc(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, x: str, ind: str) -> str {
+	return f"{ind}{x}.encode(out)\n" if c_codec_scalar(t)
+
 	return match t {
-		Ty.TInt      => f"{ind}out.put_int({x})\n"
-		Ty.TUint     => f"{ind}out.put_uint({x})\n"
-		Ty.TStr      => f"{ind}out.put_str({x})\n"
-		Ty.TBool     => f"{ind}out.put_bool({x})\n"
-		Ty.TByte     => f"{ind}out.put_byte({x})\n"
-		Ty.TList(e)  => c_codec_enc_list(all, prog, target, tps, g, what, e, x, ind)
-		Ty.TOpt(e)   => c_codec_enc_opt(all, prog, target, tps, g, what, e, x, ind)
-		Ty.TNamed(n) => c_codec_enc_named(all, prog, target, tps, what, n, x, ind)
-		_            => c_codec_no_row(prog, target, "Encode", what, t)
+		Ty.TList(e)   => c_codec_enc_list(all, prog, target, tps, g, what, e, x, ind)
+		Ty.TArr(e, _) => c_codec_enc_arr(all, prog, target, tps, g, what, e, x, ind)
+		Ty.TOpt(e)    => c_codec_enc_opt(all, prog, target, tps, g, what, e, x, ind)
+		Ty.TNamed(n)  => c_codec_enc_named(all, prog, target, tps, what, n, x, ind)
+		_             => c_codec_no_row(prog, target, "Encode", what, t)
 	}
 }
 
@@ -31648,30 +31683,37 @@ fn c_codec_enc_named(all: ast.File, prog: ast.File, target: str, tps: list[str],
 
 fn c_codec_enc_list(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, e: ast.Ty, x: str, ind: str) -> str {
 	v := c_codec_fresh(g)
-	mut out := f"{ind}out.put_uint(uint({x}.len()))\n{ind}for {v} in {x} {{\n"
+	mut out := f"{ind}uint({x}.len()).encode(out)\n{ind}for {v} in {x} {{\n"
+	out = out + c_codec_enc(all, prog, target, tps, g, f"an element of {what}", e, v, ind + "\t")
+	return out + f"{ind}}}\n"
+}
+
+# c_codec_enc_arr writes a `[T; N]` as its N elements and no count: the length is in the type,
+# so the reader already knows it.
+fn c_codec_enc_arr(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, e: ast.Ty, x: str, ind: str) -> str {
+	v := c_codec_fresh(g)
+	mut out := f"{ind}for {v} in {x} {{\n"
 	out = out + c_codec_enc(all, prog, target, tps, g, f"an element of {what}", e, v, ind + "\t")
 	return out + f"{ind}}}\n"
 }
 
 fn c_codec_enc_opt(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, e: ast.Ty, x: str, ind: str) -> str {
 	v := c_codec_fresh(g)
-	mut out := f"{ind}match {x} {{\n{ind}\tnil => {{\n{ind}\t\tout.put_byte(byte(0))\n{ind}\t}}\n{ind}\t{v} => {{\n{ind}\t\tout.put_byte(byte(1))\n"
+	mut out := f"{ind}match {x} {{\n{ind}\tnil => {{\n{ind}\t\tfalse.encode(out)\n{ind}\t}}\n{ind}\t{v} => {{\n{ind}\t\ttrue.encode(out)\n"
 	out = out + c_codec_enc(all, prog, target, tps, g, f"the value of {what}", e, v, ind + "\t\t")
 	return out + f"{ind}\t}}\n{ind}}}\n"
 }
 
 # c_codec_dec writes the statements that read one value and bind it to `dst`, at `ind`.
 fn c_codec_dec(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, dst: str, ind: str) -> str {
+	return f"{ind}{dst} := {ast.ty_name(t)}.decode(src)?\n" if c_codec_scalar(t)
+
 	return match t {
-		Ty.TInt      => f"{ind}{dst} := src.take_int()?\n"
-		Ty.TUint     => f"{ind}{dst} := src.take_uint()?\n"
-		Ty.TStr      => f"{ind}{dst} := src.take_str()?\n"
-		Ty.TBool     => f"{ind}{dst} := src.take_flag(\"a `bool`\")?\n"
-		Ty.TByte     => f"{ind}{dst} := src.take_byte()?\n"
-		Ty.TList(e)  => c_codec_dec_list(all, prog, target, tps, g, what, t, e, dst, ind)
-		Ty.TOpt(e)   => c_codec_dec_opt(all, prog, target, tps, g, what, t, e, dst, ind)
-		Ty.TNamed(n) => f"{ind}{dst} := {c_codec_named(all, prog, target, tps, "Decode", what, n)}.decode(src)?\n"
-		_            => c_codec_no_row(prog, target, "Decode", what, t)
+		Ty.TList(e)   => c_codec_dec_list(all, prog, target, tps, g, what, t, e, dst, ind)
+		Ty.TArr(e, _) => c_codec_dec_arr(all, prog, target, tps, g, what, t, e, dst, ind)
+		Ty.TOpt(e)    => c_codec_dec_opt(all, prog, target, tps, g, what, t, e, dst, ind)
+		Ty.TNamed(n)  => f"{ind}{dst} := {c_codec_named(all, prog, target, tps, "Decode", what, n)}.decode(src)?\n"
+		_             => c_codec_no_row(prog, target, "Decode", what, t)
 	}
 }
 
@@ -31679,14 +31721,31 @@ fn c_codec_dec_list(all: ast.File, prog: ast.File, target: str, tps: list[str], 
 	n := c_codec_fresh(g)
 	i := c_codec_fresh(g)
 	w := c_codec_fresh(g)
-	mut out := f"{ind}{n} := src.take_count()?\n{ind}mut {dst}: {ast.ty_name(t)} = []\n{ind}mut {i} := 0\n{ind}for {i} < {n} {{\n"
+	mut out := f"{ind}{n} := src.count()?\n{ind}mut {dst}: {ast.ty_name(t)} = []\n{ind}mut {i} := 0\n{ind}for {i} < {n} {{\n"
 	out = out + c_codec_dec(all, prog, target, tps, g, f"an element of {what}", e, w, ind + "\t")
 	return out + f"{ind}\t{dst}.append({w})\n{ind}\t{i} = {i} + 1\n{ind}}}\n"
 }
 
+# c_codec_dec_arr reads a `[T; N]`'s N elements. An element type has no zero value to fill the
+# array with before the reads, so the first element read is the fill and the rest overwrite it
+# in place. An empty array has no first element and reads nothing, though its element type is
+# still held to the rule, as the `encode` beside it holds it.
+fn c_codec_dec_arr(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, e: ast.Ty, dst: str, ind: str) -> str {
+	i := c_codec_fresh(g)
+	w := c_codec_fresh(g)
+	f := c_codec_fresh(g)
+	mut out := c_codec_dec(all, prog, target, tps, g, f"an element of {what}", e, f, ind)
+
+	return f"{ind}{dst}: {ast.ty_name(t)} = []\n" if c_arr_key(t) == "0"
+
+	out = out + f"{ind}mut {dst}: {ast.ty_name(t)} = [{f}; {c_arr_key(t)}]\n{ind}mut {i} := 1\n{ind}for {i} < {dst}.len() {{\n"
+	out = out + c_codec_dec(all, prog, target, tps, g, f"an element of {what}", e, w, ind + "\t")
+	return out + f"{ind}\t{dst}[{i}] = {w}\n{ind}\t{i} = {i} + 1\n{ind}}}\n"
+}
+
 fn c_codec_dec_opt(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, e: ast.Ty, dst: str, ind: str) -> str {
 	w := c_codec_fresh(g)
-	mut out := f"{ind}mut {dst}: {ast.ty_name(t)} = nil\n{ind}if src.take_flag(\"an optional's presence\")? {{\n"
+	mut out := f"{ind}mut {dst}: {ast.ty_name(t)} = nil\n{ind}if src.presence()? {{\n"
 	out = out + c_codec_dec(all, prog, target, tps, g, f"the value of {what}", e, w, ind + "\t")
 	return out + f"{ind}\t{dst} = {w}\n{ind}}}\n"
 }
@@ -31718,14 +31777,14 @@ fn c_derive_encode_body(all: ast.File, prog: ast.File, target: str, mut &g: Code
 # fieldless enum's tag is its discriminant; a payload enum's is the declaration index, since its
 # tag is opaque (E4006).
 fn c_derive_encode_variants(all: ast.File, prog: ast.File, ed: ast.EnumDecl, target: str, mut &g: CodecGen) -> str {
-	return "\t\tout.put_int(int(this))\n" if not c_derive_has_payload(ed)
+	return "\t\tint(this).encode(out)\n" if not c_derive_has_payload(ed)
 
 	mut arms := ""
 	mut vi := 0
 	for vi < ed.variants.len() {
 		v := ed.variants[vi]
 		mut binds := ""
-		mut body := f"\t\t\t\tout.put_int({strconv.to_string(vi, 10)})\n"
+		mut body := f"\t\t\t\tint({strconv.to_string(vi, 10)}).encode(out)\n"
 		mut i := 0
 		for i < v.fields.len() {
 			n := c_codec_fresh(g)
@@ -31777,7 +31836,7 @@ fn c_derive_decode_body(all: ast.File, prog: ast.File, target: str, mut &g: Code
 # has is the `Result`'s failure.
 fn c_derive_decode_variants(all: ast.File, prog: ast.File, ed: ast.EnumDecl, target: str, mut &g: CodecGen) -> str {
 	tag := c_codec_fresh(g)
-	mut out := f"\t\t{tag} := src.take_int()?\n"
+	mut out := f"\t\t{tag} := int.decode(src)?\n"
 	payload := c_derive_has_payload(ed)
 	mut vi := 0
 	for vi < ed.variants.len() {

@@ -522,7 +522,8 @@ fn deco_of(fd: ast.FnDecl) -> str {
 }
 
 fn lint_recv_is_mut(fd: ast.FnDecl) -> bool {
-	return false if fd.params.len() == 0
+	# an associated fn has no receiver, so its first `mut &` is an ordinary parameter
+	return false if fd.is_assoc or fd.params.len() == 0
 	return fd.params[0].is_ref
 }
 

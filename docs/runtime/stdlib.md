@@ -357,15 +357,17 @@ The wire form a derived `Encode` writes and a derived `Decode` reads — the byt
 [Derive & Default Behavior](../core/derive.md)'s. A file that derives either spec imports this module.
 `Encode` is `fn encode(mut &out: Encoder)`, and `Decode` is `fn This.decode(mut &src: Decoder) -> Result[This]`.
 
-| Member                                        | Summary                                        |
-| --------------------------------------------- | ---------------------------------------------- |
-| `Encoder()`, `.bytes`                         | the bytes written so far                       |
-| `put_int` `put_uint` `put_str` `put_bool`     | one row each; `put_byte` writes one byte       |
-| `Decoder(bytes)`, `.at`, `remaining()`        | a cursor over the bytes, and how many are left |
-| `take_int` `take_uint` `take_str` `take_byte` | one row each, as a `Result`                    |
-| `take_count()`, `take_flag(what)`             | a checked count; a `00`/`01` byte, as a `bool` |
+| Member                                 | Summary                                                       |
+| -------------------------------------- | ------------------------------------------------------------- |
+| `Encoder()`, `.bytes`                  | the bytes written so far                                      |
+| `Decoder(bytes)`, `.at`, `remaining()` | a cursor over the bytes, and how many are left                |
+| `advance(n) -> Result[int]`            | move past `n` bytes without copying; where they start         |
+| `count() -> Result[int]`               | a `str`'s or `list`'s count, checked against what remains     |
+| `presence() -> Result[bool]`           | an optional's `00`/`01` byte                                  |
+| `x.encode(out)`, `T.decode(src)`       | one row, for `int` `uint` `float` `bool` `byte` `str` as well |
 
-Every `take_*` answers a `Result`, so a short or malformed input is a value and never an abort.
+Each primitive's row is an `impl Encode` and an `impl Decode` here, so `int.decode(src)?` reads an `int`.
+Every read answers a `Result`, so a short or malformed input is a value and never an abort.
 
 ## `net`
 

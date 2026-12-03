@@ -981,6 +981,33 @@ fn main() {
 }
 EOF
 
+# AN ASSOCIATED FN HAS NO RECEIVER, so a `mut &` first parameter is an argument it writes and
+# never a `this` it idles: `fn This.make(mut &src: …)` is not a `mut fn` at all.
+quiet L402 'l402-assoc-mut-param' 'an associated fn whose first parameter is `mut &`' <<'EOF'
+struct Src {
+	pub at: int
+}
+
+spec Make {
+	fn This.make(mut &src: Src) -> This
+}
+
+struct P {
+	pub x: int
+}
+
+impl Make for P {
+	fn This.make(mut &src: Src) -> P {
+		return P(src.at)
+	}
+}
+
+fn main() {
+	mut s := Src(0)
+	print P.make(s).x
+}
+EOF
+
 # --- L5xx — conversion ------------------------------------------------------------
 #
 # The family that needs TYPES, which is why the linter asks the lowering walk for it. `L501`

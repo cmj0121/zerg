@@ -231,9 +231,18 @@ fn main() {
 `fn This.decode(mut &src: Decoder) -> Result[This]`,因為此時還沒有值可以呼叫它。
 
 `Encoder` 把位元組收進 `bytes`,`Decoder(bytes)` 則從前面讀回來。兩者都是具體型別而不是 spec:spec 參數是一個
-box,而 `mut &` 後面的 box 會讓每個位元組都經過一次分派。derive 出的 `encode` 依宣告順序寫出每個欄位的列;型別是
-宣告型別的欄位,呼叫該型別自己的 `encode`,`decode` 同樣經由 `T.decode(src)`。內建型別沒有 impl 可委派
-(_E9047_),所以它的列直接寫在欄位處。
+box,而 `mut &` 後面的 box 會讓每個位元組都經過一次分派。derive 出的 `encode` 依宣告順序呼叫每個欄位自己的
+`f.encode(out)` 寫出它的列,`decode` 則經由 `F.decode(src)` 讀回來,不論 `F` 是宣告型別還是內建型別。
+
+**每個 primitive 都回答這兩者。** `codec` 為 `int`、`uint`、`float`、`bool`、`byte` 與 `str` 實作
+`Encode` 與 `Decode`,位元組就是下表的列,所以不論是 derive 還是手寫的 impl,讀寫任何值的方式都是
+`int.decode(src)?` 與 `x.encode(out)`。`list`、`[T; N]` 與 optional 沒有自己的 impl:derive 先寫出它們的個數、
+什麼都不寫或存在位元組,再呼叫元素的。`Decoder` 留著四個方法供手寫 impl 使用:
+
+- `remaining()` 是剩下的位元組數;
+- `advance(n)` 跳過 `n` 個位元組而不複製,回答它們開始的索引;
+- `count()` 讀取 `str` 或 `list` 經檢查的個數;
+- `presence()` 讀取 optional 的 `00` / `01`。
 
 sum 型別依 variant derive 也是同一套——**先 tag、再 payload**。
 
@@ -246,8 +255,10 @@ sum 型別依 variant derive 也是同一套——**先 tag、再 payload**。
 | `uint`    | 8 個位元組、小端、無號                             |
 | `bool`    | 一個位元組:`00` 是 false、`01` 是 true             |
 | `byte`    | 那個位元組                                         |
+| `float`   | 8 個位元組、小端、IEEE-754 binary64 的位元         |
 | `str`     | 一個 `uint` 的位元組數，再接那些 UTF-8 位元組      |
 | `list[T]` | 一個 `uint` 的元素數，再接每個元素                 |
+| `[T; N]`  | 依序寫出它的 `N` 個元素，不寫個數                  |
 | `T?`      | 一個位元組：`0` 是 nil、`1` 是有值，有值才接上 `T` |
 | struct    | 欄位依宣告順序，前後都不加東西                     |
 | enum      | tag 寫成一個 `int`，再依序接每個 payload 值        |
@@ -255,6 +266,16 @@ sum 型別依 variant derive 也是同一套——**先 tag、再 payload**。
 `int` 是有號 64 位元。`1` 是 `01 00 00 00 00 00 00 00`，`-1` 是 `ff ff ff ff ff ff ff ff`。`uint` 是無號
 64 位元，長度就是這樣一個值：`str` 數的是**位元組**、不是 code point，也不寫結尾的 NUL，所以 `"ab"` 是
 `02 00 00 00 00 00 00 00 61 62`。空的 `str` 或空的 `list` 是八個 `00`，後面什麼都沒有。
+
+`float` 是 binary64 的位元樣式寫成小端的 `uint`,所以 `1.0` 是 `00 00 00 00 00 00 f0 3f`,`-0.0` 是
+`00 00 00 00 00 00 00 80`。兩個方向都是算術:`encode` 以 2 的冪縮放找出符號、指數與 mantissa,`decode` 以
+`math.ldexp` 重建值,兩者都不在記憶體裡重新詮釋位元組。每個有限值、兩個零與兩個無限大都逐位元原樣回來,
+subnormal 也是。NaN 一律寫成唯一的 quiet NaN `00 00 00 00 00 00 f8 7f`,所以回來的仍是 NaN,但不保留符號與
+payload。
+
+`[T; N]` 不寫個數，因為長度就在型別裡，讀的一方本來就知道：放著 `1 2 3 4` 的 `[byte; 4]` 正好是
+`01 02 03 04`。外部格式的固定長度欄位要的就是這一列，例如 16 個位元組的 nibble 區塊。只在執行期才知道的
+長度是 `list[T]`，它的個數寫在線上。
 
 `T?` 是一個位元組，nil 為 `00`、有值為 `01`，而且只有那個位元組是 `01` 時才接上 `T`。作為 `int?` 的 nil
 是 `00`。有值的 `7` 是 `01`，再接 `int` `7` 的八個位元組。這不是 enum 那條規則——optional 不是 tag 再加
@@ -269,11 +290,11 @@ enum 先把 tag 寫成一個 `int`，再把括號裡的每個 payload 型別依�
 `enum E { A; B = 4 }` 把 `B` 寫成 `04 00 00 00 00 00 00 00`。`enum Shape { Dot; Line(int) }` 把 `Line(3)`
 寫成 `int` `1` 的八個位元組再接 `int` `3` 的八個位元組，把 `Dot` 寫成 `int` `0` 的八個位元組。
 
-**沒有列的形式在欄位處被拒絕**(_E4124_):`rune`、`float`、tuple、固定長度陣列、`map` 與 `set` 沒有列,
+**沒有列的形式在欄位處被拒絕**(_E4124_):`rune`、tuple、`map` 與 `set` 沒有列,
 `chan`、`Ref`、`fn` 與 handle 是 identity 而不是值,而宣告型別只有自己具備該 spec 時才能委派。型別是套用後泛型
 型別的欄位,例如 `Box[P]`(`P` 兩者都 derive),經由它自己的 `encode` 編碼,它的 `decode` 則被拒絕:derive 出的本體
 在沒有位置指出 `T` 的地方讀它,也沒有引數提到 `T`。`Box` 上 derive 出的 `Encode` 會向每個型別引數要求它,所以型別為
-`Box[int]` 的欄位在父型別的宣告處是 _E4124_,因為 `int` 沒有 `Encode`。
+`Box[rune]` 的欄位在父型別的宣告處是 _E4124_,因為 `rune` 沒有 `Encode`。`Box[int]` 欄位則經由 `int` 的編碼。
 
 **`decode` 在哪些輸入上失敗。** 以下每一種都是 `Result` 的失敗,絕不是 abort:
 
@@ -287,10 +308,10 @@ enum 先把 tag 寫成一個 `int`，再把括號裡的每個 payload 型別依�
 值之後剩下的位元組**不是** `decode` 的失敗:巢狀的值後面一定還有位元組,所以輸入是否該在那裡結束,是呼叫端的
 問題,由 `src.remaining()` 回答。
 
-在**泛型**型別上,每個參數都以該 spec 為 bound——`impl[T: Encode] Encode for Box[T]`——而內建型別沒有它的
-impl,所以在 `Box[int]` 上呼叫 `encode` 在呼叫處是 _E4010_。derive 出的 `decode` 沒有引數
-提到 `T`,所以 `T` 取自答案落地的位置:`r: Result[Box[P]] = Box.decode(src)` 解碼出一個 `Box[P]`,而
-`r := Box.decode(src)` 是 _E4009_。
+在**泛型**型別上,每個參數都以該 spec 為 bound——`impl[T: Encode] Encode for Box[T]`。primitive 經由它在
+`codec` 的 impl 滿足這個 bound,所以 `Box(3).encode(out)` 寫出那個 `int`;`Box[rune]` 則沒有 `encode`,呼叫處是
+_E4010_。derive 出的 `decode` 沒有引數提到 `T`,所以 `T` 取自答案落地的位置:
+`r: Result[Box[int]] = Box.decode(src)` 解碼出一個 `Box[int]`,而 `r := Box.decode(src)` 是 _E4009_。
 
 當線上格式必須不同——換一個 key、或刻意不把某個欄位放上線——就**手寫 impl 而非 derive**；它取代生成的那一份，
 所以仍是唯一 canonical 實作，仍然沒有 macro。

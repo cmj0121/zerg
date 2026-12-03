@@ -407,7 +407,7 @@ Zerg **以重新建構（re-construction）轉換、絕不以重新詮釋（rein
 **窄化一個 primitive** 可能丟失值，因此比照算術檢查：
 
 - 整數轉換的值**放不進**目標就 raise（`OverflowError`）——`byte(300)`、`uint(-5)`、對超過 i64 的 `uint` 做
-  `int(u)`。**checked** 版是 `guard { byte(x) }` → `Result`；要**截斷**到低位就先遮罩——`byte(x & 0xFF)` 一定 fit、
+  `int(u)`。**checked** 版是 `byte.new(x)` → `Result`（`New`）；要**截斷**到低位就先遮罩——`byte(x & 0xFF)` 一定 fit、
   所以不會 raise。saturating 延後。
 - **`float` → 整數**捨去小數（`int(3.7)` 是 `3`——是本意、非 bug），但當整數部分**超出範圍**、或 float 是
   `NaN` / `±Inf` 時 raise。
@@ -516,3 +516,36 @@ nothing_ ——拒收,而不是依宣告順序回答;依順序回答會讓結果
 一個值、一個 `Err` 或 `nil` 在有型別的位置進入 `Either`,是**包裹**規則在運作、不是轉換
 （見 [Null-safety 與錯誤處理](../code/errors.zh-TW.md)):carrier 建在值的外面,值在裡面保持自己的型別——仍然是
 建構,絕不是 reinterpret。
+
+### `New` —— checked 建構式
+
+`T(x)` 不是建出一個 `T` 就是 **abort**;`T.new(x)` 問同一個問題,但把答案**回傳**成 `Result[T]`。這個 spec 是語言
+自己的,沒有程式需要宣告它:
+
+```zerg
+spec New[A] {
+    fn This.new(a: A) -> Result[This]
+}
+```
+
+- **scalar 的 `new` 就是加上 guard 的轉換。** `int.new(s)` 就是 `guard { int(s) }`,parser 也照這樣讀。所以它接受的
+  配對與上表完全相同,`Right` 帶的 kind 也與 abort 時相同:`int.new("zz")` 是 `ValueError`,`byte.new(300)` 與
+  `uint.new(-1)` 是 `OverflowError`,而且都不會 abort。`str.new(x)` 與 `bool.new(x)` 是加上 guard 的 `str(x)` 與
+  `bool(x)`。
+- **它是內建且封閉的。** `impl New[str] for int` 是 _E3170_,因為 `int.new(…)` 永遠不會呼叫到它。因此 scalar 不滿足
+  任何 `New[A]` bound,正如沒有內建型別實作 `Into`。
+- **宣告的型別以實作它來加入**,而 `new` 就是它驗證的地方:對拒收的輸入回答 `Right(err)`。
+- **此時 `T(a)` 就是 `T.new(a)!`**,在宣告 `T` 的檔案之外。單一個位置引數經由 `new` 建構,`new` 回答的 `Err` 原封
+  不動地 raise,所以 `guard { T(a) }` 回答的 `Err` 與 `T.new(a)` 相同。
+- **實作 `New` 會封住逐欄建構式**,如同 `#[sealed]`(見 [Decorator](decorators.zh-TW.md))。在宣告檔案內 `T(…)`
+  仍是逐欄建構,`new` 自己的本體就是用它建出答案;在檔案外,其他任何形狀——兩個值、具名引數——都是 _E3165_。
+- **一次呼叫解析出一個 `new`。** 同時實作 `New[str]` 與 `New[int]` 的型別宣告了兩次 `new`,所以在 bound 之外
+  `T.new(x)` 是 _E3154_,與任何由兩個 impl 宣告的關聯 fn 相同——`T(x)` 也跟著如此。
+
+> **[not yet]** **泛型**型別的 `New`:在檔案之外 `Box(a)` 會是 `Box.new(a)!`,而 template 的關聯 fn 還無法透過裸型別
+> 取到。它被拒收,而不是改成逐欄建構——那樣會繞過型別自己寫的 `new`——_E9123 NotImplemented: `Box(…)` outside its
+> file, and the generic `Box` implements `New`_。
+
+`zerg fmt` 把 `guard { int(s) }` 寫成 `int.new(s)`(`F411`,見 [Formatter](../tooling/fmt.zh-TW.md))。宣告型別的
+`guard { T(x) }` 則不動:`T` 是否實作 `New`、這一行是否在 `T` 自己的檔案裡,都是 token pass 沒有的事實。
+`zerg desugar` 基於同樣的理由,不把 `T(a)` 寫成 `T.new(a)!`(見 [Desugar](../tooling/desugar.zh-TW.md))。

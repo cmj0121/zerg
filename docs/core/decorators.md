@@ -92,6 +92,12 @@ Three names are **specified and unbuilt**. A fourth, `#[sealed]`, used to be res
   The type and its fields keep their own visibility; what a construction outside the file gets is _E3165
   `Cents(…)` is sealed — `#[sealed]` makes the field-wise constructor private to `money/mod.zg`, so build one
   through a public associated fn of `Cents`_. On anything but a `struct` it is _E2066_.
+
+  **Implementing `New` seals the same constructor**, with the same _E3165_, and gives back one shape outside the
+  file: `Cents(a)` is `Cents.new(a)!` ([Type Conversion](types.md#new--the-checked-constructor)). A sealed type
+  without `New` has no such shape — every construction outside goes through a named associated fn. What
+  `#[sealed]` is for once `New` exists is an open question, and nothing on this page answers it yet.
+
 - **`#[repr]`** / **`#[packed]`** / **`#[align]`** — the memory-**layout** decorators, for in-memory
   width, padding and alignment against an external ABI (see _Kept rare_ and
   [Values & Memory](memory.md)). **[not yet]**, under `E9005`, which is now theirs alone (below).

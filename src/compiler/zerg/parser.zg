@@ -1331,7 +1331,7 @@ fn parse_ty_args(mut &p: Parser) -> list[ast.Ty] {
 # so `rune(65)` was "undefined function `rune`", the only one of the seven that could not be
 # written. The answer had been written and the question was never asked.
 pub fn is_conv(name: str) -> bool {
-	return name == "int" or name == "byte" or name == "str" or name == "float" or name == "bool" or name == "uint" or name == "rune"
+	return token.is_scalar_name(name)
 }
 
 fn conv_ty(name: str) -> ast.Ty {
@@ -4576,7 +4576,7 @@ fn parse_chain_tail(mut &p: Parser, e0: ast.Expr) -> ast.Expr {
 			ft := cur(p)
 			fld := p_field_name(p, ".", true)
 			if p_at(p, token.Kind.LParen) {
-				e = ast.Expr.EMethod(e, fld, parse_call_args(p), ft.line, ft.col)
+				e = p_method(p, e, fld, ft)
 			} else {
 				e = ast.Expr.EField(e, fld, ft.line, ft.col)
 			}
@@ -4728,13 +4728,42 @@ fn p_index_postfix(mut &p: Parser, e: ast.Expr) -> ast.Expr {
 	return ast.Expr.EIndex(e, idx)
 }
 
+# p_method reads the arguments of `target.fld(…)`, the call `ft` names.
+#
+# A SCALAR'S `new` IS ITS CONVERSION, GUARDED. `int.new(s)` is `New`'s checked constructor
+# (docs/core/types.md), and for a scalar it means exactly `guard { int(s) }`: the pairs it
+# accepts and the error kinds it answers are the conversion table's, by construction rather
+# than by a second list kept beside it. That sameness is also what lets `zerg fmt` rewrite the
+# one spelling into the other (F411) without knowing a single type.
+fn p_method(mut &p: Parser, target: ast.Expr, fld: str, ft: token.Token) -> ast.Expr {
+	args := parse_call_args(p)
+	name := ident_name(target)
+
+	return ast.Expr.EMethod(target, fld, args, ft.line, ft.col) if fld != "new" or not is_conv(name)
+
+	return ast.Expr.EGuard([ast.Stmt.SExpr(p_conv(p, name, args, f"{name}.new(…)"))])
+}
+
+# p_conv is the conversion `name` of what `spelled` wrote, `int(…)` or `int.new(…)`.
+#
+# A CONVERSION TAKES A VALUE. `int()` and `list[int]()` read as a call and then indexed an empty
+# argument list, so the COMPILER aborted with its own `IndexError: index out of range` — no
+# place, no form named, and a stack trace of the compiler rather than a diagnostic about the
+# program.
+fn p_conv(mut &p: Parser, name: str, args: list[ast.Expr], spelled: str) -> ast.Expr {
+	raise p_diag(p, rule.Rule.ScalarConvNoValue, f"`{spelled}` converts a VALUE and was given none — a conversion reads one thing as another, so there has to be a thing") if args.len() == 0
+	raise p_diag(p, rule.Rule.ScalarConvManyValues, f"`{spelled}` converts one value, and this gives {strconv.to_string(args.len(), 10)}") if args.len() > 1
+
+	return ast.Expr.EConv(conv_ty(name), args[0], name)
+}
+
 fn p_dot_postfix(mut &p: Parser, e: ast.Expr) -> ast.Expr {
 	p_advance(p)
 	ft := cur(p)
 	fld := p_field_name(p, ".", true)
 
 	# method call: target.method(args)
-	return ast.Expr.EMethod(e, fld, parse_call_args(p), ft.line, ft.col) if p_at(p, token.Kind.LParen)
+	return p_method(p, e, fld, ft) if p_at(p, token.Kind.LParen)
 
 	return ast.Expr.EField(e, fld, ft.line, ft.col)
 }
@@ -4764,16 +4793,8 @@ fn p_call_postfix(mut &p: Parser, e: ast.Expr) -> ast.Expr {
 	mut tyargs: list[ast.Ty] = []
 
 	args := parse_call_args(p)
-	if is_conv(name) {
-		# A CONVERSION TAKES A VALUE. `int()` and `list[int]()` read as a call and
-		# then indexed an empty argument list, so the COMPILER aborted with its own
-		# `IndexError: index out of range` — no place, no form named, and a stack
-		# trace of the compiler rather than a diagnostic about the program.
-		raise p_diag(p, rule.Rule.ScalarConvNoValue, f"`{name}(…)` converts a VALUE and was given none — a conversion reads one thing as another, so there has to be a thing") if args.len() == 0
-		raise p_diag(p, rule.Rule.ScalarConvManyValues, f"`{name}(…)` converts one value, and this gives {strconv.to_string(args.len(), 10)}") if args.len() > 1
+	return p_conv(p, name, args, f"{name}(…)") if is_conv(name)
 
-		return ast.Expr.EConv(conv_ty(name), args[0], name)
-	}
 	at := ast.ident_at(e)
 	return ast.Expr.ECall(name, args, tyargs, at.0, at.1)
 }

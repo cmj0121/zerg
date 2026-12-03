@@ -272,6 +272,7 @@ exactly as written:
 | `lo..=hi =>` (a range arm)  | no rule is written for it; its core form now builds (see below)           |
 | `with` / `if x := e` / `?`  | need types, or a core form this compiler does not have yet                |
 | `??` / `?.` / `!` / `print` | the same                                                                  |
+| `T(a)` for a `T` with `New` | needs types — whether `T` implements `New` is its declaring file's fact   |
 
 The general `for x in xs` is the one worth stating twice, because it is the sugar this task started
 from. `c_forin` dispatches on the **type** of what is iterated — a range is a counted loop, a channel

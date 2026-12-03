@@ -387,6 +387,10 @@ pub enum Rule {
 	# and `p.offset(n)` counts pointees, so no program has a layout to name. It was `E9046`.
 	LayoutBuiltin = 3167
 
+	# `impl New[A] for int`: a scalar's `new` is its built-in conversion, guarded, so an impl
+	# beside it would be a second `new` that `int.new(…)` never reaches.
+	NewOnScalar = 3170
+
 	# emitting — a form this compiler will not lower
 	LoopKeywordOutsideLoop = 4001
 	FromCauseNotErr = 4002
@@ -707,6 +711,10 @@ pub enum Rule {
 	# inferred from an argument's `[T; N]`; a type's is written in type position, which reads no
 	# value yet.
 	NotYetTypeValueParam = 9122
+
+	# `Box(a)` outside the file of a GENERIC `Box` that implements `New`: the sugar is `Box.new(a)!`,
+	# and an associated fn of a template's spec impl does not resolve through the bare type yet.
+	NotYetGenericNew = 9123
 }
 
 # rule_code is the text a rule is reported under — the `E2004` a gate pins and a reader looks

@@ -214,9 +214,7 @@ impl Decode for str {
 			raw.append(src.bytes[at + i])
 			i = i + 1
 		}
-		return guard {
-			str(raw)
-		}
+		return str.new(raw)
 	}
 }
 

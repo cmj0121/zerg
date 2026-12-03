@@ -383,7 +383,7 @@ fn jw_float(x: float) -> str {
 }
 
 fn jw_reads_back(t: str, x: float) -> bool {
-	return match guard { float(t) } {
+	return match float.new(t) {
 		Either.Left(y)  => y == x
 		Either.Right(_) => false
 	}
@@ -724,7 +724,7 @@ fn jp_num(b: list[byte], mut &pos: list[int]) -> Val {
 		fl = true
 	}
 
-	return Val.Float(guard { float(jp_text(b, start, pos[0])) } ?? jp_out_of_range()) if fl
+	return Val.Float(float.new(jp_text(b, start, pos[0])) ?? jp_out_of_range()) if fl
 	return Val.Int(-n) if neg
 
 	return Val.Int(n)

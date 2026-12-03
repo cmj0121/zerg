@@ -3,7 +3,8 @@
 # `T(x)` RE-CONSTRUCTS x's value as a T — never a reinterpretation of its bits — so
 # a value that does not fit the target raises OverflowError, and `int(s)` / `uint(s)`
 # / `float(s)` over a `str` PARSE the number's text instead, raising ValueError on a
-# malformed one. `guard { … } ?? d` demotes either failure to a value.
+# malformed one. `T.new(x) ?? d` demotes either failure to a value: a scalar's `new` is its
+# conversion under a `guard`, a `Result` rather than an abort.
 #
 # THE TABLE IS CLOSED (docs/core/types.md). `int` is the hub every pair has on one side,
 # so a conversion between two other scalars is written as the TWO steps it is —
@@ -45,8 +46,8 @@ fn main() {
 	# line a fill count `[v; N]` draws, and it is one rule and not two.
 	check("byte fits", int(byte(200)), 200)
 
-	check("uint(given(-5)) raises", int(guard { uint(given(0 - 5)) } ?? uint(7)), 7)
-	check("byte(given(300)) raises", int(guard { byte(given(300)) } ?? byte(7)), 7)
+	check("uint(given(-5)) raises", int(uint.new(given(0 - 5)) ?? uint(7)), 7)
+	check("byte(given(300)) raises", int(byte.new(given(300)) ?? byte(7)), 7)
 
 	# TWO STEPS, THROUGH THE HUB. `float(b)` on a byte is not a conversion this language has —
 	# it is `byte -> int -> float` — and `int(b)` is the step that makes the widening visible.
@@ -68,10 +69,10 @@ fn main() {
 
 	# and a narrower target is the verb, then the conversion — 255.7 still fits a byte
 	check("byte(trunc(255.7))", int(byte(math.trunc(255.7))), 255)
-	check("byte(trunc(256.0)) raises", int(guard { byte(math.trunc(256.0)) } ?? byte(7)), 7)
+	check("byte(trunc(256.0)) raises", int(byte.new(math.trunc(256.0)) ?? byte(7)), 7)
 
 	# a malformed string is a ValueError, not a zero
-	check("a malformed str raises", guard { int("nope") } ?? 7, 7)
+	check("a malformed str raises", int.new("nope") ?? 7, 7)
 
 	print "conversions: ok"
 }

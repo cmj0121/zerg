@@ -77,6 +77,11 @@ decorator。layout 指示詞是 **[not yet]**,並且會被指名拒絕（見下�
   型別與欄位保有各自的可見性；在檔案之外建構得到的是 _E3165 `Cents(…)` is sealed — `#[sealed]` makes the
   field-wise constructor private to `money/mod.zg`, so build one through a public associated fn of `Cents`_。
   掛在 `struct` 以外的東西上是 _E2066_。
+
+  **實作 `New` 會封住同一個建構式**,同樣是 _E3165_,並在檔案外留下一種形狀:`Cents(a)` 就是 `Cents.new(a)!`
+  (見 [型別轉換](types.zh-TW.md#new--checked-建構式))。沒有 `New` 的 sealed 型別沒有這種形狀——檔案外的每個
+  建構都走具名的關聯 fn。`New` 出現之後 `#[sealed]` 還剩什麼用途是未決問題,本頁還沒有答案。
+
 - **`#[repr]`** / **`#[packed]`** / **`#[align]`** — 記憶體 **layout** decorator，用於對接外部 ABI 時控制記憶體
   寬度、padding 與對齊（見〈保持稀少〉與 [值與記憶體](memory.zh-TW.md)）。**[not yet]**，代碼是 `E9005`，
   而現在那是它們獨有的（見下）。

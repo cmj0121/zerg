@@ -489,7 +489,7 @@ user type cannot add one to a primitive.
 **Narrowing a primitive** can lose the value, so it is checked like arithmetic:
 
 - An integer conversion whose value **does not fit** the target raises (`OverflowError`) — `byte(300)`,
-  `uint(-5)`, `int(u)` for a `uint` past i64. The **checked** form is `guard { byte(x) }` → `Result`; to
+  `uint(-5)`, `int(u)` for a `uint` past i64. The **checked** form is `byte.new(x)` → `Result` (`New`, below); to
   **truncate** to the low bits, mask first — `byte(x & 0xFF)` always fits, so it never raises. Saturating
   is deferred.
 - **`float` → integer** drops the fractional part (`int(3.7)` is `3` — the intent, not a bug) but raises
@@ -618,3 +618,41 @@ which would make the result depend on which file was loaded first.
 A value, an `Err`, or `nil` entering an `Either` at a typed position is the **wrap** rule at work, not a
 conversion (see [Null-safety & Errors](../code/errors.md)): the carrier is built around the value, which
 keeps its type inside — still a build, never a reinterpret.
+
+### `New` — the checked constructor
+
+`T(x)` builds a `T` or **aborts**; `T.new(x)` asks the same question and **answers** it, as a `Result[T]`. The
+spec is the language's own, so no program declares it:
+
+```zerg
+spec New[A] {
+    fn This.new(a: A) -> Result[This]
+}
+```
+
+- **A scalar's `new` is its conversion, guarded.** `int.new(s)` is `guard { int(s) }`, and the parser reads it
+  that way. So it accepts exactly the pairs the table above accepts, and its `Right` carries the kind the abort
+  would have: `int.new("zz")` is a `ValueError`, `byte.new(300)` and `uint.new(-1)` are `OverflowError`s, and
+  none of them aborts. `str.new(x)` and `bool.new(x)` are the guarded `str(x)` and `bool(x)`.
+- **It is built in and closed.** `impl New[str] for int` is _E3170_, because `int.new(…)` would never reach it.
+  A scalar therefore meets no `New[A]` bound, just as no built-in type implements `Into`.
+- **A declared type opts in** by implementing it, and `new` is where it validates: it answers `Right(err)` for
+  an input it refuses.
+- **`T(a)` is then `T.new(a)!`** outside the file that declares `T`. One positional value builds through
+  `new`, and an `Err` it answers is raised unchanged, so `guard { T(a) }` answers the same `Err` that
+  `T.new(a)` does.
+- **Implementing `New` seals the field-wise constructor**, as `#[sealed]` does ([Decorators](decorators.md)).
+  Inside the declaring file `T(…)` is still field-wise, which is what `new`'s own body builds its answer with;
+  outside it, any other shape — two values, a named argument — is _E3165_.
+- **A call resolves one `new`.** A type implementing both `New[str]` and `New[int]` declares `new` twice, so
+  `T.new(x)` outside a bound is _E3154_, as for any associated fn two impls declare — and `T(x)` with it.
+
+> **[not yet]** A **generic** type's `New`: outside its file `Box(a)` would be `Box.new(a)!`, and a template's
+> associated fn is not reached through the bare type yet. It is refused rather than built field-wise, which would
+> step round the `new` the type wrote — _E9123 NotImplemented: `Box(…)` outside its file, and the generic `Box`
+> implements `New`_.
+
+`zerg fmt` writes `guard { int(s) }` as `int.new(s)` (`F411`, [Formatter](../tooling/fmt.md)). It leaves a
+declared type's `guard { T(x) }` alone: whether `T` implements `New`, and whether the line sits in `T`'s own
+file, are facts a token pass does not have. `zerg desugar` declines to write `T(a)` as `T.new(a)!` for the same
+reason ([Desugar](../tooling/desugar.md)).

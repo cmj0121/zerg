@@ -554,8 +554,9 @@ too narrow to earn an operator. Equality, where a type opts into it, is the **st
 **`is`** keyword is a different question — the **type-identity** test `x is T` on an existential (Type
 tests) — "what concrete type is boxed here?", never "are these two the same value?".
 
-> **[not yet]** Of the built-in specs this section describes, exactly four are declared by the compiler: **`Eq`** above,
-> **`Ord`** and **`Hash`** below, and **`Into[T]`** ([Types](types.md#into--an-ordinary-conversion-spec)). `Error`,
+> **[not yet]** Of the built-in specs this section describes, these are declared by the compiler: **`Eq`** above,
+> **`Ord`** and **`Hash`** below, **`Into[T]`** ([Types](types.md#into--an-ordinary-conversion-spec)) and **`New[A]`**
+> ([Types](types.md#new--the-checked-constructor)). `Error`,
 > `Iterator` / `Iterable`, the sealed `Ref`, and every operator spec — `Add`, `Sub`, `Mul`, `Div`, `BitAnd`, `BitOr`,
 > `BitXor`, `Not`, `Shl`, `Shr` — do not exist as declarations at all, so they cannot be named: `impl BitAnd for P`
 > reports _error: E3013 no spec named `BitAnd`_, the ordinary message for a spec nobody wrote. A type without `Ord` is
@@ -611,6 +612,11 @@ fn main() {
   same claim as "every type answers it": a **channel**, a **function value** and **nil** have no rendering
   at all, while a composite and an `enum` render structurally ([Format](../runtime/format.md)). See
   [Type Conversion](types.md#into--an-ordinary-conversion-spec).
+- **`New[A]`** — the checked constructor: `fn This.new(a: A) -> Result[This]`. A type implementing it is built
+  from an `A` by `T.new(a)`, which answers, or by `T(a)` outside its own file, which is `T.new(a)!`; the
+  field-wise constructor is then sealed to that file. Every scalar has a built-in `new`, its conversion under a
+  `guard` (`int.new(s)` is `guard { int(s) }`), and no program adds one (_E3170_). See
+  [Type Conversion](types.md#new--the-checked-constructor).
 
 **`Ref` — copy-by-ref (sealed).** Unlike every spec above, implementing it adds no behavior — it changes
 a value's **representation**. A `Ref` type is **reference-counted**: copying bumps a shared count instead

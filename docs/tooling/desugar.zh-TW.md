@@ -235,6 +235,7 @@ fn main() {
 | `lo..=hi =>`(range arm)     | 還沒有人為它寫規則;它的 core 形式現在建得起來(見下)      |
 | `with` / `if x := e` / `?`  | 需要型別,或需要這個編譯器還沒有的 core 形式              |
 | `??` / `?.` / `!` / `print` | 同上                                                     |
+| 實作 `New` 的 `T(a)`        | 需要型別——`T` 是否實作 `New` 是它宣告檔案那邊的事實      |
 
 一般的 `for x in xs` 值得再說一次,因為這件任務就是從它開始的。`c_forin` 是依被迭代者的**型別**分派的——range 是計
 數迴圈、channel 是 receive、map 依插入順序走 key、str 變成它的 code point、list 走 runtime 的索引——而 token pass

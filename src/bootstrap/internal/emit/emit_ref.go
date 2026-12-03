@@ -379,6 +379,7 @@ var ioIntrinsicNames = map[string]bool{
 	"__zrt_write":       true,
 	"__zrt_open":        true,
 	"__zrt_read":        true,
+	"__zrt_read_all":    true,
 	"__zrt_close":       true,
 	"__zrt_open_write":  true,
 	"__zrt_write_bytes": true,
@@ -767,7 +768,7 @@ func (e *emitter) writeIntrinsicEmit(n *ast.Call) (string, bool) {
 }
 
 // fileIntrinsicEmit lowers the io whole-file read floor — `__zrt_open(path)`,
-// `__zrt_read(fd)`, and `__zrt_close(fd)` — that io.read_file drives from pure Zerg.
+// `__zrt_read(fd)`, `__zrt_read_all(fd)` and `__zrt_close(fd)` — that io.read_file drives.
 // Each maps to its always-linked sys.c leaf: open/close cast to their int result, read
 // yielding a list[byte] chunk. A shadowed name is left to the ordinary call path.
 func (e *emitter) fileIntrinsicEmit(n *ast.Call) (string, bool) {
@@ -786,6 +787,8 @@ func (e *emitter) fileIntrinsicEmit(n *ast.Call) (string, bool) {
 		return fmt.Sprintf("((int64_t)zrt_open_write(%s))", arg), true
 	case "__zrt_read":
 		return fmt.Sprintf("zrt_read_fd(%s)", arg), true
+	case "__zrt_read_all":
+		return fmt.Sprintf("zrt_read_all(%s)", arg), true
 	case "__zrt_close":
 		return fmt.Sprintf("((int64_t)zrt_close(%s))", arg), true
 	case "__zrt_exec":

@@ -140,7 +140,7 @@ func (c *checker) builtinCall(n *ast.Call) (Type, bool) {
 			return c.writeIntrinsic(n, Str), true
 		case "__zrt_open":
 			return c.unaryIntrinsic(n, Str, Int), true
-		case "__zrt_read":
+		case "__zrt_read", "__zrt_read_all":
 			return c.readIntrinsic(n), true
 		case "__zrt_close":
 			return c.unaryIntrinsic(n, Int, Int), true
@@ -450,8 +450,8 @@ func (c *checker) writeBytesIntrinsic(n *ast.Call) Type {
 	return Nil
 }
 
-// readIntrinsic checks the read floor intrinsic `__zrt_read(fd)`: an int fd, yielding
-// one list[byte] chunk (empty at end of input). io.read_file loops it in pure Zerg.
+// readIntrinsic checks the read floor intrinsics `__zrt_read(fd)` and `__zrt_read_all(fd)`:
+// an int fd, yielding one list[byte] chunk (empty at end of input) or the whole input.
 func (c *checker) readIntrinsic(n *ast.Call) Type {
 	result := &types.List{Elem: types.Byte}
 	if len(n.Args) != 1 {

@@ -20684,7 +20684,7 @@ fn c_intrinsic_ret(name: str) -> ast.Ty {
 	# and the rules that matter already tolerate it, so the refusal by name stands alone.
 	return ast.Ty.TUnknown if not check.chk_is_intrinsic(name)
 
-	return ast.Ty.TList(ast.Ty.TByte) if name == "__zrt_read"
+	return ast.Ty.TList(ast.Ty.TByte) if name == "__zrt_read" or name == "__zrt_read_all"
 	return ast.Ty.TList(ast.Ty.TStr) if name == "__zrt_listdir"
 	return ast.Ty.TList(ast.Ty.TByte) if name == "__zrt_tcp_read"
 	return ast.Ty.TNamed("Ref[int]") if name == "__zrt_tcp_box"

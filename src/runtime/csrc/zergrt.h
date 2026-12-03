@@ -1253,9 +1253,11 @@ double   zrt_parse_float(const char *s);
 /* Whole-file read floor (sys.c): thin syscall leaves the stdlib `io.read_file` drives
  * from pure Zerg. zrt_open returns an fd (IOError on a failed open); zrt_read_fd reads
  * one up-to-4096-byte list[byte] chunk (empty = end of input, IOError on error);
+ * zrt_read_all reads to end of input, one append per chunk (IOError on error);
  * zrt_close closes the fd. */
 int64_t zrt_open(const char *path);
 zrt_list zrt_read_fd(int64_t fd);
+zrt_list zrt_read_all(int64_t fd);
 int64_t  zrt_close(int64_t fd);
 
 /* Clock leaves the stdlib `time` module lowers onto (sys.c): zrt_time_unix is wall-clock

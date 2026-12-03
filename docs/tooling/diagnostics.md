@@ -527,7 +527,6 @@ shipping compiler rather than a part of it (the line
 | `E9062` | `in` over … — a range's members are found by comparing its bounds                                     |
 | `E9069` | … whose value has no type this compiler can name                                                      |
 | `E9070` | `…` re-binds a name a `match` arm's pattern already binds                                             |
-| `E9071` | the default on field `…` reads the field `…`                                                          |
 | `E9075` | a generic `type …[…] = …`                                                                             |
 | `E9078` | `is …` names no type to compare against                                                               |
 | `E9099` | … of the method `…` on a built-in receiver, which a thunk does not reach                              |
@@ -728,6 +727,10 @@ function. The scheduler has an entry per shape that takes the args list now, so 
 function named through another module, which was a call target only. It reads now as a local function does:
 the declaring module's function, bound, passed or stored, with `pub` asked as the namespaced call asks it.
 
+**One retired the day a field default could read an earlier field (#467).** `E9071` refused
+`struct P { pub a: int; pub b: int = a * 2 }`. A construction now binds each field it has filled for the
+defaults after it, as a call binds the earlier arguments, so `b` reads this construction's `a`.
+
 **One retired with its rule rather than to another range.** `E2060` refused a declared type whose
 name did not begin with a capital, and that rule was the whole of how the language separated its
 two namespaces — a capitalised name was a type, a lower-case one a value. The rule is gone: a name
@@ -857,6 +860,7 @@ name now is the prelude rule (`E2061`), which is about the name rather than abou
 | `E9029` | —       | the form was built: a function's value parameter, read from `[T; N]`   |
 | `E9097` | —       | the form was built: a concurrent `main` takes the args as coroutine 0  |
 | `E9106` | —       | the form was built: a module's function is a value, as a local one is  |
+| `E9071` | —       | the form was built: a field default reads the earlier fields           |
 
 **One of them moved nowhere**, and it is the only row whose second column is empty. `E3047`
 reported a prefix operator on a `type X = Y` — _operator `not` has no meaning on `Flag`_ — on

@@ -8404,44 +8404,24 @@ fn c_check_private_field(mut &em: Emitter, sd: ast.StructDecl, fd: ast.FieldDef)
 	check.chk_at_place(em, sd.path, fd.line, fd.col, rule.Rule.PrivateFieldNeedsDefault, f"the field `{fd.name}` of `{sd.name}` is module-private, so it must carry a default (`{fd.name}: {ast.ty_name(fd.ty)} = …`) — a construction outside the module cannot supply a value for a field it may not read. Write `pub` to expose the field instead")
 }
 
-# c_check_field_default refuses a default that names ANOTHER FIELD of the same struct, which
-# is the one shape of default this compiler cannot lower — and the shape that goes wrong
-# silently rather than loudly.
+# c_check_field_default refuses a default that reads a field which is not an EARLIER one —
+# itself, or one declared after it. A default is evaluated left to right at the construction,
+# as a parameter default is at a call, so the fields before it have their values and nothing
+# else does.
 #
-# The default is materialised at the CONSTRUCTION, where the struct's fields are not names in
-# scope, so `b: int = a * 2` reads whatever `a` means THERE. With no such name it is `E3069
-# undefined name`, which is a true sentence about the wrong thing — `a` is a field, right
-# above. With a module constant called `a` it is worse: the default quietly reads the
-# constant, and `P(3).b` was 200 for `a := 100` where the field would have made it 6.
-#
-# A parameter default that reads an earlier parameter was the same refusal, and is built: the
-# call binds the earlier arguments for the default to read (c_default_enter). A construction
-# has no such binding yet, and the seed gates both. Refusing by name is what this compiler owes
-# a form it cannot lower.
+# An EARLIER field is built: the construction binds each field it has filled so far for the
+# default to read (c_field_default_enter), the way a call binds the earlier arguments
+# (c_default_enter). Before that, a field was not a name in scope there, so `b: int = a * 2`
+# read whatever `a` meant at the construction — a module constant `a` made `P(3).b` 200.
 fn c_check_field_default(sd: ast.StructDecl, fnames: list[str], earlier: list[str], fd: ast.FieldDef) {
 	return if not fd.has_def
 
 	nm := c_default_reads(fnames, fd.def)
-
-	# ONE NUMBER, THREE PROGRAMS (#87). `fnames` is EVERY field, including this one and the
-	# ones after it, so all three arrived at the raise below wearing `NotImplemented:`.
-	#
-	# Only one of the three is a form. `docs/core/types.md` says a field default follows the
-	# rule a parameter default already follows, and `docs/code/functions.md` says a parameter
-	# default "may read earlier parameters (evaluation is left-to-right)" — so `b: int = a` is
-	# the specified language and this compiler has not built it. `a: int = a` and `b: int = c`
-	# are not: there is no left-to-right order in which either has a value to read, and no day
-	# a code in that range would have retired on.
 	raise c_diag_at(sd.path, fd.line, fd.col, rule.Rule.DefaultReadsUnbuiltField, f"the default on field `{fd.name}` of `{sd.name}` reads the field `{nm}`, which is not an EARLIER field — a default is evaluated left to right at the construction, so it can read the fields written before it and nothing else") if nm != "" and not c_name_in(earlier, nm)
-
-	# with a place, which a refusal usually has none of: this one runs over a DECLARATION and
-	# the field carries its own line and column, so there is a position to give and no reason
-	# to make the reader find the struct themselves
-	raise c_diag_at(sd.path, fd.line, fd.col, rule.Rule.NotYetDefaultReadsField, f"NotImplemented: the default on field `{fd.name}` of `{sd.name}` reads the field `{nm}` — a default is materialised at the construction, where a field is not a name in scope, so `{nm}` would resolve to whatever else carries that name (or to nothing at all) (GRAMMAR#field)") if nm != ""
 }
 
 # c_default_reads is the first of `names` a default expression reads, or "" — the fields a
-# field default may not read, or the earlier parameters a parameter default does. The walk
+# field default reads, or the earlier parameters a parameter default does. The walk
 # is ITERATIVE over `expr_parts` for the reason `p_expr_root`'s is: a walk that runs over an
 # arbitrary program's expression must not be able to fail at depth.
 #
@@ -16818,7 +16798,14 @@ fn c_struct_args(mut &em: Emitter, sname: str, written: list[ast.Expr], sb: Subs
 		upto = last
 	}
 
-	bind := seq or need
+	# A DEFAULT THAT READS AN EARLIER FIELD reads the value this construction gave it, so every
+	# field of such a construction is held in a temporary the default can name — in field
+	# order, which is the order they run in anyway. `prior` stays empty for every other
+	# construction, and so does its C.
+	reads := c_struct_reads_earlier(em, sname, args.len(), filled)
+	mut prior: list[str] = []
+
+	bind := seq or need or reads
 	keep := em.rel_cnames.len()
 
 	mut out := ""
@@ -16831,7 +16818,7 @@ fn c_struct_args(mut &em: Emitter, sname: str, written: list[ast.Expr], sb: Subs
 		mut saved := c_default_stay(em)
 		if c_is_filled(filled, i) {
 			s = c_nosub()
-			saved = c_field_default_enter(em, sname, i)
+			saved = c_field_default_enter(em, sname, i, prior)
 		}
 		fty := c_struct_field_ty_at(em, sname, i)
 		val := c_ordered(em, bind, c_field_init(em, check.chk_field_says(em, sname, i + 1), fty, args[i], s))
@@ -16839,10 +16826,13 @@ fn c_struct_args(mut &em: Emitter, sname: str, written: list[ast.Expr], sb: Subs
 		if i < upto and c_part_owns(em, fty, args[i]) {
 			em.seq_pre = em.seq_pre + c_hold(em, fty, val)
 		}
+		if reads {
+			prior.append(val)
+		}
 		out = out + val
 		i = i + 1
 	}
-	rest := c_struct_rest(em, sname, args.len(), args.len() > 0, upto)
+	rest := c_struct_rest(em, sname, args.len(), args.len() > 0, upto, reads, prior)
 	em.seq_pre = em.seq_pre + c_unhold(em, keep)
 	return out + rest
 }
@@ -16857,6 +16847,26 @@ fn c_struct_last_code(mut &em: Emitter, sname: str, args: list[ast.Expr], n: int
 		i = i - 1
 	}
 	return c_last_code(args)
+}
+
+# c_struct_reads_earlier is c_defaults_read_earlier for a construction: whether a default it
+# lowers — a slot a name skipped (`filled`) or a field past the `n` it wrote — reads a field
+# declared before it.
+#
+# One pass over the field table, as c_struct_field_n is: it is asked of every construction.
+fn c_struct_reads_earlier(mut &em: Emitter, sname: str, n: int, filled: list[bool]) -> bool {
+	mut names: list[str] = []
+	mut row := 0
+	for row < em.fld_struct.len() {
+		if em.fld_struct[row] == sname {
+			k := names.len()
+			return true if (k >= n or c_is_filled(filled, k)) and em.fld_hasdef[row] and c_default_reads(names, em.fld_def[row]) != ""
+
+			names.append(em.fld_name[row])
+		}
+		row = row + 1
+	}
+	return false
 }
 
 # c_struct_filled is c_args_filled for a construction: per slot of c_struct_args_named's answer,
@@ -16903,7 +16913,11 @@ fn c_struct_filled(mut &em: Emitter, sname: str, written: list[ast.Expr]) -> lis
 # `upto` is the index of the last field a construction that HOLDS a part has to wait for
 # (c_struct_args), or -1: a default at or before it is bound to a temporary, so that it is
 # evaluated before the holds come off, and held in its turn when one after it runs code.
-fn c_struct_rest(mut &em: Emitter, sname: str, given: int, lead: bool, upto: int) -> str {
+#
+# `reads` is whether a default of this construction reads an earlier field (c_struct_reads_earlier),
+# and `prior` the C values of the fields before `given`: each field filled here is bound to a
+# temporary and appended, so the defaults after it can read it.
+fn c_struct_rest(mut &em: Emitter, sname: str, given: int, lead: bool, upto: int, reads: bool, mut &prior: list[str]) -> str {
 	mut out := ""
 	mut i := given
 	mut sep := lead
@@ -16929,21 +16943,31 @@ fn c_struct_rest(mut &em: Emitter, sname: str, given: int, lead: bool, upto: int
 			# parameter default is (c_default_enter): `Cfg()` on `n: int = beep()` calls the
 			# `beep` the struct's file declares, not the constructing file's
 			what := f"the default for {check.chk_field_says(em, sname, i + 1)}"
-			saved := c_field_default_enter(em, sname, i)
+			saved := c_field_default_enter(em, sname, i, prior)
 			mut val := c_field_init(em, what, ft, c_struct_field_def(em, sname, i), c_nosub())
 			c_default_leave(em, saved)
-			if i <= upto {
+			if i <= upto or reads {
 				val = c_ordered(em, true, val)
-				if i < upto and c_part_owns(em, ft, c_struct_field_def(em, sname, i)) {
-					em.seq_pre = em.seq_pre + c_hold(em, ft, val)
-				}
+			}
+			if i < upto and c_part_owns(em, ft, c_struct_field_def(em, sname, i)) {
+				em.seq_pre = em.seq_pre + c_hold(em, ft, val)
 			}
 			out = out + val
+			if reads {
+				prior.append(val)
+			}
 		} else if ast.ty_is_opt(ft) {
-			out = out + "(" + c_opt_name(em, c_opt_elem(ft)) + "){ .tag = 1 }"
+			nil_val := "(" + c_opt_name(em, c_opt_elem(ft)) + "){ .tag = 1 }"
+			out = out + nil_val
+			if reads {
+				prior.append(nil_val)
+			}
 		} else {
 			check.chk_at(em, rule.Rule.FieldMissingInLiteral, f"{check.chk_field_says(em, sname, i + 1)} has no value and no default ({ast.ty_name(ft)}): a construction binds by position and stopped short of it, and only a `T?` field has an implicit default — which is `nil`")
 			out = out + "0"
+			if reads {
+				prior.append("0")
+			}
 		}
 		i = i + 1
 	}
@@ -17870,10 +17894,19 @@ pub fn c_default_bind(mut &em: Emitter, name: str, t: ast.Ty, is_ref: bool, cval
 	}
 }
 
-# c_field_default_enter is c_default_enter for the idx-th field's default of a struct.
-fn c_field_default_enter(mut &em: Emitter, sname: str, idx: int) -> DefAt {
+# c_field_default_enter is c_default_enter for the idx-th field's default of a struct, with
+# `prior` the C values of the fields before it, in order — the ones the default may read. A
+# construction none of whose defaults reads a field passes it empty.
+fn c_field_default_enter(mut &em: Emitter, sname: str, idx: int, prior: list[str]) -> DefAt {
 	row := c_struct_field_row(em, sname, idx)
-	return c_default_enter_at(em, em.fld_path[row], em.fld_line[row], em.fld_col[row])
+	saved := c_default_enter_at(em, em.fld_path[row], em.fld_line[row], em.fld_col[row])
+	mut k := 0
+	for k < prior.len() {
+		at := c_struct_field_row(em, sname, k)
+		c_default_bind(em, em.fld_name[at], em.fld_ty[at], false, prior[k])
+		k = k + 1
+	}
+	return saved
 }
 
 pub fn c_default_enter_at(mut &em: Emitter, path: str, line: int, col: int) -> DefAt {

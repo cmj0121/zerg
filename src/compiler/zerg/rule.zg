@@ -644,7 +644,6 @@ pub enum Rule {
 	NotYetInOverType = 9062
 	NotYetValueUnnameableType = 9069
 	NotYetRebindMatchBinding = 9070
-	NotYetDefaultReadsField = 9071
 	NotYetGenericTypedef = 9075
 
 	# an ARRAY has no slice: its length is part of its type, so the result of slicing one is a

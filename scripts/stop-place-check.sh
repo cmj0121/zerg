@@ -345,8 +345,8 @@ fn main() {
 }
 ZG
 
-# no kind either, but no sentence of the program's: the fault is in the statement
-expect force_unwrap 'force-unwrap of nil' 3:5 <<'ZG'
+# a kind of its own (#465), and no sentence of the program's: the fault is in the statement
+expect force_unwrap 'UnwrapError: force-unwrap of nil' 3:5 <<'ZG'
 fn main() {
     o: int? = nil
     print o!

@@ -265,9 +265,9 @@ func (e *emitter) emitResultHelpers() {
 		case carrierResult:
 			e.line("if (r.tag != 0) { zrt_raise_err(zrt_err_with_cause(\"force-unwrap of an Err value\", r.err)); }")
 		case carrierOpt:
-			e.line("if (r.tag != 0) { zrt_raise_err(zrt_err_new(\"force-unwrap of nil\")); }")
+			e.line("if (r.tag != 0) { zrt_raise_err(zrt_err_new_kind(ZRT_ERR_UNWRAP, \"force-unwrap of nil\")); }")
 		case carrierEither:
-			e.line("if (r.tag != 0) { zrt_raise_err(zrt_err_new(\"force-unwrap of a Right value\")); }")
+			e.line("if (r.tag != 0) { zrt_raise_err(zrt_err_new_kind(ZRT_ERR_UNWRAP, \"force-unwrap of a Right value\")); }")
 		}
 		e.line("return r." + c.okField() + ";")
 		e.indent--
@@ -493,7 +493,7 @@ func (e *emitter) forceExpr(n *ast.Force) string {
 	if e.isBoxedOpt(opT) {
 		box := e.freshName("fb")
 		ct := e.ctype(opT.(*types.Opt).Elem)
-		return fmt.Sprintf("({ void *%s = %s; if (%s == NULL) { zrt_raise_err(zrt_err_new(\"force-unwrap of nil\")); } (*(%s*)zrt_ref_payload(%s)); })",
+		return fmt.Sprintf("({ void *%s = %s; if (%s == NULL) { zrt_raise_err(zrt_err_new_kind(ZRT_ERR_UNWRAP, \"force-unwrap of nil\")); } (*(%s*)zrt_ref_payload(%s)); })",
 			box, e.expr(n.X), box, ct, box)
 	}
 	if c, ok := e.carrierFor(opT); ok {

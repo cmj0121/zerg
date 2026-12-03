@@ -150,8 +150,8 @@ statement. Coverage is **required** — a `match` that misses a case is _E4019 n
 variant …_ (so **adding an `enum` variant a dependent's `match` doesn't handle breaks the build**, caught at
 compile time rather than silently). A guarded or range arm (below) does **not** count toward coverage — the
 compiler can't prove a guard holds — so a case still needs an **unguarded** arm or a trailing **`_`**.
-Because every value is thus statically covered, `MatchError` is only the runtime backstop for that residual
-guard-gap; a **redundant** arm (one an earlier arm already covers) is a warning.
+Because every value is thus statically covered, no `match` fails at run time and none raises the
+`MatchError` kind ([Errors](errors.md)); a **redundant** arm (one an earlier arm already covers) is a warning.
 
 > An arm an earlier arm already covers is reported, and the two halves are reported by two tools. A
 > **catch-all** followed by anything is a compile error — _E4032 this catch-all arm makes the following

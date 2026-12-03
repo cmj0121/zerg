@@ -128,7 +128,8 @@ _E2073 `print` is a statement, and an expression is wanted here_(arm 裡的 `ret
 `match` 是 _E4019 non-exhaustive match: missing variant …_（所以**新增一個 dependent 的 `match` 未處理的
 `enum` variant 會讓建置失敗**，在編譯期抓到、而非默默放過）。帶 guard 或 range 的 arm（見下）**不**計入覆蓋——編譯器
 無法證明 guard 成立——所以該 case 仍需要一個**無 guard** 的 arm 或結尾的 **`_`**。既然每個值都已被靜態覆蓋，
-`MatchError` 只是那個殘餘 guard-gap 的執行期後備；而**多餘**的 arm（已被前面 arm 覆蓋者）是 warning。
+沒有 `match` 會在執行期失敗，也沒有一個會 raise `MatchError` 這個種類（[錯誤](errors.zh-TW.md)）；
+而**多餘**的 arm（已被前面 arm 覆蓋者）是 warning。
 
 > 一個已被前面 arm 覆蓋的 arm 會被報出來，而兩半分別由兩個工具報。**catch-all** 後面再接任何 arm 是編譯錯誤
 > ——_E4032 this catch-all arm makes the following arms unreachable_——因為 binding 或 `_` 吞下每一個值，後面

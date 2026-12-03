@@ -55,10 +55,9 @@ fn load() -> Result[Config] {
 place_:那個改動只會落在副本上。要修改它，先拆進一個 `mut` binding、改動它，再存回 `a`。
 
 **`!`——force-unwrap（值 → abort）。** `x!` 拆出左值，否則對一個缺席的 optional **raise**——刻意的「我確定它有值」
-逃生口，是從值那層跨進 abort 的一種入口。（邏輯否定用關鍵字 `not`，所以 postfix `!` 空出來給它。）
-
-> **[not yet]** 作為獨立、可 `is` 測試的錯誤**種類**的 `UnwrapError` 尚未建置;今天該 abort 以一般訊息觸發、不在下方
-> 六種分類之列。
+逃生口，是從值那層跨進 abort 的一種入口。（邏輯否定用關鍵字 `not`，所以 postfix `!` 空出來給它。）這個 abort 是
+**`UnwrapError`**，缺席的 optional 與不是 `Err` 的 `Right` 都一樣，所以 `guard` 用 `e is UnwrapError` 就能分辨它。
+本身**就是** `Err` 的 `Right` 會被原封不動地重新 raise，保有它自己的種類。
 
 ```text
 port := lookup("PORT") ?? 8080
@@ -126,7 +125,7 @@ KeyError              沒有任何 map 持有這個 key
 runtime **自身的內建失敗也 raise 對應的種類**,使 library 與 runtime 的錯誤共用一套詞彙:整數解析失敗是
 `ValueError`(超出範圍→`OverflowError`)、一次 checked 收窄轉換是 `OverflowError`、I/O 失敗是 `IOError`、對無效
 UTF-8 的 `str` 橋接是 `EncodingError`、越界索引是 `IndexError`、缺少的 `map` 鍵是 `KeyError`。`Result` / `Either`
-攜帶它們,`?` / `??` / `guard` 原封不動地穿引;對具體 `Either[T, Kind]` 的 `match` 則分辨其種類。abort 契約本身——
+攜帶它們,`?` / `??` / `guard` 原封不動地穿引,而 `is` 從 `Err` 上讀回其種類(見下)。abort 契約本身——
 寫到 stderr 的訊息、exit 狀態 1、`Kind: message` 那一行——見 [Conformance](../conformance.zh-TW.md)。前綴屬於那
 **一行**、不屬於訊息:`message()` 只回答文字本身,而錯誤走到頂端時種類會被渲染在它前面——手寫的
 `raise ValueError("bad input")` 與 runtime 自己的 `IndexError` 一視同仁。
@@ -139,22 +138,20 @@ UTF-8 的 `str` 橋接是 `EncodingError`、越界索引是 `IndexError`、缺�
 用到的 fault 名稱裡,今天具現化成可 `is` 測試之**種類**的是:`ValueError`、`OverflowError`、`IOError`、
 `EncodingError`、`IndexError`、`KeyError`、`DivideByZeroError`，加上並行那章指名的三個——`SendOnClosedError`、
 `DeadlockError` 與 `StopIteration`——`AliasError`,`mut &` 不可別名規則的執行期那一半
-（[值與記憶體](../core/memory.zh-TW.md)）,`StackOverflowError`——一次放不進自己 stack 的呼叫（見下）,以及
+（[值與記憶體](../core/memory.zh-TW.md)）,`StackOverflowError`——一次放不進自己 stack 的呼叫（見下）,
+`UnwrapError`——`!` raise 的東西（見上）,`MatchError`——沒有任何 arm 涵蓋的 match 會帶的種類,以及
 `AssertionError`:那是失敗的 `assert` raise 出來的東西,而且**沒有別的東西**會 raise 它。這份獨佔性正是種類勝過
 訊息之處:`zerg test` 把不成立的主張報成**失敗**、把其他抵達測試本體頂端的東西報成**崩潰**,而它分辨兩者的方法就是問
-`e is AssertionError`。其餘在語言表面還**叫不出名字**:`UnwrapError` 與 `MatchError` 是 **[not yet]**——
-`err is MatchError` 在**兩個編譯器**裡都是
-_E9078 NotImplemented: `is MatchError` — an `is` test compares the operand's own type against a named one
-here, and `MatchError` names no type to put on the right of it_——而它們的 abort 也不帶獨立具現化種類、只有一般
-訊息。這道拒收正是把它們擋在下面那個折疊之外的東西:一個分類**有**、而這個編譯器叫不出名字的種類,不可以讀成
-一句自信的「不,它不是那些之一」。
+`e is AssertionError`。
 
-**`StopIteration` 可測試，卻無法建構。** 它是一個程式可以放在 `is` 右邊、卻**不可以**呼叫的名字:
+**`StopIteration` 可測試，卻無法建構**，`StackOverflowError` 與 `MatchError` 也是。
+它是一個程式可以放在 `is` 右邊、卻**不可以**呼叫的名字:
 `raise StopIteration("…")` 在**兩個編譯器**裡都是
 _E4063 `StopIteration` is testable but not constructible_,因為它正是 channel 乾淨關閉早已戴上的那個標記——一個能
 raise 它的 sender 會讓 consumer 付出什麼代價,見 [Concurrency](coroutine.zh-TW.md)。
 `StackOverflowError` 是另一個這樣的名字:它由 runtime 在一次呼叫放不下時 raise、從不由程式 raise,所以
-`raise StackOverflowError("…")` 也是 _E4063_。
+`raise StackOverflowError("…")` 也是 _E4063_。`raise MatchError("…")` 同樣是：match 的涵蓋性在編譯時就檢查，
+所以沒有 match 會在執行期失敗，也沒有程式可以宣稱有。
 abort **不可被當控制流攔截**：沒有 `try`/`catch`、不能檢視是「哪一種」abort、也不能回到出錯處續算。語意上它是一次
 **會執行 scope 清理的 stack unwind**——從 raise 點到它停下之處，每一層 scope 都**先跑
 它的 `defer`**、再按序釋放，其 `Ref` 值（channel 與 `Ref[T]`）的 refcount 遞減，與正常的 scope 結束完全相同；絕不是
@@ -265,12 +262,12 @@ match guard { work() } {
 
 `is` 只產出 `bool`，所以一個分支能用 **`Error` 介面**（`message` / `code` / `unwrap`）、但**碰不到具體型別自己的欄位**
 ——值已被抹除、永不重新建構。在一個錯誤上,那正是 `is` 的用途:上面那些具現化種類,是它唯一會從 runtime tag
-回答的名字,而分類範圍外的名字得到的是 `E9078`、而不是一個回答 `false` 的測試。其他每一個名字都是從運算元自己的
+回答的名字,而分類裡的每一個種類都在其中。其他每一個名字都是從運算元自己的
 型別回答的編譯期常數,那由 [Spec 與 Generics](../core/specs.zh-TW.md#型別測試type-testsis) 決定;仍然
 **裝箱**的運算元是唯一在執行期得到答案的:讀的是它被裝箱時對上的那張見證表。這裡可達的錯誤集合在覆蓋上被
-視為**開放**,所以 `is` 串永遠無法窮盡:**catch-all 必備**。未命中的錯誤會像任何未覆蓋的 `match` 一樣 abort——但
-`MatchError` 是 **[not yet]** 的具現化種類,且因為最後一個 `match` arm 一律無條件,compiler 今天永不 emit 一個(catch-all
-的要求是靜態規則、不是 runtime `MatchError`)。
+視為**開放**,所以 `is` 串永遠無法窮盡:**catch-all 必備**。未命中的錯誤會像任何未覆蓋的 `match` 一樣，帶著
+`MatchError` abort——但因為最後一個 `match` arm 一律無條件，compiler 永不 emit 一個（catch-all 的要求是靜態規則），
+所以 `e is MatchError` 是任何可達的錯誤都不會回答 `true` 的測試。
 
 這把錯誤處理依「你握不握有**封閉**集合」分成兩路。需要以值決定錯誤**種類**時,就讓它保持具體——一個
 **`Either[T, ValueError]`**(從不抹除),其右側由 `match` 以值讀出。只認得少數幾種時,收下被抹除的 **`Result[T]`**、用
@@ -278,6 +275,6 @@ match guard { work() } {
 「這是我確切的錯誤種類」。(把多種錯誤聚成一個封閉 sum 的自訂 error `enum`,與上面的自訂 error 型別一同延後。)
 
 > **[not yet]** 內建錯誤種類不能出現在**型別**位置：`fn f() -> Either[int, ValueError]` 會回報
-> _E4056 no type named `ValueError`_。那些種類是 runtime 認得的 constructor，不是型別檢查器解析得到的名字，所以剛
-> 才描述的那一分為二裡封閉集合的那一半，今天沒有任何程式寫得出來;兩條路裡存在的是被抹除的 `Result[T]` 加上一串
-> `is`。
+> _E9124 NotImplemented: the error kind `ValueError` as a type_。那些種類是 runtime 認得的 constructor，
+> 不是型別檢查器解析得到的名字，所以剛才描述的那一分為二裡封閉集合的那一半，今天沒有任何程式寫得出來;
+> 兩條路裡存在的是被抹除的 `Result[T]` 加上一串 `is`。

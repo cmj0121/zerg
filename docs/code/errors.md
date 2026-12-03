@@ -67,11 +67,9 @@ binding, change that, and store it back into `a`.
 
 **`!` — force-unwrap (value → abort).** `x!` unwraps the left value or **raises** on an absent optional —
 the deliberate "I know it's set" hatch, a crossing from the value tier into an abort. (Logical negation is
-the keyword `not`, so postfix `!` is free.)
-
-> **[not yet]** `UnwrapError` as a distinct, `is`-testable error **kind** is not built; `err is UnwrapError`
-> is _E9078 NotImplemented: `is UnwrapError`_, and today the abort fires with a generic message and is not
-> one of the six taxonomy kinds below.
+the keyword `not`, so postfix `!` is free.) The abort is an **`UnwrapError`**, on an absent optional and on a
+`Right` that is not an `Err` alike, so a `guard` tells it apart with `e is UnwrapError`. A `Right` that **is**
+an `Err` is re-raised whole, and keeps its own kind.
 
 ```text
 port := lookup("PORT") ?? 8080
@@ -148,7 +146,7 @@ failures raise the matching kind**, so library and runtime errors share one voca
 is a `ValueError` (out of range → `OverflowError`), a checked narrowing conversion an `OverflowError`, an I/O
 failure an `IOError`, a `str` bridge over invalid UTF-8 an `EncodingError`, an out-of-bounds index an
 `IndexError`, a missing `map` key a `KeyError`. A `Result` / `Either` carries them and `?` / `??` / `guard`
-thread them unchanged; a `match` on a concrete `Either[T, Kind]` distinguishes the kind. The abort
+thread them unchanged, and `is` reads the kind back off the `Err` (below). The abort
 contract itself — the message written to stderr, exit status 1, the `Kind: message` line — is
 [Conformance](../conformance.md). The prefix belongs to that **line**, not to the message: `message()`
 answers the text alone, and the kind is rendered in front of it when the error reaches the top, for a
@@ -165,23 +163,20 @@ expected failure. Of the fault names this chapter uses, these reify as `is`-test
 `ValueError`, `OverflowError`, `IOError`, `EncodingError`, `IndexError`, `KeyError`, `DivideByZeroError`,
 the three the concurrency chapter names — `SendOnClosedError`, `DeadlockError` and `StopIteration` —
 `AliasError`, the run-time half of the `mut &` no-alias rule ([Values & Memory](../core/memory.md)),
-`StackOverflowError`, a call that did not fit on its stack (below), and `AssertionError`, which a failed
+`StackOverflowError`, a call that did not fit on its stack (below), `UnwrapError`, what `!` raises (above),
+`MatchError`, the kind a match no arm covered would carry, and `AssertionError`, which a failed
 `assert` raises and **nothing else** does. That exclusivity is what the kind buys over a message: `zerg test`
 reports a claim that did not hold as a **failure** and anything else that reached the top of a test body as a
 **crash**, and it tells them apart by asking `e is AssertionError`.
-The rest cannot be **named** at the surface yet: `UnwrapError` and `MatchError` are **[not yet]** —
-`err is MatchError` is _E9078 NotImplemented: `is MatchError` — an `is` test compares the operand's own type
-against a named one here, and `MatchError` names no type to put on the right of it_ — and
-the abort carries no distinct reified kind for them, only a generic message. The refusal is what keeps them
-out of the fold below: a kind the taxonomy HAS and this compiler cannot name must not read as a confident
-"no, it is not one of those".
 
-**`StopIteration` is testable but not constructible.** It is a name a program may put on the right
-of `is` and may **not** call: `raise StopIteration("…")` is _E4063 `StopIteration` is testable but not
-constructible_ in **both** compilers, because it is the marker a channel's clean close already wears —
-see [Concurrency](coroutine.md) for what a sender able to raise it would cost its consumer.
-`StackOverflowError` is the other such name: the runtime raises it when a call cannot fit, never a program,
-so `raise StackOverflowError("…")` is _E4063_ too. An abort is **not
+**`StopIteration` is testable but not constructible**, and so are `StackOverflowError` and `MatchError`.
+It is a name a program may put on the right of `is` and may **not** call: `raise StopIteration("…")` is
+_E4063 `StopIteration` is testable but not constructible_ in **both** compilers, because it is the marker
+a channel's clean close already wears — see [Concurrency](coroutine.md) for what a sender able to raise it
+would cost its consumer.
+`StackOverflowError` is another such name: the runtime raises it when a call cannot fit, never a program,
+so `raise StackOverflowError("…")` is _E4063_ too. So is `raise MatchError("…")`: a match's coverage is
+checked when it is compiled, so no match fails at run time and no program may claim one did. An abort is **not
 catchable as control flow**: no `try`/`catch`,
 no inspecting _which_ abort fired, no resuming the failed expression. Semantically it is a **stack
 unwind that runs scope cleanup** — every scope from the raise point to where it stops **runs its
@@ -311,14 +306,14 @@ match guard { work() } {
 `is` yields only a `bool`, so a branch may use the **`Error` interface** (`message` / `code` / `unwrap`)
 but **not the concrete type's own fields** — the value was erased and is never re-constructed. On an error
 that is what `is` is FOR: the reified kinds above are the only names it answers from a runtime tag,
-and a taxonomy name outside them is `E9078` rather than a test that answers `false`. Every OTHER name is
+and every kind the taxonomy has is one of them. Every OTHER name is
 answered from the operand's own type as a compile-time constant, which
 [Specs & Generics](../core/specs.md#type-tests--is) decides — a **boxed** operand being the one whose
 answer is read at runtime, off the witness table it was boxed against.
 The set of errors reachable here is treated as **open** for coverage, so an `is`-chain can never be
-exhaustive: a **catch-all is mandatory**. An unmatched error would abort like any uncovered `match` — but
-`MatchError` is **[not yet]** a reified kind, and because the final `match` arm is always unconditional the
-compiler never emits one today (the catch-all requirement is a static rule, not a runtime `MatchError`).
+exhaustive: a **catch-all is mandatory**. An unmatched error would abort like any uncovered `match`, with a
+`MatchError` — but because the final `match` arm is always unconditional the compiler never emits one (the
+catch-all requirement is a static rule), so `e is MatchError` is a test no reachable error answers `true`.
 
 This splits error handling by whether you own a **closed** set. When you need an error's **kind** decided by
 value, keep it concrete — an **`Either[T, ValueError]`** (never erased) whose right a `match` reads by value.
@@ -328,6 +323,6 @@ says "here is my exact error kind". (A user-defined error `enum` gathering sever
 is deferred with user error types above.)
 
 > **[not yet]** A built-in error kind cannot appear in a **type** position: `fn f() -> Either[int, ValueError]`
-> reports _E4056 no type named `ValueError`_. The kinds are constructors the runtime knows, not names the type
-> checker resolves, so the closed-set half of the split just described has no program that can be written
-> today; the erased `Result[T]` with an `is`-chain is the one of the two routes that exists.
+> reports _E9124 NotImplemented: the error kind `ValueError` as a type_. The kinds are constructors the runtime
+> knows, not names the type checker resolves, so the closed-set half of the split just described has no
+> program that can be written today; the erased `Result[T]` with an `is`-chain is the one of the two routes that exists.

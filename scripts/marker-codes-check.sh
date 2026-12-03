@@ -65,8 +65,9 @@ fail=0
 # being legitimately DISCHARGED, which is the opposite of what it is for. A floor set beside
 # the measurement it guards becomes a second copy of that measurement, and the count in the
 # sentence above had been wrong for several releases — which is why this one names no number
-# it is not enforcing.
-MIN_MARKERS=${MIN_MARKERS:-60}
+# it is not enforcing. It came down again when `UnwrapError` and `MatchError` became kinds
+# (#465) and took the count under it, for the same reason: a discharge is not a blind extractor.
+MIN_MARKERS=${MIN_MARKERS:-30}
 
 pages() {
 	find docs -name '*.md' ! -name '*.zh-TW.md' | sort

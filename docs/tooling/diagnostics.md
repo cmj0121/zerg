@@ -545,6 +545,7 @@ shipping compiler rather than a part of it (the line
 | `E9121` | the foreign binding `…` cannot cross yet: the boundary has no C form for …                            |
 | `E9122` | a value generic parameter `…: …` on a type                                                            |
 | `E9123` | `…(…)` outside its file, and the generic `…` implements `New`                                         |
+| `E9124` | the error kind `…` as a type                                                                          |
 
 They are reported the moment a file is **read**, before its imports are scanned — scanning
 them parses, and a parser handed unreadable text can only say something untrue about it.

@@ -280,6 +280,8 @@ static const char *zrt_err_kindname(int kind) {
 	case ZRT_ERR_ASSERTION: return "AssertionError";
 	case ZRT_ERR_ALIAS: return "AliasError";
 	case ZRT_ERR_STACK_OVERFLOW: return "StackOverflowError";
+	case ZRT_ERR_UNWRAP: return "UnwrapError";
+	case ZRT_ERR_MATCH: return "MatchError";
 	default: return NULL;
 	}
 }

@@ -380,6 +380,7 @@ var ioIntrinsicNames = map[string]bool{
 	"__zrt_open":        true,
 	"__zrt_read":        true,
 	"__zrt_read_all":    true,
+	"__zrt_map_fd":      true,
 	"__zrt_close":       true,
 	"__zrt_open_write":  true,
 	"__zrt_write_bytes": true,
@@ -789,6 +790,8 @@ func (e *emitter) fileIntrinsicEmit(n *ast.Call) (string, bool) {
 		return fmt.Sprintf("zrt_read_fd(%s)", arg), true
 	case "__zrt_read_all":
 		return fmt.Sprintf("zrt_read_all(%s)", arg), true
+	case "__zrt_map_fd":
+		return fmt.Sprintf("zrt_map_fd(%s)", arg), true
 	case "__zrt_close":
 		return fmt.Sprintf("((int64_t)zrt_close(%s))", arg), true
 	case "__zrt_exec":

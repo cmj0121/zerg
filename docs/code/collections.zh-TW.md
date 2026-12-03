@@ -167,7 +167,8 @@ helper 的是 list 與一對邊界而不是 `xs[lo..hi]`——傳遞 list 本身
 實體化成 `str`。
 
 **開放結尾**的切片一路取到尾端：`xs[2..]` 就是 `xs[2..xs.len()]`,和其他切片一樣是一個全新的 list,而
-`xs[xs.len()..]` 是空的那一個。
+`xs[xs.len()..]` 是空的那一個。整個 list 的切片是 `xs[..]`,它是 `xs[0..]` 的**語法糖**，也是 `zerg fmt` 寫出的拼法
+（`F412`）;`zerg desugar` 把它寫回長的形式（`D106`）。
 
 > **[not yet]** 尚未建置的是 **method** 那個拼法：`xs.slice(a, b)` 是 _E9056 NotImplemented: the list method
 > `slice`_。**`x[a..b]`** slice-index 語法糖
@@ -175,7 +176,8 @@ helper 的是 list 與一對邊界而不是 `xs[lo..hi]`——傳遞 list 本身
 > method 落地前，子區間就用中括號那個形式寫。上面那個唯讀快照規則是兩者共同的語意。
 >
 > 沒有**下**界的切片根本不是一種形式：`GRAMMAR#range-expr` 的下界是**必要的**，所以 `xs[..2]` 不是一個等著被建
-> 的形式——它是 _E2071 a range with no lower bound — write `xs[0..n]`_，它同時指出 list
+> 的形式——它是 _E2071 a range with no lower bound — write `xs[0..n]`_（兩側都沒有邊界的 `xs[..]` 是上面的
+> 整段切片語法糖，不是這個形式），它同時指出 list
 > **pattern** `[a, ..rest]` 是這個編譯器也沒有的另一種形式。
 >
 > **[not yet]** 增長方法要的是一個**位置**，而 **map index** 正是一個這個編譯器取不到位址的位置：

@@ -184,7 +184,8 @@ index, scans with `xs[i]` (O(1)), hands a helper the list and a pair of bounds r
 passing the list itself is a copy-on-write share — and materializes a `str` only when it keeps a token.
 
 An **open-ended** slice runs to the end: `xs[2..]` is `xs[2..xs.len()]`, a fresh list like any other slice,
-and `xs[xs.len()..]` is the empty one.
+and `xs[xs.len()..]` is the empty one. A slice of the whole list is `xs[..]`, **sugar** for `xs[0..]` and the
+spelling `zerg fmt` writes (`F412`); `zerg desugar` writes it back out (`D106`).
 
 > **[not yet]** The **method** spelling is what is unbuilt: `xs.slice(a, b)` is _E9056 NotImplemented: the
 > list method `slice`_. The
@@ -193,7 +194,8 @@ and `xs[xs.len()..]` is the empty one.
 > form until the method lands. The read-only snapshot rule above is the semantics of both.
 >
 > A slice with no **lower** bound is not a form at all: a lower bound is MANDATORY in `GRAMMAR#range-expr`,
-> so `xs[..2]` is not waiting to be built — it is _E2071 a range with no lower bound — write `xs[0..n]`_,
+> so `xs[..2]` is not waiting to be built — it is _E2071 a range with no lower bound — write `xs[0..n]`_ (the
+> bare `xs[..]`, with no bound on either side, is the whole-slice sugar above and not this form),
 > which also names the list PATTERN `[a, ..rest]` as a different form this compiler does not have.
 >
 > **[not yet]** A growth method needs a PLACE, and a MAP INDEX is one this compiler cannot take the

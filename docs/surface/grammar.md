@@ -280,6 +280,9 @@ begins no bound, so `return v in 1..` closing a block is not refused. The **lowe
 `range-expr` begins with an `add-expr` — so `xs[..n]` is not a form, and it is _E2071_ (write `xs[0..n]`).
 That is a rule, not a gap: a range is a value made before it meets what it indexes, so `..n` names no
 start — `0` is a list's first index, not every range's floor, and `v in ..n` would have none.
+An index is the one place that floor is known, so `xs[..]` — a `..` with no bound on either side — is
+**sugar** for `xs[0..]` ([`GRAMMAR#postfix`](../../GRAMMAR)), and `zerg fmt` writes it that way. It is an
+index's form, not a range: `r := ..` makes no value and is _E2071_ too.
 
 The null-safety and error operators (`?` `??` `?.` `!`) live in group 8; the postfix ones (`?` `!` `?.`)
 join `postfix` above, and `??` ([`GRAMMAR#coalesce-expr`](../../GRAMMAR), whose right arm is a

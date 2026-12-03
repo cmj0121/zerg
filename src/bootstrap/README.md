@@ -110,7 +110,7 @@ Measured against `zerg0` on 2026-07-31.
 | coroutines: `spawn`, `chan[T]`, `select`, `<-`, `close`, `for v in ch` | the whole concurrency chapter    |
 | `map[K, V]` — literals, and copying one                                | the container                    |
 | a **closure literal** used as a value                                  | a named `fn` value is supported  |
-| slicing `xs.slice(a, b)` / `xs[a..b]`                                  | the subrange                     |
+| slicing `xs.slice(a, b)` / `xs[a..b]` / `xs[..]`                       | the subrange                     |
 | module-level `const`                                                   | a binding outside a function     |
 | `#[dyn]` dispatch                                                      | the decorator                    |
 | `unsafe`, `asm`, `ptr[T]`                                              | the bare-metal door              |

@@ -703,7 +703,8 @@ module.exports = grammar({
 				seq(
 					field("object", $._postfix_expression),
 					"[",
-					$._expression,
+					// `a[..]` is the whole slice, sugar for `a[0..]` (GRAMMAR#postfix)
+					choice($._expression, ".."),
 					"]",
 				),
 			),

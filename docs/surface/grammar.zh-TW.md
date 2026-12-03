@@ -256,6 +256,9 @@ expression 是一條優先序 cascade，每一層一條 production：[`GRAMMAR#o
 `add-expr` 開頭——所以 `xs[..n]` 不是一種形式，它是 _E2071_(寫 `xs[0..n]`)。
 這是規則而不是缺口:range 是一個在遇到它索引的對象之前就做好的值，所以 `..n` 沒有指出起點——`0` 是
 list 的第一個索引，不是每個 range 的下限,`v in ..n` 就沒有下限可用。
+索引是唯一知道那個下限的地方，所以 `xs[..]`——兩側都沒有邊界的 `..`——是 `xs[0..]` 的**語法糖**
+（[`GRAMMAR#postfix`](../../GRAMMAR)），`zerg fmt` 也這樣寫。它是索引的形式，不是 range:`r := ..` 不產生值，同樣是
+_E2071_。
 
 null-safety 與 error 運算子（`?` `??` `?.` `!`）在 group 8;postfix 三個（`?` `!` `?.`）併入上面的
 `postfix`,而 `??`（[`GRAMMAR#coalesce-expr`](../../GRAMMAR)，其右臂是

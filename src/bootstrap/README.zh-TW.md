@@ -97,7 +97,7 @@ cc 對著產生的 C。
 | coroutine：`spawn`、`chan[T]`、`select`、`<-`、`close`、`for v in ch` | 整章並行                 |
 | `map[K, V]`——字面值，以及複製一個                                     | 那個容器                 |
 | 當成值用的 **closure literal**                                        | 具名的 `fn` 值可用       |
-| slicing `xs.slice(a, b)` / `xs[a..b]`                                 | 子範圍                   |
+| slicing `xs.slice(a, b)` / `xs[a..b]` / `xs[..]`                      | 子範圍                   |
 | 模組層級 `const`                                                      | 函式外的 binding         |
 | `#[dyn]` dispatch                                                     | 那個 decorator           |
 | `unsafe`、`asm`、`ptr[T]`                                             | 通往裸機的那道門         |

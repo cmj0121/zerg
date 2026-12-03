@@ -308,6 +308,7 @@ indented illustration stay comment.
 | `F409` | a bare block that opens with a binding becomes the `with` it is sugar for      | on      |
 | `F410` | a run of bindings is ordered `const`, then `mut`, then the immutable ones      | on      |
 | `F411` | a guarded scalar conversion becomes the `new` it is                            | on      |
+| `F412` | a slice from the start becomes the whole-slice sugar — `xs[0..]` is `xs[..]`   | on      |
 
 **`F410`** sorts a run of bindings by what each one SAYS about its name — `const` first, then
 `mut`, then the immutable ones — because four spellings say four different things and a reader
@@ -689,6 +690,18 @@ It fires only when the guard holds the conversion and nothing else. A second sta
 call, two arguments, or a comment anywhere inside is a block that says more than `new` does, and stays. A
 declared type's `guard { T(x) }` is never rewritten: whether `T` implements `New`, and whether the line sits in
 `T`'s own file — where `T(x)` is the field-wise constructor — are facts a token pass does not have.
+
+**`F412`** is `F401`'s move on an index: `GRAMMAR` defines `xs[..]` **as** `xs[0..]`
+([Collections](../code/collections.md)), and the parser builds the one node for both, so the `0` is the
+long spelling of the same slice.
+
+```text
+ys := xs[0..]   →   ys := xs[..]
+```
+
+It fires only on an index — the `[` follows something that ends an operand, so the list literal `[0..]`
+is left alone — and only on a bound written `0`: `0x0` is the same value in a spelling the author chose,
+and `xs[0..n]` has an upper bound the sugar does not take.
 
 ## Which rules can be switched off
 

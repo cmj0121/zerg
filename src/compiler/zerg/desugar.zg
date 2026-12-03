@@ -14,6 +14,7 @@
 #   D102  a while-`for` becomes the infinite `for` it is sugar for
 #   D103  a range-`for` becomes the infinite `for` it is sugar for
 #   D104  an `assert` becomes the guarded raise it is sugar for
+#   D106  a whole slice becomes the slice from the start it is sugar for — `xs[..]` is `xs[0..]`
 #
 # The D rules are a SEPARATE COMMAND rather than a mode of `zerg fmt`, and that is the
 # whole reason the codes are their own group: `zerg fmt`'s contract is that its output is
@@ -30,8 +31,8 @@
 # it can undo. Four of the language's sugars need TYPES — `for x in xs` lowers one way for
 # a list, another for a map, another for a str and another for a channel — and a token
 # pass that guessed would be a tool that changes what a program does. Those decline, by
-# name, in docs/tooling/desugar.md. The three rules here are the ones a token pass can be
-# RIGHT about.
+# name, in docs/tooling/desugar.md. The rules here are the ones a token pass can be RIGHT
+# about.
 
 import (
 	"./ast"
@@ -67,6 +68,9 @@ pub fn desugar_src_off(src: str, off: list[str], path: str) -> str {
 	}
 	if not fmt.fmt_is_off(off, "D105") {
 		toks = dsg_fstrings(toks)
+	}
+	if not fmt.fmt_is_off(off, "D106") {
+		toks = dsg_full_slices(toks)
 	}
 
 	# F403 runs, and it is the only F4xx rule that does. It is not here for its own sake:
@@ -932,6 +936,32 @@ fn dsg_assert_side(mut &toks: list[token.Token], lo: int, hi: int, name: str, ln
 
 	cond.append(token.Token(token.Kind.Ident, name, "", ln, col))
 	msg = msg + parser.assert_note(toks, lo, hi, name)
+}
+
+# --- D106: a whole slice becomes the slice from the start it is sugar for -----------------
+#
+# GRAMMAR defines `a[..]` as `a[0..]`, and the parser builds the one node for both, so this is
+# the rule the gate can hold to the same C. It is F412 read backwards, on F412's test of what
+# an index is (fmt.fmt_opens_index).
+fn dsg_full_slices(mut &toks: list[token.Token]) -> list[token.Token] {
+	mut out: list[token.Token] = []
+	mut i := 0
+	for i < toks.len() {
+		t := toks[i]
+		out.append(t)
+		if dsg_full_slice_at(toks, i) {
+			out.append(token.Token(token.Kind.Int, "0", "", t.line, t.col + 1))
+		}
+		i = i + 1
+	}
+	return out
+}
+
+# dsg_full_slice_at answers whether the `[` at `at` opens an index that is exactly `[..]`.
+fn dsg_full_slice_at(mut &toks: list[token.Token], at: int) -> bool {
+	return false if at + 2 >= toks.len() or not fmt.fmt_opens_index(toks, at)
+
+	return toks[at + 1].kind == token.Kind.DotDot and toks[at + 2].kind == token.Kind.RBrack
 }
 
 # --- token plumbing ---------------------------------------------------------------------

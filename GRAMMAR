@@ -294,12 +294,16 @@ postfix      ::= '.' identifier        # field or method access
                | '.' dec-int           # tuple element by STATIC index — 't.0', 't.1' (0-based)
                | '(' arg-list? ')'     # call (named arguments: group 5)
                | '[' expr ']'          # index — a single-value subscript
+               | '[' '..' ']'          # whole slice — 'a[..]' is sugar for 'a[0..]'
                | '?'                   # propagate (group 8): unwrap Left, else early-return Right
                | '!'                   # force-unwrap (group 8): unwrap Left, else raise UnwrapError
                | '?.' identifier       # optional chain (group 8): read .id when present, else nil
 arg-list     ::= arg ( ',' arg )*
 arg          ::= ( identifier ':' )? expr   # positional, or named 'name: value' (g5)
 
+# 'a[..]' is the one place a '..' stands with neither bound: it is an INDEX's form, not a
+# range's, so 'a[..n]' and 'r := ..' are still a range with no lower bound (range-expr).
+#
 # A postfix '[ … ]' is ALWAYS an INDEX. Type arguments are written only in TYPE position
 # (base-type, group 7), so the two surfaces no longer share a bracket and nothing here has
 # to be resolved to be parsed: this postfix is decided by the syntax that carries it, never

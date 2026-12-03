@@ -39,6 +39,7 @@
 #   F409  a bare block that opens with a binding becomes the `with` it is sugar for
 #   F410  a run of bindings is ordered by what each one says — `const`, `mut`, then the rest
 #   F411  a guarded scalar conversion becomes the `new` it is — `guard { int(s) }` is `int.new(s)`
+#   F412  a slice from the start becomes the whole-slice sugar — `xs[0..]` is `xs[..]`
 #
 # F1xx-F3xx are not negotiable: they are what "canonical" means, and a formatter with
 # options for them is a formatter two people configure differently. F4xx is different —
@@ -105,6 +106,9 @@ pub fn fmt_src_off(src: str, off: list[str]) -> str {
 	}
 	if not fmt_is_off(off, "F411") {
 		toks = fmt_conv_news(toks)
+	}
+	if not fmt_is_off(off, "F412") {
+		toks = fmt_full_slices(toks)
 	}
 	if not fmt_is_off(off, "F402") {
 		toks = fmt_imports(toks)
@@ -674,6 +678,45 @@ fn fmt_conv_new_closes(mut &toks: list[token.Token], shut: int) -> int {
 	return shut if i < toks.len() and is_rbrace(toks[i].kind)
 
 	return 0 - 1
+}
+
+# --- rule F412: a slice from the start is the whole-slice sugar ---------------------------
+#
+# GRAMMAR defines `a[..]` AS `a[0..]` — the parser builds the one node for both — so the `0`
+# is the long spelling of the same slice, and this drops it: F401's move once more.
+#
+# It fires only on an INDEX (fmt_opens_index). The bound must be written `0` exactly — `0x0` and `00` are the same value and a spelling
+# the author chose, and `0..n` or `0..=n` have an upper bound the sugar does not take.
+fn fmt_full_slices(mut &toks: list[token.Token]) -> list[token.Token] {
+	mut out: list[token.Token] = []
+	mut i := 0
+	for i < toks.len() {
+		out.append(toks[i])
+		if fmt_full_slice_at(toks, i) {
+			# the `0` drops, and the `..` and `]` after it are kept as they were
+			i = i + 2
+		} else {
+			i = i + 1
+		}
+	}
+	return out
+}
+
+# fmt_full_slice_at answers whether the `[` at `at` opens an index that is exactly `[0..]`.
+fn fmt_full_slice_at(mut &toks: list[token.Token], at: int) -> bool {
+	return false if at + 3 >= toks.len() or not fmt_opens_index(toks, at)
+	return false if toks[at + 1].kind != token.Kind.Int or toks[at + 1].lexeme != "0"
+
+	return toks[at + 2].kind == token.Kind.DotDot and toks[at + 3].kind == token.Kind.RBrack
+}
+
+# fmt_opens_index answers whether the token at `at` is the `[` of an INDEX rather than of a
+# list literal: it follows a token that ends an operand, which a literal's `[` never does. A
+# `}` is left out, since a block before a list is two things.
+pub fn fmt_opens_index(mut &toks: list[token.Token], at: int) -> bool {
+	return false if at < 1 or toks[at].kind != token.Kind.LBrack
+
+	return not is_rbrace(toks[at - 1].kind) and ends_operand(toks[at - 1].kind)
 }
 
 # --- rule F409: a bare block that opens with a binding is a `with` ------------------------

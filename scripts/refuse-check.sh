@@ -2498,6 +2498,22 @@ fn main() {
 }
 EOF
 
+# `xs[..]` is the whole-slice sugar, and it is an INDEX's form: a bare `..` elsewhere makes no
+# range value, so the same token that is sugar inside an index is the refusal outside one.
+expect "$ZERG" bare-range-is-no-value E2071 <<'EOF'
+fn main() {
+	r := ..
+	print r
+}
+EOF
+
+expect "$ZERG" bare-range-in-a-list-literal E2071 <<'EOF'
+fn main() {
+	xs := [..]
+	print xs.len()
+}
+EOF
+
 expect "$ZERG" a-list-pattern-on-a-scalar E4084 <<'EOF'
 fn main() {
 	print match 1 {

@@ -10105,15 +10105,19 @@ fn c_ns_reexports_in(mut &em: Emitter, mod: str, want: str, depth: int, mut &see
 
 # c_ns_owns_fn is c_ns_names_mod for a FUNCTION, and it exists so the three shapes that can
 # write a namespaced call — an ordinary one, a `spawn`, a `defer` — ask it in one spelling.
-# c_ns_declares_fn is the POSITIVE question `c_ns_owns_fn` is not: does module `ns` declare a
-# FUNCTION of this name. The one below answers true when no signature row exists at all — it is
-# asked of a name already known to be a function — and asking it about a name that might be
-# anything reported a module constant, and a member that is not there, as functions.
-fn c_ns_declares_fn(mut &em: Emitter, ns: str, name: str) -> bool {
-	r := c_sig_row_of(em, name)
-	return false if r < 0
+# c_ns_fn_row is the POSITIVE question `c_ns_owns_fn` is not: the signature row of the function
+# `ns.name` means, or -1 when module `ns` declares no function of that name. The one below
+# answers true when no signature row exists at all — it is asked of a name already known to be
+# a function — and asking it about a name that might be anything reported a module constant,
+# and a member that is not there, as functions.
+#
+# THE ROW IS THE NAMESPACE'S, read through c_ns_scope as the namespaced call reads it, so where
+# two modules declare the name the value is the one the qualifier named (#92).
+fn c_ns_fn_row(mut &em: Emitter, ns: str, name: str) -> int {
+	r := c_sig_row_in(em, c_ns_scope(em, ns, name), c_sig_key("", name))
+	return -1 if r < 0 or not c_ns_names_mod(em, ns, em.sig_mod[r])
 
-	return c_ns_names_mod(em, ns, em.sig_mod[r])
+	return r
 }
 
 fn c_ns_owns_fn(mut &em: Emitter, ns: str, name: str) -> bool {
@@ -18428,14 +18432,22 @@ fn c_fn_ty_mod(mut &em: Emitter, n: str, here: str) -> str {
 }
 
 fn c_fn_ty_of(mut &em: Emitter, n: str) -> ast.Ty {
+	return c_fn_ty_in(em, em.at_path, n, c_sig_row_of(em, n))
+}
+
+# c_fn_ty_in is c_fn_ty_of read from `scope` — a file or a module — rather than from the reader's
+# file, with `r` the signature row that scope means. A function named through ANOTHER module is
+# that module's declaration (c_ns_fn_row), and asking from the reader's file collected the
+# reader's own block of the name, or none.
+fn c_fn_ty_in(mut &em: Emitter, scope: str, n: str, r: int) -> ast.Ty {
 	# one pass: c_build_sigs appends a function's parameters contiguously and in index
 	# order, so collecting the rows that name it collects them already in order
 	# THE MODULE TOO, for c_param_row's reason and with a worse failure than its: this collects
 	# EVERY row that names the function, so two modules' blocks were collected as one and
 	# `f := helper` came out `fn(int, int, int) -> int` — an arity neither declaration has.
 	# AND THE FILE, where files of the reader's module key the name (c_fn_keyed_file).
-	kf := c_fn_keyed_file(em, em.at_path, n)
-	here := check.c_mod_of(em, em.at_path)
+	kf := c_fn_keyed_file(em, scope, n)
+	here := check.c_mod_of(em, scope)
 	mine := c_fn_ty_mod(em, n, here)
 
 	mut ptys: list[ast.Ty] = []
@@ -18457,8 +18469,7 @@ fn c_fn_ty_of(mut &em: Emitter, n: str) -> ast.Ty {
 	# AND THE MARKER, if the declaration carried one. `unsafe fn` is part of the TYPE, so a
 	# value of an unsafe function is an `unsafe fn(…)` and not a plain one — which is what
 	# stops it being bound to a plain `fn` type and called from safe code.
-	ft := ast.Ty.TFn(ptys, c_lookup_sig_ret(em, n))
-	r := c_sig_row_of(em, n)
+	ft := ast.Ty.TFn(ptys, c_sig_row_ret(em, r))
 	return ast.Ty.TUnsafe(ft) if r >= 0 and em.sig_unsafe[r]
 
 	return ft
@@ -26498,6 +26509,11 @@ fn c_field_ty_of(mut &em: Emitter, target: ast.Expr, fld: str) -> ast.Ty {
 	if c_ns_kind(em, target) == NsKind.NsModule {
 		ki := c_k_idx_in(em, c_ns_scope_if(em, c_ident_name(target), c_name_in(em.kc_names, fld)), fld)
 		return em.k_tys[ki] if ki >= 0
+
+		# `lib.helper` — a module's function as a value has its declaration's fn type, read
+		# from the row c_fieldref lowers
+		r := c_ns_fn_row(em, c_ident_name(target), fld)
+		return c_fn_ty_in(em, em.sig_path[r], fld, r) if r >= 0
 	}
 
 	# `P.LIMIT` — an ASSOCIATED VALUE has the type its declaration gives it, and asking here is
@@ -26685,15 +26701,24 @@ fn c_fieldref(mut &em: Emitter, target: ast.Expr, fld: str, l: int, c: int, sb: 
 		# that is right. A LOCAL of the asked-for name must not soften this into an
 		# answer: the question was the module's, and the module has no such member.
 		#
-		# UNLESS THE MODULE HAS IT AS A FUNCTION, and then the sentence above is FALSE:
-		# `f := other.helper` is refused in a program where `other.helper(4)` runs and
-		# `other.STEP` reads, so telling the reader the module has no `helper` sends them to
-		# check a spelling that is correct. What it has no VALUE FORM for is the function
-		# (docs/runtime/package.md marks the capability `[not yet]`), and that is what this
-		# says instead.
-		if c_ns_declares_fn(em, ns, fld) {
-			check.chk_at(em, rule.Rule.NotYetCrossModuleFnValue, f"module `{ns}` declares the function `{fld}`, and a module's function is not a value here — call it (`{ns}.{fld}(…)`) or wrap it in one of this module's own functions. A first-class cross-module function is a form this compiler has not built (docs/runtime/package.md)")
-			return "0"
+		# UNLESS THE MODULE HAS IT AS A FUNCTION, and then it is that function as a VALUE —
+		# what `f := helper` is for a function of this module (c_ident_val). It was refused
+		# once, as E9106, in a program where `other.helper(4)` ran and `other.STEP` read.
+		#
+		# The row, the C name and the type are all the DECLARING file's, which is the one the
+		# qualifier chose, and the visibility asked is the namespaced call's: `pub` against the
+		# module that declared it. The bare-name rules (E3114) are not this shape's, the
+		# qualifier being already written.
+		r := c_ns_fn_row(em, ns, fld)
+		if r >= 0 {
+			if em.want_index {
+				c_nx_use(em, l, c, fld, c_nx_sig(em, r))
+			}
+			c_chk_visible_fn(em, fld, r)
+
+			em.used_fnptr = true
+			path := em.sig_path[r]
+			return f"(({c_helper_name("fnptr", "")}){{(void (*)(void)){c_fnval_thunk_to(em, c_fn_cname_in(em, path, "", fld), c_fn_ty_in(em, path, fld, r))}, NULL}})"
 		}
 
 		check.chk_no_member(em, ns, fld)

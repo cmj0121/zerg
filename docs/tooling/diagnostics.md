@@ -534,7 +534,6 @@ shipping compiler rather than a part of it (the line
 | `E9100` | the container method `…` on a map or a set                                                            |
 | `E9103` | a `spawn`/`defer` of `…`, a binding that HOLDS a function                                             |
 | `E9105` | a remote package — the path names a host, and resolving one needs a package layer                     |
-| `E9106` | module `…` declares the function `…`, and a module's function is not a value here                     |
 | `E9107` | the method `…` on a … — `display`, `debug`, `format`; `next` on a channel; `iter` on what `for` walks |
 | `E9111` | an array length reached through an import                                                             |
 | `E9112` | the array method `…`                                                                                  |
@@ -725,6 +724,10 @@ a type's is written in type position, which reads no value yet, and that half to
 program that uses concurrency: `main` runs as coroutine 0, and every scheduler entry shim took a nullary
 function. The scheduler has an entry per shape that takes the args list now, so `main` receives it there.
 
+**One retired the day a module's function became a value (#466).** `E9106` refused `f := other.helper`, a
+function named through another module, which was a call target only. It reads now as a local function does:
+the declaring module's function, bound, passed or stored, with `pub` asked as the namespaced call asks it.
+
 **One retired with its rule rather than to another range.** `E2060` refused a declared type whose
 name did not begin with a capital, and that rule was the whole of how the language separated its
 two namespaces — a capitalised name was a type, a lower-case one a value. The rule is gone: a name
@@ -853,6 +856,7 @@ name now is the prelude rule (`E2061`), which is about the name rather than abou
 | `E9046` | `E3167` | not an unbuilt form: no program names a layout                         |
 | `E9029` | —       | the form was built: a function's value parameter, read from `[T; N]`   |
 | `E9097` | —       | the form was built: a concurrent `main` takes the args as coroutine 0  |
+| `E9106` | —       | the form was built: a module's function is a value, as a local one is  |
 
 **One of them moved nowhere**, and it is the only row whose second column is empty. `E3047`
 reported a prefix operator on a `type X = Y` — _operator `not` has no meaning on `Flag`_ — on

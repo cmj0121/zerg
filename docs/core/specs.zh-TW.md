@@ -453,11 +453,12 @@ Zerg **不設兩值之間的 instance-identity 測試**：copy-by-value 下值�
 型別？」，而非「這兩個是不是同一個值？」。
 
 > **[not yet]** 本節所描述的內建 spec 裡,編譯器宣告的是:上面的 **`Eq`**、下面的 **`Ord`** 與 **`Hash`**、
+> bitwise 的 **`BitAnd`**、**`BitOr`**、**`BitXor`**、**`Shl`** 與 **`Shr`**、
 > **`Into[T]`**（見 [型別轉換](types.zh-TW.md#into--一個普通的轉換-spec)）以及 **`New[A]`**
 > （見 [型別轉換](types.zh-TW.md#new--checked-建構式)）。`Error`、`Iterator` / `Iterable`、sealed 的
-> `Ref`,以及每一個運算子 spec——`Add`、`Sub`、`Mul`、`Div`、`BitAnd`、`BitOr`、`BitXor`、`Not`、`Shl`、`Shr`——根本不以宣
-> 告的形式存在,所以它們指名不了:`impl BitAnd for P` 報 _error: E3013 no spec named `BitAnd`_,也就是「沒有人寫過這個
-> spec」的普通訊息。沒有 `Ord` 的型別是被運算子、而不是被 spec 擋下:`P(1) < P(2)` 報的是 _E3044 operator `<` orders two
+> `Ref`,以及其餘的運算子 spec——`Add`、`Sub`、`Mul`、`Div`、`Not`——根本不以宣告的形式存在,所以它們指名不了:
+> `impl Add for P` 報 _error: E3013 no spec named `Add`_,也就是「沒有人寫過這個 spec」的普通訊息。沒有 `Ord` 的
+> 型別是被運算子、而不是被 spec 擋下:`P(1) < P(2)` 報的是 _E3044 operator `<` orders two
 > numbers or two strs, and these are P and P_,它指名的是運算元型別,對缺席的 `Ord` 隻字未提。其中好幾個所描述的**行為**是
 > 內建的、不經那個 spec 也到得了——`str` 的 `+` 串接、`Err` 所指的錯誤分類以及它回答的 `message()` / `unwrap()`、`chan`
 > 的 refcounted 關閉——但它們由編譯器擁有,使用者型別加入不了——不論那個型別上有沒有 `#[derive(Eq)]`。從這裡到本章結束的每
@@ -496,7 +497,8 @@ fn main() {
   `code() -> byte?`（可選小碼）。
 - **`Add` / `Sub` / `Mul` / `Div` / … 與 bitwise `BitAnd` / `BitOr` / `BitXor` / `Not` / `Shl` /
   `Shr`**——值運算子（`+ - * / %`、`& | ^ ~ << >>`、indexing…）：運算子多載，見下。`str` 實作 `Add`，所以 `+` 會
-  **串接**成新字串（見 [Collection](../code/collections.zh-TW.md)）。
+  **串接**成新字串（見 [Collection](../code/collections.zh-TW.md)）。每個 bitwise spec 要求一個以其小寫命名的方法：
+  `fn bitand(o: This) -> This`，`bitor` 與 `bitxor` 同理；位移則以 `int` 接收距離：`fn shl(n: int) -> This` 與 `shr`。
 - **`Into[T]`**——轉換 spec:型別宣告它能轉成什麼,泛型程式碼以它為 bound;轉換永遠**寫出來**、絕不由
   position 套用。它**不出貨任何內建 impl**——數字之間的轉換是 `T(x)`,轉成文字是 `str(x)`,而後者不需要 bound,
   因為 `display` 是語言給的**渲染**、不是型別去實作的 spec。那跟「每個型別都有答案」不是同一句話:**channel**、**函式值**
@@ -515,12 +517,34 @@ fn main() {
 絕不實作 `Ref`**——所以「這個值是否以 reference 共享？」始終有明確答案：只有 `chan` 與 `Ref[T]` 是。
 
 **運算子 desugar 到 spec**，所以 user type 可以靠實作對應 spec 來多載值運算子——`==` / `!=` 已經走 `Eq` 的 `eq` /
-`ne`，`<` 走 `Ord`。
+`ne`，`<` 走 `Ord`，`& | ^ << >>` 走 bitwise spec，所以下面的程式印出 `5`。
 多載必須維持**慣常**語意（`+` 不是加法就是濫用，違背 `small and crisp`）。**邏輯運算子都是關鍵字**——`not`
 （一元），以及**會短路的** `and` / `or`——只作用於 `bool`、回傳 `bool`（不吃 truthiness；要判斷就 `bool(x)`）：`and`
 在左側為 `false` 時跳過右側、`or` 在左側為 `true` 時跳過右側；logical xor 就是 `a != b`（**沒有** `xor` 關鍵字——它
 無法短路，是普通運算、不是關鍵字）。這些、以及 null-safety 運算子（`?`、`??`、`?.`、`!`），都是**固定構造——永不
 可多載**；bitwise 符號（`& | ^ ~`，見 [整數運算](types.zh-TW.md)）永不與它們撞臉。
+
+```zerg
+struct Mask {
+ pub bits: uint
+}
+
+impl BitOr for Mask {
+ fn bitor(o: This) -> This {
+  return Mask(this.bits | o.bits)
+ }
+}
+
+impl Shl for Mask {
+ fn shl(n: int) -> This {
+  return Mask(this.bits << n)
+ }
+}
+
+fn main() {
+ print (Mask(1) << 2 | Mask(1)).bits
+}
+```
 
 `float` 退出 `Ord` 與 `Hash`——`NaN` 破壞全序與 `equal ⇒ same hash`——所以 `float` 永遠不是排序集合的元素、也不是
 key，而一個**含** `float` 的複合型別會透明地繼承這點：一個 **derive 出的 `Eq`** 用 `==` 比那個欄位，所以對

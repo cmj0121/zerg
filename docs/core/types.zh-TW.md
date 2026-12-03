@@ -52,7 +52,9 @@ identifier、不是關鍵字，所以沒有這條規則的話 `i32(5)` 會讀成
 - **Bitwise**——`&`、`|`、`^`、`~`（and、or、xor、complement）與位移 `<<`、`>>`，適用 `int`/`uint`/`byte`。`>>` 對 signed
   `int` 是 **arithmetic**（補符號位）、對 unsigned `uint`/`byte` 是 **logical**（補 0）——由型別的正負號決定，所以不
   需另設 logical-shift 運算子；位移量**超出型別寬度**——負數、或 ≥ 寬度——會 raise（`OverflowError`）。
-  這些 desugar 到 spec（user type 可多載——見 [內建 spec](specs.zh-TW.md)），且 bitwise **符號**永不與邏輯
+  這些 desugar 到 spec，所以 user type 可多載：在宣告的型別上 `a & b` 就是取自其 `BitAnd` impl 的
+  `a.bitand(b)`，而 `|` `^` `<<` `>>` 分別是 `bitor`（`BitOr`）、`bitxor`（`BitXor`）、`shl`（`Shl`）與
+  `shr`（`Shr`），位移距離是 `int`（見 [內建 spec](specs.zh-TW.md)）。bitwise **符號**永不與邏輯
   **關鍵字** `not`/`and`/`or` 撞臉。
 - **Wrapping**——`+`、`-`、`*` 溢位 raise；**`%` 後綴**的 `+%`、`-%`、`*%`（及一元 `-%`）改為 **mod 2^n 環繞**——供
   hashing、checksum、bit-mixing 這類「刻意繞回」的場景。**checked** 版已經是 `guard { a + b }` → `Result`（不需
@@ -74,10 +76,10 @@ identifier、不是關鍵字，所以沒有這條規則的話 `i32(5)` 會讀成
   ——`int / int` 是 `int`、`float / float` 是 `float`——因為已具型別的 `int` 值永遠不會隱式變成 `float`
   （見下方「數值字面值」）。`//` **不會**開啟註解——Zerg 的註解以 `#` 起始。
 
-> **[not yet]** bitwise 運算子並不 desugar 到任何 user type 能實作的東西。`BitAnd`、`BitOr`、`BitXor`、`Not`、`Shl`
-> 與 `Shr` 這些 spec 在任何地方都沒有被宣告,所以指名其中一個會報 _error: no spec named `BitAnd`_——那是「沒有人寫
-> 過這個 spec」的普通訊息——而複合值上的 `&` 沒有任何路徑通往使用者寫的 body。運算子本身在 `int` / `uint` / `byte`
-> 上是內建的、如規範般運作;缺的是這道 desugar 存在的目的:多載（見 [Spec 與 Generics](specs.zh-TW.md)）。
+> **[not yet]** 補數 `~` 並不 desugar:`Not` spec 沒有被宣告,所以 `impl Not for P` 報 _E3013 no spec named
+> `Not`_——那是「沒有人寫過這個 spec」的普通訊息——而複合值上的 `~` 是 _E3050 operator `~` takes an int
+> operand_。運算子本身在 `int` / `uint` / `byte` 上是內建的、如規範般運作;缺的是它的多載（見
+> [Spec 與 Generics](specs.zh-TW.md)）。
 
 ### 有型別的位置（Typed positions）
 

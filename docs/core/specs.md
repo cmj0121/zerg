@@ -555,17 +555,17 @@ too narrow to earn an operator. Equality, where a type opts into it, is the **st
 tests) — "what concrete type is boxed here?", never "are these two the same value?".
 
 > **[not yet]** Of the built-in specs this section describes, these are declared by the compiler: **`Eq`** above,
-> **`Ord`** and **`Hash`** below, **`Into[T]`** ([Types](types.md#into--an-ordinary-conversion-spec)) and **`New[A]`**
-> ([Types](types.md#new--the-checked-constructor)). `Error`,
-> `Iterator` / `Iterable`, the sealed `Ref`, and every operator spec — `Add`, `Sub`, `Mul`, `Div`, `BitAnd`, `BitOr`,
-> `BitXor`, `Not`, `Shl`, `Shr` — do not exist as declarations at all, so they cannot be named: `impl BitAnd for P`
-> reports _error: E3013 no spec named `BitAnd`_, the ordinary message for a spec nobody wrote. A type without `Ord` is
-> refused by the operator rather than by the spec: `P(1) < P(2)` reports _E3044 operator `<` orders two numbers or two
-> strs, and these are P and P_, which names the operand types and says nothing about the missing `Ord`. Several of the
-> **behaviours** are built in and reachable without their spec — `+` concatenating a `str`, the error taxonomy `Err`
-> names and the `message()` / `unwrap()` it answers, a `chan`'s refcounted close — but they are compiler-owned and a
-> user type cannot join them, with a `#[derive(Eq)]` on the type or without one. Everything from here to the end of this
-> chapter is specified against that gap.
+> **`Ord`** and **`Hash`** below, the bitwise **`BitAnd`**, **`BitOr`**, **`BitXor`**, **`Shl`** and **`Shr`**,
+> **`Into[T]`** ([Types](types.md#into--an-ordinary-conversion-spec)) and **`New[A]`**
+> ([Types](types.md#new--the-checked-constructor)). `Error`, `Iterator` / `Iterable`, the sealed `Ref`, and the
+> other operator specs — `Add`, `Sub`, `Mul`, `Div`, `Not` — do not exist as declarations at all, so they cannot be
+> named: `impl Add for P` reports _error: E3013 no spec named `Add`_, the ordinary message for a spec nobody wrote.
+> A type without `Ord` is refused by the operator rather than by the spec: `P(1) < P(2)` reports _E3044 operator `<`
+> orders two numbers or two strs, and these are P and P_, which names the operand types and says nothing about the
+> missing `Ord`. Several of the **behaviours** are built in and reachable without their spec — `+` concatenating a
+> `str`, the error taxonomy `Err` names and the `message()` / `unwrap()` it answers, a `chan`'s refcounted close — but
+> they are compiler-owned and a user type cannot join them, with a `#[derive(Eq)]` on the type or without one.
+> Everything from here to the end of this chapter is specified against that gap.
 
 The remaining specs are likewise **opt-in** — implement (or derive) the spec to gain the capability; a
 generic bound gates on it:
@@ -604,6 +604,8 @@ fn main() {
   `nil` if none), and `code() -> byte?` (an optional small code).
 - **`Add` / `Sub` / `Mul` / `Div` / … and the bitwise `BitAnd` / `BitOr` / `BitXor` / `Not` / `Shl` /
   `Shr`** — the value operators (`+ - * / %`, `& | ^ ~ << >>`, indexing, …): operator overloading, below.
+  Each bitwise spec requires one method named for it in lower case: `fn bitand(o: This) -> This` and likewise
+  `bitor` and `bitxor`, while a shift takes its distance as an `int`, `fn shl(n: int) -> This` and `shr`.
   `str` implements `Add`, so `+` **concatenates** into a new string (see [Collections](../code/collections.md)).
 - **`Into[T]`** — the conversion spec: a type declares what it converts to and generic code bounds on
   it; a conversion is always **written**, never applied by a position. It ships **no built-in impls** —
@@ -627,7 +629,8 @@ box (see [Values & Memory](memory.md)). Ordinary code **uses `Ref[T]`; it never 
 shared by reference?" always has a definite answer: only `chan` and `Ref[T]` are.
 
 **Operators desugar to specs**, so a user type may overload the value operators by implementing the
-matching one — `==` / `!=` already route through `Eq`'s `eq` / `ne`, and `<` through `Ord`. An overload must mean the
+matching one — `==` / `!=` already route through `Eq`'s `eq` / `ne`, `<` through `Ord`, and `& | ^ << >>` through
+the bitwise specs, so the program below prints `5`. An overload must mean the
 **conventional** thing (a `+` that is not addition is abuse, against `small and crisp`). The **logical
 operators are keywords** — `not` (unary), and the **short-circuiting** `and` / `or` — over `bool` only,
 yielding `bool` (no truthiness; cast with `bool(x)`): `and` skips its right operand when the left is
@@ -635,6 +638,28 @@ yielding `bool` (no truthiness; cast with `bool(x)`): `and` skips its right oper
 cannot short-circuit, so it is an ordinary operation, not a keyword). These, and the null-safety
 operators (`?`, `??`, `?.`, `!`), are **fixed constructs — never overloadable**; the bitwise symbols
 (`& | ^ ~`, [Integer operations](types.md)) never collide with them.
+
+```zerg
+struct Mask {
+ pub bits: uint
+}
+
+impl BitOr for Mask {
+ fn bitor(o: This) -> This {
+  return Mask(this.bits | o.bits)
+ }
+}
+
+impl Shl for Mask {
+ fn shl(n: int) -> This {
+  return Mask(this.bits << n)
+ }
+}
+
+fn main() {
+ print (Mask(1) << 2 | Mask(1)).bits
+}
+```
 
 `float` sits out `Ord` and `Hash` — its `NaN` breaks a total order and the `equal ⇒ same hash` law — so a
 `float` is never a sorted-collection element or a key, and a composite **containing** one inherits this

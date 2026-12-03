@@ -61,8 +61,10 @@ and the float is `float`_. A width is an ordinary identifier rather than a keywo
   `>>` is **arithmetic** on signed `int` (sign-extends) and **logical** on unsigned `uint`/`byte`
   (zero-fills) — the type's sign decides, so no separate logical-shift operator exists; a shift distance
   **outside the type width** — negative, or ≥ the width — raises (`OverflowError`). These desugar to
-  specs (a user type may overload them — see [Built-in specs](specs.md)), and the bitwise **symbols**
-  never collide with the logical **keywords** `not`/`and`/`or`.
+  specs, so a user type may overload them: on a declared type `a & b` is `a.bitand(b)` from its `BitAnd`
+  impl, and `|` `^` `<<` `>>` are `bitor` (`BitOr`), `bitxor` (`BitXor`), `shl` (`Shl`) and `shr` (`Shr`),
+  a shift's distance being an `int` (see [Built-in specs](specs.md)). The bitwise **symbols** never
+  collide with the logical **keywords** `not`/`and`/`or`.
 - **Wrapping** — `+`, `-`, `*` raise on overflow; the **`%`-suffixed** `+%`, `-%`, `*%` (and unary `-%`)
   instead **wrap modulo 2^n** — for hashing, checksums, and bit-mixing where roll-over is the intent. The
   **checked** form is already `guard { a + b }` → `Result` (no `checked_*` API); **saturating** is deferred.
@@ -88,11 +90,10 @@ and the float is `float`_. A width is an ordinary identifier rather than a keywo
   `int` value never becomes a `float` implicitly (see "Numeric literals" below). `//` does **not**
   open a comment — a Zerg comment starts with `#`.
 
-> **[not yet]** The bitwise operators do not desugar to anything a user type can implement. No `BitAnd`,
-> `BitOr`, `BitXor`, `Not`, `Shl` or `Shr` spec is declared anywhere, so naming one reports
-> _E3013 no spec named `BitAnd`_ — the ordinary message for a spec nobody wrote — and `&` on a composite has
-> no route to a user body. The operators themselves are built in on `int` / `uint` / `byte` and work as
-> specified; what is missing is the overload the desugaring exists to allow (see [Specs & Generics](specs.md)).
+> **[not yet]** The complement `~` does not desugar: no `Not` spec is declared, so `impl Not for P` reports
+> _E3013 no spec named `Not`_ — the ordinary message for a spec nobody wrote — and `~` on a composite is
+> _E3050 operator `~` takes an int operand_. The operator itself is built in on `int` / `uint` / `byte` and
+> works as specified; what is missing is its overload (see [Specs & Generics](specs.md)).
 
 ### Typed positions
 

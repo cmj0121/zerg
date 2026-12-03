@@ -324,7 +324,7 @@ keeps it out of safe code, there being no marker on the type to do it.
 > that links a **third-party** C library (sqlite, a codec, …). Zerg itself is **zero-dependency, like Go**:
 > its own standard library reaches the operating system only through the **self runtime** — the syscall
 > floor in the C runtime — and never binds libc / libm here. So `io` and `math` are **pure Zerg over the
-> runtime**, not FFI clients (`io.read_file` loops the runtime's syscall leaves; `math.sqrt` is a numerical
+> runtime**, not FFI clients (`io.read_file` calls the runtime's syscall leaves; `math.sqrt` is a numerical
 > algorithm). The runtime is the one floor; the FFI import above is how a **program** reaches beyond it.
 
 **A foreign call is `unsafe`.** Calling such a binding is legal **only inside an `unsafe` context**. The

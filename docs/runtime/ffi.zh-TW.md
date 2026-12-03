@@ -276,7 +276,7 @@ grammar 裡也**沒有匯入區塊**。綁定一個外部 C 符號——把 `sql
 > **標準函式庫不靠這個碰 OS。** 綁定外部符號是給**連結第三方 C 庫**（sqlite、某個 codec……）的程式用的。
 > Zerg 本身是 **zero-dependency，like Go**：它自己的標準函式庫只透過 **self runtime**——C runtime 裡的
 > syscall floor——碰作業系統，絕不在這裡綁 libc / libm。所以 `io` 與 `math` 是**站在 runtime 上的純 Zerg**、
-> 而非 FFI 客戶（`io.read_file` 走 runtime 的 syscall leaf 迴圈；`math.sqrt` 是數值演算法）。runtime 是唯一
+> 而非 FFI 客戶（`io.read_file` 呼叫 runtime 的 syscall leaf；`math.sqrt` 是數值演算法）。runtime 是唯一
 > 底層；上面那套 FFI import，是**程式**要伸手到底層之外時用的。
 
 **外部呼叫是 `unsafe`。** 呼叫這樣一個綁定,**只在 `unsafe` 情境內**合法。unsafe 模型有**兩個位置、一個字**:

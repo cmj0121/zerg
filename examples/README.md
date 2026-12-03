@@ -71,6 +71,7 @@ specification. Each of these is a **directory**: an entry file and the modules i
 | [`1g/visible/`](1g/visible)         | what a `pub` surface **does** reach across a module boundary                 |
 | [`1g/pubconst/`](1g/pubconst)       | `pub COUNT := 3` is a real member; a module binding needs no `const`         |
 | [`1g/pubname/`](1g/pubname)         | two modules may declare the same public name; the qualified call chooses     |
+| [`1g/fnvalue/`](1g/fnvalue)         | a function named through another module is a value: bound, passed, stored    |
 | [`1g/generics/`](1g/generics)       | a generic of one name in several files is each file's; a qualifier chooses   |
 | [`1g/sibgeneric/`](1g/sibgeneric)   | a sibling qualifier `two.least` reaches that file's template                 |
 | [`1g/filefns/`](1g/filefns)         | a private function of one name in several files is each file's               |

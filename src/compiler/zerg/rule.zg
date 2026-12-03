@@ -662,7 +662,6 @@ pub enum Rule {
 	# nothing else: how a remote package is fetched, named or versioned is undecided, and a
 	# promise in a diagnostic is still a promise.
 	NotYetRemoteImport = 9105
-	NotYetCrossModuleFnValue = 9106
 
 	# A METHOD THE LANGUAGE GIVES A VALUE WITHOUT ITS TYPE DECLARING ONE, split out of
 	# `MethodUnknown` (#74). That rule said *this program is permanently wrong*, which is true

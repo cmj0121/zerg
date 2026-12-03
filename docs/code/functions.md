@@ -54,11 +54,6 @@ annotation quietly overruled. And a closure that meets **no** such position has 
 which is an error rather than a guess: `f := fn (x) { … }` reports _E3081 the closure parameter `x` has no
 type, and this position gives it none_.
 
-> **[not yet]** The value stops at the module boundary. A function named through another module is a **call
-> target only**: `text.make(1)` compiles, and `f := text.make` written above it reports _E3084 module `text`
-> has no `make`_ — the member lookup that resolves a qualified name lives on the call path, and the bare-name
-> path never learned it. So a cross-module function can be called, but not bound, passed, or stored.
-
 A callee that is not a name is an expression. A call through a function VALUE held in a container is built —
 `fs[0](x)`, and `fs[i](x)` at an index that is a name — and so is the optional method call `p?.m(…)`, which
 calls `m` only when `p` is present ([Errors](errors.md)). An explicit type argument at a use site —

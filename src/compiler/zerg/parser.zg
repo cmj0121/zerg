@@ -4568,7 +4568,7 @@ fn parse_chain_tail(mut &p: Parser, e0: ast.Expr) -> ast.Expr {
 			e = p_opt_dot(p, e)
 		} else if p_at(p, token.Kind.LBrack) {
 			p_advance(p) # '['
-			idx := parse_expr(p)
+			idx := p_index_expr(p)
 			expect(p, token.Kind.RBrack)
 			e = ast.Expr.EIndex(e, idx)
 		} else {
@@ -4705,9 +4705,22 @@ fn parse_postfix(mut &p: Parser) -> ast.Expr {
 	return e
 }
 
+# p_index_expr reads what stands inside an index's brackets. `a[..]` is SUGAR for `a[0..]`
+# (GRAMMAR#postfix), and it is read here as that very node, so the two spellings are one
+# program by construction. It is the index's form, not a range's: a `..` with a bound after
+# it, or anywhere else, is still a range with no lower bound — E2071, from parse_primary.
+fn p_index_expr(mut &p: Parser) -> ast.Expr {
+	if p_at(p, token.Kind.DotDot) and peek_kind(p, 1) == token.Kind.RBrack {
+		t := cur(p)
+		p_advance(p) # '..'
+		return ast.Expr.ERange(ast.Expr.EInt("0", t.line, t.col), ast.Expr.ENil, false)
+	}
+	return parse_expr(p)
+}
+
 fn p_index_postfix(mut &p: Parser, e: ast.Expr) -> ast.Expr {
 	p_advance(p) # '['
-	idx := parse_expr(p)
+	idx := p_index_expr(p)
 
 	# A COMMA MAKES IT TYPE ARGUMENTS, and nothing else it could be. GRAMMAR says so
 	# outright — "'[X, Y]' is unambiguously type arguments (an index takes one value)"
@@ -5177,7 +5190,7 @@ fn parse_primary_rest(mut &p: Parser, t: token.Token) -> ast.Expr {
 	# A bare `..` is a RANGE with nothing on its left (GRAMMAR#range-expr): `xs[..2]` is the open
 	# form of a slice. It was named as a list pattern, which is a different form the same
 	# token opens — advice about something nobody wrote.
-	raise p_diag(p, rule.Rule.RangeNoLower, "a range with no lower bound — write `xs[0..n]`; `..` and a named `..rest` belong in a list PATTERN") if k == token.Kind.DotDot
+	raise p_diag(p, rule.Rule.RangeNoLower, "a range with no lower bound — write `xs[0..n]`; a whole slice is `xs[..]`, and `..` and a named `..rest` belong in a list PATTERN") if k == token.Kind.DotDot
 
 	# ANY OTHER TOKEN. This used to be `p_advance(p); return ENil` — the token was consumed
 	# and the expression became nil, which emits `0`. So every form this parser does not

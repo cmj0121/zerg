@@ -137,14 +137,14 @@ func TestReadFileMissingGuarded(t *testing.T) {
 	}
 }
 
-// TestReadFileLowering pins the emitted C: io.read_file's pure-Zerg loop lowers through
-// the open/read/close floor intrinsics to their runtime leaves.
+// TestReadFileLowering pins the emitted C: io.read_file lowers through the
+// open/read-all/close floor intrinsics to their runtime leaves.
 func TestReadFileLowering(t *testing.T) {
 	code, manifest, diags := CompileProgram(writeReadProg(t))
 	if len(diags) != 0 {
 		t.Fatalf("unexpected diagnostics: %v", diags)
 	}
-	for _, want := range []string{"zrt_open(", "zrt_read_fd(", "zrt_close("} {
+	for _, want := range []string{"zrt_open(", "zrt_read_all(", "zrt_close("} {
 		if !strings.Contains(code, want) {
 			t.Fatalf("io.read_file should lower to %s:\n%s", want, code)
 		}
@@ -171,10 +171,10 @@ func writeReadProg(t *testing.T) string {
 	return p
 }
 
-// TestReadFileMultiChunk drives io.read_file's pure-Zerg loop across more than one
-// runtime read chunk: a 10000-byte file spans three 4096-byte __zrt_read calls, so the
-// bytes at the 4096 seams (index 4095/4096) prove the loop stitches chunks in order.
-// Running under ASan/UBSan also asserts each per-iteration chunk list is freed.
+// TestReadFileMultiChunk drives io.read_file across more than one runtime read chunk:
+// a 10000-byte file spans three 4096-byte reads inside __zrt_read_all, so the bytes at
+// the 4096 seams (index 4095/4096) prove the leaf stitches chunks in order. Running
+// under ASan/UBSan also asserts the one result list is freed.
 func TestReadFileMultiChunk(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "big.txt")

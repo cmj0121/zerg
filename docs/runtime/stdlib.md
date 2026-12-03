@@ -93,10 +93,19 @@ stream surface is specified in [Process & I/O](io.md) but **not yet** built — 
 
 The filesystem **structure** — a file's _contents_ are `io.read_file` / `io.write_file`.
 
-| Function                    | Summary                                      |
-| --------------------------- | -------------------------------------------- |
-| `exists(path: str) -> bool` | whether a file or directory exists at `path` |
-| `remove(path: str)`         | delete a file (raises `IOError`; files only) |
+| Function                               | Summary                                      |
+| -------------------------------------- | -------------------------------------------- |
+| `exists(path: str) -> bool`            | whether a file or directory exists at `path` |
+| `remove(path: str)`                    | delete a file (raises `IOError`; files only) |
+| `map(path: str) -> Result[list[byte]]` | a file's bytes, mapped rather than read      |
+
+`map` answers an ordinary `list[byte]` whose buffer is the file's own pages, so a large input — model weights,
+an archive, a database — is never copied into the heap. A missing or unreadable file is an `IOError`. The bytes
+are the file's: an immutable binding reads a change another process makes, `b := a` shares it, and a slice is a
+snapshot ([`mut` is a write permission](../core/memory.md#mut-is-a-write-permission-not-a-stability-guarantee)).
+A write through a `mut` binding never reaches the file. A file truncated while held raises `IOError` at the
+next read past its end, which `guard {}` catches. A source that cannot be mapped — a pipe, a special or empty
+file — is read instead, with the same answer type.
 
 ## `os`
 

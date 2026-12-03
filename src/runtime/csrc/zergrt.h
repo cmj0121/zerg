@@ -1260,6 +1260,24 @@ zrt_list zrt_read_fd(int64_t fd);
 zrt_list zrt_read_all(int64_t fd);
 int64_t  zrt_close(int64_t fd);
 
+/* zrt_map_fd answers fd's file as a list[byte] whose buffer is the file itself, mapped
+ * rather than read (`fs.map`, #492). The list is an ordinary one: nothing in its type says
+ * it is mapped, and its copy-on-write header sits immediately before `data` as any other's.
+ * A source that cannot be mapped — a pipe, a special or empty file — is read instead, with
+ * zrt_read_all, and answers the same type. The fd stays the caller's to close; the mapping
+ * keeps a duplicate of its own.
+ *
+ * The rest is the mapped buffer's half of list.c's copy-on-write, and only list.c calls it:
+ * ZRT_BUF_MAPPED is the release kind a mapped buffer's `rc` carries in a bit the count never
+ * reaches; zrt_buf_mapped_init writes that header in front of `data`; zrt_map_private gives a
+ * holder about to write a private, writable mapping (see sys.c), or NULL when the bytes must
+ * be copied to the heap instead; zrt_map_free unmaps one. */
+#define ZRT_BUF_MAPPED ((int64_t)1 << 62)
+zrt_list zrt_map_fd(int64_t fd);
+void     zrt_buf_mapped_init(uint8_t *data);
+uint8_t *zrt_map_private(uint8_t *data, size_t len, bool sole);
+void     zrt_map_free(uint8_t *data);
+
 /* Clock leaves the stdlib `time` module lowers onto (sys.c): zrt_time_unix is wall-clock
  * seconds since the Unix epoch; zrt_time_mono is a monotonic nanosecond reading, valid
  * only as a difference. */

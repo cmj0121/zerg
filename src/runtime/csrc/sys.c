@@ -42,6 +42,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>     /* mmap, for fs.map (#492) */
 #include <sys/resource.h> /* getrlimit, for main's probe limit */
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -57,6 +58,10 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
+#endif
+
+#if !defined(MAP_ANONYMOUS) && defined(MAP_ANON)
+#define MAP_ANONYMOUS MAP_ANON
 #endif
 
 /* --- the place of a stop (zrt_site_*) -------------------------------------------
@@ -335,9 +340,93 @@ _Noreturn void zrt_overflow_exit(void) {
 	overflow_die(zrt_site_here());
 }
 
+/* --- a mapped file's fault (#492) ----------------------------------------------
+ *
+ * A file `fs.map` answered can be TRUNCATED by another process while the program holds it,
+ * and a read of a page past the new end faults with SIGBUS. That is an IOError, not a crash:
+ * the program asked for the file and the file went away under it.
+ *
+ * THE HANDLER DOES NOT ABORT FROM HERE. An abort runs the unwind's defers and drops, which is
+ * arbitrary code, and this is a signal handler on a 32KB alternate stack. It rewrites the
+ * interrupted context instead, so that returning from the handler resumes the faulting thread
+ * on its own stack in zrt_map_fault — as if the faulting instruction had been a call to it —
+ * and that is an ordinary abort, which `guard {}` catches. The kernel's return from the
+ * handler puts back the signal mask, so a second truncation faults the same way.
+ *
+ * Which addresses are a mapping's is a REGISTRY the handler can walk without a lock: slots are
+ * claimed and given back under a spin lock, never freed, and a slot's range is written `hi`
+ * before `lo` and cleared `lo` first, so a reader never sees a live `lo` against a stale `hi`.
+ * A fault outside every live mapping is passed on exactly as before. */
+typedef struct zrt_map_slot {
+	int64_t              lo; /* 0 while the slot is free */
+	int64_t              hi;
+	struct zrt_map_slot *next;
+} zrt_map_slot;
+
+static zrt_map_slot *volatile g_map_slots;
+static int64_t                g_map_lock;
+
+static bool map_owns(uintptr_t addr) {
+	for (zrt_map_slot *s = g_map_slots; s != NULL; s = s->next) {
+		uintptr_t lo = (uintptr_t)zrt_atomic_load(&s->lo);
+		if (lo != 0 && addr >= lo && addr < (uintptr_t)zrt_atomic_load(&s->hi)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static _Noreturn __attribute__((noinline)) void zrt_map_fault(void) {
+	zrt_abort_kind(ZRT_ERR_IO, "mapped file was truncated while it was read");
+}
+
+/* map_fault_resume points the interrupted context at zrt_map_fault, and answers whether this
+ * target knows how. x86-64 pushes the faulting pc as the call's return address, below the red
+ * zone, keeping the stack aligned as at a function's entry; arm64 puts it in the link
+ * register. Nothing ever returns there: the frame is abandoned by the abort's longjmp. */
+static bool map_fault_resume(void *ctx) {
+	ucontext_t *uc = ctx;
+	uintptr_t fn = (uintptr_t)&zrt_map_fault;
+#if defined(__APPLE__) && defined(__aarch64__)
+	uc->uc_mcontext->__ss.__lr = uc->uc_mcontext->__ss.__pc;
+	uc->uc_mcontext->__ss.__pc = fn;
+	return true;
+#elif defined(__APPLE__) && defined(__x86_64__)
+	uintptr_t sp = ((uintptr_t)uc->uc_mcontext->__ss.__rsp - 128) & ~(uintptr_t)15;
+	sp -= 8;
+	*(uintptr_t *)sp = (uintptr_t)uc->uc_mcontext->__ss.__rip;
+	uc->uc_mcontext->__ss.__rsp = sp;
+	uc->uc_mcontext->__ss.__rip = fn;
+	return true;
+#elif defined(__linux__) && defined(__aarch64__)
+	uc->uc_mcontext.regs[30] = uc->uc_mcontext.pc;
+	uc->uc_mcontext.pc = fn;
+	return true;
+#elif defined(__linux__) && defined(__x86_64__)
+	uintptr_t sp = ((uintptr_t)uc->uc_mcontext.gregs[REG_RSP] - 128) & ~(uintptr_t)15;
+	sp -= 8;
+	*(uintptr_t *)sp = (uintptr_t)uc->uc_mcontext.gregs[REG_RIP];
+	uc->uc_mcontext.gregs[REG_RSP] = (greg_t)sp;
+	uc->uc_mcontext.gregs[REG_RIP] = (greg_t)fn;
+	return true;
+#else
+	(void)uc;
+	(void)fn;
+	return false;
+#endif
+}
+
 static void fault_handler(int sig, siginfo_t *si, void *ctx) {
 	if (si != NULL && fault_is_overflow((uintptr_t)si->si_addr)) {
 		overflow_die(fault_site(ctx));
+	}
+	if (sig == SIGBUS && si != NULL && map_owns((uintptr_t)si->si_addr)) {
+		if (map_fault_resume(ctx)) {
+			return;
+		}
+		/* a target whose context this cannot rewrite still says what happened */
+		fault_write("IOError: mapped file was truncated while it was read\n");
+		_exit(1);
 	}
 	/* not a stack overflow: hand the signal back to the action that was there before
 	 * and return, so the faulting instruction re-fires into it. */
@@ -603,6 +692,155 @@ zrt_list zrt_read_all(int64_t fd) {
  * zrt_read_all hits end of input. */
 int64_t zrt_close(int64_t fd) {
 	return (int64_t)close((int)fd);
+}
+
+/*
+ * fs.map (#492): a file answered as a list[byte] without being read.
+ *
+ * THE LAYOUT keeps zrt_list as it is. One anonymous page is reserved and the file is mapped
+ * with MAP_FIXED directly after it, so `data` is the file's first byte and the list buffer's
+ * header — list.c's, with the mapped release kind — sits at the end of the reserved page,
+ * where every buffer's header sits. The start of that page holds what only a mapping needs:
+ *
+ *   [ zrt_map_info ... | rc ][ the file's pages ............ ]
+ *   ^ base               ^ data - header        ^ data
+ *
+ * THE FIRST MAPPING IS THE FILE'S, SHARED AND READ-ONLY, and that is the rule that `mut` is a
+ * write permission, not a stability guarantee (docs/core/memory.md): a binding that is not
+ * `mut` never writes, and the bytes it reads are the file's, including a change another
+ * process makes. MAP_PRIVATE would not do for it: on macOS a private mapping is a snapshot
+ * that neither sees an outside write nor faults on a truncation, and Linux shows both.
+ *
+ * A WRITE GETS A PRIVATE MAPPING. list.c asks zrt_map_private before any write, and the
+ * answer is a fresh MAP_PRIVATE writable mapping of the same file: the kernel copies a page
+ * at its first write, and no write ever reaches the file. It is fresh even for a sole owner,
+ * because a MAP_FIXED over a live range that fails may already have unmapped it. A buffer
+ * already private has been written, and its bytes are no longer the file's, so a sharer that
+ * writes copies it to the heap like any other buffer — that is the NULL answer.
+ *
+ * Each mapping keeps a duplicate of the fd, closed with the mapping, since a private remap
+ * needs the file and a path may have been renamed or removed since.
+ */
+typedef struct {
+	int64_t       fd;   /* this mapping's own duplicate of the file's fd */
+	size_t        span; /* bytes reserved from base: the header page and the file's pages */
+	bool          priv; /* MAP_PRIVATE and writable; false while it is the file's, read-only */
+	zrt_map_slot *slot; /* this mapping's range in the fault registry */
+} zrt_map_info;
+
+static size_t map_page(void) {
+	static size_t page;
+	if (page == 0) {
+		long pg = sysconf(_SC_PAGESIZE);
+		page = pg > 0 ? (size_t)pg : 4096;
+	}
+	return page;
+}
+
+static zrt_map_info *map_info(uint8_t *data) {
+	return (zrt_map_info *)(void *)(data - map_page());
+}
+
+static void map_lock(void) {
+	while (!zrt_atomic_cas(&g_map_lock, 0, 1)) {
+	}
+}
+
+static void map_unlock(void) {
+	zrt_atomic_store(&g_map_lock, 0);
+}
+
+static zrt_map_slot *map_register(uintptr_t lo, uintptr_t hi) {
+	map_lock();
+	zrt_map_slot *s = g_map_slots;
+	while (s != NULL && zrt_atomic_load(&s->lo) != 0) {
+		s = s->next;
+	}
+	if (s == NULL) {
+		s = zrt_alloc(sizeof(*s));
+		s->lo = 0;
+		s->hi = 0;
+		s->next = g_map_slots;
+		__atomic_store_n(&g_map_slots, s, __ATOMIC_SEQ_CST);
+	}
+	zrt_atomic_store(&s->hi, (int64_t)hi);
+	zrt_atomic_store(&s->lo, (int64_t)lo);
+	map_unlock();
+	return s;
+}
+
+static void map_unregister(zrt_map_slot *s) {
+	map_lock();
+	zrt_atomic_store(&s->lo, 0);
+	zrt_atomic_store(&s->hi, 0);
+	map_unlock();
+}
+
+/* map_region maps len bytes of fd behind a reserved header page and answers `data`, or NULL
+ * when the system will not map it. It takes fd: a failure closes it. */
+static uint8_t *map_region(int fd, size_t len, bool priv) {
+	size_t page = map_page();
+	size_t span = page + (len + page - 1) / page * page;
+	uint8_t *base = mmap(NULL, span, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (base == MAP_FAILED) {
+		close(fd);
+		return NULL;
+	}
+	int prot = priv ? PROT_READ | PROT_WRITE : PROT_READ;
+	int flags = (priv ? MAP_PRIVATE : MAP_SHARED) | MAP_FIXED;
+	if (mmap(base + page, len, prot, flags, fd, 0) == MAP_FAILED) {
+		munmap(base, span);
+		close(fd);
+		return NULL;
+	}
+	zrt_map_info *info = (zrt_map_info *)(void *)base;
+	info->fd = fd;
+	info->span = span;
+	info->priv = priv;
+	info->slot = map_register((uintptr_t)(base + page), (uintptr_t)(base + span));
+	zrt_buf_mapped_init(base + page);
+	return base + page;
+}
+
+zrt_list zrt_map_fd(int64_t fd) {
+	struct stat st;
+	if (fstat((int)fd, &st) != 0) {
+		zrt_abort_kind(ZRT_ERR_IO, "cannot stat file");
+	}
+	/* a pipe or a device has no pages to map, and an empty file has none either: mmap refuses
+	 * a zero length, and a /proc file says 0 and has bytes, which only a read finds */
+	if (!S_ISREG(st.st_mode) || st.st_size <= 0) {
+		return zrt_read_all(fd);
+	}
+	int own = fcntl((int)fd, F_DUPFD_CLOEXEC, 0);
+	uint8_t *data = own < 0 ? NULL : map_region(own, (size_t)st.st_size, false);
+	if (data == NULL) {
+		return zrt_read_all(fd);
+	}
+	zrt_list l;
+	zrt_list_init(&l, sizeof(uint8_t), NULL);
+	l.data = data;
+	l.len = (size_t)st.st_size;
+	l.cap = l.len;
+	return l;
+}
+
+uint8_t *zrt_map_private(uint8_t *data, size_t len, bool sole) {
+	zrt_map_info *info = map_info(data);
+	if (info->priv) {
+		return sole ? data : NULL;
+	}
+	int own = fcntl((int)info->fd, F_DUPFD_CLOEXEC, 0);
+	return own < 0 ? NULL : map_region(own, len, true);
+}
+
+void zrt_map_free(uint8_t *data) {
+	zrt_map_info *info = map_info(data);
+	uint8_t *base = (uint8_t *)info;
+	size_t span = info->span;
+	map_unregister(info->slot);
+	close((int)info->fd);
+	munmap(base, span);
 }
 
 /*

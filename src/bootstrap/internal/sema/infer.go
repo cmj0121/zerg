@@ -140,7 +140,7 @@ func (c *checker) builtinCall(n *ast.Call) (Type, bool) {
 			return c.writeIntrinsic(n, Str), true
 		case "__zrt_open":
 			return c.unaryIntrinsic(n, Str, Int), true
-		case "__zrt_read", "__zrt_read_all":
+		case "__zrt_read", "__zrt_read_all", "__zrt_map_fd":
 			return c.readIntrinsic(n), true
 		case "__zrt_close":
 			return c.unaryIntrinsic(n, Int, Int), true

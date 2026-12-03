@@ -88,10 +88,17 @@ leaf。
 
 檔案系統**結構**——檔案的*內容*用 `io.read_file` / `io.write_file`。
 
-| 函式                        | 摘要                                  |
-| --------------------------- | ------------------------------------- |
-| `exists(path: str) -> bool` | `path` 是否存在檔案或目錄             |
-| `remove(path: str)`         | 刪除檔案（raise `IOError`；僅限檔案） |
+| 函式                                   | 摘要                                  |
+| -------------------------------------- | ------------------------------------- |
+| `exists(path: str) -> bool`            | `path` 是否存在檔案或目錄             |
+| `remove(path: str)`                    | 刪除檔案（raise `IOError`；僅限檔案） |
+| `map(path: str) -> Result[list[byte]]` | 以映射而非讀取取得檔案的位元組        |
+
+`map` 回答一個普通的 `list[byte]`，它的 buffer 就是檔案自己的 page，因此大型輸入——模型權重、壓縮檔、資料庫——
+從不複製進 heap。檔案不存在或無法讀取是 `IOError`。這些位元組屬於檔案：不可變 binding 會讀到別的程序做的改變，
+`b := a` 共用它，slice 則是快照（[`mut` 是寫入權限](../core/memory.zh-TW.md#mut-是寫入權限不是穩定性保證)）。
+經 `mut` binding 的寫入永遠不會回到檔案。持有期間被截短的檔案，會在下一次讀到結尾之後時 raise `IOError`，
+`guard {}` 可以捕捉。無法映射的來源——pipe、特殊檔或空檔——改為讀取，回答型別相同。
 
 ## `os`
 

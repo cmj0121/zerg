@@ -140,18 +140,20 @@ static int utf8_ok(const uint8_t *b, size_t n) {
  * that a raise's unwind would skip (the emit hands over an owned list: a fresh rvalue
  * directly, a named list as a copy). */
 const char *zrt_str_from_bytes(zrt_list bytes) {
-	const uint8_t *data = bytes.data;
 	size_t n = bytes.len;
-	if (!utf8_ok(data, n)) {
-		zrt_list_drop(&bytes);
-		zrt_abort_kind(ZRT_ERR_ENCODING, "bytes are not valid UTF-8 for a str");
-	}
 	char *out = str_alloc(n + 1);
 	if (n > 0) {
-		memcpy(out, data, n);
+		memcpy(out, bytes.data, n);
 	}
 	out[n] = 0;
 	zrt_list_drop(&bytes);
+	/* THE COPY IS VALIDATED, NOT THE SOURCE. A list `fs.map` answered is the file's bytes,
+	 * and another process may write them between a check and a copy; checking the copy is
+	 * what keeps a str that passed the check a str (#492). */
+	if (!utf8_ok((const uint8_t *)out, n)) {
+		zrt_str_release(out);
+		zrt_abort_kind(ZRT_ERR_ENCODING, "bytes are not valid UTF-8 for a str");
+	}
 	return out;
 }
 

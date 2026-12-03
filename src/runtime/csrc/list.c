@@ -61,6 +61,31 @@ static zrt_buf_hdr *buf_hdr(const zrt_list *l) {
 	return (zrt_buf_hdr *)(void *)(l->data - sizeof(zrt_buf_hdr));
 }
 
+/* A MAPPED BUFFER (#492) is a file `fs.map` answered, and the header in front of its `data`
+ * is this one: the count, with ZRT_BUF_MAPPED set beside it as the buffer's RELEASE KIND.
+ * The bit sits far above any count a program can reach, so every decision this file makes on
+ * the count masks it off, and the kind costs a heap buffer nothing — a heap list's header is
+ * the width it always was. The kind is written once, when the buffer is made, and never
+ * changes. A mapped buffer is a list[byte], so it has no elements to drop. */
+static int64_t rc_count(int64_t rc) {
+	return rc & ~ZRT_BUF_MAPPED;
+}
+
+void zrt_buf_mapped_init(uint8_t *data) {
+	((zrt_buf_hdr *)(void *)(data - sizeof(zrt_buf_hdr)))->rc = 1 | ZRT_BUF_MAPPED;
+}
+
+/* buf_free gives a buffer nobody holds any more back the way its kind says: unmapped, or
+ * freed. */
+static void buf_free(zrt_list *l) {
+	zrt_buf_hdr *h = buf_hdr(l);
+	if ((h->rc & ZRT_BUF_MAPPED) != 0) {
+		zrt_map_free(l->data);
+		return;
+	}
+	zrt_free(h);
+}
+
 /* buf_alloc returns the element pointer of a fresh buffer of `n` slots, rc 1. */
 static uint8_t *buf_alloc(size_t n, size_t elemsz) {
 	zrt_buf_hdr *h = (zrt_buf_hdr *)zrt_alloc(sizeof(zrt_buf_hdr) + n * elemsz);
@@ -82,11 +107,11 @@ static void buf_release(zrt_list *l) {
 		return;
 	}
 	zrt_buf_hdr *h = buf_hdr(l);
-	if (zrt_atomic_add(&h->rc, -1) != 1) {
+	if (rc_count(zrt_atomic_add(&h->rc, -1)) != 1) {
 		return;
 	}
 	if (l->vt == NULL || l->vt->drop == NULL || l->len == 0) {
-		zrt_free(h);
+		buf_free(l);
 		return;
 	}
 	/* the elements are dropped by the drain, not by a loop here: an element can be a list
@@ -117,8 +142,28 @@ void zrt_list_init(zrt_list *l, size_t elemsz, const zrt_elem_vt *vt) {
  * ACTING on a read of it in buf_release is not: a 1 means this header is the only one
  * left, and no other holder can appear — a header is never shared. */
 void zrt_list_unshare(zrt_list *l) {
-	if (l->data == NULL || zrt_atomic_load(&buf_hdr(l)->rc) == 1) {
+	if (l->data == NULL) {
 		return;
+	}
+	int64_t rc = zrt_atomic_load(&buf_hdr(l)->rc);
+	if (rc == 1) {
+		return;
+	}
+	/* a mapped buffer is written only through a private mapping of its own, and a sole
+	 * owner needs one as much as a sharer does: the first mapping is the file's, read-only.
+	 * A new mapping replaces the buffer; NULL means the bytes have diverged from the file
+	 * and are copied below like any other buffer's. */
+	if ((rc & ZRT_BUF_MAPPED) != 0) {
+		uint8_t *own = zrt_map_private(l->data, l->len, rc_count(rc) == 1);
+		if (own == l->data) {
+			return;
+		}
+		if (own != NULL) {
+			buf_release(l);
+			l->data = own;
+			l->cap = l->len;
+			return;
+		}
 	}
 
 	size_t n = l->len == 0 ? 1 : l->len;
@@ -151,7 +196,7 @@ static void zrt_list_grow(zrt_list *l, size_t want) {
 		memcpy(data, l->data, l->len * l->elemsz);
 	}
 	if (l->data != NULL) {
-		zrt_free(buf_hdr(l));
+		buf_free(l);
 	}
 	l->data = data;
 	l->cap = cap;

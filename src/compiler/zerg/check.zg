@@ -2391,6 +2391,7 @@ fn chk_intrinsic_params(name: str) -> list[ast.Ty] {
 	return [ast.Ty.TStr] if name == "__zrt_mkdtemp" or name == "__zrt_remove_dir"
 
 	return [ast.Ty.TInt] if name == "__zrt_read" or name == "__zrt_read_all" or name == "__zrt_close" or name == "__zrt_isatty"
+	return [ast.Ty.TInt] if name == "__zrt_map_fd"
 	return [ast.Ty.TInt] if name == "__zrt_sleep_ns" or name == "__zrt_exit" or name == "__zrt_proc_wait"
 
 	return [ast.Ty.TFloat] if name == "__zrt_trunc"

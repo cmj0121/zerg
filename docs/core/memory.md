@@ -200,6 +200,23 @@ m := n                            # the struct is copied; its boxed `next` tail 
 n.next!.value = 99                # reaches the shared tail — m.next!.value reads 99 too
 ```
 
+### `mut` is a write permission, not a stability guarantee
+
+A binding without `mut` cannot be written by the program. That says nothing about whether its bytes can change
+from **outside** it. A heap list or map has no outside — nothing but the program can write it — so for those the
+two coincide. A list that `fs.map` answered is a file's pages, and another process may write the file: an
+immutable binding of it reads the new bytes, the way a read-only fd reads a file someone else changes.
+
+- `b := a` is a copy that **shares the mapping**, so it sees such a change too.
+- A **slice** — `a[x..y]`, or `a[..]` for the whole — copies the bytes. It is a snapshot, and the one way to
+  freeze them.
+- A write through a `mut` binding **never reaches the file**: the holder gets a private mapping first, and the
+  kernel copies a page at its first write.
+- A conversion that **validates** what it reads — `str(bytes)` — copies first and validates the copy, so a later
+  outside write cannot invalidate a value that passed its check.
+- A file truncated while it is held raises `IOError` at the first read past its new end, which `guard {}`
+  catches.
+
 ## Drop order
 
 At scope exit, locals drop in **reverse construction order** — last constructed, first freed — so teardown

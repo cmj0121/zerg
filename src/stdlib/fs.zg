@@ -16,3 +16,24 @@ pub fn exists(path: str) -> bool {
 pub fn remove(path: str) {
 	__zrt_remove(path)
 }
+
+## map answers the file at path as a list[byte] without reading it: the list's bytes are the
+## file's pages, mapped, so a large input — model weights, an archive, a database — costs no
+## copy into the heap. The answer is an ordinary list[byte]; nothing in its type says it is
+## mapped. A missing or unreadable file is an IOError.
+##
+## `mut` is a write permission, not a stability guarantee (docs/core/memory.md). A binding
+## that is not `mut` cannot write the bytes, but they are the file's, and they change when
+## another process writes it. `b := a` shares the mapping and sees such a change; a slice,
+## `a[x..y]` or `a[..]`, is a snapshot, and the way to freeze the bytes. A write through a
+## `mut` binding never reaches the file: it gets a private mapping of its own first.
+##
+## A file truncated while it is held raises IOError at the first read past its new end,
+## which `guard {}` catches. A source that cannot be mapped — a pipe, a special file, an
+## empty file — is read instead, with the same answer type.
+pub fn map(path: str) -> Result[list[byte]] {
+	fd := __zrt_open(path)
+	out := __zrt_map_fd(fd)
+	__zrt_close(fd)
+	return out
+}

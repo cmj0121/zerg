@@ -7391,6 +7391,38 @@ fn main() {
 }
 EOF
 
+# A DECLARED TYPE ANSWERS A BITWISE OPERATOR THROUGH ITS SPEC, so one without the impl is
+# told which spec it lacks — and one with it is held to the method's parameter, which is the
+# call's own argument rule and not a second rule about the operator.
+
+reject bitwise-on-a-struct-without-its-spec E3042 'implements `BitAnd`' <<'EOF'
+struct P {
+	pub x: int
+}
+
+fn main() {
+	a := P(1)
+	print (a & a).x
+}
+EOF
+
+reject bitwise-spec-right-operand-is-its-parameter E3038 <<'EOF'
+struct P {
+	pub x: int
+}
+
+impl BitAnd for P {
+	fn bitand(o: This) -> This {
+		return P(this.x & o.x)
+	}
+}
+
+fn main() {
+	a := P(1)
+	print (a & 1).x
+}
+EOF
+
 reject logical-on-two-lists E3041 <<'EOF'
 fn main() {
 	xs := [1]

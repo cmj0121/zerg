@@ -561,9 +561,9 @@ int64_t zrt_open(const char *path) {
 	return (int64_t)fd;
 }
 
-/* zrt_read_fd reads up to 4096 bytes from fd into a fresh list[byte] chunk — one
- * iteration of io.read_file's pure-Zerg loop. An empty chunk marks end of input; a
- * read error aborts IOError. */
+/* zrt_read_fd reads up to 4096 bytes from fd into a fresh list[byte] chunk — the bounded
+ * read an `io.Fd` stream and the language server take. An empty chunk marks end of input;
+ * a read error aborts IOError. */
 zrt_list zrt_read_fd(int64_t fd) {
 	zrt_list l;
 	zrt_list_init(&l, sizeof(uint8_t), NULL);
@@ -572,14 +572,35 @@ zrt_list zrt_read_fd(int64_t fd) {
 	if (n < 0) {
 		zrt_abort_kind(ZRT_ERR_IO, "read failed");
 	}
-	for (ssize_t i = 0; i < n; i++) {
-		zrt_list_push(&l, &buf[i]);
-	}
+	zrt_list_append_raw(&l, buf, (size_t)n);
 	return l;
 }
 
-/* zrt_close closes fd, returning close(2)'s status; io.read_file calls it once the
- * loop hits end of input. */
+/* zrt_read_all reads fd to end of input into one list[byte] — io.read_file's and
+ * io.read_stdin's whole read. The loop is here and not in Zerg because the language has
+ * no bulk append: a Zerg loop over zrt_read_fd paid one append per BYTE, and this pays one
+ * per 4096-byte chunk. A read error aborts IOError; EINTR is retried. */
+zrt_list zrt_read_all(int64_t fd) {
+	zrt_list l;
+	zrt_list_init(&l, sizeof(uint8_t), NULL);
+	uint8_t buf[4096];
+	for (;;) {
+		ssize_t n = read((int)fd, buf, sizeof(buf));
+		if (n < 0 && errno == EINTR) {
+			continue;
+		}
+		if (n < 0) {
+			zrt_abort_kind(ZRT_ERR_IO, "read failed");
+		}
+		if (n == 0) {
+			return l;
+		}
+		zrt_list_append_raw(&l, buf, (size_t)n);
+	}
+}
+
+/* zrt_close closes fd, returning close(2)'s status; io.read_file calls it once
+ * zrt_read_all hits end of input. */
 int64_t zrt_close(int64_t fd) {
 	return (int64_t)close((int)fd);
 }

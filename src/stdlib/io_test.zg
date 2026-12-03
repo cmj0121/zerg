@@ -1,0 +1,67 @@
+# The `io` suite — the whole-file read, asked at the sizes where a chunked read goes wrong.
+#
+# WHITE-BOX, for the reason src/stdlib/strings_test.zg sets out: this file is a file of the
+# `io` module, so `read_file` and `write_file` are in scope without an `import "io"`.
+#
+# THE RUNTIME READS IN 4096-BYTE CHUNKS, so the sizes below sit on both sides of one chunk and
+# of several: an empty file, a single byte, a chunk less one, a chunk, a chunk and one, a few
+# chunks and a remainder, and a file of a MiB and change. A read that dropped or repeated a
+# chunk's tail, or stopped after the first chunk, answers a wrong length or a wrong byte at
+# exactly one of them. The bytes are a pattern of period 251, a prime, so no chunk is a copy
+# of the one before it and a chunk read twice cannot pass for the one it replaced.
+#
+# EVERY FILE IS WRITTEN UNDER A DIRECTORY THIS SUITE MAKES, and removed with it: tests share
+# a process and the machine, and a fixed path under /tmp is a race with another run.
+import (
+	"fs"
+	"testing"
+)
+
+const CHUNK := 4096
+
+# pattern is n bytes of a sequence that repeats every 251, so neighbouring chunks differ.
+fn pattern(n: int) -> list[byte] {
+	mut out: list[byte] = []
+	mut i := 0
+	for i < n {
+		out.append(byte(i % 251))
+		i = i + 1
+	}
+	return out
+}
+
+# round_trip writes `size` bytes of the pattern to a file in `dir`, reads them back with
+# read_file, removes the file, and answers whether every byte came back in order.
+fn round_trip(ctx: testing.Context, dir: str, size: int) -> bool {
+	path := dir + "/data.bin"
+	want := pattern(size)
+	write_file(path, want)
+	got := read_file(path)
+	fs.remove(path)
+
+	ctx.log(f"{size} bytes written, {got.len()} read back")
+	return got == want
+}
+
+#[test]
+fn test_read_file_answers_every_byte_across_chunk_boundaries(ctx: testing.Context) {
+	dir := __zrt_mkdtemp("/tmp/zerg-io-suite.")
+	assert dir != ""
+
+	assert round_trip(ctx, dir, 0)
+	assert round_trip(ctx, dir, 1)
+	assert round_trip(ctx, dir, CHUNK - 1)
+	assert round_trip(ctx, dir, CHUNK)
+	assert round_trip(ctx, dir, CHUNK + 1)
+	assert round_trip(ctx, dir, 3 * CHUNK + 5)
+	assert round_trip(ctx, dir, 256 * CHUNK + 3)
+
+	assert __zrt_remove_dir(dir)
+}
+
+# A MISSING FILE RAISES, and the whole-input read does not change where it is raised:
+# the open fails before any read, and `guard` demotes it to a value.
+#[test]
+fn test_read_file_of_a_missing_path_is_an_error() {
+	testing.assert_raises(guard { read_file("/no/such/zerg-io-suite/file") })
+}

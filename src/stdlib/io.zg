@@ -9,9 +9,13 @@
 # Zerg is zero-external-dependency like Go: the stdlib reaches the OS through the
 # self runtime's own primitives, never an FFI binding onto a third-party library.
 # So all I/O *logic* lives here in pure Zerg — the decimal conversion in `write_int`,
-# the read loop in `read_file` — and only the irreducible syscall leaves stay in the
+# the open/read/close sequence in `read_file` — and only the syscall leaves stay in the
 # runtime, reached through the thin compiler primitives `__zrt_write` (write a str to
-# an fd) and the whole-file read floor `__zrt_open` / `__zrt_read` / `__zrt_close`.
+# an fd) and the whole-file read floor `__zrt_open` / `__zrt_read_all` / `__zrt_close`.
+#
+# THE READ LOOP IS THE ONE PIECE THAT WENT DOWN. A Zerg loop over the bounded `__zrt_read`
+# could only copy each chunk into the result one `append` per BYTE — a list has no bulk
+# append — so `__zrt_read_all` reads to end of input appending once per chunk.
 
 ## write writes s to standard output (fd 1) with no trailing newline. (`print` is a
 ## reserved keyword — the ambient no-import shortcut — so the module's newline-free
@@ -89,36 +93,21 @@ pub fn write_int(n: int) -> Result[nil] {
 ## read_file reads the whole file at path into a list[byte] — pure-Zerg orchestration
 ## over the runtime's open/read/close floor. It opens the file (a missing or unreadable
 ## file raises IOError in the floor, which `guard { io.read_file(p) }` demotes to a
-## Result), loops the read leaf appending each chunk until end of input, then closes the
-## fd. Decode the bytes with `str(...)` when the contents are text.
+## Result), reads it to end of input, then closes the fd. Decode the bytes with `str(...)`
+## when the contents are text.
 pub fn read_file(path: str) -> list[byte] {
 	fd := __zrt_open(path)
-	mut out: list[byte] = []
-	for {
-		chunk := __zrt_read(fd)
-		break if chunk.len() == 0
-		for b in chunk {
-			out.append(b)
-		}
-	}
+	out := __zrt_read_all(fd)
 	__zrt_close(fd)
 	return out
 }
 
 ## read_stdin reads all of standard input (fd 0) to end of input into a list[byte] — the
-## same read loop as read_file, but over the already-open stdin fd, so there is no open or
+## same read as read_file, but over the already-open stdin fd, so there is no open or
 ## close. It blocks until the stream reaches EOF, so it is the whole-input read a filter
 ## uses; decode the bytes with `str(...)` for text. Returns an empty list on empty input.
 pub fn read_stdin() -> list[byte] {
-	mut out: list[byte] = []
-	for {
-		chunk := __zrt_read(0)
-		break if chunk.len() == 0
-		for b in chunk {
-			out.append(b)
-		}
-	}
-	return out
+	return __zrt_read_all(0)
 }
 
 ## write_file writes data to the file at path, creating it or truncating an existing one —

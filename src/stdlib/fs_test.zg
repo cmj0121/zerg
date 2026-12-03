@@ -1,0 +1,156 @@
+# The `fs` suite — `map`, the file answered as a list[byte] without being read (#492).
+#
+# WHITE-BOX, for the reason src/stdlib/strings_test.zg sets out: this file is a file of the
+# `fs` module, so `map` is in scope without an `import "fs"`.
+#
+# EACH CLAIM IS ASKED OF THE FILE, NOT OF THE LIST. A mapped list is an ordinary list[byte],
+# so a test that only read the list back would pass as well for a copy: the cases that tell
+# the two apart are the ones where the FILE changes under the list, or the list is written
+# and the file is read back.
+#
+# A TRUNCATED FILE IS CUT TO FAR LESS THAN ONE PAGE OF A FILE SPANNING SEVERAL. The bytes
+# after a file's end in its last page read as zero rather than fault, on every system, so a
+# truncation that kept the read inside the first page would pass for the wrong reason. The
+# file spans 64 KiB: four 16 KiB pages on Apple silicon, sixteen 4 KiB pages elsewhere.
+#
+# EVERY FILE IS WRITTEN UNDER A DIRECTORY THIS SUITE MAKES, and removed with it: tests share
+# a process and the machine, and a fixed path under /tmp is a race with another run.
+import (
+	"io"
+	"os"
+	"testing"
+)
+
+const SPAN := 65536
+
+fn scratch() -> str {
+	dir := __zrt_mkdtemp("/tmp/zerg-fs-suite.")
+	assert dir != ""
+
+	return dir
+}
+
+# filled is n copies of one byte, so a byte read back names the write it came from.
+fn filled(n: int, b: byte) -> list[byte] {
+	mut out: list[byte] = []
+	mut i := 0
+	for i < n {
+		out.append(b)
+		i = i + 1
+	}
+	return out
+}
+
+#[test]
+fn test_map_answers_the_files_bytes() {
+	dir := scratch()
+	path := dir + "/data.bin"
+	io.write_file(path, bytearray("hello, mapped world"))
+
+	got := map(path)!
+	assert got.len() == 19
+	assert str(got) == "hello, mapped world"
+
+	remove(path)
+	assert __zrt_remove_dir(dir)
+}
+
+#[test]
+fn test_map_of_a_missing_path_is_an_io_error() {
+	e := testing.assert_raises(guard { map("/no/such/zerg-fs-suite/file") })
+	assert e is IOError
+}
+
+# A WRITE THROUGH A `mut` BINDING IS THE PROGRAM'S, NOT THE FILE'S: the list reads the byte
+# it wrote, and the file still reads the byte it held.
+#[test]
+fn test_a_mut_write_leaves_the_file_untouched() {
+	dir := scratch()
+	path := dir + "/data.bin"
+	io.write_file(path, filled(SPAN, byte(97)))
+
+	mut m := map(path)!
+	m[0] = byte(120)
+	m[SPAN - 1] = byte(121)
+	assert m[0] == byte(120)
+	assert m[SPAN - 1] == byte(121)
+	assert m[1] == byte(97)
+
+	back := io.read_file(path)
+	assert back[0] == byte(97)
+	assert back[SPAN - 1] == byte(97)
+
+	remove(path)
+	assert __zrt_remove_dir(dir)
+}
+
+# A COPY SHARES THE MAPPING AND A SLICE SNAPSHOTS IT. The file is rewritten in place with the
+# same length, so every holder still has bytes to read: the copy reads the new ones, the two
+# slices — a range and the whole — the old ones.
+#[test]
+fn test_an_outside_write_shows_through_a_copy_and_not_a_slice() {
+	dir := scratch()
+	path := dir + "/data.bin"
+	io.write_file(path, filled(SPAN, byte(97)))
+
+	a := map(path)!
+	b := a
+	part := a[10..20]
+	whole := a[..]
+	io.write_file(path, filled(SPAN, byte(98)))
+
+	assert a[10] == byte(98)
+	assert b[10] == byte(98)
+	assert b[SPAN - 1] == byte(98)
+	assert part[0] == byte(97)
+	assert whole[10] == byte(97)
+	assert whole[SPAN - 1] == byte(97)
+
+	remove(path)
+	assert __zrt_remove_dir(dir)
+}
+
+# A COPY THAT IS WRITTEN GETS ITS OWN BYTES, and neither the holder it was copied from nor
+# the file sees the write.
+#[test]
+fn test_a_write_through_a_copy_is_its_own() {
+	dir := scratch()
+	path := dir + "/data.bin"
+	io.write_file(path, filled(SPAN, byte(97)))
+
+	a := map(path)!
+	mut b := a
+	b[5] = byte(122)
+	assert b[5] == byte(122)
+	assert a[5] == byte(97)
+	assert io.read_file(path)[5] == byte(97)
+
+	remove(path)
+	assert __zrt_remove_dir(dir)
+}
+
+#[test]
+fn test_a_truncated_file_answers_io_error() {
+	dir := scratch()
+	path := dir + "/data.bin"
+	io.write_file(path, filled(SPAN, byte(97)))
+
+	a := map(path)!
+	io.write_file(path, bytearray("x"))
+
+	e := testing.assert_raises(guard { a[SPAN - 1] })
+	assert e is IOError
+
+	remove(path)
+	assert __zrt_remove_dir(dir)
+}
+
+# A PIPE HAS NO PAGES TO MAP, and `/dev/fd/<n>` names the parent's end of a child's output
+# pipe as a path: the answer is the same list[byte], read instead.
+#[test]
+fn test_a_pipe_falls_back_to_reading() {
+	p := os.command(["printf", "piped bytes"])
+	got := map(f"/dev/fd/{p.stdout.fd}")!
+	assert str(got) == "piped bytes"
+	assert p.wait() == 0
+}

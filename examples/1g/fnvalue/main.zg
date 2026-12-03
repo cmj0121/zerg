@@ -1,0 +1,33 @@
+# A function named through another module is a value, as a local one is.
+#   zerg build examples/1g/fnvalue/main.zg
+# Expected output:
+#   12
+#   13
+#   7
+#   4
+#   2
+#
+# Both modules declare a public `scale`, and they answer differently, so a value that reached the
+# wrong module's function would print the other column. The qualifier chooses, exactly as it
+# does for the call `one.scale(4)`.
+import (
+	"strings"
+	"./one"
+	"./two"
+)
+
+fn apply(f: fn (int) -> int, x: int) -> int {
+	return f(x)
+}
+
+fn main() {
+	f := one.scale
+	print f(4) # 12 — bound, then called
+	print apply(two.scale, 4) # 13 — passed as an argument
+	g: fn (int) -> int = two.scale
+	print g(2) # 7 — bound at a declared fn type
+	fs := [one.scale, two.scale]
+	print fs[1](1) # 4 — stored in a list
+	find := strings.index_of
+	print find("zerg", "r") # 2 — a standard-library function too
+}

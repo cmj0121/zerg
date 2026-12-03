@@ -2033,13 +2033,15 @@ fn c_res_is_right(r: str) -> str {
 }
 
 # c_force_right_fault / c_force_nil_fault are the abort a force raises on a Right that is
-# not an Err, and on an absent optional: a message of its own, as a str cell (#405).
+# not an Err, and on an absent optional: a message of its own, as a str cell (#405), under
+# the kind `UnwrapError` — so a guard tells a forced absence from every other abort with
+# `e is UnwrapError` rather than by reading the message (#465).
 fn c_force_right_fault(mut &em: Emitter) -> str {
-	return f"zrt_raise_fault(zrt_err_own(0, {c_str_cell(em, "force-unwrap of a Right")}));"
+	return f"zrt_raise_fault(zrt_err_own({c_err_kind("UnwrapError")}, {c_str_cell(em, "force-unwrap of a Right")}));"
 }
 
 fn c_force_nil_fault(mut &em: Emitter) -> str {
-	return f"zrt_raise_fault(zrt_err_own(0, {c_str_cell(em, "force-unwrap of nil")}));"
+	return f"zrt_raise_fault(zrt_err_own({c_err_kind("UnwrapError")}, {c_str_cell(em, "force-unwrap of nil")}));"
 }
 
 # c_res_mark_left / c_res_mark_right are the discriminant WRITES — a whole C statement,
@@ -7927,6 +7929,12 @@ fn c_check_type_name(mut &em: Emitter, nm: str, s: Site) {
 	# only one of them told the reader what it was looking at.
 	c_builtin_check(em, nm)
 
+	# AN ERROR KIND IS A NAME THE LANGUAGE HAS, and saying "no type named `ValueError`" denies
+	# it exists. What is missing is the type: a kind is a constructor and a runtime tag, and
+	# `Either[int, ValueError]` needs a type the checker resolves and a Right it holds to that
+	# kind. Lowering it to the erased Err would accept an IOError there and answer wrong (#465).
+	raise c_diag(em, rule.Rule.NotYetErrKindAsType, f"NotImplemented: the error kind `{nm}` as a type ({site}) — a kind is a constructor and a run-time tag here, not a type the checker resolves; take the erased `Result[T]` and test the kind with `is {nm}` (docs/code/errors.md)") if c_err_kind(nm) > 0
+
 	# A TEMPLATE NAMED WITHOUT ITS ARGUMENTS is not an unknown type: `Box` is declared, and
 	# what is missing is the thing that makes it one. Saying no type named `Box` eight lines
 	# under `struct Box[T]` sends a reader to declare what they already have.
@@ -13138,7 +13146,7 @@ fn c_is_test(mut &em: Emitter, x: ast.Expr, name: str, sb: Subst) -> str {
 	#
 	# `c_names_a_type` IS THE SAME QUESTION A TYPE POSITION ASKS, so a name that reaches neither
 	# side of it gets the sentence a type position gives it.
-	if kind == 0 and not c_names_a_type(em, name) and parser.p_prelude_role(name) == "" and not c_name_in(c_err_kinds_unbuilt(), name) {
+	if kind == 0 and not c_names_a_type(em, name) and parser.p_prelude_role(name) == "" {
 		c_check_type_name(em, name, Site(ast.Ty.TNamed(name), f"the `is` test", [], em.at_path, 0, 0, false))
 	}
 
@@ -28693,8 +28701,15 @@ fn c_is_err_ctor(mut &em: Emitter, x: ast.Expr) -> bool {
 # AliasError is the run-time half of the `mut &` no-alias rule, raised by zrt_alias_check
 # when two arguments drawn from one collection name the same element (#474).
 #
-# StackOverflowError is the last: the runtime raises it when a call cannot fit on the stack
-# (#480). A new kind is appended, never inserted, so no number shifts against the runtime.
+# StackOverflowError: the runtime raises it when a call cannot fit on the stack (#480).
+#
+# UnwrapError is what `x!` raises on an absent optional or a Right that is not an Err, and
+# MatchError is the kind a match no arm covered would carry (#465). Coverage is a static
+# rule, so the compiler never emits a match that can fail and nothing raises MatchError —
+# but the taxonomy has it, and `e is MatchError` answers from the tag like every other kind
+# rather than being refused as a name with no type behind it.
+#
+# A new kind is appended, never inserted, so no number shifts against the runtime.
 fn c_err_kinds() -> list[str] {
 	return [
 		"ValueError",
@@ -28709,18 +28724,10 @@ fn c_err_kinds() -> list[str] {
 		"DivideByZeroError",
 		"AssertionError",
 		"AliasError",
-		"StackOverflowError"
+		"StackOverflowError",
+		"UnwrapError",
+		"MatchError"
 	]
-}
-
-# c_err_kinds_unbuilt is the rest of the TAXONOMY: kinds `docs/code/errors.md` gives the
-# language and this compiler cannot name at the surface. They are here so that `is MatchError`
-# is answered as the unbuilt form the chapter says it is, rather than as a name nothing
-# declares — which is what the split below would otherwise make of it. The chapter marks each
-# **[not yet]** and quotes E9078's sentence, and `refuse-check` pins one case per name, so a
-# name dropped from this list turns a gate red rather than changing an answer quietly.
-fn c_err_kinds_unbuilt() -> list[str] {
-	return ["UnwrapError", "MatchError"]
 }
 
 fn c_err_kind(name: str) -> int {
@@ -28749,6 +28756,7 @@ fn c_err_constructible(name: str) -> bool {
 fn c_err_unconstructible_why(name: str) -> str {
 	return "a sender able to raise the end-of-stream sentinel would close its channel wearing it, and its consumer would read the crash as a clean finish" if name == "StopIteration"
 	return "a stack overflow is raised by the runtime when a call cannot fit, never by a program" if name == "StackOverflowError"
+	return "a match's coverage is checked when it is compiled, so no match fails at run time and nothing a program writes may claim one did" if name == "MatchError"
 
 	return ""
 }

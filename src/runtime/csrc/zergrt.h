@@ -685,6 +685,8 @@ enum {
 	ZRT_ERR_ASSERTION      = 11, /* AssertionError: a claim `assert` made that did not hold */
 	ZRT_ERR_ALIAS          = 12, /* AliasError: two `mut &` arguments named one element */
 	ZRT_ERR_STACK_OVERFLOW = 13, /* StackOverflowError: a call that could not fit (#480) */
+	ZRT_ERR_UNWRAP         = 14, /* UnwrapError: `x!` on an absent optional or a Right (#465) */
+	ZRT_ERR_MATCH          = 15, /* MatchError: a match no arm covered; coverage is static, so never raised */
 };
 
 typedef struct {

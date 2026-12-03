@@ -1037,23 +1037,30 @@ fn main() {
 }
 EOF
 
-expect "$ZERG" is-matcherror E9078 'is MatchError' <<'EOF'
+# THE TWO KINDS THAT WERE ONLY NAMES (#465). `UnwrapError` and `MatchError` were refused under
+# E9078 while the taxonomy had them and no tag did. Both are kinds now and `is` answers each from
+# the tag (the corpus pins that half). `MatchError` is the one a program cannot build: coverage
+# is checked at compile time, so no match fails at run time and a raised one would be a lie.
+expect "$ZERG" matcherror-not-constructible E4063 '`MatchError` is testable but not constructible' <<'EOF'
 fn main() {
-	e := ValueError("x")
-	print e is MatchError
+	raise MatchError("x")
 }
 EOF
 
-# THE OTHER OF THE TWO. `docs/code/errors.md` marks `UnwrapError` and `MatchError` **[not yet]**
-# together, so both are pinned together: they live in `c_err_kinds_unbuilt` for one reason,
-# which is that the split below must not read them as names nothing declares. `AliasError` was
-# the third and is a kind now (#474).
-expect "$ZERG" is-unwraperror E9078 'is UnwrapError' <<'EOF'
+# AN ERROR KIND IN A TYPE POSITION is a name the language has, so it is refused as the unbuilt
+# form it is rather than as a name nothing declares (#465). A constructible kind, an `is`-only
+# one and the two that were only names are asked alike: the rule is the kind table, not a name.
+for kind in ValueError StopIteration UnwrapError MatchError; do
+	expect "$ZERG" "kind-as-type-$kind" E9124 "the error kind \`$kind\` as a type" <<EOF
+fn f() -> Either[int, $kind] {
+	return Either.Left(1)
+}
+
 fn main() {
-	e := ValueError("x")
-	print e is UnwrapError
+	print f() ?? 0
 }
 EOF
+done
 
 # THE OTHER HALF OF THAT NUMBER (#87). `kind == 0` was asked before any "does this name a
 # type" question, so a `spec` the file declares two lines up and a name nothing declares

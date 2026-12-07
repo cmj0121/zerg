@@ -327,6 +327,11 @@ jobs:
       - name: A counted loop drops only the index checks it proves
         run: make elide
 
+      # A dot product's guarded loop calls nothing in the runtime, and built with `--release` it
+      # runs within a ratio of the same loop in C, compiled by the same cc beside it.
+      - name: A --release dot product runs at the speed of its C twin
+        run: make vectorize
+
       # --- 7b-stop. the place a stop names ---------------------------------------
       # What the goldens read past, and `zerg build -g`: lldb on macOS, objdump on Linux.
       - name: A stop names its statement, and -g resolves a Zerg line

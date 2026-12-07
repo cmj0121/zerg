@@ -754,6 +754,12 @@ byte(N)` and `byte(N * 3)` are compile errors. The seed folds the literal alone:
   bootstrap nothing: the compiler's own sources declare no value parameter.
   `length-into-a-bool-value-parameter` carries the `seed-gap` marker.
 
+- **A GENERIC `type` BUILDS HERE.** `type Pairs[T] = list[T]` is not Zerg: GRAMMAR#type-decl takes no
+  generics, a parameterized newtype is a generic `struct`, and `zerg` refuses the `[` by name (`E2098`).
+  The seed reads the parameters and builds the alias. It costs the bootstrap nothing: the compiler's
+  own sources declare no generic `type`. `a-generic-type-alias` and `a-generic-type-alias-over-a-tuple`
+  carry the `seed-gap` marker.
+
 ## Changing the seed
 
 The invariant that makes a change safe to make: **the C emitted for the self-host source

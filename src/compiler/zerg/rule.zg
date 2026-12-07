@@ -150,6 +150,11 @@ pub enum Rule {
 	# enum through an import, and a pattern's enum is checked against the subject, never looked up.
 	VariantPatternNamesModule = 2097
 
+	# GRAMMAR#type-decl: a `type` takes no generics. A parameterized newtype is a generic `struct`,
+	# which is instantiated and carries its own impls; a `type` lowers to its scalar root, and no
+	# scalar takes a type argument. It was `E9075`, an alias waiting to be built; GRAMMAR derives none.
+	TypedefTakesNoGenerics = 2098
+
 	# checking — a form whose meaning does not hold together — reported against the tree, all at once
 	NotPublicMember = 3001
 	AssignTargetNotAPlace = 3002
@@ -631,7 +636,6 @@ pub enum Rule {
 	# range because it is its own class: each of these retires when the form is built, and
 	# keeping that churn out of the five stage ranges is what keeps them dense
 	NotYetParameterizedSpec = 9001
-	NotYetDecoratorLayout = 9005
 	NotYetImplAssocType = 9015
 	NotYetAssocTypeProjection = 9028
 	NotYetImplTypeArgument = 9038
@@ -644,7 +648,6 @@ pub enum Rule {
 	NotYetInOverType = 9062
 	NotYetValueUnnameableType = 9069
 	NotYetRebindMatchBinding = 9070
-	NotYetGenericTypedef = 9075
 
 	# an ARRAY has no slice: its length is part of its type, so the result of slicing one is a
 	# type that depends on the bounds, and the language has not said what that is. It used to

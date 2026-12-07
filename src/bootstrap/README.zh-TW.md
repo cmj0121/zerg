@@ -583,6 +583,11 @@ chan[int]() }`——或任何不是字面值、模組常數，或它們之間算
   那個長度，並拒絕把長度填進 `int` 或 `uint` 以外的值參數（`E4010`）。這對 bootstrap 不花任何代價：編譯器自己的
   原始碼不宣告任何值參數。`length-into-a-bool-value-parameter` 帶著 `seed-gap` 標記。
 
+- **泛型 `type` 在這裡建得起來。** `type Pairs[T] = list[T]` 不是 Zerg:GRAMMAR#type-decl 不帶泛型，參數化的
+  newtype 是泛型 `struct`,`zerg` 會在 `[` 處具名拒絕（`E2098`）。種子讀進參數並建出這個 alias。這對 bootstrap
+  不花任何代價：編譯器自己的原始碼不宣告泛型 `type`。`a-generic-type-alias` 與
+  `a-generic-type-alias-over-a-tuple` 帶著 `seed-gap` 標記。
+
 ## 修改種子時
 
 讓一項改動可以放心進行的不變量：**自舉原始碼所產生的 C 不得變動**。若那是真正的死碼移除，前後產生的 C 會逐位元組

@@ -6623,6 +6623,25 @@ fn main() {
 }
 EOF
 
+# GRAMMAR#type-decl derives no generics. `type X[T] = …` was refused as an alias not yet built
+# (`E9075`); a parameterized newtype is a generic `struct`, and a `type` lowers to its scalar
+# root, which no type argument reaches. The seed builds the alias, which is its gap.
+reject a-generic-type-alias E2098 'a `type` takes no generics' seed-gap <<'EOF'
+type Pairs[T] = list[T]
+
+fn main() {
+	print 0
+}
+EOF
+
+reject a-generic-type-alias-over-a-tuple E2098 '`type Pair[…] = …`' seed-gap <<'EOF'
+type Pair[T] = (T, T)
+
+fn main() {
+	print 0
+}
+EOF
+
 # --- the decorator set is closed -----------------------------------------------
 #
 # A decorator is a compiler directive, and the set is compiler-owned (docs/core/decorators.md):
@@ -6630,6 +6649,36 @@ EOF
 # refused. `#[dyn]` is a name the seed reserves; `zerg` reads it as unknown.
 reject unknown-decorator E2076 'the decorator `#[dyn]`' <<'EOF'
 #[dyn]
+struct P {
+	pub x: int
+}
+
+fn main() { print 1 }
+EOF
+
+# `#[repr]`, `#[packed]` and `#[align]` were RESERVED, refused as an unbuilt layout (`E9005`).
+# The language dropped them: a struct is a C struct at natural alignment already, and no program
+# names a layout in bytes. So each is a name off the closed set, and the case is one per name.
+reject a-former-layout-decorator-repr E2076 'the decorator `#[repr]`' <<'EOF'
+#[repr]
+struct P {
+	pub x: int
+}
+
+fn main() { print 1 }
+EOF
+
+reject a-former-layout-decorator-packed E2076 'the decorator `#[packed]`' <<'EOF'
+#[packed]
+struct P {
+	pub x: int
+}
+
+fn main() { print 1 }
+EOF
+
+reject a-former-layout-decorator-align E2076 'the decorator `#[align]`' <<'EOF'
+#[align(16)]
 struct P {
 	pub x: int
 }

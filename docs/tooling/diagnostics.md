@@ -213,6 +213,7 @@ shipping compiler rather than a part of it (the line
 | `E2095` | `#[…]` is written twice in one decorator                                                              |
 | `E2096` | `#[…]` takes no arguments                                                                             |
 | `E2097` | a variant pattern names its enum and never a module, and `….….…` reaches `…` through an import        |
+| `E2098` | `type …[…] = …` — a `type` takes no generics, and a parameterized newtype is a generic `struct`       |
 | `E3001` | `…` is not a public member of module `…`                                                              |
 | `E3002` | `…` is not a place, and an assignment needs one                                                       |
 | `E3003` | cannot assign to `…`: it is a module `const`, and a constant is never written                         |
@@ -514,7 +515,6 @@ shipping compiler rather than a part of it (the line
 | `E5016` | this unit emits more than `…` bytes of C — `$ZERG_EMIT_MAX`                                           |
 | `E5017` | an import reaches past a folder that declares a surface                                               |
 | `E9001` | a parameterized `…[…]` as …                                                                           |
-| `E9005` | the decorator `#[…]`                                                                                  |
 | `E9015` | an associated type binding `type … = …` in an `impl`                                                  |
 | `E9028` | an associated type projection `….…`                                                                   |
 | `E9038` | an `impl` on a built-in container target                                                              |
@@ -527,7 +527,6 @@ shipping compiler rather than a part of it (the line
 | `E9062` | `in` over … — a range's members are found by comparing its bounds                                     |
 | `E9069` | … whose value has no type this compiler can name                                                      |
 | `E9070` | `…` re-binds a name a `match` arm's pattern already binds                                             |
-| `E9075` | a generic `type …[…] = …`                                                                             |
 | `E9078` | `is …` names no type to compare against                                                               |
 | `E9099` | … of the method `…` on a built-in receiver, which a thunk does not reach                              |
 | `E9100` | the container method `…` on a map or a set                                                            |
@@ -731,6 +730,13 @@ the declaring module's function, bound, passed or stored, with `pub` asked as th
 `struct P { pub a: int; pub b: int = a * 2 }`. A construction now binds each field it has filled for the
 defaults after it, as a call binds the earlier arguments, so `b` reads this construction's `a`.
 
+**And two more of group 7's own, because the language dropped the forms (#442).** `E9075` refused a
+generic `type X[T] = …` as an alias not yet instantiated. A `type` lowers to its scalar root, which no type
+argument reaches, and a parameterized newtype is a generic `struct`; GRAMMAR#type-decl takes no generics, and
+the refusal is a rule now, `E2098`. `E9005` refused `#[repr]`, `#[packed]` and `#[align]` as reserved layout
+decorators. A `struct` is a C `struct` at natural alignment already and no program names a layout in bytes, so
+the three left the reserved set and are unknown names, `E2076`.
+
 **One retired with its rule rather than to another range.** `E2060` refused a declared type whose
 name did not begin with a capital, and that rule was the whole of how the language separated its
 two namespaces — a capitalised name was a type, a lower-case one a value. The rule is gone: a name
@@ -861,6 +867,8 @@ name now is the prelude rule (`E2061`), which is about the name rather than abou
 | `E9097` | —       | the form was built: a concurrent `main` takes the args as coroutine 0  |
 | `E9106` | —       | the form was built: a module's function is a value, as a local one is  |
 | `E9071` | —       | the form was built: a field default reads the earlier fields           |
+| `E9075` | `E2098` | not an unbuilt form: a `type` takes no generics                        |
+| `E9005` | `E2076` | not an unbuilt form: a `struct` is a C `struct` already                |
 
 **One of them moved nowhere**, and it is the only row whose second column is empty. `E3047`
 reported a prefix operator on a `type X = Y` — _operator `not` has no meaning on `Flag`_ — on

@@ -556,7 +556,9 @@ tags: str? }` → `Config(host: "x")` 得 `port = 8080`、`tags = nil`,而省略
   [`GRAMMAR#type-param`](../../GRAMMAR) 加 spec 約束（[`GRAMMAR#bound`](../../GRAMMAR)）——`[T: Ord]`、`+` 合取 `[K: Hash + Eq,
 V]`。同一套
   `bound` 也是 spec 的 **super-spec**(`spec Ord: Eq`——`impl Ord` 便連帶需要 `impl Eq`,且 `Ord` body 可對 `This`
-  呼叫 `Eq`)。`impl` 自身的型別參數放在 **`impl` 之後**——`impl[T] Summable for list[T]`——故 `T` 可用於目標型別。
+  呼叫 `Eq`)。`impl` 自身的型別參數放在 **`impl` 之後**——`impl[T] Summable for Box[T]`——故 `T` 可用於目標型別;
+  目標是已宣告的型別,spec impl 也可以是 scalar:內建容器沒有名字可當 impl 的鍵(_E2099_),inherent impl 屬於它的
+  型別(_E3171_)。
   泛型 **monomorphize**:每個相異型別引數各生一份特化的 C 函式,所以 bound 是承重的(它指名要特化的 impl,泛型碼裡
   `a < b` 也需提供 `<` 的那個 bound),且泛型函式在實例化前不是一等值。健全性靠 **coherence**(全程式一個
   `impl Spec for Type`)與 **orphan rule**(須擁有 spec 或 type 之一);泛型一律 **invariant**。**沒有 erasure 的對應物**:要求產生一份共享
@@ -779,16 +781,13 @@ asm-operand ::= 'in' '(' str-lit ')' expr | 'out' '(' str-lit ')' lvalue
 
 ## 已規範但未實作
 
-以下每個形式都是 **[not yet]**:文法定義了它,`zerg` **以它自己的名字**拒絕它,沒有任何用到它的程式會被編譯成
-別的東西。這份清單不是散文 —— `scripts/refuse-check.sh` 每一列都有對應案例,而 **Code** 欄就是該列被釘住的那個
-拒絕——對內建型別的 `impl` 是 `E9038`——
-所以一個形式若悄悄開始能動、或悄悄換了失敗方式,gate 就會擋下來。
+沒有。文法導出的形式不是建好了,就是被語言的一條規則拒收。這裡最後一列是對內建型別的 `impl`(`E9038`),
+它在語言說不之後離開(#452):實作以已宣告型別的名字為鍵,而內建容器沒有名字(`E2099`);內建型別上的
+inherent impl 沒有 owner(`E3171`)。
 
-**Group** 欄用的是本章自己的編號（見上）——導出該 production 的那一節，而不是最早提到它的那一節。
-
-| Group | Code    | 形式                |
-| ----- | ------- | ------------------- |
-| 7     | `E9038` | 對內建型別的 `impl` |
+文法導出、`zerg` 卻還沒建的形式,會以一列回到這裡——它的 **Group**(本章自己的編號,見上)、**Code** 與
+**形式**——並在 `scripts/refuse-check.sh` 有對應案例,所以一個形式若悄悄開始能動、或悄悄換了失敗方式,gate
+就會擋下來。
 
 CODE 欄才是重點。這張表原本寫著「`scripts/refuse-check.sh` 每一列都有對應案例」卻沒有指名任何代碼,於是
 一列可以活得比它描述的形式更久:**十七個形式已經建好而它們的列還留著** —— command literal、雙向解構、

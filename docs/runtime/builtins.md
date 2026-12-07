@@ -59,7 +59,7 @@ cannot see aborts with _OverflowError: integer conversion out of range_ exactly 
 is refused at compile time instead (`E3029`), by the constant rule in [Types](../core/types.md).
 
 `f32` is off the table: it is a storage format, and its two conversions are `f32(x)` from a `float` and
-`float(v)` back. Any other pair is `E3171`, and goes through `float` ([Types](../core/types.md)).
+`float(v)` back. Any other pair is `E3172`, and goes through `float` ([Types](../core/types.md)).
 
 ## Parsing a string
 

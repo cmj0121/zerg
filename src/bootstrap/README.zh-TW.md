@@ -557,8 +557,8 @@ chan[int]() }`——或任何不是字面值、模組常數，或它們之間算
   `fn f(x: i32)`,所以在這裡它是比較寬的編譯器。這對 bootstrap 不花任何代價：編譯器自己的原始碼沒有指名任何
   寬度。`fixed-width-*` 案例帶著 `seed-gap` 標記，只有兩者都拒絕的 `fixed-width-f16` 例外。
 
-- **`f32` 在這裡有數值 profile。** 在 `zerg` 裡 `f32` 是儲存格式：它只與 `float` 互轉（`E3171`）、不接受任何
-  運算子（`E3172`）、也沒有 rendering（`E3173`）。種子把它當作固定寬度的浮點數，所以 `int` 上的 `f32(n)`、
+- **`f32` 在這裡有數值 profile。** 在 `zerg` 裡 `f32` 是儲存格式：它只與 `float` 互轉（`E3172`）、不接受任何
+  運算子（`E3173`）、也沒有 rendering（`E3174`）。種子把它當作固定寬度的浮點數，所以 `int` 上的 `f32(n)`、
   `int(x)`、`x + x`、`x == x`、`-x` 與 `print x` 在這裡都建得起來。這對 bootstrap 不花任何代價：編譯器自己的
   原始碼沒有指名 `f32`。種子接受的 `f32-*` 案例帶著 `seed-gap` 標記。
 
@@ -592,6 +592,11 @@ chan[int]() }`——或任何不是字面值、模組常數，或它們之間算
   newtype 是泛型 `struct`,`zerg` 會在 `[` 處具名拒絕（`E2098`）。種子讀進參數並建出這個 alias。這對 bootstrap
   不花任何代價：編譯器自己的原始碼不宣告泛型 `type`。`a-generic-type-alias` 與
   `a-generic-type-alias-over-a-tuple` 帶著 `seed-gap` 標記。
+
+- **容器上的 spec `impl` 在這裡被接受。** `impl Size for list[int]` 不是 Zerg:實作以型別的名字為鍵，
+  內建容器沒有名字，`zerg` 會具名拒絕（`E2099`）。種子接受這個 impl,只拒絕對它方法的呼叫。這對 bootstrap
+  不花任何代價：編譯器自己的原始碼不在容器上實作 spec。`a-spec-impl-on-a-builtin-container` 帶著 `seed-gap`
+  標記。
 
 ## 修改種子時
 

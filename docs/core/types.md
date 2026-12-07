@@ -69,14 +69,14 @@ format is a way to **store** what is computed in the one float there is. The 8-b
 
 - **It converts to and from `float` alone.** `f32(x)` rounds a `float` to the nearest binary32 (an
   out-of-range one is `±Inf`, as `float` overflow is), and `float(v)` widens one back exactly. Every
-  other pair goes through `float` and says so — _E3171 `int(…)` over f32_ asks for `int(float(v))`.
+  other pair goes through `float` and says so — _E3172 `int(…)` over f32_ asks for `int(float(v))`.
 - **A float literal adopts it**, as it adopts `float`: `w: f32 = 1.5` and `[0.5, 1.5]` in a
   `list[f32]` position are computed in `float` and rounded once, at the store. A `float` **value** is
   not adopted — `w: f32 = x` is _E3033_; write `f32(x)`.
-- **No operator takes one** — arithmetic, comparison, `==` and `in` alike are _E3172_. The value is
+- **No operator takes one** — arithmetic, comparison, `==` and `in` alike are _E3173_. The value is
   widened, computed in `float`, and stored back: `f32(float(a) + float(b))`.
 - **It has no rendering.** `print v`, `str(v)`, an f-string's `{v}`, and a composite holding one, are
-  refused (_E3171_ for the conversion, _E3173_ for the rest); render `float(v)`. Nor does it derive
+  refused (_E3172_ for the conversion, _E3174_ for the rest); render `float(v)`. Nor does it derive
   `Eq`, `Hash` or `Encode`.
 
 It is otherwise an ordinary value: a binding, a field, a parameter, a return, an element and a map value

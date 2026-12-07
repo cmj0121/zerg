@@ -53,7 +53,7 @@
 編譯期被拒（`E3029`），依 [型別](../core/types.zh-TW.md) 的常數規則。
 
 `f32` 不在這張表上：它是儲存格式，它的兩個轉換是從 `float` 來的 `f32(x)` 與轉回去的 `float(v)`。其他任何配對都是
-`E3171`，要經過 `float`（[型別](../core/types.zh-TW.md)）。
+`E3172`，要經過 `float`（[型別](../core/types.zh-TW.md)）。
 
 ## 解析字串（Parsing a string）
 

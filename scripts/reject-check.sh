@@ -8401,6 +8401,64 @@ fn main() {
 }
 EOF
 
+# An INHERENT impl belongs with its type, and a built-in's owner is the language: no spec's
+# module can own it either, so the orphan rule has neither owner. It was `E9047`, a method on a
+# primitive waiting to be built; a spec's impl on a scalar is built, and that is the way in.
+reject an-inherent-impl-on-a-scalar E3171 'an inherent `impl` on the built-in type `int`' <<'EOF'
+impl int {
+	fn tag() -> int {
+		return 1
+	}
+}
+
+fn main() {
+	print 1
+}
+EOF
+
+reject an-inherent-impl-on-str E3171 'the built-in type `str`' <<'EOF'
+impl str {
+	fn tag() -> int {
+		return 1
+	}
+}
+
+fn main() {
+	print 1
+}
+EOF
+
+# GRAMMAR#impl-decl keys an implementation by a type's name, and a built-in container has none:
+# `list[int]` is a structure over an element. It was `E9038`; a `struct` holding the list is
+# the type a program implements. The seed accepts the impl while nothing calls it, its gap.
+reject a-spec-impl-on-a-builtin-container E2099 'an `impl` on `list[int]`' seed-gap <<'EOF'
+spec Size {
+	fn size() -> int
+}
+
+impl Size for list[int] {
+	fn size() -> int {
+		return 1
+	}
+}
+
+fn main() {
+	print 1
+}
+EOF
+
+reject an-inherent-impl-on-a-builtin-container E2099 'an `impl` on `map[str, int]`' <<'EOF'
+impl map[str, int] {
+	fn size() -> int {
+		return 1
+	}
+}
+
+fn main() {
+	print 1
+}
+EOF
+
 # A no-argument directive written twice in one comma list says nothing the first did not, and a
 # list that means the same with an item gone is two spellings for one thing.
 reject a-decorator-repeated-in-its-list E2095 <<'EOF'
@@ -8509,10 +8567,10 @@ EOF
 
 # --- `f32` is a storage format -------------------------------------------------------
 #
-# docs/core/types.md: an `f32` converts to and from `float` alone (`E3171`), takes no operator
-# (`E3172`) and has no rendering (`E3173`). The SEED gives `f32` a numeric profile — arithmetic,
+# docs/core/types.md: an `f32` converts to and from `float` alone (`E3172`), takes no operator
+# (`E3173`) and has no rendering (`E3174`). The SEED gives `f32` a numeric profile — arithmetic,
 # every conversion, a rendering — which is its gap, not a form.
-reject f32-from-int E3171 '`f32(…)` over int' seed-gap <<'EOF'
+reject f32-from-int E3172 '`f32(…)` over int' seed-gap <<'EOF'
 fn main() {
 	n := 3
 	x := f32(n)
@@ -8520,21 +8578,21 @@ fn main() {
 }
 EOF
 
-reject f32-to-int E3171 '`int(…)` over f32' seed-gap <<'EOF'
+reject f32-to-int E3172 '`int(…)` over f32' seed-gap <<'EOF'
 fn main() {
 	x := f32(1.5)
 	print int(x)
 }
 EOF
 
-reject f32-to-str E3171 '`str(…)` over f32' seed-gap <<'EOF'
+reject f32-to-str E3172 '`str(…)` over f32' seed-gap <<'EOF'
 fn main() {
 	x := f32(1.5)
 	print str(x)
 }
 EOF
 
-reject f32-arithmetic E3172 'operator `+` on f32 and f32' seed-gap <<'EOF'
+reject f32-arithmetic E3173 'operator `+` on f32 and f32' seed-gap <<'EOF'
 fn main() {
 	x := f32(1.5)
 	y := x + x
@@ -8542,35 +8600,35 @@ fn main() {
 }
 EOF
 
-reject f32-equality E3172 'operator `==` on f32 and f32' seed-gap <<'EOF'
+reject f32-equality E3173 'operator `==` on f32 and f32' seed-gap <<'EOF'
 fn main() {
 	x := f32(1.5)
 	print x == x
 }
 EOF
 
-reject f32-negation E3172 'operator `-` on f32' seed-gap <<'EOF'
+reject f32-negation E3173 'operator `-` on f32' seed-gap <<'EOF'
 fn main() {
 	x := f32(1.5)
 	print float(-x)
 }
 EOF
 
-reject f32-membership E3172 'operator `in` on f32' <<'EOF'
+reject f32-membership E3173 'operator `in` on f32' <<'EOF'
 fn main() {
 	x := f32(1.5)
 	print x in [x]
 }
 EOF
 
-reject f32-print E3173 'an f32 is a storage format and has no rendering' seed-gap <<'EOF'
+reject f32-print E3174 'an f32 is a storage format and has no rendering' seed-gap <<'EOF'
 fn main() {
 	x := f32(1.5)
 	print x
 }
 EOF
 
-reject f32-print-list E3173 'a list[f32] renders by its parts' <<'EOF'
+reject f32-print-list E3174 'a list[f32] renders by its parts' <<'EOF'
 fn main() {
 	xs: list[f32] = [1.5, 2.5]
 	print xs

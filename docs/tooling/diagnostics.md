@@ -214,6 +214,7 @@ shipping compiler rather than a part of it (the line
 | `E2096` | `#[…]` takes no arguments                                                                             |
 | `E2097` | a variant pattern names its enum and never a module, and `….….…` reaches `…` through an import        |
 | `E2098` | `type …[…] = …` — a `type` takes no generics, and a parameterized newtype is a generic `struct`       |
+| `E2099` | an `impl` on `…[…]` — a built-in container is not a declared type, so it has no name to key by        |
 | `E3001` | `…` is not a public member of module `…`                                                              |
 | `E3002` | `…` is not a place, and an assignment needs one                                                       |
 | `E3003` | cannot assign to `…`: it is a module `const`, and a constant is never written                         |
@@ -383,9 +384,10 @@ shipping compiler rather than a part of it (the line
 | `E3168` | `del …` inside a loop that `…` was declared outside of — the next iteration would use it              |
 | `E3169` | `del …` inside the `for … in` that walks it — the loop reads its operand on the way out               |
 | `E3170` | `impl New` on the built-in type `…` — a scalar's `new` is its conversion, guarded, and built in       |
-| `E3171` | `…(…)` over …: `f32` is a storage format that converts to and from `float` alone                      |
-| `E3172` | operator `…` on …: `f32` is a storage format with no numeric profile                                  |
-| `E3173` | an f32 is a storage format and has no rendering — render the `float` it widens to                     |
+| `E3171` | an inherent `impl` on the built-in type `…` — an inherent impl belongs with its type                  |
+| `E3172` | `…(…)` over …: `f32` is a storage format that converts to and from `float` alone                      |
+| `E3173` | operator `…` on …: `f32` is a storage format with no numeric profile                                  |
+| `E3174` | an f32 is a storage format and has no rendering — render the `float` it widens to                     |
 | `E4001` | `…` outside of a loop: it belongs to a `for`, and a `select` arm is not one                           |
 | `E4002` | a `from` cause is an `Err`, and … is not one                                                          |
 | `E4004` | `…(…)` names one side of an `Either`, which holds exactly one value                                   |
@@ -520,10 +522,8 @@ shipping compiler rather than a part of it (the line
 | `E9001` | a parameterized `…[…]` as …                                                                           |
 | `E9015` | an associated type binding `type … = …` in an `impl`                                                  |
 | `E9028` | an associated type projection `….…`                                                                   |
-| `E9038` | an `impl` on a built-in container target                                                              |
 | `E9042` | `type … = …` over a non-scalar                                                                        |
 | `E9043` | `…` leaving a `guard` block                                                                           |
-| `E9047` | an `impl` on the built-in type `…`                                                                    |
 | `E9049` | `…` MUTATES its list, and `…` is a value rather than a place                                          |
 | `E9052` | a map key of type …                                                                                   |
 | `E9056` | the list method `…`                                                                                   |
@@ -715,7 +715,7 @@ widths are the boundary-only aliases. The refusal is a rule now, `E3166`.
 
 **And one left the ladder for a class of its own (#506).** `E3166` refused `f32` with the rest. It is a
 storage format now, a primitive with no numeric profile ([Types](../core/types.md)): a conversion other than
-to or from `float` is `E3171`, an operator is `E3172` and a rendering is `E3173`. `f16` took its place on
+to or from `float` is `E3172`, an operator is `E3173` and a rendering is `E3174`. `f16` took its place on
 the ladder's list.
 
 **And `sizeof` / `alignof` with it (#442).** `E9046` refused both as compile-time built-ins not yet built,
@@ -744,6 +744,13 @@ argument reaches, and a parameterized newtype is a generic `struct`; GRAMMAR#typ
 the refusal is a rule now, `E2098`. `E9005` refused `#[repr]`, `#[packed]` and `#[align]` as reserved layout
 decorators. A `struct` is a C `struct` at natural alignment already and no program names a layout in bytes, so
 the three left the reserved set and are unknown names, `E2076`.
+
+**And the last of group 7, because the language answers no to both (#452).** `E9038` refused
+`impl Size for list[int]` as an implementation not yet keyed. An implementation is keyed by its type's name,
+and a built-in container has none: `list[int]` is a structure over an element. A `struct` holding the list
+is the type a program implements, so the refusal is a rule now, `E2099`. `E9047` refused an inherent
+`impl int { … }`. An inherent impl belongs with its type, and a built-in's owner is the language, so the
+orphan rule has neither owner; a spec's impl on a scalar is built. The rule is `E3171`.
 
 **One retired with its rule rather than to another range.** `E2060` refused a declared type whose
 name did not begin with a capital, and that rule was the whole of how the language separated its
@@ -877,6 +884,8 @@ name now is the prelude rule (`E2061`), which is about the name rather than abou
 | `E9071` | —       | the form was built: a field default reads the earlier fields           |
 | `E9075` | `E2098` | not an unbuilt form: a `type` takes no generics                        |
 | `E9005` | `E2076` | not an unbuilt form: a `struct` is a C `struct` already                |
+| `E9038` | `E2099` | not an unbuilt form: a built-in container has no name to key by        |
+| `E9047` | `E3171` | not an unbuilt form: an inherent impl belongs with its type            |
 
 **One of them moved nowhere**, and it is the only row whose second column is empty. `E3047`
 reported a prefix operator on a `type X = Y` — _operator `not` has no meaning on `Flag`_ — on

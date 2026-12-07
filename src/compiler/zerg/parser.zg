@@ -3017,12 +3017,13 @@ fn parse_impl(mut &p: Parser, mut &fns: list[ast.FnDecl], mut &impls: list[ast.I
 	# target's BARE name — and the key is the applied name now, the same string the type itself
 	# carries.
 	#
-	# A BUILT-IN CONTAINER IS STILL REFUSED, and the test is lexical rather than a lookup: a
+	# A BUILT-IN CONTAINER IS REFUSED, and the test is lexical rather than a lookup: a
 	# `list[int]` is not a named type at all — it is `TList(TInt)` — so an applied NAME would
-	# be a type nothing declares. `p_builtin_type_ctor` is the same list that already tells a
-	# type's own brackets from a call's.
+	# be a type nothing declares. That is the language's answer and not a gap: a program that
+	# wants a container to meet a spec holds it in a `struct`. `p_builtin_type_ctor` is the
+	# same list that already tells a type's own brackets from a call's.
 	if targs.len() > 0 {
-		raise p_diag_at(p, ttok.line, ttok.col, rule.Rule.NotYetImplTypeArgument, f"NotImplemented: an `impl` on `{target}[{ast.ty_names(targs)}]` — a built-in container is not a declared type, so there is no name to key an implementation by; this compiler gives a method a declared struct or enum receiver (GRAMMAR#impl-decl)") if p_builtin_type_ctor(target)
+		raise p_diag_at(p, ttok.line, ttok.col, rule.Rule.ImplOnBuiltinContainer, f"an `impl` on `{target}[{ast.ty_names(targs)}]` — a built-in container is not a declared type, so there is no name to key an implementation by; hold it in a `struct` and implement that (GRAMMAR#impl-decl)") if p_builtin_type_ctor(target)
 
 		applied := ast.spec_key(target, targs)
 		p.ty_apps.append(ast.TyApp(applied, target, targs, p.path, ttok.line, ttok.col))

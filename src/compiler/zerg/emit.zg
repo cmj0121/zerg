@@ -7820,7 +7820,7 @@ fn c_check_named_types(mut &em: Emitter, f: ast.File, sites: list[Site]) {
 		# carrying an `int`, which this rule turned away about a target rather than a payload.
 		continue if fn_i.spec_of != "" or c_in_spec_impl(f.impls, fn_i)
 
-		raise c_diag_at(fn_i.path, fn_i.line, fn_i.col, rule.Rule.NotYetImplOnBuiltin, f"NotImplemented: an `impl` on the built-in type `{fn_i.recv}` — this compiler gives a method a declared struct or enum receiver (GRAMMAR#impl-decl)") if fn_i.recv != "" and parser.is_conv(fn_i.recv)
+		raise c_diag_at(fn_i.path, fn_i.line, fn_i.col, rule.Rule.InherentImplOnBuiltin, f"an inherent `impl` on the built-in type `{fn_i.recv}` — an inherent impl belongs with its type, and `{fn_i.recv}` is the language's; a spec's impl on it is how a program adds a method (GRAMMAR#impl-decl)") if fn_i.recv != "" and parser.is_conv(fn_i.recv)
 	}
 
 	# A SCALAR'S `new` IS BUILT IN — `int.new(s)` is `guard { int(s) }` (parser.p_method) — so

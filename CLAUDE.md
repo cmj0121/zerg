@@ -63,9 +63,11 @@ build and flakes the concurrency gates.
 - Reorganize with cherry-pick + `git commit --amend` onto a fresh branch from `main` — never `rebase -i`. Make a
   `backup/<name>` branch first and prove `git diff backup/<name> HEAD` is empty before dropping it. Before any
   `filter-repo`, back up outside the repo (`git bundle create <file> --all`): it rewrites every local branch too.
-- Message: subject `<type>(scope): <subject>`, blank line, body indented 4 spaces (bullet continuations at 6). No
-  `Co-Authored-By` or other footer. Write it to a uniquely named temp file (parallel agents share the scratchpad) and
-  `git commit -F <file>`; re-read it after an `--amend`.
+- Message: subject `<type>(scope): <subject>`, blank line, body indented 4 spaces (bullet continuations at 6). The
+  trailer block (`Refs: #<n>`, `Cardout: <key>`) is the last paragraph and starts at column 0: git reads no indented
+  line as a trailer, so a card's merge check never finds it. No `Co-Authored-By` or other footer. Write it to a
+  uniquely named temp file (parallel agents share the scratchpad) and `git commit -F <file>`; re-read it after an
+  `--amend`.
 - Stage only paths the task created or changed. Never commit `PLAN.md` or `GAPS.md` (untracked working notes) or
   unrelated files that were dirty before the task started. Check `git show --stat` after every commit: a failed commit
   leaves its paths staged for the next one.

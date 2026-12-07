@@ -1,0 +1,123 @@
+## heap — a binary heap, the priority queue (pure Zerg, zero runtime leaves).
+##
+## Bundled into a program that writes `import "heap"`. A `Heap[T]` keeps its least element on
+## top: `push` adds one, `peek` reads the top, `pop` takes it off, each in O(log n) or better.
+## `new` orders by the element's `Ord`; `by` takes the order as a function, which is how a
+## heap of floats is built, and how a max-heap is:
+##
+##     mut q: heap.Heap[Pair] = heap.new()      # least Pair first, by its derived Ord
+##     q.push(Pair(rank: 3, at: 0))
+##     top := q.pop() ?? fallback               # nil when the heap is empty
+##     mut m := heap.by(fn(a: float, b: float) -> bool { return a > b })   # a max-heap
+
+## Heap is a binary heap under one strict order: the element no other is less than is on top.
+## Build one with `new` or `by`; the fields are the module's, so a heap is never built without
+## its order.
+#
+# THE ORDER IS A FIELD, AND NOT A BOUND ON THE IMPL. `impl[T: Ord] Heap[T]` is the shape the
+# question asks for, and this compiler refuses its `mut fn`s at a struct element type with a
+# derived or hand-written `Ord` (E4010), while answering them at `int` — so a heap of pairs, the
+# case this module is for, could not be pushed. Holding the order as a function sidesteps that
+# and is the shape a `float` needs anyway: it has no `Ord`, and a heap of logits is still a heap.
+#
+# A LIST DOES NOT SHRINK (docs/code/collections.md: `remove` is not built), so `n` counts the
+# live elements and the slots past it are spare: `pop` leaves the old value in its slot until a
+# `push` writes over it.
+#
+# `less`'s default is never called. A construction outside this module can name no field, so it
+# cannot decide `T` and is refused (E4095); `new` and `by` both supply the order.
+pub struct Heap[T] {
+	items: list[T] = []
+	n: int = 0
+	less: fn (T, T) -> bool = fn (a: T, b: T) -> bool {
+		return false
+	}
+}
+
+## new is an empty min-heap ordered by T's `Ord`: `pop` answers the least element first.
+## ```zerg
+## mut q: heap.Heap[int] = heap.new()
+## q.push(5)
+## q.push(1)
+## q.push(3)
+## ```
+## ```zerg
+## q.pop() ?? -1
+## q.peek() ?? -1
+## q.len()
+## ```
+## ```output
+## 1
+## 3
+## 2
+## ```
+pub fn new[T: Ord]() -> Heap[T] {
+	return Heap(
+		less: fn (a: T, b: T) -> bool {
+			return a < b
+		}
+	)
+}
+
+## by is an empty heap ordered by less, which answers whether its first argument goes on top
+## of its second. less must be a strict order; a max-heap is `less` written as `a > b`.
+pub fn by[T](less: fn (T, T) -> bool) -> Heap[T] {
+	return Heap(less: less)
+}
+
+impl[T] Heap[T] {
+	## len is the number of elements in the heap.
+	pub fn len() -> int {
+		return this.n
+	}
+
+	## peek is the top element — the least under the heap's order — or nil when it is empty.
+	pub fn peek() -> T? {
+		return nil if this.n == 0
+		return this.items[0]
+	}
+
+	## push adds x to the heap.
+	pub mut fn push(x: T) {
+		if this.n < this.items.len() {
+			this.items[this.n] = x
+		} else {
+			this.items.append(x)
+		}
+		mut i := this.n
+		this.n = this.n + 1
+		for i > 0 {
+			p := (i - 1) / 2
+			break if not this.less(this.items[i], this.items[p])
+			t := this.items[i]
+			this.items[i] = this.items[p]
+			this.items[p] = t
+			i = p
+		}
+	}
+
+	## pop takes the top element off the heap and answers it, or nil when the heap is empty.
+	## Of elements equal under the order, which comes off first is not specified.
+	pub mut fn pop() -> T? {
+		return nil if this.n == 0
+		top := this.items[0]
+		this.n = this.n - 1
+		this.items[0] = this.items[this.n]
+		mut i := 0
+		for {
+			l := 2 * i + 1
+			break if l >= this.n
+			c := if l + 1 < this.n and this.less(this.items[l + 1], this.items[l]) {
+				l + 1
+			} else {
+				l
+			}
+			break if not this.less(this.items[c], this.items[i])
+			t := this.items[i]
+			this.items[i] = this.items[c]
+			this.items[c] = t
+			i = c
+		}
+		return top
+	}
+}

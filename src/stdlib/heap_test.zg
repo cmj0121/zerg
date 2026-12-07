@@ -1,0 +1,130 @@
+# The `heap` suite — `push`, `peek` and `pop` under `new`'s `Ord` and `by`'s function, asked
+# against a sort of the same elements, and the empty heap's `nil`.
+#
+# WHITE-BOX, for the reason src/stdlib/strings_test.zg sets out: this file is a file of the
+# `heap` module, so `new`, `by` and the slots past `n` are reached unqualified.
+#
+# AN OPTIONAL IS NOT AN OPERAND OF `==` (E3039), so a `pop` or `peek` is asked through `??`
+# with -99, a value no test pushes: it reads back -99 exactly when the heap answered `nil`.
+#
+# THE ORDER IS ASKED OF A DRAIN. A heap that pops its least element every time pops a sorted
+# sequence, so each test pushes, drains, and compares the drain with the elements sorted — a
+# claim that fails on any sift that leaves one element out of place.
+import (
+	"rand"
+)
+
+#[derive(Eq, Ord)]
+pub struct Pair {
+	pub rank: int
+	pub left: str
+	pub right: str
+}
+
+fn drain(mut &h: Heap[int]) -> list[int] {
+	mut out: list[int] = []
+	for h.len() > 0 {
+		out.append(h.pop() ?? -1)
+	}
+	return out
+}
+
+fn ascending(xs: list[int]) -> bool {
+	for i in 1..xs.len() {
+		return false if xs[i] < xs[i - 1]
+	}
+	return true
+}
+
+#[test]
+fn test_empty_heap_answers_nil() {
+	mut h: Heap[int] = new()
+	assert h.len() == 0
+	assert (h.peek() ?? -99) == -99
+	assert (h.pop() ?? -99) == -99
+	assert h.len() == 0
+}
+
+#[test]
+fn test_peek_is_the_least_and_does_not_remove_it() {
+	mut h: Heap[int] = new()
+	h.push(5)
+	h.push(2)
+	h.push(8)
+	assert (h.peek() ?? -99) == 2
+	assert (h.peek() ?? -99) == 2
+	assert h.len() == 3
+}
+
+#[test]
+fn test_pop_answers_in_ascending_order() {
+	mut g := rand.seed(uint(23))
+	mut h: Heap[int] = new()
+	for _ in 0..1000 {
+		h.push(rand.below(g, 100))
+	}
+	assert h.len() == 1000
+	out := drain(h)
+	assert out.len() == 1000
+	assert ascending(out)
+}
+
+# A pop leaves its slot spare, and a later push writes over it rather than growing the list:
+# interleaving the two is the path where `n` and the list's length differ.
+#[test]
+fn test_push_after_pop_reuses_the_spare_slots() {
+	mut h: Heap[int] = new()
+	for x in [9, 4, 7, 1] {
+		h.push(x)
+	}
+	assert (h.pop() ?? -99) == 1
+	assert (h.pop() ?? -99) == 4
+	h.push(3)
+	h.push(0)
+	h.push(8)
+	assert h.items.len() == 5
+	assert drain(h) == [0, 3, 7, 8, 9]
+}
+
+#[test]
+fn test_one_element_and_duplicates() {
+	mut h: Heap[int] = new()
+	h.push(4)
+	assert (h.pop() ?? -99) == 4
+	assert (h.pop() ?? -99) == -99
+	for x in [2, 2, 1, 2, 1] {
+		h.push(x)
+	}
+	assert drain(h) == [1, 1, 2, 2, 2]
+}
+
+# The BPE shape: pairs ranked by a derived `Ord`, which compares `rank` first.
+#[test]
+fn test_a_heap_of_pairs_by_their_derived_ord() {
+	mut h: Heap[Pair] = new()
+	h.push(Pair(3, "t", "h"))
+	h.push(Pair(1, "e", "r"))
+	h.push(Pair(2, "i", "n"))
+	top := h.pop() ?? Pair(-1, "", "")
+	assert top.rank == 1
+	assert top.left + top.right == "er"
+	assert (h.peek() ?? Pair(-1, "", "")).rank == 2
+	assert h.len() == 2
+}
+
+#[test]
+fn test_by_builds_a_max_heap_of_floats() {
+	mut h := by(
+		fn (a: float, b: float) -> bool {
+			return a > b
+		}
+	)
+	for x in [0.5, -2.0, 3.25, 1.0] {
+		h.push(x)
+	}
+	assert (h.pop() ?? -99.0) == 3.25
+	assert (h.pop() ?? -99.0) == 1.0
+	assert (h.pop() ?? -99.0) == 0.5
+	assert (h.pop() ?? -99.0) == -2.0
+	assert (h.pop() ?? -99.0) == -99.0
+}

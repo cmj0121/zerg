@@ -1,0 +1,277 @@
+# The `sort` suite — each sort asked its order, its stability, and the lengths around RUN where
+# insertion sort hands over to the merges; `top_k` asked against a full sort.
+#
+# WHITE-BOX, for the reason src/stdlib/strings_test.zg sets out: this file is a file of the
+# `sort` module, so `RUN` and the surface are called unqualified.
+#
+# STABILITY IS ASKED WITH A KEY THAT COLLIDES. A sort that is merely correct passes every test
+# whose elements are distinct, so each stability test sorts by a key that many elements share
+# and checks that their original positions still rise within each key.
+#
+# THE REFERENCE IS A SORT THE SUITE WRITES ITSELF, an insertion sort over the same strict
+# order: short enough to be read as correct, stable by construction, and nothing like the
+# merges it checks — so the two agreeing on a few thousand random lists is evidence and not an
+# echo.
+import (
+	"atomic"
+	"rand"
+	"testing"
+)
+
+#[derive(Eq, Ord)]
+pub struct Rec {
+	pub key: int
+	pub at: int
+}
+
+fn ref_sort(mut &xs: list[int]) {
+	for i in 1..xs.len() {
+		x := xs[i]
+		mut j := i
+		for j > 0 and x < xs[j - 1] {
+			xs[j] = xs[j - 1]
+			j = j - 1
+		}
+		xs[j] = x
+	}
+}
+
+fn random_list(mut &g: uint, n: int, span: int) -> list[int] {
+	mut xs: list[int] = []
+	for _ in 0..n {
+		xs.append(rand.below(g, span))
+	}
+	return xs
+}
+
+fn ascending(xs: list[int]) -> bool {
+	for i in 1..xs.len() {
+		return false if xs[i] < xs[i - 1]
+	}
+	return true
+}
+
+# --- sort -----------------------------------------------------------------------------
+
+#[test]
+fn test_sort_orders_ints() {
+	mut xs := [5, -2, 9, 0, 3, 3, -7]
+	sort(xs)
+	assert xs == [-7, -2, 0, 3, 3, 5, 9]
+}
+
+#[test]
+fn test_sort_empty_and_one() {
+	mut e: list[int] = []
+	sort(e)
+	assert e.len() == 0
+	mut one := [4]
+	sort(one)
+	assert one == [4]
+}
+
+#[test]
+fn test_sort_orders_strings_by_code_point() {
+	mut xs := ["pear", "Apple", "apple", "", "日本"]
+	sort(xs)
+	assert xs == ["", "Apple", "apple", "pear", "日本"]
+}
+
+# Every length from 0 past four runs, against the reference: the edges where a run ends early,
+# where one merge pass is the last, and where the right half of a merge is empty.
+#[test]
+fn test_sort_matches_the_reference_at_every_length_around_run() {
+	mut g := rand.seed(uint(11))
+	for n in 0..(4 * RUN + 3) {
+		mut xs := random_list(g, n, 10)
+		mut want := xs
+		ref_sort(want)
+		sort(xs)
+		assert xs == want
+	}
+}
+
+#[test]
+fn test_sort_matches_the_reference_on_long_random_lists() {
+	mut g := rand.seed(uint(5))
+	for _ in 0..20 {
+		n := rand.below(g, 2000)
+		mut xs := random_list(g, n, 50)
+		mut want := xs
+		ref_sort(want)
+		sort(xs)
+		assert xs == want
+	}
+}
+
+#[test]
+fn test_sort_already_sorted_and_reversed() {
+	mut up: list[int] = []
+	mut down: list[int] = []
+	for i in 0..300 {
+		up.append(i)
+		down.append(300 - i)
+	}
+	sort(up)
+	sort(down)
+	assert ascending(up)
+	assert ascending(down)
+	assert down[0] == 1
+}
+
+# A derived `Ord` compares `key` and then `at`, so sorting `Rec`s is total; what it asks is that
+# a struct is sortable at all, through the bound.
+#[test]
+fn test_sort_a_derived_ord_struct() {
+	mut xs := [Rec(2, 0), Rec(1, 5), Rec(2, -1)]
+	sort(xs)
+	assert xs == [Rec(1, 5), Rec(2, -1), Rec(2, 0)]
+}
+
+# --- sort_by --------------------------------------------------------------------------
+
+#[test]
+fn test_sort_by_is_stable() {
+	mut g := rand.seed(uint(3))
+	mut xs: list[Rec] = []
+	for i in 0..500 {
+		xs.append(Rec(rand.below(g, 7), i))
+	}
+	sort_by(
+		xs,
+		fn (a: Rec, b: Rec) -> bool {
+			return a.key < b.key
+		}
+	)
+	for i in 1..xs.len() {
+		assert xs[i - 1].key <= xs[i].key
+		if xs[i - 1].key == xs[i].key {
+			assert xs[i - 1].at < xs[i].at
+		}
+	}
+}
+
+#[test]
+fn test_sort_by_descending_floats() {
+	mut xs := [0.25, -1.5, 3.0, 0.25, 2.0]
+	sort_by(
+		xs,
+		fn (a: float, b: float) -> bool {
+			return a > b
+		}
+	)
+	assert xs == [3.0, 2.0, 0.25, 0.25, -1.5]
+}
+
+# --- sort_by_key ----------------------------------------------------------------------
+
+fn mod3(x: int) -> int {
+	return x % 3
+}
+
+#[test]
+fn test_sort_by_key_orders_by_the_key_and_is_stable() {
+	mut xs := [5, 3, 4, 9, 1, 6, 7, 0]
+	sort_by_key(xs, mod3)
+	assert xs == [3, 9, 6, 0, 4, 1, 7, 5]
+}
+
+#[test]
+fn test_sort_by_key_with_a_str_key() {
+	mut xs := [Rec(1, 0), Rec(22, 1), Rec(3, 2), Rec(11, 3)]
+	sort_by_key(
+		xs,
+		fn (r: Rec) -> str {
+			return f"{r.key}"
+		}
+	)
+	assert xs == [Rec(1, 0), Rec(11, 3), Rec(22, 1), Rec(3, 2)]
+}
+
+#[test]
+fn test_sort_by_key_calls_the_key_once_per_element() {
+	calls := atomic.atomic(0)
+	mut xs := [4, 2, 8, 6, 1, 3, 5, 7, 9, 0]
+	sort_by_key(
+		xs,
+		fn (x: int) -> int {
+			atomic.fetch_add(calls, 1)
+			return x
+		}
+	)
+	assert xs == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+	assert atomic.load(calls) == 10
+}
+
+# --- top_k ----------------------------------------------------------------------------
+
+# full_top is top_k by its definition: every index, ranked by a stable descending sort.
+fn full_top(xs: list[int], k: int) -> list[int] {
+	mut idx: list[int] = []
+	for i in 0..xs.len() {
+		idx.append(i)
+	}
+	sort_by(
+		idx,
+		fn (i: int, j: int) -> bool {
+			return xs[i] > xs[j]
+		}
+	)
+	mut out: list[int] = []
+	for i in 0..xs.len() {
+		break if i >= k
+		out.append(idx[i])
+	}
+	return out
+}
+
+#[test]
+fn test_top_k_largest_first_ties_by_index() {
+	assert top_k([5, 9, 1, 9, 7], 3) == [1, 3, 4]
+	assert top_k([2, 2, 2], 2) == [0, 1]
+}
+
+#[test]
+fn test_top_k_boundaries() {
+	assert top_k([3, 1, 2], 0).len() == 0
+	assert top_k([3, 1, 2], 3) == [0, 2, 1]
+	assert top_k([3, 1, 2], 10) == [0, 2, 1]
+	e: list[int] = []
+	assert top_k(e, 4).len() == 0
+}
+
+#[test]
+fn test_top_k_negative_k_raises() {
+	e := testing.assert_raises(guard { top_k([1, 2], -1) })
+	assert e is ValueError
+}
+
+#[test]
+fn test_top_k_matches_a_full_sort() {
+	mut g := rand.seed(uint(17))
+	for _ in 0..200 {
+		n := rand.below(g, 120)
+		xs := random_list(g, n, 15)
+		k := rand.below(g, n + 3)
+		assert top_k(xs, k) == full_top(xs, k)
+	}
+}
+
+#[test]
+fn test_top_k_by_on_logits() {
+	logits := [0.1, 2.5, -3.0, 2.5, 1.0]
+	assert top_k_by(
+		logits,
+		2,
+		fn (a: float, b: float) -> bool {
+			return a < b
+		}
+	) == [1, 3]
+	assert top_k_by(
+		logits,
+		1,
+		fn (a: float, b: float) -> bool {
+			return a > b
+		}
+	) == [2]
+}

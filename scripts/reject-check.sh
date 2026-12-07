@@ -7472,6 +7472,20 @@ fn main() {
 }
 EOF
 
+# `~` IS THE PREFIX MEMBER OF THE SAME FAMILY, answered through `Not` and its `bitnot`, so a
+# declared type without the impl is told the spec it lacks too.
+
+reject complement-on-a-struct-without-its-spec E3050 'implements `Not`' <<'EOF'
+struct P {
+	pub x: int
+}
+
+fn main() {
+	a := P(1)
+	print (~a).x
+}
+EOF
+
 reject logical-on-two-lists E3041 <<'EOF'
 fn main() {
 	xs := [1]

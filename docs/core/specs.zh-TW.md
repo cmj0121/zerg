@@ -472,10 +472,10 @@ Zerg **不設兩值之間的 instance-identity 測試**：copy-by-value 下值�
 型別？」，而非「這兩個是不是同一個值？」。
 
 > **[not yet]** 本節所描述的內建 spec 裡,編譯器宣告的是:上面的 **`Eq`**、下面的 **`Ord`** 與 **`Hash`**、
-> bitwise 的 **`BitAnd`**、**`BitOr`**、**`BitXor`**、**`Shl`** 與 **`Shr`**、
+> bitwise 的 **`BitAnd`**、**`BitOr`**、**`BitXor`**、**`Not`**、**`Shl`** 與 **`Shr`**、
 > **`Into[T]`**（見 [型別轉換](types.zh-TW.md#into--一個普通的轉換-spec)）以及 **`New[A]`**
 > （見 [型別轉換](types.zh-TW.md#new--checked-建構式)）。`Error`、`Iterator` / `Iterable`、sealed 的
-> `Ref`,以及其餘的運算子 spec——`Add`、`Sub`、`Mul`、`Div`、`Not`——根本不以宣告的形式存在,所以它們指名不了:
+> `Ref`,以及其餘的運算子 spec——`Add`、`Sub`、`Mul`、`Div`——根本不以宣告的形式存在,所以它們指名不了:
 > `impl Add for P` 報 _error: E3013 no spec named `Add`_,也就是「沒有人寫過這個 spec」的普通訊息。沒有 `Ord` 的
 > 型別是被運算子、而不是被 spec 擋下:`P(1) < P(2)` 報的是 _E3044 operator `<` orders two
 > numbers or two strs, and these are P and P_,它指名的是運算元型別,對缺席的 `Ord` 隻字未提。其中好幾個所描述的**行為**是
@@ -518,6 +518,7 @@ fn main() {
   `Shr`**——值運算子（`+ - * / %`、`& | ^ ~ << >>`、indexing…）：運算子多載，見下。`str` 實作 `Add`，所以 `+` 會
   **串接**成新字串（見 [Collection](../code/collections.zh-TW.md)）。每個 bitwise spec 要求一個以其小寫命名的方法：
   `fn bitand(o: This) -> This`，`bitor` 與 `bitxor` 同理；位移則以 `int` 接收距離：`fn shl(n: int) -> This` 與 `shr`。
+  前綴的 `~` 是 `Not` 的 `fn bitnot() -> This`：和兄弟們一樣帶 `bit`，因為 `not` 是關鍵字。
 - **`Into[T]`**——轉換 spec:型別宣告它能轉成什麼,泛型程式碼以它為 bound;轉換永遠**寫出來**、絕不由
   position 套用。它**不出貨任何內建 impl**——數字之間的轉換是 `T(x)`,轉成文字是 `str(x)`,而後者不需要 bound,
   因為 `display` 是語言給的**渲染**、不是型別去實作的 spec。那跟「每個型別都有答案」不是同一句話:**channel**、**函式值**
@@ -536,7 +537,7 @@ fn main() {
 絕不實作 `Ref`**——所以「這個值是否以 reference 共享？」始終有明確答案：只有 `chan` 與 `Ref[T]` 是。
 
 **運算子 desugar 到 spec**，所以 user type 可以靠實作對應 spec 來多載值運算子——`==` / `!=` 已經走 `Eq` 的 `eq` /
-`ne`，`<` 走 `Ord`，`& | ^ << >>` 走 bitwise spec，所以下面的程式印出 `5`。
+`ne`，`<` 走 `Ord`，`& | ^ ~ << >>` 走 bitwise spec，所以下面的程式印出 `5`。
 多載必須維持**慣常**語意（`+` 不是加法就是濫用，違背 `small and crisp`）。**邏輯運算子都是關鍵字**——`not`
 （一元），以及**會短路的** `and` / `or`——只作用於 `bool`、回傳 `bool`（不吃 truthiness；要判斷就 `bool(x)`）：`and`
 在左側為 `false` 時跳過右側、`or` 在左側為 `true` 時跳過右側；logical xor 就是 `a != b`（**沒有** `xor` 關鍵字——它

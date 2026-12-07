@@ -106,20 +106,41 @@ fn main() {
 ```
 
 一個**實作**（型別滿足某 spec）本身不帶可見性標記：coherence 要求一組 `(型別, spec)`（含參數）到處都解析到同一個實作，
-因此實作既不能被藏、也不能被複製——它的作用範圍恰好是「型別與 spec 同時可見之處」。實作是為**具體或泛型型別**寫的
-——`list[T]` 可以實作 `Iterator`。
+因此實作既不能被藏、也不能被複製——它的作用範圍恰好是「型別與 spec 同時可見之處」。
+實作是為**已宣告的型別**(具體或泛型)寫的,spec 的實作也可以寫在內建 scalar 上——`Box[T]` 可以實作 `Iterator`。
 
 目標帶著型別引數的 `impl`,在那個目標是**已宣告的**泛型型別時是可用的:`impl Atomic[int]` 與
 `impl Show for Box[int]` 就是對那些特化的實作,以型別自己帶著的應用名字為鍵。同一個 template 上的兩個,是兩個
 實作、不是一個——那正是「以裸名字為鍵」原本讓它不可能的事。
 
-> **[not yet]** **內建容器**目標則不是:_E9038 NotImplemented: an `impl` on `list[int]` — a built-in
-> container is not a declared type, so there is no name to key an implementation by_。一個 `list[int]`
-> 根本沒有名字——它是一個容器加上元素型別——所以上一行說的「`list[T]` 可以實作 `Iterator`」是規範,而不是
-> `zerg` 已經建好的東西。
->
-> 在根本不是已宣告型別的目標上寫 **inherent** `impl`,因同一個理由被指名拒收——_E9047 NotImplemented: an
-> `impl` on the built-in type `int` — this compiler gives a method a declared struct or enum receiver_。
+**內建容器**目標則不是,而這是語言的答案、不是缺口:_E2099 an `impl` on `list[int]` — a built-in container
+is not a declared type, so there is no name to key an implementation by_。一個 `list[int]` 根本沒有名字——它是
+一個容器加上元素型別——而實作是以名字為鍵的。想讓一個 list 滿足某個 spec 的程式,把它放進一個 `struct`,
+再實作那個 `struct`:
+
+```zerg
+spec Size {
+    fn size() -> int
+}
+
+struct Ints {
+    pub xs: list[int]
+}
+
+impl Size for Ints {
+    fn size() -> int {
+        return this.xs.len()
+    }
+}
+
+fn main() {
+    print Ints([1, 2, 3]).size()
+}
+```
+
+內建型別上的 **inherent** `impl` 同樣永久拒收——_E3171 an inherent `impl` on the built-in type `int` — an
+inherent impl belongs with its type_。那正是下面的 orphan 規則少了兩個 owner:沒有任何 spec 的模組能擁有
+inherent impl,而型別的主人是語言本身。
 
 內建 scalar 上的 **spec** `impl` 則建好了:spec 是這個程式的,而 coherence 要求的就是這個。`codec` 的
 `impl Encode for int` 就是一例,`int.decode(src)` 與 `x.encode(out)` 呼叫到的正是它。scalar 經由這樣的 impl
@@ -153,9 +174,8 @@ bound 被拒收(_E4010_),即使那個本體從未用到它。
 > twice_,正如下面那條規則所要求的;與 `Eq`、`Ord` 或 `Hash` 相撞也是——運算子是依名字降階到它們的成員的——任一個
 > impl 帶有自己的型別參數時也是。
 >
-> 鍵的兩個鄰居也還沒建好。**orphan** 那一半往內落了一層——一個 `impl` 屬於 spec 的模組或型別的模組,因為模組是
-> 這個實作唯一有的範圍,而且沒有 package 層可供這條規則伸到。而鍵的**實例化**那一半在內建容器上走不到:
-> `impl X for list[int]` 在上面是 _E9038_,所以 `impl X for list[int]` / `impl X for list[str]` 兩者都不曾被當成鍵。
+> 鍵的一個鄰居也還沒建好。**orphan** 那一半往內落了一層——一個 `impl` 屬於 spec 的模組或型別的模組,因為模組是
+> 這個實作唯一有的範圍,而且沒有 package 層可供這條規則伸到。
 
 ## `#[obj]`——把一個 spec 的方法當成值持有
 
@@ -213,15 +233,15 @@ spec 本身。一個只是被共用、而非被相依的能力，仍可自成一
 
 ## 解析帶參數的 spec（Resolving a parameterized spec）
 
-**帶參數**的 spec 把它的參數摺進實作身分裡，所以一個型別可以同時實作多個——一個 `list` 同時實作 `Indexable[int, T]`
+**帶參數**的 spec 把它的參數摺進實作身分裡，所以一個型別可以同時實作多個——一個序列 `Seq[T]` 同時實作 `Indexable[int, T]`
 （取元素）與 `Indexable[Range, list[T]]`（切片），各自把輸出型別放在第二個參數：
 
 ```text
 spec Indexable[K, V] {
     fn index(k: K) -> V
 }
-impl[T] Indexable[int, T]         for list[T] { fn index(i: int)   -> T       { … } }
-impl[T] Indexable[Range, list[T]] for list[T] { fn index(r: Range) -> list[T] { … } }
+impl[T] Indexable[int, T]         for Seq[T] { fn index(i: int)   -> T       { … } }
+impl[T] Indexable[Range, list[T]] for Seq[T] { fn index(r: Range) -> list[T] { … } }
 ```
 
 因為參數 `K` 出現在 method 簽名裡，一次使用 `xs[k]` **依 `k` 的型別靜態解析**——編譯器以「為 untyped literal 定型」的

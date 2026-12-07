@@ -10,7 +10,7 @@
 # So each code must be QUOTED in a chapter. Quoted, not merely covered: the marker beside a
 # form is what a reader acts on, and `specs.md` already shows the shape —
 #
-#   > **[not yet]** An `impl` whose target carries type arguments is _E9038 NotImplemented: …_
+#   > **[not yet]** A parameterized spec bounds a spec's own type parameter nowhere: … _E9001 NotImplemented: …_
 #
 # — which is a marker a reader can carry to the compiler's output and back.
 #
@@ -111,7 +111,15 @@ for gsrc in "$GRAMMAR_DOC" "$GRAMMAR_DOC_ZH"; do
 	# says the awk still finds the table at all; a floor at the table's size fails the commit that
 	# builds the next form, or drops one from the language. One row is enough to prove the table
 	# was found: an extraction that stops matching reads none.
+	#
+	# AND THE TABLE MAY BE GONE, which is where it was always heading: the last row left when the
+	# language dropped the `impl` on a built-in type (#452). Zero rows is the truth only when no
+	# line opens with the `| Group |` header — a header still there with no row read is the
+	# extraction going stale, and that stays red.
 	rows=$(grep -c . "$tmp/rows" || true)
+	if [ "$rows" -eq 0 ] && ! grep -qE '^\| Group \|' "$gsrc"; then
+		continue
+	fi
 	if [ "$rows" -lt "${GRAMMAR_ROWS_MIN:-1}" ]; then
 		echo "STALE     only $rows rows were read from $gsrc — the table moved and this stopped reading it" >&2
 		fail=1

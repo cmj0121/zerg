@@ -133,22 +133,43 @@ fn main() {
 An **implementation** (a type satisfying a spec) carries no visibility marker of its own: coherence
 requires a `(type, spec)` pair — parameters included — to resolve to the same implementation everywhere,
 so an implementation can be neither hidden nor duplicated — it is in effect exactly where both its type
-and its spec are visible. Implementations are written for a **concrete or generic type** — `list[T]` may
-implement `Iterator`.
+and its spec are visible. Implementations are written for a **declared type**, concrete or generic, and a
+spec's for a built-in scalar too — `Box[T]` may implement `Iterator`.
 
 An `impl` whose target carries type arguments is built when the target is a **declared** generic type:
 `impl Atomic[int]` and `impl Show for Box[int]` are implementations of those specializations, keyed by the
 applied name the type itself carries. Two of them on one template are two implementations, not one — which
 is what the bare-name key used to make impossible.
 
-> **[not yet]** A **built-in container** target is not: _E9038 NotImplemented: an `impl` on `list[int]` — a
-> built-in container is not a declared type, so there is no name to key an implementation by_. A `list[int]`
-> has no name at all — it is a container over an element — so `list[T]` implementing `Iterator`, the line
-> above, is specification rather than something `zerg` builds.
->
-> An **inherent** `impl` on a type that is not declared at all is refused for the same reason — _E9047
-> NotImplemented: an `impl` on the built-in type `int` — this compiler gives a method a declared struct or
-> enum receiver_.
+A **built-in container** target is not, and that is the language's answer rather than a gap: _E2099 an
+`impl` on `list[int]` — a built-in container is not a declared type, so there is no name to key an
+implementation by_. A `list[int]` has no name at all — it is a structure over an element — and an
+implementation is keyed by one. A program that wants a list to meet a spec holds it in a `struct` and
+implements that:
+
+```zerg
+spec Size {
+    fn size() -> int
+}
+
+struct Ints {
+    pub xs: list[int]
+}
+
+impl Size for Ints {
+    fn size() -> int {
+        return this.xs.len()
+    }
+}
+
+fn main() {
+    print Ints([1, 2, 3]).size()
+}
+```
+
+An **inherent** `impl` on a built-in type is refused for good as well — _E3171 an inherent `impl` on the
+built-in type `int` — an inherent impl belongs with its type_. That is the orphan rule below with both of
+its owners missing: no spec's module can own an inherent impl, and the type's owner is the language.
 
 A **spec's** `impl` on a built-in scalar is built: the spec is the program's, which is what coherence
 asks. `codec`'s `impl Encode for int` is one, and it is what `int.decode(src)` and `x.encode(out)` reach.
@@ -197,11 +218,9 @@ Which one a use means is the narrowing rule under `#[obj]` below.
 > `label` twice_, as the rule below says it must be; so is a collision with `Eq`, `Ord` or `Hash`, whose
 > members an operator is lowered to by name, and one where either impl carries its own type parameters.
 >
-> Two neighbours of the key are not built either. The ORPHAN half is enforced one scope in — an `impl`
+> One neighbour of the key is not built either. The ORPHAN half is enforced one scope in — an `impl`
 > belongs in the spec's module or the type's, because a module is the only scope this implementation has
-> and there is no package layer for the rule to reach. And the INSTANTIATION half is not reached on a
-> built-in container: `impl X for list[int]` is _E9038_ above, so neither of `impl X for list[int]` /
-> `impl X for list[str]` is ever keyed.
+> and there is no package layer for the rule to reach.
 
 ## `#[obj]` — a spec's methods, held as values
 
@@ -273,7 +292,7 @@ can still be its own spec listed alongside the others in a bound.
 ## Resolving a parameterized spec
 
 A **parameterized** spec folds its argument into an implementation's identity, so a type may implement
-several at once — a `list` implements `Indexable[int, T]` (element access) and
+several at once — a sequence `Seq[T]` implements `Indexable[int, T]` (element access) and
 `Indexable[Range, list[T]]` (slicing),
 each keeping its own output type as a second parameter:
 
@@ -281,8 +300,8 @@ each keeping its own output type as a second parameter:
 spec Indexable[K, V] {
     fn index(k: K) -> V
 }
-impl[T] Indexable[int, T]         for list[T] { fn index(i: int)   -> T       { … } }
-impl[T] Indexable[Range, list[T]] for list[T] { fn index(r: Range) -> list[T] { … } }
+impl[T] Indexable[int, T]         for Seq[T] { fn index(i: int)   -> T       { … } }
+impl[T] Indexable[Range, list[T]] for Seq[T] { fn index(r: Range) -> list[T] { … } }
 ```
 
 Because the parameter `K` appears in the method signature, a use `xs[k]` **resolves statically on `k`'s

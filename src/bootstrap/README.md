@@ -760,6 +760,12 @@ byte(N)` and `byte(N * 3)` are compile errors. The seed folds the literal alone:
   own sources declare no generic `type`. `a-generic-type-alias` and `a-generic-type-alias-over-a-tuple`
   carry the `seed-gap` marker.
 
+- **A SPEC'S `impl` ON A CONTAINER IS ACCEPTED HERE.** `impl Size for list[int]` is not Zerg: an
+  implementation is keyed by its type's name, a built-in container has none, and `zerg` refuses it by
+  name (`E2099`). The seed accepts the impl and refuses only a call to its method. It costs the bootstrap
+  nothing: the compiler's own sources implement no spec on a container.
+  `a-spec-impl-on-a-builtin-container` carries the `seed-gap` marker.
+
 ## Changing the seed
 
 The invariant that makes a change safe to make: **the C emitted for the self-host source

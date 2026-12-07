@@ -28,6 +28,30 @@ Nothing else is tuned. A release build does not ask for `-march=native`, `-ffast
 optimisation: the first ties the binary to the machine that built it, and the second changes what a
 float computes.
 
+### Vectorization
+
+Zerg has **no vector type and no intrinsics**: a loop is vectorized by cc at `-O2`, as the same loop
+written in C is. That holds because a counted loop lowers to the loop C would have written — the
+[index checks it proves](../code/collections.md#checks-a-loop-proves) are gone, and what is left is
+arithmetic over the list's own buffer. A dot product over two `list[float]`, built with `--release`, runs
+at the speed of the same function in C compiled beside it; `make vectorize` holds the ratio.
+
+What a loop computes decides what cc may do with it, in Zerg as in C:
+
+- **A float sum is added in order.** `s = s + xs[i] * ys[i]` may multiply several elements at once, but
+  it adds each product to `s` one after another: IEEE-754 addition is not associative, and reordering it
+  changes the answer. C without `-ffast-math` is held to the same order, and a release build does not
+  pass that flag.
+- **A checked `+` or `*` is a branch per element.** `int` arithmetic raises `OverflowError`, and a loop
+  that may stop at any element is not vectorized. The wrapping `+%` and `*%` compute what C's unsigned
+  arithmetic computes, and their loop is lowered as C's is.
+
+A kernel that needs more — a reassociated sum, explicit lanes, a target's own instructions — is written
+in C and called through a [binding](../runtime/ffi.md#buffers), which lends C the list's own storage; a
+vendored `.c` beside the entry is compiled by the same cc with the same flags. A portable vector type is
+not part of the language: adding one is a type-system decision of its own, and it would be lowered to
+the vector extensions GCC and Clang share, not to a library.
+
 ## The build cache
 
 Compiled objects are cached under `ZERG_CACHE`, each named by a digest of its C, the compiler that

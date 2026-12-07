@@ -110,11 +110,11 @@ gen() {
 			print "\treturn x\n}\n\nfn main() {\n\tg(1)\n}"
 		} else if (shape == "closure") {
 			print "fn main() {"
-			for (i = 1; i <= n; i++) print tabs(i) "f" i " := fn () -> int {"
+			for (i = 1; i <= n; i++) print tabs(i) "c" i " := fn () -> int {"
 			print tabs(n + 1) "return 1"
 			for (i = n; i >= 1; i--) {
 				print tabs(i) "}"
-				print tabs(i) (i > 1 ? "return f" i "()" : "print f" i "()")
+				print tabs(i) (i > 1 ? "return c" i "()" : "print c" i "()")
 			}
 			print "}"
 		}

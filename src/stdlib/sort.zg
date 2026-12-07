@@ -1,0 +1,256 @@
+## sort — stable sorting, and the k largest of a list (pure Zerg, zero runtime leaves).
+##
+## Bundled into a program that writes `import "sort"`. Every sort here is STABLE: two
+## elements that compare equal keep the order they had. Each sorts its list IN PLACE
+## through a `mut &` reference, so the caller's binding must be `mut`:
+##
+##     mut xs := [3, 1, 2]
+##     sort.sort(xs)                                # [1, 2, 3]
+##     sort.sort_by_key(people, fn(p: Person) -> str { return p.name })   # by name, ties in order
+##     sort.sort_by(logits, fn(a: float, b: float) -> bool { return a > b })
+##     best := sort.top_k(scores, 5)                # the indices of the five largest
+##
+## A `float` has no `Ord` — NaN and the two zeros leave it no total order — so a list of
+## floats is sorted with `sort_by` and selected with `top_k_by`, and the comparison the
+## caller writes is where NaN's place is decided.
+
+# RUN is the length of the runs insertion sort lays down before the merges start. A merge pass
+# costs a copy of the list, so the first passes are the ones worth skipping, and insertion sort
+# over a handful of elements is cheaper than the passes it saves.
+const RUN := 16
+
+## sort orders xs ascending by its `Ord`, in place and stably.
+## ```zerg
+## mut xs := [5, 1, 8, 3, 2]
+## sort.sort(xs)
+## ```
+## ```zerg
+## xs
+## ```
+## ```output
+## [1, 2, 3, 5, 8]
+## ```
+pub fn sort[T: Ord](mut &xs: list[T]) {
+	sort_by(
+		xs,
+		fn (a: T, b: T) -> bool {
+			return a < b
+		}
+	)
+}
+
+## sort_by_key orders xs ascending by key(x), in place and stably. key is called once per
+## element, not once per comparison, so an expensive key is paid for n times.
+pub fn sort_by_key[T, K: Ord](mut &xs: list[T], key: fn (T) -> K) {
+	n := xs.len()
+	return if n < 2
+
+	mut ks: list[Keyed[K]] = []
+	for i in 0..n {
+		ks.append(Keyed(key(xs[i]), i))
+	}
+	sort_by(
+		ks,
+		fn (a: Keyed[K], b: Keyed[K]) -> bool {
+			return a.key < b.key
+		}
+	)
+	src := xs
+	for p in 0..n {
+		xs[p] = src[ks[p].at]
+	}
+}
+
+# Keyed is one element's key beside the index it came from. The keys are sorted as these, and
+# not as indices compared through a closure over the key list, because `zerg test` refuses a
+# closure in a module file that captures anything (E3069 undefined name) while `zerg build`
+# accepts it — and this module's suite is built by the first.
+struct Keyed[K] {
+	pub key: K
+	pub at: int
+}
+
+## sort_by orders xs in place and stably by less, which answers whether its first argument
+## goes before its second. less must be a strict order: `less(a, a)` is false, and an
+## element that is neither less nor greater than another is its equal and keeps its place.
+## Sorting descending is `less` written as `a > b`.
+## ```zerg
+## mut logits := [0.5, -1.0, 2.0]
+## sort.sort_by(logits, fn(a: float, b: float) -> bool { return a > b })
+## ```
+## ```zerg
+## logits
+## ```
+## ```output
+## [2, 0.5, -1]
+## ```
+pub fn sort_by[T](mut &xs: list[T], less: fn (T, T) -> bool) {
+	n := xs.len()
+	return if n < 2
+
+	mut lo := 0
+	for lo < n {
+		hi := if lo + RUN < n {
+			lo + RUN
+		} else {
+			n
+		}
+		insertion(xs, lo, hi, less)
+		lo = hi
+	}
+
+	# Bottom-up merges, each pass reading a snapshot of the list and writing the list. The
+	# snapshot shares the buffer until the first write, which copies it: one copy per pass, the
+	# scratch space a stable merge needs.
+	mut width := RUN
+	for width < n {
+		src := xs
+		mut start := 0
+		for start < n {
+			mid := if start + width < n {
+				start + width
+			} else {
+				n
+			}
+			end := if mid + width < n {
+				mid + width
+			} else {
+				n
+			}
+
+			mut i := start
+			mut j := mid
+			mut o := start
+			for o < end {
+				# The right run wins only when it is STRICTLY less, so an equal element from the left
+				# run — the earlier one — goes first. This is the stability.
+				if j < end and (i >= mid or less(src[j], src[i])) {
+					xs[o] = src[j]
+					j = j + 1
+				} else {
+					xs[o] = src[i]
+					i = i + 1
+				}
+				o = o + 1
+			}
+			start = end
+		}
+		width = width * 2
+	}
+}
+
+# insertion sorts xs[lo..hi) in place, moving an element left only past one it is strictly less
+# than, so it is stable as the merges are.
+fn insertion[T](mut &xs: list[T], lo: int, hi: int, less: fn (T, T) -> bool) {
+	mut i := lo + 1
+	for i < hi {
+		x := xs[i]
+		mut j := i
+		for j > lo and less(x, xs[j - 1]) {
+			xs[j] = xs[j - 1]
+			j = j - 1
+		}
+		xs[j] = x
+		i = i + 1
+	}
+}
+
+## top_k answers the indices of the k largest elements of xs, largest first; of two equal
+## elements the one with the smaller index ranks higher. A k past the length answers every
+## index, sorted. It keeps a heap of k indices, so it costs O(n log k) rather than a full
+## sort's O(n log n). A negative k raises ValueError.
+## ```zerg
+## sort.top_k([5, 9, 1, 9, 7], 3)
+## ```
+## ```output
+## [1, 3, 4]
+## ```
+pub fn top_k[T: Ord](xs: list[T], k: int) -> list[int] {
+	return top_k_by(
+		xs,
+		k,
+		fn (a: T, b: T) -> bool {
+			return a < b
+		}
+	)
+}
+
+## top_k_by is top_k under less, the strict order `sort_by` takes: the k elements that are
+## greatest under it, greatest first. For a list of floats such as logits, less is `a < b`.
+pub fn top_k_by[T](xs: list[T], k: int, less: fn (T, T) -> bool) -> list[int] {
+	raise ValueError("sort.top_k: k is negative") if k < 0
+	n := xs.len()
+	m := if k < n {
+		k
+	} else {
+		n
+	}
+
+	# h is a min-heap of indices under `below`: its root is the lowest-ranked index kept, the
+	# one a better element evicts.
+	mut h: list[int] = []
+	for i in 0..n {
+		if h.len() < m {
+			h.append(i)
+			sift_up(xs, less, h, h.len() - 1)
+		} else if m > 0 and below(xs, less, h[0], i) {
+			h[0] = i
+			sift_down(xs, less, h, 0, m)
+		}
+	}
+
+	# Taking the root off m times answers the kept indices lowest-ranked first, so they are
+	# written from the back.
+	mut out := h
+	mut live := m
+	for live > 0 {
+		live = live - 1
+		out[live] = h[0]
+		h[0] = h[live]
+		sift_down(xs, less, h, 0, live)
+	}
+	return out
+}
+
+# below is whether element i of xs ranks below element j: smaller under less, or equal and
+# later. It is a total order on indices, so what top_k answers does not depend on the order the
+# heap met them in.
+#
+# THE HEAP'S HELPERS TAKE xs AND less AS PARAMETERS rather than closing over them, for the
+# reason `Keyed` gives.
+fn below[T](xs: list[T], less: fn (T, T) -> bool, i: int, j: int) -> bool {
+	return less(xs[i], xs[j]) or (not less(xs[j], xs[i]) and i > j)
+}
+
+# sift_up moves h[at] toward the root of the min-heap h until its parent is not above it.
+fn sift_up[T](xs: list[T], less: fn (T, T) -> bool, mut &h: list[int], at: int) {
+	mut i := at
+	for i > 0 {
+		p := (i - 1) / 2
+		break if not below(xs, less, h[i], h[p])
+		t := h[i]
+		h[i] = h[p]
+		h[p] = t
+		i = p
+	}
+}
+
+# sift_down moves h[at] away from the root of the min-heap h[0..n) until neither child is below
+# it.
+fn sift_down[T](xs: list[T], less: fn (T, T) -> bool, mut &h: list[int], at: int, n: int) {
+	mut i := at
+	for {
+		l := 2 * i + 1
+		break if l >= n
+		c := if l + 1 < n and below(xs, less, h[l + 1], h[l]) {
+			l + 1
+		} else {
+			l
+		}
+		break if not below(xs, less, h[c], h[i])
+		t := h[i]
+		h[i] = h[c]
+		h[c] = t
+		i = c
+	}
+}

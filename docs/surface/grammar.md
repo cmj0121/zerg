@@ -567,7 +567,7 @@ generic-arg ::= type | const-expr             # a type, or a const-expr filling 
 array-type  ::= '[' type ';' const-expr ']'   # N is a const-expr
 struct-decl ::= 'pub'? 'struct' type-ident generics? '{' field-list? '}'
 enum-decl   ::= 'pub'? 'enum' type-ident generics? '{' variant-list? '}'
-type-decl   ::= 'pub'? 'type' type-ident generics? '=' type
+type-decl   ::= 'pub'? 'type' type-ident '=' type
 const-expr  ::= expr                          # compile-time-foldable expr (no 'const' keyword)
 spec-decl   ::= 'pub'? 'spec' type-ident generics? ( ':' bound )? '{' spec-member* '}'
 impl-decl   ::= 'impl' generics? type-name type-args? 'for' type '{' impl-item* '}'  # spec impl
@@ -605,9 +605,8 @@ deco-arg    ::= type-name | const-expr        # derive(Encode, Decode), align(16
   **discriminant** — `enum Status { Ok = 200; NotFound = 404 }` — a C-style enum whose value is observable
   (`int(Status.Ok)` reads it, `Status.of(200) -> Status?` reverses). Values are compile-time constants,
   distinct; an unspecified one is the previous `+ 1` (from `0`). A **payload** enum keeps its tag **opaque**
-  (match-only) and cannot take discriminants. The backing is `int` by one default rule — a specific width is
-  an opt-in layout decorator (`#[repr]`), and the **wire form is the `Encode`/`Decode` impl**, never a
-  decorator.
+  (match-only) and cannot take discriminants. The backing is `int` by one rule, and no decorator picks
+  another width; the **wire form is the `Encode`/`Decode` impl**, never a decorator.
 - **Field visibility & defaults.** A field is `pub` for external **instance access** (read/write of
   `u.field`); a non-`pub` field is module-private and **must carry a default**. There are **no zero values**
   — a non-optional field with no default is **required** at construction; the one implicit default is `nil`
@@ -625,8 +624,8 @@ deco-arg    ::= type-name | const-expr        # derive(Encode, Decode), align(16
   uses a public custom constructor (see
   [Decorators](../core/decorators.md)).
 - **`type X = Y`.** [`GRAMMAR#type-decl`](../../GRAMMAR) is a **strong typedef** — a new, distinct type, not
-  a transparent alias, lowering to `Y` at runtime. The `generics?` slot is **parsed**, and a **generic** alias
-  `type X[T] = …` is **[not yet]**, refused by name at the `[` (_E9075_).
+  a transparent alias, lowering to `Y` at runtime. It takes **no generics**: a parameterized newtype is a
+  generic `struct`, and `type X[T] = …` is refused at the `[` (_E2098_).
 - **Compile-time constants (implicit).** Compile-time folding is **implicit** and independent of the `const`
   keyword (which only marks a shadow-proof binding — Group 4). Any binding — `:=` or `const` — whose
   initializer is a `const-expr` is **folded at compile time** and may be used where a compile-time value is
@@ -696,9 +695,8 @@ deco-arg    ::= type-name | const-expr        # derive(Encode, Decode), align(16
   compiler-owned set** — users cannot define new ones (Zerg has no macros); an **unknown or misspelled
   decorator is a compile error** (`E2076`), never silently dropped, and that is a permanent rule of the closed
   set rather than a form awaiting a build. `#[derive]`, `#[obj]`, `#[sealed]`, `#[test]`, `#[fixture]`,
-  `#[bench]` and `#[allow]` are the ones the compiler reads; the layout directives (`#[repr]` / `#[packed]` /
-  `#[align]`) are reserved names, recognized-and-rejected until built — **[not yet]**, _E9005_. `#[` is the one
-  `#` that is not a comment — the lexer peeks one character.
+  `#[bench]` and `#[allow]` are the ones the compiler reads, and there is no layout directive: a `struct` is
+  a C `struct` already. `#[` is the one `#` that is not a comment — the lexer peeks one character.
 
 ## Group 8 — Null-safety & Errors
 
@@ -918,18 +916,15 @@ asm-operand ::= 'in' '(' str-lit ')' expr | 'out' '(' str-lit ')' lvalue
 Every form below is **[not yet]**: the grammar defines it, `zerg` refuses it **by its own
 name**, and no program that uses one compiles into something else. This list is not prose —
 `scripts/refuse-check.sh` holds a case for each row, and the **Code** column names the
-refusal each row is pinned by — `E9075` for a generic `type X[T] = …` alias, `E9005` for a
-layout decorator — so a form that quietly starts working, or quietly starts failing differently,
-fails the gate.
+refusal each row is pinned by — `E9038` for an `impl` on a built-in type — so a form that
+quietly starts working, or quietly starts failing differently, fails the gate.
 
 The **Group** column is this chapter's own numbering, above — the section that derives the
 production, not the one that first mentions it.
 
-| Group | Code    | Form                                                        |
-| ----- | ------- | ----------------------------------------------------------- |
-| 7     | `E9075` | a generic `type X[T] = …` alias                             |
-| 7     | `E9038` | an `impl` on a built-in type                                |
-| 7     | `E9005` | the layout decorators `#[repr]`, `#[packed]` and `#[align]` |
+| Group | Code    | Form                         |
+| ----- | ------- | ---------------------------- |
+| 7     | `E9038` | an `impl` on a built-in type |
 
 THE CODE COLUMN IS THE POINT. This table said "`scripts/refuse-check.sh` holds a case for
 each row" and named no code, so a row could outlive the form it described: seventeen forms

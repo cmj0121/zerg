@@ -2374,13 +2374,13 @@ fn parse_typedecl(mut &p: Parser, start: token.Token, is_pub: bool) -> ast.TypeD
 	nt := cur(p)
 	name := p_type_name(p, "a type alias")
 
-	# A code and a place, which this one refusal did without while its siblings carried one.
-	# A generic `struct` and a generic `enum` are both built now, so the alias is the one
-	# declaration still refused for this reason — and its sentence cited the `enum`'s retired
-	# E9003 as though that one were still refused beside it.
+	# GRAMMAR#type-decl derives NO generics, so a `[` here is a rule and not an unbuilt form. It
+	# was E9075, a parameterized alias waiting to be built; the language answered instead: a
+	# parameterized newtype is a generic `struct`, and a `type` lowers to its scalar root, which
+	# no type argument reaches.
 	if p_at(p, token.Kind.LBrack) {
 		b := cur(p)
-		raise p_diag_at(p, b.line, b.col, rule.Rule.NotYetGenericTypedef, f"NotImplemented: a generic `type {name}[…] = …` — a parameterized alias is one instantiation per argument, and only a `struct` and an `enum` are instantiated (GRAMMAR#type-decl)")
+		raise p_diag_at(p, b.line, b.col, rule.Rule.TypedefTakesNoGenerics, f"`type {name}[…] = …` — a `type` takes no generics: it lowers to its scalar root, and a parameterized newtype is a generic `struct` (GRAMMAR#type-decl)")
 	}
 
 	expect(p, token.Kind.Assign)
@@ -2872,16 +2872,6 @@ fn parse_deco_item(mut &p: Parser, mut &pending: list[str]) {
 		p_deco_marker(p, pending, nt, name)
 		return
 	}
-
-	# THE LAYOUT THREE ARE RESERVED, and that is a different sentence from a typo.
-	# `docs/core/decorators.md` gives `#[repr]`, `#[packed]` and `#[align]` a meaning — in-memory
-	# width, padding and alignment against an external ABI — and marks them **[not yet]**, which
-	# is what `E9xxx` is for: the language has the form and this compiler has not built it. Every
-	# OTHER name is not a decorator in any Zerg, because the set is closed and compiler-owned, so
-	# there is no day its code retires on. Both got the unknown-decorator sentence, and the page
-	# said in as many words that the distinction was lost — which is exactly what `#[sealed]`'s
-	# own code had already bought back one bullet above (#87).
-	raise p_diag_at(p, nt.line, nt.col, rule.Rule.NotYetDecoratorLayout, f"NotImplemented: the decorator `#[{name}]` — it is a reserved LAYOUT decorator (in-memory width, padding and alignment against an external ABI) and this compiler does not build it, so the type is laid out as it would be without it (GRAMMAR#deco-item)") if name == "repr" or name == "packed" or name == "align"
 
 	raise p_diag_at(p, nt.line, nt.col, rule.Rule.DecoratorUnknown, f"the decorator `#[{name}]` — the set is closed and compiler-owned, so an unknown name is not a directive this compiler has yet to build; it reads `#[derive(…)]`, `#[obj]`, `#[sealed]`, `#[test]`, `#[fixture]`, `#[bench]` and `#[allow(…)]`, and no other") if name != "derive"
 

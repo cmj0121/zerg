@@ -689,18 +689,6 @@ impl B {
 fn main() { print B.NOPE }
 EOF
 
-# `#[repr]`, `#[packed]` and `#[align]` are RESERVED on docs/core/decorators.md and unbuilt
-# here, which is what E9xxx is for. Every other name is not a decorator in any Zerg — the set is
-# closed and compiler-owned — and that permanent rule is reject-check's (E2076).
-expect "$ZERG" a-reserved-layout-decorator E9005 <<'EOF'
-#[repr]
-struct P {
-	pub x: int
-}
-
-fn main() { print 1 }
-EOF
-
 # `#[derive(Eq)]` + `==` used to be refused here. It is a FEATURE now, and what a working
 # form owes is a program that runs, so it moved to the codegen corpus. What is left refused
 # on this subject is the derive this compiler still does not write — see
@@ -3990,17 +3978,6 @@ impl text.Named for Bot {
 		return "bot"
 	}
 }
-
-fn main() {
-	print 0
-}
-EOF
-
-# A parameterized alias is one instantiation per argument, the reason a generic `enum` is
-# a generic `enum` and a generic `struct`, each of which is built. This one had no code and no
-# place until it had this.
-expect "$ZERG" a-generic-type-alias E9075 <<'EOF'
-type Pairs[T] = list[T]
 
 fn main() {
 	print 0

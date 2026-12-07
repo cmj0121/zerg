@@ -70,7 +70,7 @@ decorator。layout 指示詞是 **[not yet]**,並且會被指名拒絕（見下�
 
 ## 保留字，以及一個保留名實際上得到什麼
 
-有三個名稱**已規範但未建置**。第四個 `#[sealed]` 過去保留在這裡，現在已經建好：
+現在沒有保留名。過去有四個：`#[sealed]` 已經建好，layout 那三個則由語言刪除：
 
 - **`#[sealed]`** — 掛在 `struct`。把預設的 field-wise `T(…)` constructor 降為**模組私有**，外部必須改走公開的
   自訂 constructor（具名關聯 `fn`），而宣告它的檔案仍以 `T(…)` 建——搭配私有、帶 default 的 field 以強制不變量。
@@ -82,16 +82,11 @@ decorator。layout 指示詞是 **[not yet]**,並且會被指名拒絕（見下�
   (見 [型別轉換](types.zh-TW.md#new--checked-建構式))。沒有 `New` 的 sealed 型別沒有這種形狀——檔案外的每個
   建構都走具名的關聯 fn。`New` 出現之後 `#[sealed]` 還剩什麼用途是未決問題,本頁還沒有答案。
 
-- **`#[repr]`** / **`#[packed]`** / **`#[align]`** — 記憶體 **layout** decorator，用於對接外部 ABI 時控制記憶體
-  寬度、padding 與對齊（見〈保持稀少〉與 [值與記憶體](memory.zh-TW.md)）。**[not yet]**，代碼是 `E9005`，
-  而現在那是它們獨有的（見下）。
-
-> **[not yet]** layout 那三個是**保留在本頁上、而編譯器沒有建**，而且它們會指名自己說出來：_E9005
-> NotImplemented: the decorator `#[repr]` — it is a reserved LAYOUT decorator (in-memory width, padding and
-> alignment against an external ABI) and this compiler does not build it_。它們過去和拼錯的 `#[frobnicate]`
-> 共用未知 decorator 的分支，於是失去「等待實作」與「打錯字」之間的區分——正是 `#[sealed]` 還是保留名時以自己的
-> 代碼保住的那個區分。打錯字現在拿到一個什麼都不承諾的代碼：_E2076 the decorator `#[frobnicate]` — the
-> set is closed and compiler-owned, so an unknown name is not a directive this compiler has yet to build_。
+- **`#[repr]`** / **`#[packed]`** / **`#[align]`** — 記憶體 **layout** decorator，用於對接外部 ABI 時控制寬度、
+  padding 與對齊。**已從語言中刪除**：`struct` 本身就是自然對齊的 C `struct`（[值與記憶體](memory.zh-TW.md)），
+  沒有程式會以 byte 指名佈局（沒有 `sizeof`，`p.offset(n)` 以指向的元素計數），而 wire 格式是 `Encode` /
+  `Decode` impl。三者現在都是封閉集合之外的名字：_E2076 the decorator `#[repr]` — the set is closed and
+  compiler-owned, so an unknown name is not a directive this compiler has yet to build_。
 
 這個集合只在編譯器新增指令時成長；**logging** / 觀測與 **FFI** 是可能的下一批。任何**未**列在本頁的名稱根本不是
 保留的 decorator——它是編譯錯誤，所以拼錯絕不會被當成某個編譯器默默丟棄的指令。
@@ -104,6 +99,5 @@ decorator 只**選取**一個 **compiler 提供**的行為——它不在編譯�
 ## 保持稀少
 
 decorator 的定位是**極少動用**。有兩個日常需求**不是**它的職責:一個值的**序列化 / wire 格式**靠手寫它的
-`Encode` / `Decode` **spec impl** 客製（`#[repr]` 只管記憶體寬度,絕不管 wire 上的 bytes）;而**記憶體佈局**遵循
-一條可預測的預設（宣告順序、自然對齊）——只有要**偏離**去對接外部 ABI 時才加 layout decorator。走在預設路徑上、
-日常之中,你一個 decorator 都不必寫。
+`Encode` / `Decode` **spec impl** 客製;而**記憶體佈局**遵循一條可預測的規則（宣告順序、自然對齊）,沒有
+decorator 能偏離它。走在預設路徑上、日常之中,你一個 decorator 都不必寫。

@@ -495,7 +495,7 @@ generic-arg ::= type | const-expr             # 型別，或填入值泛型參�
 array-type  ::= '[' type ';' const-expr ']'   # N 是 const-expr
 struct-decl ::= 'pub'? 'struct' type-ident generics? '{' field-list? '}'
 enum-decl   ::= 'pub'? 'enum' type-ident generics? '{' variant-list? '}'
-type-decl   ::= 'pub'? 'type' type-ident generics? '=' type
+type-decl   ::= 'pub'? 'type' type-ident '=' type
 const-expr  ::= expr                          # 可編譯期摺疊的 expr（無 'const' 關鍵字）
 spec-decl   ::= 'pub'? 'spec' type-ident generics? ( ':' bound )? '{' spec-member* '}'
 impl-decl   ::= 'impl' generics? type-name type-args? 'for' type '{' impl-item* '}'  # spec impl
@@ -530,8 +530,8 @@ deco-arg    ::= type-name | const-expr        # derive(Encode, Decode)、align(1
 - **Enum 判別值。** 當**每個** variant 皆無 payload 時,variant 可帶顯式整數**判別值**——`enum Status { Ok = 200;
 NotFound = 404 }`——一個 C-style enum,值可觀察（`int(Status.Ok)` 取值、`Status.of(200) -> Status?` 反轉）。
   值為編譯期常數、彼此相異;未指定者 = 前一個 `+ 1`（從 `0` 起）。**payload** enum 的 tag 維持 **opaque**（只能
-  match），不得帶判別值。底層由一條預設規則為 `int`——特定寬度是 opt-in 的 layout decorator（`#[repr]`），而
-  **wire 格式是 `Encode`/`Decode` impl**,絕非 decorator。
+  match），不得帶判別值。底層由一條規則為 `int`,沒有 decorator 能選別的寬度;**wire 格式是 `Encode`/`Decode`
+  impl**,絕非 decorator。
 - **Field 可見性與預設值。** field 加 `pub` 開放外部 **instance 存取**（讀/寫 `u.field`）;非 `pub` field 為模組
   私有,且**必須有 default**。**沒有 zero value**——非 optional 且無 default 的 field **建構時必填**;唯一的隱含
   default 是 `T?` field 的 `nil`（其自然的「不存在」狀態）。故 `struct Config { host: str; port: int? = 8080;
@@ -545,8 +545,8 @@ tags: str? }` → `Config(host: "x")` 得 `port = 8080`、`tags = nil`,而省略
   **檔案**(私有性的單位):那個檔案仍以它建構，其他地方的建構是 _E3165_,所以外部改走公開的自訂 constructor(見
   [Decorators](../core/decorators.zh-TW.md))。
 - **`type X = Y`。** [`GRAMMAR#type-decl`](../../GRAMMAR) 是一個**強 typedef**——全新、獨立的型別,非透明別名,在
-  runtime 降低成 `Y`。`generics?` 槽會被**解析**,而**泛型** alias `type X[T] = …` 是 **[not yet]**,在 `[` 處被具名
-  拒絕(_E9075_)。
+  runtime 降低成 `Y`。它**不帶泛型**:參數化的 newtype 是泛型 `struct`,`type X[T] = …` 在 `[` 處被拒絕
+  (_E2098_)。
 - **編譯期常數（隱含）。** 編譯期摺疊是**隱含**的、與 `const` 關鍵字無關（`const` 只標記 shadow-proof 綁定，見
   group 4）。任何 RHS 是 `const-expr` 的綁定（`:=` 或 `const`）都會被**編譯期摺疊**，並可用於任何需要編譯期值之處：
   陣列長度 `[T; N]`、enum discriminant、decorator 引數。若某名字用在這類位置但其 RHS 不可摺疊 → 使用點
@@ -597,9 +597,8 @@ V]`。同一套
   而兩種都合法之後它就無從移除。decorator 也**自成一行**:它是 statement list 的一個項目,所以有分隔符把它和它所領的
   項目分開。decorator 是**固定、compiler 擁有**的集合——使用者不可自訂(Zerg 無 macro);**未知或拼錯的 decorator
   是編譯錯誤**(`E2076`),絕不被默默丟棄，而這是封閉集合的永久規則，不是等待實作的形式。今日已實作:`#[derive]`、
-  `#[obj]`、`#[sealed]`、`#[test]`、`#[fixture]`、`#[bench]` 與 `#[allow]`;layout 指令(`#[repr]` / `#[packed]` /
-  `#[align]`)是保留名稱，在實作前會被識別並拒絕——**[not yet]**,_E9005_。`#[` 是唯一不算註解的 `#`——lexer peek
-  一字元即分辨。
+  `#[obj]`、`#[sealed]`、`#[test]`、`#[fixture]`、`#[bench]` 與 `#[allow]`,而且沒有 layout 指令:`struct` 本身
+  就是 C `struct`。`#[` 是唯一不算註解的 `#`——lexer peek 一字元即分辨。
 
 ## Group 8 — Null-safety & Errors
 
@@ -782,16 +781,14 @@ asm-operand ::= 'in' '(' str-lit ')' expr | 'out' '(' str-lit ')' lvalue
 
 以下每個形式都是 **[not yet]**:文法定義了它,`zerg` **以它自己的名字**拒絕它,沒有任何用到它的程式會被編譯成
 別的東西。這份清單不是散文 —— `scripts/refuse-check.sh` 每一列都有對應案例,而 **Code** 欄就是該列被釘住的那個
-拒絕——泛型別名 `type X[T] = …` 是 `E9075`、layout decorator 是 `E9005`——
+拒絕——對內建型別的 `impl` 是 `E9038`——
 所以一個形式若悄悄開始能動、或悄悄換了失敗方式,gate 就會擋下來。
 
 **Group** 欄用的是本章自己的編號（見上）——導出該 production 的那一節，而不是最早提到它的那一節。
 
-| Group | Code    | 形式                                                  |
-| ----- | ------- | ----------------------------------------------------- |
-| 7     | `E9075` | 泛型別名 `type X[T] = …`                              |
-| 7     | `E9038` | 對內建型別的 `impl`                                   |
-| 7     | `E9005` | layout decorator `#[repr]`、`#[packed]` 與 `#[align]` |
+| Group | Code    | 形式                |
+| ----- | ------- | ------------------- |
+| 7     | `E9038` | 對內建型別的 `impl` |
 
 CODE 欄才是重點。這張表原本寫著「`scripts/refuse-check.sh` 每一列都有對應案例」卻沒有指名任何代碼,於是
 一列可以活得比它描述的形式更久:**十七個形式已經建好而它們的列還留著** —— command literal、雙向解構、

@@ -1,4 +1,5 @@
-# The `math` suite — `ldexp` and the two special values it is most often paired with.
+# The `math` suite — `ldexp`, the two special values it is most often paired with, and the
+# transcendentals.
 #
 # WHITE-BOX, as src/stdlib/strings_test.zg sets out: this file is a file of the `math` module,
 # so its functions are called by their bare names.
@@ -9,6 +10,14 @@
 # and the two ends, where a finite result must become an infinity or a zero rather than
 # raise. Each expected value below is a power of two or a literal C reads exactly, so every
 # claim is an exact `==`.
+#
+# THE TRANSCENDENTALS ARE ASKED TWICE. Their special values — NaN, the infinities, the signed
+# zeros and the subnormals — have one right answer each, and are asked with `==` (a zero's
+# sign through `1 / x`). Every other value is asked against the correctly rounded answer,
+# computed to 300 bits elsewhere, within the ulp bound docs/runtime/stdlib.md states: an
+# exact `==` there would pin one rounding of the polynomial, not the accuracy promised.
+
+import "testing"
 
 # --- inf and nan ------------------------------------------------------------------------
 
@@ -111,4 +120,184 @@ fn test_ldexp_passes_special_values_through() {
 	assert ldexp(-inf(), 5000) == -inf()
 	x := ldexp(nan(), 3)
 	assert x != x
+}
+
+# --- the transcendentals ----------------------------------------------------------------
+
+# ulp is the gap between want and the next float away from zero: the unit the documented
+# bounds are stated in. A subnormal's is the smallest subnormal.
+fn ulp(want: float) -> float {
+	a := fabs(want)
+	return ldexp(1.0, -1074) if a < MIN_NORMAL
+	return ldexp(1.0, exponent_of(a) - 52)
+}
+
+fn within(got: float, want: float, ulps: float) -> bool {
+	return fabs(got - want) <= ulps * ulp(want)
+}
+
+fn is_nan(x: float) -> bool {
+	return x != x
+}
+
+fn is_neg_zero(x: float) -> bool {
+	return x == 0.0 and 1.0 / x < 0.0
+}
+
+fn is_pos_zero(x: float) -> bool {
+	return x == 0.0 and 1.0 / x > 0.0
+}
+
+#[test]
+fn test_exp_special_values() {
+	assert is_nan(exp(nan()))
+	assert exp(inf()) == inf()
+	assert is_pos_zero(exp(-inf()))
+	assert exp(0.0) == 1.0
+	assert exp(-0.0) == 1.0
+	assert exp(ldexp(1.0, -1074)) == 1.0
+	assert exp(710.0) == inf()
+	assert is_pos_zero(exp(-746.0))
+}
+
+# Between -745.13 and -708.4 the answer is subnormal, and it is rounded once, not flushed.
+#[test]
+fn test_exp_reaches_the_subnormals() {
+	assert within(exp(-740.0), 4.2e-322, 1.0)
+	assert within(exp(-709.5), 7.38014831401258e-309, 1.0)
+	assert exp(-709.5) < MIN_NORMAL
+}
+
+#[test]
+fn test_exp_is_within_one_ulp() {
+	assert within(exp(1.0), 2.718281828459045, 1.0)
+	assert within(exp(-1.0), 0.36787944117144233, 1.0)
+	assert within(exp(0.5), 1.6487212707001282, 1.0)
+	assert within(exp(10.0), 22026.465794806718, 1.0)
+	assert within(exp(700.0), 1.0142320547350045e+304, 1.0)
+}
+
+#[test]
+fn test_log_special_values() {
+	assert is_nan(log(nan()))
+	assert log(inf()) == inf()
+	assert log(0.0) == -inf()
+	assert log(-0.0) == -inf()
+	assert is_pos_zero(log(1.0))
+}
+
+# A negative argument is the domain error, the same as `sqrt`'s.
+#[test]
+fn test_log_of_a_negative_raises() {
+	e := testing.assert_raises(guard { log(-1.0) })
+	assert e is ValueError
+	testing.assert_raises(guard { log(-inf()) })
+}
+
+#[test]
+fn test_log_of_a_subnormal() {
+	assert within(log(ldexp(1.0, -1074)), -744.4400719213812, 1.0)
+	assert within(log(ldexp(1.0, -1060)), -734.7360113935421, 1.0)
+}
+
+#[test]
+fn test_log_is_within_one_ulp() {
+	assert within(log(2.0), 0.6931471805599453, 1.0)
+	assert within(log(10.0), 2.302585092994046, 1.0)
+	assert within(log(0.5), -0.6931471805599453, 1.0)
+	assert within(log(1.0e-300), -690.7755278982137, 1.0)
+	assert within(log(1.7976931348623157e308), 709.782712893384, 1.0)
+	assert within(log(e()), 1.0, 1.0)
+}
+
+#[test]
+fn test_tanh_special_values() {
+	assert is_nan(tanh(nan()))
+	assert tanh(inf()) == 1.0
+	assert tanh(-inf()) == -1.0
+	assert is_pos_zero(tanh(0.0))
+	assert is_neg_zero(tanh(-0.0))
+	assert tanh(ldexp(1.0, -1074)) == ldexp(1.0, -1074)
+	assert tanh(-ldexp(1.0, -1050)) == -ldexp(1.0, -1050)
+	assert tanh(25.0) == 1.0
+	assert tanh(-25.0) == -1.0
+}
+
+#[test]
+fn test_tanh_is_within_two_ulp() {
+	assert within(tanh(0.5), 0.46211715726000974, 2.0)
+	assert within(tanh(0.2), 0.197375320224904, 2.0)
+	assert within(tanh(-1.0), -0.7615941559557649, 2.0)
+	assert within(tanh(1.0e-10), 1.0e-10, 2.0)
+}
+
+#[test]
+fn test_sin_and_cos_special_values() {
+	assert is_nan(sin(nan()))
+	assert is_nan(cos(nan()))
+	assert is_nan(sin(inf()))
+	assert is_nan(sin(-inf()))
+	assert is_nan(cos(inf()))
+	assert is_nan(cos(-inf()))
+	assert is_pos_zero(sin(0.0))
+	assert is_neg_zero(sin(-0.0))
+	assert cos(0.0) == 1.0
+	assert cos(-0.0) == 1.0
+	assert sin(ldexp(1.0, -1074)) == ldexp(1.0, -1074)
+	assert sin(-ldexp(3.0, -1060)) == -ldexp(3.0, -1060)
+	assert cos(ldexp(1.0, -1074)) == 1.0
+}
+
+#[test]
+fn test_sin_and_cos_are_within_one_ulp() {
+	assert within(sin(1.0), 0.8414709848078965, 1.0)
+	assert within(cos(1.0), 0.5403023058681398, 1.0)
+	assert within(sin(-2.5), -0.5984721441039565, 1.0)
+	assert within(cos(-2.5), -0.8011436155469337, 1.0)
+	assert within(sin(100.0), -0.5063656411097588, 1.0)
+	assert within(cos(100.0), 0.8623188722876839, 1.0)
+	assert within(sin(pi()), 1.2246467991473532e-16, 1.0)
+}
+
+# A LARGE ARGUMENT IS REDUCED EXACTLY. sin(1e22) needs about 75 bits of pi to get its
+# quadrant and fraction right, and 6381956970095103 * 2^797 lies within 2^-61 of a multiple
+# of pi/2, the closest any float comes: a reduction carrying a fixed number of bits of pi
+# answers both of these with no correct digit.
+#[test]
+fn test_sin_and_cos_reduce_a_large_argument_exactly() {
+	assert within(sin(1.0e22), -0.8522008497671888, 1.0)
+	assert within(cos(1.0e22), 0.523214785395139, 1.0)
+	assert within(sin(1.0e300), -0.8178819121159085, 1.0)
+	assert within(cos(1.0e300), -0.5753861119575491, 1.0)
+	hard := ldexp(6381956970095103.0, 797)
+	assert within(cos(hard), -4.687165924254628e-19, 1.0)
+	assert within(sin(hard), 1.0, 1.0)
+	assert within(sin(-hard), -1.0, 1.0)
+}
+
+#[test]
+fn test_erf_special_values() {
+	assert is_nan(erf(nan()))
+	assert erf(inf()) == 1.0
+	assert erf(-inf()) == -1.0
+	assert is_pos_zero(erf(0.0))
+	assert is_neg_zero(erf(-0.0))
+	assert erf(6.0) == 1.0
+	assert erf(-30.0) == -1.0
+}
+
+# erf(x) is 2x/sqrt(pi) near zero, and a subnormal x answers that, not zero.
+#[test]
+fn test_erf_of_a_subnormal() {
+	assert within(erf(1.0e-310), 1.1283791670955e-310, 1.0)
+	assert erf(ldexp(1.0, -1074)) == ldexp(1.0, -1074)
+	assert erf(-ldexp(1.0, -1074)) == -ldexp(1.0, -1074)
+}
+
+#[test]
+fn test_erf_is_within_one_ulp() {
+	assert within(erf(0.5), 0.5204998778130465, 1.0)
+	assert within(erf(1.0), 0.8427007929497149, 1.0)
+	assert within(erf(2.0), 0.9953222650189527, 1.0)
+	assert within(erf(-3.0), -0.9999779095030014, 1.0)
 }

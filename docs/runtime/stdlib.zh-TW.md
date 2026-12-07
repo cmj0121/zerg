@@ -59,6 +59,8 @@ syscall／硬體 leaf 在 C runtime（見 [`src/runtime`](../../src/runtime/READ
 | [`time`](#time)       | `import "time"`    | 時鐘，以及以 channel 呈現的 timer      |
 | [`math`](#math)       | `import "math"`    | 數值輔助與純 Zerg transcendentals      |
 | [`rand`](#rand)       | `import "rand"`    | 確定性、非密碼學的產生器               |
+| [`sort`](#sort)       | `import "sort"`    | 穩定排序，以及清單中最大的 k 個        |
+| [`heap`](#heap)       | `import "heap"`    | binary heap，即優先佇列                |
 | [`sha256`](#sha256)   | `import "sha256"`  | FIPS 180-4 摘要,用來命名與驗完整性     |
 | [`codec`](#codec)     | `import "codec"`   | `#[derive(Encode, Decode)]` 的線上格式 |
 | [`net`](#net)         | `import "net"`     | TCP 連線，即 `io` 的 Reader 與 Writer  |
@@ -650,6 +652,61 @@ k := rand.categorical(g, [1.0, 0.0, 3.0])   # g 推進；k 是 0 或 2，2 的�
 `categorical` 取一次 `uniform`，以 `weights[i] / sum(weights)` 的機率回答索引 `i`；
 權重總和不必為一，權重為零的類別永遠不會被抽中。每個函式取用的抽取次數固定，所以程式的序列只由種子決定。
 空清單、負的或 `NaN` 權重、總和為零或非有限值，都會 raise `ValueError`。
+
+## `sort`
+
+就地穩定排序，以及最大 k 個的部分選取。每個排序都是**穩定的**——比較相等的元素保持原有順序——並透過
+`mut &` 接收清單，所以呼叫者的綁定必須是 `mut`。
+
+| 函式                                                                    | 摘要                                 |
+| ----------------------------------------------------------------------- | ------------------------------------ |
+| `sort[T: Ord](mut &xs: list[T])`                                        | 依 `T` 的 `Ord` 遞增                 |
+| `sort_by_key[T, K: Ord](mut &xs: list[T], key: fn(T) -> K)`             | 依 `key(x)` 遞增，每個元素只呼叫一次 |
+| `sort_by[T](mut &xs: list[T], less: fn(T, T) -> bool)`                  | 依嚴格順序；`a > b` 即遞減           |
+| `top_k[T: Ord](xs: list[T], k: int) -> list[int]`                       | 最大 k 個的索引，由大到小            |
+| `top_k_by[T](xs: list[T], k: int, less: fn(T, T) -> bool) -> list[int]` | 在嚴格順序下的 `top_k`               |
+
+```text
+mut xs := [5, 1, 8, 3, 2]
+sort.sort(xs)                                      # [1, 2, 3, 5, 8]
+sort.sort_by_key(people, fn(p: Person) -> str { return p.name })   # 依名字，同名者保持原順序
+best := sort.top_k_by(logits, 40, fn(a: float, b: float) -> bool { return a < b })
+```
+
+**`float` 沒有 `Ord`**，所以 float 清單（例如 logits）用 `sort_by` 排序、用 `top_k_by` 選取，
+NaN 的位置由呼叫者寫的比較決定。
+`less` 必須是嚴格順序：`less(a, a)` 為 false。
+
+排序是在插入排序過的 run 上做 bottom-up merge sort：O(n log n)，每一輪 merge 複製一次清單，作為穩定 merge
+所需的暫存空間。`top_k` 維護一個 k 個索引的 heap，因此是 O(n log k)；兩個相等的元素中索引較小者排名較高，
+`k` 超過長度時回傳所有索引，負的 `k` 會 raise `ValueError`。
+
+## `heap`
+
+binary heap——即優先佇列。`Heap[T]` 把最小的元素放在頂端；`push`、`pop` 與 `peek` 各為 O(log n) 以內。
+
+| 函式／方法                                 | 摘要                                 |
+| ------------------------------------------ | ------------------------------------ |
+| `new[T: Ord]() -> Heap[T]`                 | 依 `T` 的 `Ord` 排序的空 min-heap    |
+| `by[T](less: fn(T, T) -> bool) -> Heap[T]` | 依嚴格順序排序的空 heap              |
+| `Heap.push(x: T)`                          | 加入 `x`（`mut fn`）                 |
+| `Heap.pop() -> T?`                         | 取出頂端並回傳；空的時候回傳 `nil`   |
+| `Heap.peek() -> T?`                        | 頂端元素，不移除；空的時候回傳 `nil` |
+| `Heap.len() -> int`                        | 元素個數                             |
+
+```text
+mut q: heap.Heap[Pair] = heap.new()                # Pair 依其 derive 的 Ord，最小者先出
+q.push(Pair(rank: 3, left: "t", right: "h"))
+top := q.pop() ?? fallback
+mut m := heap.by(fn(a: float, b: float) -> bool { return a > b })   # max-heap
+```
+
+`new` 的型別取自 heap 落入的位置——有型別的綁定、`return`、引數——因為沒有引數提到 `T`。
+在順序下相等的元素，`pop` 先回傳哪一個並未規定。清單不會縮短，所以被 pop 的槽位保留舊值，直到之後的 `push` 覆寫。
+
+> 順序是 heap 的欄位而不是其 `impl` 上的 bound，因為 `impl[T: Ord] Heap[T]` 的 `mut fn` 在元素型別是具有
+> `Ord` 的 struct 時會被拒絕（_E4010_），在 `int` 卻被接受——pair 的 heap 將無法 push。函式欄位沒有這個缺口，
+> 而 float 的 heap 本來就需要它。
 
 ## `cli`
 

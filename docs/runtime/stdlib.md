@@ -64,6 +64,8 @@ stays `#`. `zerg doc` prints the `##` lines; `zerg doc --all` prints both
 | [`time`](#time)       | `import "time"`    | clocks, and timers as channels                     |
 | [`math`](#math)       | `import "math"`    | numeric helpers and pure-Zerg transcendentals      |
 | [`rand`](#rand)       | `import "rand"`    | a deterministic, non-cryptographic generator       |
+| [`sort`](#sort)       | `import "sort"`    | stable sorting, and the k largest of a list        |
+| [`heap`](#heap)       | `import "heap"`    | a binary heap, the priority queue                  |
 | [`sha256`](#sha256)   | `import "sha256"`  | the FIPS 180-4 digest, for naming and integrity    |
 | [`codec`](#codec)     | `import "codec"`   | the wire form `#[derive(Encode, Decode)]` writes   |
 | [`net`](#net)         | `import "net"`     | TCP: dial, listen and accept, as `io` streams      |
@@ -711,6 +713,65 @@ k := rand.categorical(g, [1.0, 0.0, 3.0])   # g advances; k is 0 or 2, 2 three t
 weights need not sum to one, and a zero weight is never drawn. Each takes a fixed number of draws, so a
 program's sequence is a function of its seed alone. An empty list, a negative or `NaN` weight, or a total
 that is zero or not finite raises `ValueError`.
+
+## `sort`
+
+Stable sorting in place, and partial selection of the k largest. Every sort is **stable** — elements that
+compare equal keep their order — and takes the list through `mut &`, so the caller's binding is `mut`.
+
+| Function                                                                | Summary                                  |
+| ----------------------------------------------------------------------- | ---------------------------------------- |
+| `sort[T: Ord](mut &xs: list[T])`                                        | ascending by `T`'s `Ord`                 |
+| `sort_by_key[T, K: Ord](mut &xs: list[T], key: fn(T) -> K)`             | by `key(x)`, one call per element        |
+| `sort_by[T](mut &xs: list[T], less: fn(T, T) -> bool)`                  | by a strict order; `a > b` is descending |
+| `top_k[T: Ord](xs: list[T], k: int) -> list[int]`                       | indices of the k largest, largest first  |
+| `top_k_by[T](xs: list[T], k: int, less: fn(T, T) -> bool) -> list[int]` | `top_k` under a strict order             |
+
+```text
+mut xs := [5, 1, 8, 3, 2]
+sort.sort(xs)                                      # [1, 2, 3, 5, 8]
+sort.sort_by_key(people, fn(p: Person) -> str { return p.name })   # by name, equal names in order
+best := sort.top_k_by(logits, 40, fn(a: float, b: float) -> bool { return a < b })
+```
+
+**A `float` has no `Ord`**, so a list of floats — logits — is sorted with `sort_by` and selected with
+`top_k_by`, and the comparison the caller writes decides where NaN goes. `less` must be a strict order:
+`less(a, a)` is false.
+
+The sorts are a bottom-up merge sort over insertion-sorted runs: O(n log n), with one copy of the list
+per merge pass as the scratch space a stable merge needs. `top_k` keeps a heap of k indices, so it costs
+O(n log k); of two equal elements the one with the smaller index ranks higher, a `k` past the length
+answers every index, and a negative `k` raises `ValueError`.
+
+## `heap`
+
+A binary heap — the priority queue. A `Heap[T]` keeps its least element on top; `push`, `pop` and `peek`
+are each O(log n) or better.
+
+| Function / method                          | Summary                                        |
+| ------------------------------------------ | ---------------------------------------------- |
+| `new[T: Ord]() -> Heap[T]`                 | an empty min-heap ordered by `T`'s `Ord`       |
+| `by[T](less: fn(T, T) -> bool) -> Heap[T]` | an empty heap under a strict order             |
+| `Heap.push(x: T)`                          | add `x` (a `mut fn`)                           |
+| `Heap.pop() -> T?`                         | take the top off and answer it; `nil` if empty |
+| `Heap.peek() -> T?`                        | the top, left in place; `nil` if empty         |
+| `Heap.len() -> int`                        | the number of elements                         |
+
+```text
+mut q: heap.Heap[Pair] = heap.new()                # least Pair first, by its derived Ord
+q.push(Pair(rank: 3, left: "t", right: "h"))
+top := q.pop() ?? fallback
+mut m := heap.by(fn(a: float, b: float) -> bool { return a > b })   # a max-heap
+```
+
+`new` takes its type from where the heap lands — a typed binding, a `return`, an argument — since no
+argument names `T`. Of elements equal under the order, which `pop` answers first is not specified. A
+list does not shrink, so a popped slot keeps its old value until a later `push` writes over it.
+
+> The order is a field of the heap rather than a bound on its `impl`, because a `mut fn` of an
+> `impl[T: Ord] Heap[T]` is refused at a struct element type with an `Ord` (_E4010_) while it is accepted
+> at `int` — a heap of pairs could not be pushed. A function field has no such gap, and a heap of floats
+> needs it anyway.
 
 ## `cli`
 

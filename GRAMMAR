@@ -581,8 +581,10 @@ type-decl    ::= 'pub'? 'type' type-ident '=' type                # strong typed
 spec-decl    ::= 'pub'? 'spec' type-ident generics? ( ':' bound )? '{' spec-member* '}'
 impl-decl    ::= 'impl' generics? type-name type-args? 'for' type '{' impl-item* '}'  # a spec impl
              | 'impl' generics? type '{' impl-item* '}'                              # inherent
-             # 'impl[T] Spec for list[T]' — the impl's type params sit after 'impl', so a
-             # T introduced here is usable in the target. The 'for'-less form adds
+             # 'impl[T] Spec for Box[T]' — the impl's type params sit after 'impl', so a
+             # T introduced here is usable in the target. The target is a declared type, or
+             # a scalar for a spec impl: a built-in container has no name to key an impl by,
+             # and an inherent impl belongs with its type. The 'for'-less form adds
              # INHERENT methods to a type (no spec): 'impl User { … }' — a named
              # constructor 'User.from_json(…)' (an associated fn, no 'this') or a private
              # method 'u.recompute()' (uses 'this'). Every method and associated fn on a

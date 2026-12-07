@@ -639,7 +639,9 @@ deco-arg    ::= type-name | const-expr        # derive(Encode, Decode), align(16
   [`GRAMMAR#type-param`](../../GRAMMAR) to specs — `[T: Ord]`, a `+` conjunction `[K: Hash + Eq, V]`. The
   same [`GRAMMAR#bound`](../../GRAMMAR) is a spec's **super-spec** (`spec Ord: Eq` — an
   `impl Ord` then also needs `impl Eq`, and `Ord`'s body may call `Eq` on `This`). An `impl`'s own type
-  params sit **after `impl`** — `impl[T] Summable for list[T]` — so `T` is usable in the target. Generics
+  params sit **after `impl`** — `impl[T] Summable for Box[T]` — so `T` is usable in the target, which is a
+  declared type, or a scalar for a spec's impl: a built-in container has no name to key an impl by (_E2099_),
+  and an inherent impl belongs with its type (_E3171_). Generics
   **monomorphize**: each distinct type argument yields its own specialized C function, so a bound is
   load-bearing (it names the impl to specialize, and `a < b` in generic code needs the bound that provides
   `<`) and a generic function is not a first-class value until instantiated. Soundness relies on
@@ -913,18 +915,14 @@ asm-operand ::= 'in' '(' str-lit ')' expr | 'out' '(' str-lit ')' lvalue
 
 ## What is specified and not built
 
-Every form below is **[not yet]**: the grammar defines it, `zerg` refuses it **by its own
-name**, and no program that uses one compiles into something else. This list is not prose —
-`scripts/refuse-check.sh` holds a case for each row, and the **Code** column names the
-refusal each row is pinned by — `E9038` for an `impl` on a built-in type — so a form that
-quietly starts working, or quietly starts failing differently, fails the gate.
+No form is. A form the grammar derives is built, or a rule of the language refuses it. The last row
+here was an `impl` on a built-in type (`E9038`), and it left when the language answered no (#452): an
+implementation is keyed by a declared type's name, which a built-in container has not got (`E2099`), and
+an inherent impl on a built-in has no owner (`E3171`).
 
-The **Group** column is this chapter's own numbering, above — the section that derives the
-production, not the one that first mentions it.
-
-| Group | Code    | Form                         |
-| ----- | ------- | ---------------------------- |
-| 7     | `E9038` | an `impl` on a built-in type |
+A form the grammar derives and `zerg` has not built comes back here as a row — its **Group** (this
+chapter's numbering, above), its **Code** and the **Form** — with a case in `scripts/refuse-check.sh`, so
+that a form which quietly starts working, or quietly starts failing differently, fails the gate.
 
 THE CODE COLUMN IS THE POINT. This table said "`scripts/refuse-check.sh` holds a case for
 each row" and named no code, so a row could outlive the form it described: seventeen forms

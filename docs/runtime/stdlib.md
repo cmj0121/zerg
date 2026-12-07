@@ -651,6 +651,12 @@ libm binding). A domain error (e.g. `sqrt` of a negative) raises `ValueError`, d
 | `inf() -> float`                      | positive infinity                                 |
 | `nan() -> float`                      | a quiet NaN, unequal to itself                    |
 | `ldexp(m: float, e: int) -> float`    | `m * 2^e`, rounded once; overflow gives ±infinity |
+| `exp(x: float) -> float`              | `e^x`; overflow gives +infinity, underflow 0      |
+| `log(x: float) -> float`              | natural logarithm; `log(0)` is -infinity          |
+| `tanh(x: float) -> float`             | hyperbolic tangent, in `[-1, 1]`                  |
+| `sin(x: float) -> float`              | sine, in radians                                  |
+| `cos(x: float) -> float`              | cosine, in radians                                |
+| `erf(x: float) -> float`              | error function, in `[-1, 1]`                      |
 
 **The rounding four answer an `int`, and that is what they are for.** `int(x)` on a `float` is refused —
 dropping a fraction is a decision, and four answers are defensible ([Types](../core/types.md)) — so these
@@ -661,6 +667,22 @@ conversion it called a verb to perform. A magnitude no `int` holds raises `Overf
 **`ldexp` never raises.** A float overflow is an infinity and an underflow a zero ([Types](../core/types.md)),
 so a result too large is ±infinity and one too small a zero of `m`'s sign; ±0, ±infinity and NaN pass
 through. It rounds once, subnormal results included, which is what decoding a packed IEEE format needs.
+
+**The transcendentals are pure Zerg, by decision ([#510](https://github.com/cmj0121/zerg/issues/510)).** libm
+is faster, but binding it would be the stdlib's first foreign call, and Zerg is zero dependency
+([FFI](ffi.md)). So `exp`, `log`, `tanh`, `sin`, `cos` and `erf` are fdlibm's algorithms and coefficients
+written in Zerg, and their accuracy is a stated bound in **ulp** (units in the last place):
+
+| Function                          | Error bound |
+| --------------------------------- | ----------- |
+| `exp`, `log`, `sin`, `cos`, `erf` | under 1 ulp |
+| `tanh`                            | under 2 ulp |
+
+`sin` and `cos` reduce their argument modulo π/2 exactly, with as many bits of 2/π as the argument needs, so
+`sin(1e300)` is held to the same bound as `sin(1.0)`. Special values follow IEEE 754: NaN in is NaN out;
+`exp(-inf)` is 0, `log(+inf)` is +infinity, `tanh` and `erf` go to ±1 at ±infinity, and `sin` and `cos` of
+an infinity are NaN. `exp`, `tanh`, `sin` and `erf` keep the sign of a zero, and a subnormal argument or
+result is computed, never flushed to zero. `log` of a negative raises `ValueError`, like `sqrt`.
 
 ## `rand`
 

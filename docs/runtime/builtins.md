@@ -52,11 +52,14 @@ the hub are written instead. A `float` SOURCE is absent by decision rather than 
 `int(x)` on a float is `E3090`, and the fraction is dropped by a verb. The table and both reasons are in
 [Types](../core/types.md).
 
-There is **no fixed-width ladder**: `i8`…`i64`, `u8`…`u64`, `f32` and `f64` are neither types nor
+There is **no fixed-width ladder**: `i8`…`i64`, `u8`…`u64`, `f16` and `f64` are neither types nor
 conversions ([Types](../core/types.md)), and both positions say so by name — `i32(5)` and `fn f(x: i32)`
 alike report _E3166 `i32` is not a Zerg type_. The six named above all work, and a negative the compiler
 cannot see aborts with _OverflowError: integer conversion out of range_ exactly as specified — one it CAN see
 is refused at compile time instead (`E3029`), by the constant rule in [Types](../core/types.md).
+
+`f32` is off the table: it is a storage format, and its two conversions are `f32(x)` from a `float` and
+`float(v)` back. Any other pair is `E3171`, and goes through `float` ([Types](../core/types.md)).
 
 ## Parsing a string
 

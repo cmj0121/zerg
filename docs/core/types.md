@@ -19,6 +19,7 @@ platform widths are the boundary-only aliases (`c_int`, `c_size`, …), not lang
 | `int`   | signed 64-bit integer                    |
 | `uint`  | unsigned 64-bit integer                  |
 | `float` | IEEE-754 double (f64)                    |
+| `f32`   | IEEE-754 single — a storage format       |
 | `str`   | immutable Unicode text (no embedded NUL) |
 
 `nil` is not a type of its own — it is the placeholder value of a `T?`
@@ -34,10 +35,11 @@ are storage too, one level down. The position that **does** take an absence is a
 `z: int? = { nop }` writes — a carrier moves the position in and wraps, exactly as
 [Type System](type-system.md) says a position may.
 
-`i8` … `i64`, `u8` … `u64`, `f32` and `f64` are therefore not types, and a program that names one is
+`i8` … `i64`, `u8` … `u64`, `f16` and `f64` are therefore not types, and a program that names one is
 refused **by name** — _E3166 `i32` is not a Zerg type — the integers are `int`, `uint`, `byte` and `rune`
 and the float is `float`_. A width is an ordinary identifier rather than a keyword, so without the rule
-`i32(5)` would read as a misspelled call. The **seed** builds and runs them, a gap recorded as its own.
+`i32(5)` would read as a misspelled call. The **seed** builds and runs the ladder it declares, a gap
+recorded as its own. `f32` is not on the ladder: it is a storage format (below).
 
 - **Integer overflow and division by zero raise** (`OverflowError`, `DivideByZeroError`) — an
   **abort**, not a value (see [Null-safety & Errors](../code/errors.md)); `int`/`uint`/`byte`/`rune` never
@@ -54,6 +56,31 @@ and the float is `float`_. A width is an ordinary identifier rather than a keywo
   are not characters. So `rune(0xD800)` raises `OverflowError` even though the number fits the type's
   32 bits comfortably, and `r: rune = 0xD800` is the compile error the same rule makes of a known
   value. This is also why `rune` is not a 32-bit integer: `i32` would be a range and a `rune` is not.
+
+### Storage formats
+
+A **storage format** is a primitive type that holds a number in fewer bytes than the type it is computed
+in, and has **no numeric profile** of its own. `f32` is the one built today: an IEEE-754 binary32, four
+bytes, stored for a `float`. It exists for buffers — weights, activations, a cache — where a
+`list[float]` costs twice the memory and twice the bandwidth; a `list[f32]` is laid out at four bytes
+per element. It does not reopen the ladder above: a width is a second way to compute, and a storage
+format is a way to **store** what is computed in the one float there is. The 8-bit formats `fp8` and
+`bf8` (#564) belong to the same class; `f16` and `bf16` are not decided.
+
+- **It converts to and from `float` alone.** `f32(x)` rounds a `float` to the nearest binary32 (an
+  out-of-range one is `±Inf`, as `float` overflow is), and `float(v)` widens one back exactly. Every
+  other pair goes through `float` and says so — _E3171 `int(…)` over f32_ asks for `int(float(v))`.
+- **A float literal adopts it**, as it adopts `float`: `w: f32 = 1.5` and `[0.5, 1.5]` in a
+  `list[f32]` position are computed in `float` and rounded once, at the store. A `float` **value** is
+  not adopted — `w: f32 = x` is _E3033_; write `f32(x)`.
+- **No operator takes one** — arithmetic, comparison, `==` and `in` alike are _E3172_. The value is
+  widened, computed in `float`, and stored back: `f32(float(a) + float(b))`.
+- **It has no rendering.** `print v`, `str(v)`, an f-string's `{v}`, and a composite holding one, are
+  refused (_E3171_ for the conversion, _E3173_ for the rest); render `float(v)`. Nor does it derive
+  `Eq`, `Hash` or `Encode`.
+
+It is otherwise an ordinary value: a binding, a field, a parameter, a return, an element and a map value
+may each be one.
 
 ### Integer operations
 

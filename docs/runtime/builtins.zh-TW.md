@@ -47,10 +47,13 @@
 ——`byte` 上的 `float(b)` 是 `E3091`，改寫成穿過中樞的那兩步。`float` 作為**來源**的缺席屬於決定、而非缺了一步：
 `float` 上的 `int(x)` 是 `E3090`，小數要由一個動詞丟掉。表與這兩個理由都在[型別](../core/types.zh-TW.md)。
 
-**沒有固定寬度階梯**:`i8`…`i64`、`u8`…`u64`、`f32`、`f64` 既不是型別也不是轉換（[型別](../core/types.zh-TW.md)），
+**沒有固定寬度階梯**:`i8`…`i64`、`u8`…`u64`、`f16`、`f64` 既不是型別也不是轉換（[型別](../core/types.zh-TW.md)），
 而兩個位置都指名它:`i32(5)` 與 `fn f(x: i32)` 一樣回報 _E3166 `i32` is not a Zerg type_。上面點名的六個都可用；
 編譯器看不見的負值確實以 _OverflowError: integer conversion out of range_ abort，與規格一致——它**看得見**的那種則改在
 編譯期被拒（`E3029`），依 [型別](../core/types.zh-TW.md) 的常數規則。
+
+`f32` 不在這張表上：它是儲存格式，它的兩個轉換是從 `float` 來的 `f32(x)` 與轉回去的 `float(v)`。其他任何配對都是
+`E3171`，要經過 `float`（[型別](../core/types.zh-TW.md)）。
 
 ## 解析字串（Parsing a string）
 

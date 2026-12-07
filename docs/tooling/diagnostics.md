@@ -713,6 +713,11 @@ anywhere else is `E3165`, and a public associated fn is how a dependent builds o
 and `float`, and the FFI table already maps each to a fixed C type, so a ladder adds nothing; C's platform
 widths are the boundary-only aliases. The refusal is a rule now, `E3166`.
 
+**And one left the ladder for a class of its own (#506).** `E3166` refused `f32` with the rest. It is a
+storage format now, a primitive with no numeric profile ([Types](../core/types.md)): a conversion other than
+to or from `float` is `E3171`, an operator is `E3172` and a rendering is `E3173`. `f16` took its place on
+the ladder's list.
+
 **And `sizeof` / `alignof` with it (#442).** `E9046` refused both as compile-time built-ins not yet built,
 with whether a layout is a built-in or a library facility left open. It is neither: a primitive's size is
 fixed by the language and `p.offset(n)` counts pointees, so nothing names a layout. The rule is `E3167`.

@@ -17,6 +17,7 @@
 | `int`   | signed 64-bit 整數                             |
 | `uint`  | unsigned 64-bit 整數                           |
 | `float` | IEEE-754 double（f64）                         |
+| `f32`   | IEEE-754 single——一種儲存格式                  |
 | `str`   | immutable 的 Unicode 文字（不含 embedded NUL） |
 
 `nil` 不是一個自己的型別——它是 `T?` 的 placeholder 值（[Null-safety 與錯誤處理](../code/errors.zh-TW.md));
@@ -29,10 +30,10 @@ statement 不是 expression、或根本沒有 statement 的 **block**（`GRAMMAR
 `(f(), 1)` 往下一層仍然是儲存。真正接受「不存在」的位置是 `T?`,也就是 `z: int? = { nop }` 寫的那件事——一個
 carrier 把位置往內移並包起來,正是[型別系統](type-system.zh-TW.md)說「位置可以 wrap」的那條規則。
 
-因此 `i8` … `i64`、`u8` … `u64`、`f32` 與 `f64` 都不是型別，指名其中一個的程式會被**具名**拒絕——_E3166 `i32`
+因此 `i8` … `i64`、`u8` … `u64`、`f16` 與 `f64` 都不是型別，指名其中一個的程式會被**具名**拒絕——_E3166 `i32`
 is not a Zerg type — the integers are `int`, `uint`, `byte` and `rune` and the float is `float`_。寬度不過是普通的
-identifier、不是關鍵字，所以沒有這條規則的話 `i32(5)` 會讀成拼錯的呼叫。**seed** 建得起也跑得動它們，這是記在它自己
-名下的落差。
+identifier、不是關鍵字，所以沒有這條規則的話 `i32(5)` 會讀成拼錯的呼叫。**seed** 建得起也跑得動它宣告的階梯，這是記在
+它自己名下的落差。`f32` 不在階梯上：它是一種儲存格式（見下方）。
 
 - **整數溢位與除以零會 raise**（`OverflowError`、`DivideByZeroError`）——這是一次 **abort**、不是值
   （見 [Null-safety 與錯誤處理](../code/errors.zh-TW.md)）；`int`/`uint`/`byte`/`rune` 絕不環繞
@@ -46,6 +47,26 @@ identifier、不是關鍵字，所以沒有這條規則的話 `i32(5)` 會讀成
   `0..=0x10FFFF` **扣掉** UTF-16 的 surrogate 區間 `0xD800..=0xDFFF`，那些不是字元。所以 `rune(0xD800)` 會
   raise `OverflowError`，即使那個數字綽綽有餘地放得進這個型別的 32 bit；而 `r: rune = 0xD800` 是同一條規則
   對一個已知值給出的編譯錯誤。這也是 `rune` 不是 32 bit 整數的原因：`i32` 會是一個區間，`rune` 不是。
+
+### 儲存格式（Storage formats）
+
+**儲存格式**是一種原始型別：它用比計算所用型別更少的位元組來存放一個數，而且自己**沒有數值 profile**。目前建好的
+只有 `f32`：IEEE-754 binary32，四個位元組，替 `float` 儲存。它為緩衝區而存在——權重、activation、快取——在那裡
+`list[float]` 要花兩倍的記憶體與兩倍的頻寬；`list[f32]` 每個元素佔四個位元組。它沒有重開上面的階梯：寬度是第二種
+計算方式，而儲存格式是把在唯一那個浮點數型別裡算出的值**存起來**的方式。8-bit 格式 `fp8` 與 `bf8`（#564）屬於
+同一類；`f16` 與 `bf16` 尚未決定。
+
+- **它只與 `float` 互轉。** `f32(x)` 把 `float` 捨入到最接近的 binary32（超出範圍的是 `±Inf`，與 `float` 溢位
+  一樣），`float(v)` 則把它精確地放寬回去。其他每一對都要經過 `float`，而且會這樣說——_E3171 `int(…)` over
+  f32_ 要你寫 `int(float(v))`。
+- **浮點字面值會採用它**，就像採用 `float` 一樣：`w: f32 = 1.5` 與 `list[f32]` 位置上的 `[0.5, 1.5]` 都在
+  `float` 裡計算、在存入時捨入一次。`float` 的**值**不會被採用——`w: f32 = x` 是 _E3033_；請寫 `f32(x)`。
+- **沒有任何運算子接受它**——算術、比較、`==` 與 `in` 都是 _E3172_。值要先放寬、在 `float` 裡計算、再存回去：
+  `f32(float(a) + float(b))`。
+- **它沒有 rendering。** `print v`、`str(v)`、f-string 的 `{v}`，以及握有它的複合型別都會被拒絕（轉換是
+  _E3171_，其餘是 _E3173_）；請 render `float(v)`。它也不能 derive `Eq`、`Hash` 或 `Encode`。
+
+除此之外它是一個普通的值：binding、欄位、參數、回傳值、元素與 map 的值都可以是它。
 
 ### 整數運算（Integer operations）
 

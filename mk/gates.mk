@@ -24,7 +24,7 @@
 	check-equal fmt-corpus fmt-self fmt-tokens fmt-roundtrip docs-links docs-mirror docs-zerg docs-refused \
 	grammar-cites grammar-cited grammar-keywords grammar-mirror refusal-cites docs-repeat generic-walks sha256 layering conformance productions \
 	counterexamples behaviour version-check cache-key-check cross error-codes-check seed-gaps lint-check \
-	deviation-check marker-codes cname-space elide nesting \
+	deviation-check marker-codes cname-space elide vectorize nesting \
 	chapter-codes method-gaps \
 	doc-check doc-serve stmt-walk entry-path examples-index mem-peak release-notes release-sums formula \
 	precheck
@@ -486,7 +486,7 @@ gates:                          # every gate is on the board, and the board is r
 	./scripts/gates-check.sh
 
 # `version-check` sits straight after `build` because it reads bin/ rather than filling it.
-LINUX_GATES ?= build version-check suites test-runner stdlib-test compiler-test examples corpus desugar lsp editor-align treesitter install-check refuse reject nesting ffi-export ffi-link stop-place oracle reject-fuzz check-equal fmt-corpus fmt-tokens fmt-roundtrip fmt-self lint lint-check doc-check doc-serve fixpoint docs-links docs-mirror docs-repeat docs-zerg docs-refused generic-walks grammar-cites grammar-cited grammar-keywords grammar-mirror refusal-cites layering stmt-walk cname-space elide dead-code entry-path examples-index conformance productions counterexamples behaviour error-codes-check seed-gaps deviation-check marker-codes chapter-codes method-gaps build-deps-check cache-key-check cross sha256 gates mem-check mem-peak release-notes release-sums formula sanitize-conc sanitize-corpus
+LINUX_GATES ?= build version-check suites test-runner stdlib-test compiler-test examples corpus desugar lsp editor-align treesitter install-check refuse reject nesting ffi-export ffi-link stop-place oracle reject-fuzz check-equal fmt-corpus fmt-tokens fmt-roundtrip fmt-self lint lint-check doc-check doc-serve fixpoint docs-links docs-mirror docs-repeat docs-zerg docs-refused generic-walks grammar-cites grammar-cited grammar-keywords grammar-mirror refusal-cites layering stmt-walk cname-space elide vectorize dead-code entry-path examples-index conformance productions counterexamples behaviour error-codes-check seed-gaps deviation-check marker-codes chapter-codes method-gaps build-deps-check cache-key-check cross sha256 gates mem-check mem-peak release-notes release-sums formula sanitize-conc sanitize-corpus
 
 # THE GATES A PULL REQUEST DOES NOT WAIT FOR. Each costs minutes on a CI runner, and together
 # they held every pull request for most of an hour; they run in ci.yml's release tier instead —
@@ -658,6 +658,12 @@ cname-space:                    # a `zg_` name is the program's own; a generated
 elide:                          # a counted loop drops only the index checks it proves
 	$(MAKE) build
 	./scripts/elide-check.sh
+
+# Zerg has no vector type: a loop is vectorized by cc, as the same loop in C is. A dot product's
+# guarded loop is read in the C it emits, and timed in one `--release` program against its C twin.
+vectorize:                      # a --release dot product calls nothing per element and runs at the speed of its C twin
+	$(MAKE) build
+	./scripts/vectorize-check.sh
 
 # Thirty-three example programs sat here and no document linked to any of them; `examples/README.md`
 # is the door now, and an index of forty-six names is a list written twice. This is the direction

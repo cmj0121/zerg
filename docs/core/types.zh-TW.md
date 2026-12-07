@@ -278,8 +278,7 @@ import 走得到那個 module,或那個 enum 是私有的時候,則改為說出�
 如此——預設值不管在哪裡被呼叫,都是宣告它的那個檔案的運算式——裝飾器展開出來的內容裡也是。當這個檔案的兩個 enum
 都宣告了這個名字,建議的寫法會是其中第一個:它是兩種可行寫法之一,而知道要哪一個的是讀者。
 
-要指定寬度就用 opt-in layout 裝飾器
-`#[repr]`（**[not yet]**——今天保留且會大聲拒絕,見 [Decorator](decorators.zh-TW.md)）;序列化/wire 形式則是
+沒有裝飾器能選別的寬度:layout 裝飾器已被刪除（見 [Decorator](decorators.zh-TW.md)）;序列化/wire 形式則是
 `Encode` / `Decode` impl（[Derive](derive.zh-TW.md)）、絕不是裝飾器。
 
 一個 **payload** `enum`（任一 variant 帶欄位）則保持其 **tag opaque、只可 match**——不允許 `= 5`，你 `match` 的是
@@ -320,11 +319,12 @@ tuple 會因為那個部分被拒絕（`E4020`）。`<` `<=` `>` `>=` 也一樣�
 
 有一項繼承是刻意不給的:`X` **不**承接 `Y` 的 `Into` impl——`X` 能轉換成什麼,是 `X` 自己的宣告。一個**單型**的 `type X = Y`
 在 runtime **降低成 `Y`**——區別**只在編譯期**,所以 `Celsius = int` 不花任何成本(無 box、無包裝),而一個 `Celsius`
-沒有明確的 `int(c)` / `Celsius(x)` 就永遠不是 `int`。一個**泛型** alias `type X[T] = …` 這個階段**尚未支援**(會被
-解析、但被拒絕)。這是 **strong-typedef** 工具——一個 `UserId`,行為像 `int`、卻永遠不能被當作一個裸 `int` 或
+沒有明確的 `int(c)` / `Celsius(x)` 就永遠不是 `int`。`type` **不帶泛型**,`type Pair[T] = (T, T)` 在
+`[` 處被拒絕(_E2098_):它的根是 scalar,沒有型別引數到得了那裡,而參數化的 newtype 是泛型 `struct`,依引數實例化、
+帶自己的 impl。這是 **strong-typedef** 工具——一個 `UserId`,行為像 `int`、卻永遠不能被當作一個裸 `int` 或
 `ProductId` 傳進去——並與單欄位 struct 的 **newtype** 有別:newtype 是把值*包*進一個新欄位、配全新 impl,而非沿用整個
-形狀。prelude 的 **`Result[T]`** 與 **`T?`** 是它在 `Either` 上、由 compiler 提供的泛型形式(內建,而非你目前能用泛型
-`type` 自己寫出的東西),這也是為什麼它們彼此不同、要用 `ok_or` / `ok` 顯式跨越。
+形狀。prelude 的 **`Result[T]`** 與 **`T?`** 是它在 `Either` 上、由 compiler 提供的泛型形式(內建,而非 `type`
+寫得出的東西,因為 `type` 不帶泛型),這也是為什麼它們彼此不同、要用 `ok_or` / `ok` 顯式跨越。
 
 `Y` 本身也可以是一個 `type X = Y`,深度不限、宣告順序不限。在 `type Celsius = int` 之上,`type Reading = Celsius`
 既不是 `Celsius` 也不是 `int`:它以鏈的根部那個 `int` 運算,`int(r)` 則一步走出到那個根。繞成循環的鏈沒有根,

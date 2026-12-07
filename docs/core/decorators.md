@@ -84,7 +84,7 @@ _E2076_: a permanent rule of the closed set, not a form waiting to be built.
 
 ## Reserved, and what a reserved name actually gets
 
-Three names are **specified and unbuilt**. A fourth, `#[sealed]`, used to be reserved here and is built:
+No name is reserved now. Four were: `#[sealed]` is built, and the language dropped the layout three:
 
 - **`#[sealed]`** — on a `struct`. Demotes the default field-wise `T(…)` constructor to **module-private**,
   so external code must build through a public custom constructor (a named associated `fn`) while the
@@ -98,18 +98,12 @@ Three names are **specified and unbuilt**. A fourth, `#[sealed]`, used to be res
   without `New` has no such shape — every construction outside goes through a named associated fn. What
   `#[sealed]` is for once `New` exists is an open question, and nothing on this page answers it yet.
 
-- **`#[repr]`** / **`#[packed]`** / **`#[align]`** — the memory-**layout** decorators, for in-memory
-  width, padding and alignment against an external ABI (see _Kept rare_ and
-  [Values & Memory](memory.md)). **[not yet]**, under `E9005`, which is now theirs alone (below).
-
-> **[not yet]** The layout three are **reserved on this page and not built in the compiler**, and they say
-> so by name: _E9005 NotImplemented: the decorator `#[repr]` — it is a reserved LAYOUT decorator (in-memory
-> width, padding and alignment against an external ABI) and this compiler does not build it, so the type is
-> laid out as it would be without it_. They used to share the unknown-decorator arm with a misspelled
-> `#[frobnicate]`, which lost the distinction between a name awaiting implementation and a typo — the same
-> distinction `#[sealed]` had its own code for while it was reserved. A typo now carries a code that promises
-> nothing: _E2076 the decorator `#[frobnicate]` — the set is closed and compiler-owned, so an unknown name
-> is not a directive this compiler has yet to build_.
+- **`#[repr]`** / **`#[packed]`** / **`#[align]`** — the memory-**layout** decorators, for width, padding
+  and alignment against an external ABI. **Dropped from the language**: a `struct` is a C `struct` at natural
+  alignment already ([Values & Memory](memory.md)), no program names a layout in bytes (there is no `sizeof`,
+  and `p.offset(n)` counts pointees), and a wire format is an `Encode` / `Decode` impl. Each is now a name off
+  the closed set: _E2076 the decorator `#[repr]` — the set is closed and compiler-owned, so an unknown name is
+  not a directive this compiler has yet to build_.
 
 The set grows only as the compiler gains directives; **logging** / instrumentation and **FFI** are the
 likely next entries. Any name **not** listed on this page is not a reserved decorator at all — it is a
@@ -124,7 +118,6 @@ silently rewrite your program holds precisely because you cannot add one.
 ## Kept rare
 
 Decorators are meant to be reached for **seldom**. Two everyday concerns are **not** their job: the
-**serialized / wire form** of a value is customized by hand-writing its `Encode` / `Decode` **spec impl** (a
-`#[repr]` controls in-memory width, never the bytes on a wire); and **memory layout** follows one predictable
-default (declaration order, natural alignment) — you add a layout decorator only to **deviate** for an
-external ABI. On the default path, day to day, you write no decorators at all.
+**serialized / wire form** of a value is customized by hand-writing its `Encode` / `Decode` **spec impl**;
+and **memory layout** follows one predictable rule (declaration order, natural alignment) with no decorator to
+deviate from it. On the default path, day to day, you write no decorators at all.

@@ -326,9 +326,8 @@ declaring file's expression wherever it is called, and inside what a decorator e
 file's enums declare the name, the suggestion names the first of them: it is one of the two spellings that
 would work, and the reader is the one who knows which.
 
-A specific width is the opt-in layout decorator `#[repr]` (**[not yet]** —
-reserved and rejected loudly today as _E9005_, see [Decorators](decorators.md)); the serialized/wire form is
-the `Encode` / `Decode` impl ([Derive](derive.md)), never a decorator.
+No decorator picks another width: the layout decorators were dropped ([Decorators](decorators.md)), and the
+serialized/wire form is the `Encode` / `Decode` impl ([Derive](derive.md)), never a decorator.
 
 A **payload** `enum` (any variant carries fields) keeps its **tag opaque and match-only** — no `= 5` is
 allowed, and you `match` on the variant, never on a tag. To bind such a variant to a specific integer,
@@ -378,12 +377,14 @@ One inheritance is withheld on purpose: `X` does **not** take `Y`'s `Into` impls
 convertible to is `X`'s own declaration to make. A
 **monomorphic** `type X = Y` **lowers to `Y`** at runtime — the distinctness is **compile-time only**, so a
 `Celsius = int` costs nothing (no box, no wrapper) yet a `Celsius` is never an `int` without an explicit
-`int(c)` / `Celsius(x)`. A **generic** alias `type X[T] = …` is **not yet supported** this phase (parsed, but
-rejected). This is the **strong-typedef** tool — a `UserId` that behaves like an `int` but can never be passed
-where a plain `int` or a `ProductId` is wanted — and it is distinct from the single-field-struct **newtype**,
-which _wraps_ a value behind a new field and fresh impls rather than reusing the whole shape. The prelude's
+`int(c)` / `Celsius(x)`. A `type` takes **no generics**, and `type Pair[T] = (T, T)` is refused at the `[`
+(_E2098_): its root is a scalar, which no type argument reaches, and a parameterized newtype is a generic
+`struct`, instantiated per argument with impls of its own. This is the **strong-typedef** tool — a `UserId`
+that behaves like an `int` but can never be passed where a plain `int` or a `ProductId` is wanted — and it is
+distinct from the single-field-struct **newtype**, which _wraps_ a value behind a new field and fresh impls
+rather than reusing the whole shape. The prelude's
 **`Result[T]`** and **`T?`** are the compiler-provided, generic form of exactly this over `Either` (built in,
-not something you can yet spell yourself with a generic `type`), which is why they are distinct from each other
+not something a `type` spells, since a `type` takes no generics), which is why they are distinct from each other
 and need an explicit `ok_or` / `ok` to cross.
 
 `Y` may itself be a `type X = Y`, to any depth and declared in any order. Over `type Celsius = int`, a

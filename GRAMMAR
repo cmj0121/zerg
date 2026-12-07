@@ -577,7 +577,7 @@ chan-type    ::= 'chan' '[' type ']'           # bidirectional
 # --- declarations (compound: struct/enum/spec/impl; simple: type) ---
 struct-decl  ::= 'pub'? 'struct' type-ident generics? '{' field-list? '}'
 enum-decl    ::= 'pub'? 'enum' type-ident generics? '{' variant-list? '}'
-type-decl    ::= 'pub'? 'type' type-ident generics? '=' type      # strong typedef
+type-decl    ::= 'pub'? 'type' type-ident '=' type                # strong typedef, no generics
 spec-decl    ::= 'pub'? 'spec' type-ident generics? ( ':' bound )? '{' spec-member* '}'
 impl-decl    ::= 'impl' generics? type-name type-args? 'for' type '{' impl-item* '}'  # a spec impl
              | 'impl' generics? type '{' impl-item* '}'                              # inherent
@@ -629,8 +629,8 @@ const-expr   ::= expr        # SEMANTIC restriction: compile-time-foldable (see 
 # included (the 'decorator?' on 'statement' and on 'decorated-decl', group 1), and
 # binds to it. 'derive' asks the compiler to generate the canonical impls of the named
 # blessed specs by reading the type's structure; 'allow' names lint codes to suppress
-# over the statement it leads; other decorators (layout, logging, FFI, …) slot in here
-# later.
+# over the statement it leads; other decorators (logging, FFI, …) slot in here later.
+# There is no LAYOUT decorator: a struct is a C struct at natural alignment already.
 #
 # ONE PER ITEM, and the comma list is how an item takes several: '#[a(x), b(y)]', never
 # '#[a(x)]' stacked over '#[b(y)]'. Two spellings for one thing is what a formatter exists
@@ -638,7 +638,7 @@ const-expr   ::= expr        # SEMANTIC restriction: compile-time-foldable (see 
 # 'decorator*' on both productions above, and the stacked form is refused.
 decorator    ::= '#[' deco-item ( ',' deco-item )* ']'
 deco-item    ::= identifier ( '(' deco-arg ( ',' deco-arg )* ')' )?
-deco-arg     ::= type-name | const-expr        # derive(Eq, Ord), align(16), align(SIZE*2), …
+deco-arg     ::= type-name | const-expr        # derive(Eq, Ord), allow(L103), …
 
 # A generic parameter may carry a spec BOUND — 'T: Ord' means every method a body calls
 # on a T comes from the named specs (a '+' conjunction: 'T: Ord + Hash' grants both).
@@ -688,8 +688,8 @@ variant      ::= identifier ( '(' type ( ',' type )* ')' )? ( '=' const-expr )? 
 # The value is a compile-time-constant integer, distinct across variants; an unspecified
 # one is the previous + 1 (from 0). Such an enum has a native, C-compatible integer repr
 # (backing 'int' by ONE default rule — no annotation needed; 'int(v)' reads the value,
-# 'E.of(n) -> E?' reverses). A specific width is an opt-in layout decorator ('#[repr]',
-# reserved); the serialized/wire form is the 'Encode'/'Decode' impl, never a decorator.
+# 'E.of(n) -> E?' reverses). No decorator picks another width; the serialized/wire
+# form is the 'Encode'/'Decode' impl, never a decorator.
 # A spec member is a required method (a signature) or a provided one (with a body). That
 # is the whole of it: a spec carries BEHAVIOUR and nothing else. An ASSOCIATED TYPE and an
 # ASSOCIATED VALUE — a type or a compile-time value the impl fills in FOR THE SPEC — are not

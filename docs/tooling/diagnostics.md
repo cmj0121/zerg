@@ -288,7 +288,7 @@ shipping compiler rather than a part of it (the line
 | `E3072` | no field `…` on …                                                                                     |
 | `E3073` | `.…` reads a tuple element, and … is not a tuple                                                      |
 | `E3074` | a tuple of … has no `.…`                                                                              |
-| `E3075` | `for … in` walks a list, a map, a str, a range or a channel, and … is not iterable                    |
+| `E3075` | `for … in` walks a list, a map, a str, a range, a channel or an `Iterator`, and … is not iterable     |
 | `E3076` | raise carries an `Err`, or a message to build one from                                                |
 | `E3077` | `…` is declared twice, once as one kind of declaration and once as another                            |
 | `E3078` | `…` is declared twice as the same kind, and not as the private types of two files                     |

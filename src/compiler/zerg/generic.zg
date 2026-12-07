@@ -537,6 +537,13 @@ pub fn subst_this(target: ast.Ty, b: list[ast.Stmt]) -> list[ast.Stmt] {
 	return subst_block(TySubst(["This"], [target], [], [], [], ""), b)
 }
 
+# subst_seated is a provided member's body seated on one implementer: `This` and the spec's own
+# parameters are both what the impl gave, so a default that writes `Map[This, T, U]` or a `list[T]`
+# is spelled in the implementer's types, as a body the implementer wrote would be.
+pub fn subst_seated(su: TySubst, b: list[ast.Stmt]) -> list[ast.Stmt] {
+	return subst_block(su, b)
+}
+
 pub fn subst_method(su: TySubst, m: ast.FnDecl, recv: str) -> ast.FnDecl {
 	return ast.FnDecl(m.name, recv, subst_params(su, m.params), m.has_ret, subst_ty(su, m.ret), subst_block(su, m.body), m.is_pub, m.path, m.line, m.col, m.tparams, m.tbounds, m.in_unsafe, m.is_test, m.is_fixture, m.is_bench, m.has_body, m.is_assoc, m.spec_of, m.name_line, m.name_col, m.end_line, m.end_col, m.foreign)
 }

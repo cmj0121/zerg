@@ -594,6 +594,12 @@ primitive 上的數值輔助，加上**純 Zerg** transcendentals（數值演算
 | `inf() -> float`                      | 正無限大                                   |
 | `nan() -> float`                      | quiet NaN，與自己不相等                    |
 | `ldexp(m: float, e: int) -> float`    | `m * 2^e`，只捨入一次；溢位得 ±無限大      |
+| `exp(x: float) -> float`              | `e^x`；溢位得 +無限大，下溢得 0            |
+| `log(x: float) -> float`              | 自然對數；`log(0)` 是 -無限大              |
+| `tanh(x: float) -> float`             | 雙曲正切，值域 `[-1, 1]`                   |
+| `sin(x: float) -> float`              | 正弦，以弧度計                             |
+| `cos(x: float) -> float`              | 餘弦，以弧度計                             |
+| `erf(x: float) -> float`              | 誤差函數，值域 `[-1, 1]`                   |
 
 **取整的那四個回答一個 `int`，而那正是它們存在的理由。** `float` 上的 `int(x)` 被拒絕——丟掉小數是一個決定，而
 且有四個都說得通的答案（見[型別](../core/types.zh-TW.md)）——所以這四個就是做出那個決定的動詞。一個回傳
@@ -603,6 +609,21 @@ primitive 上的數值輔助，加上**純 Zerg** transcendentals（數值演算
 **`ldexp` 從不 raise。** float 溢位是無限大、下溢是零（見[型別](../core/types.zh-TW.md)），所以太大的結果是
 ±無限大，太小的是帶 `m` 符號的零；±0、±無限大與 NaN 原樣通過。它只捨入一次，subnormal 結果也一樣，這正是
 decode 緊縮 IEEE 格式所需要的。
+
+**transcendentals 是純 Zerg，這是定案（[#510](https://github.com/cmj0121/zerg/issues/510)）。** libm 較快，
+但綁定它會是 stdlib 第一個外部呼叫，而 Zerg 是 zero dependency（見 [FFI](ffi.zh-TW.md)）。所以
+`exp`、`log`、`tanh`、`sin`、`cos` 與 `erf` 是以 Zerg 寫成的 fdlibm 演算法與係數，精度是以 **ulp**（最後一位
+的單位）陳述的上限：
+
+| 函式                              | 誤差上限   |
+| --------------------------------- | ---------- |
+| `exp`、`log`、`sin`、`cos`、`erf` | 小於 1 ulp |
+| `tanh`                            | 小於 2 ulp |
+
+`sin` 與 `cos` 以參數需要的 2/π 位元數，把參數對 π/2 精確地取餘，所以 `sin(1e300)` 和 `sin(1.0)` 守同一個
+上限。特殊值依 IEEE 754：NaN 進就 NaN 出；`exp(-inf)` 是 0，`log(+inf)` 是 +無限大，`tanh` 與 `erf` 在
+±無限大趨於 ±1，`sin` 與 `cos` 對無限大回 NaN。`exp`、`tanh`、`sin` 與 `erf` 保留零的符號，subnormal 參數
+或結果都照算，絕不 flush 成零。`log` 負數會 raise `ValueError`，和 `sqrt` 一樣。
 
 ## `rand`
 

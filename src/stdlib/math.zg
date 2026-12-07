@@ -8,8 +8,8 @@
 # binding onto libc `<math.h>` — they are pure-Zerg numerical algorithms over the
 # primitive `float` ops. `sqrt` (Newton's method) and `pow` (integer exponent, by
 # squaring) land here, with the `pi` / `e` constants as functions (the grammar has no
-# module-level value constant yet). The trigonometric family and a float-exponent `pow`
-# (needing `exp`/`ln`) are a straightforward extension, deferred.
+# module-level value constant yet). `exp`, `log`, `tanh`, `sin`, `cos` and `erf` are
+# fdlibm's algorithms, written in Zerg: see THE TRANSCENDENTALS below.
 
 ## abs returns the absolute value of the integer x.
 pub fn abs(x: int) -> int {
@@ -195,4 +195,634 @@ pub fn ldexp(m: float, e: int) -> float {
 		}
 	}
 	return y * pow(2.0, n)
+}
+
+# THE TRANSCENDENTALS ARE FDLIBM'S, IN ZERG. `exp`, `log`, `tanh`, `sin`, `cos` and `erf` are
+# Sun's fdlibm algorithms as musl carries them: the same argument reductions, the same
+# minimax polynomials and the same coefficients, digit for digit. They are a port rather than
+# a design because their error analysis is the part that is hard to get right, and it is
+# published with them; what is new here is only how a step that read the bits of a float is
+# done without reading them.
+#
+# Zerg has no bit reinterpretation, so the three places fdlibm reads a float's words are
+# arithmetic instead. A test of the high word against a threshold is a comparison of |x|
+# with the float that word stands for. An exponent is found by `exponent_of`, a search over
+# powers of two, which are exact. And erf's SET_LOW_WORD(z, 0), which keeps a 21-bit z so
+# that z*z is exact, is a truncation onto the grid of 2^-18, which keeps at most 21 bits for
+# every |x| below 8 and so makes the same product exact.
+#
+# Each answers the special values IEEE 754 gives it: NaN in is NaN out, the infinities go
+# to their limits, a zero keeps its sign where the function is odd, and a subnormal is
+# answered without being flushed. The accuracy each holds is in docs/runtime/stdlib.md.
+
+const LN2_HI := 6.93147180369123816490e-01
+const LN2_LO := 1.90821492927058770002e-10
+const INV_LN2 := 1.44269504088896338700e+00
+const MIN_NORMAL := 2.2250738585072014e-308
+const TWO24 := 16777216.0
+const TWON24 := 5.9604644775390625e-08
+
+## exp returns e raised to the power x. A result too large for a float is +infinity and one
+## too small is zero; neither raises. exp(NaN) is NaN, exp(+inf) is +inf and exp(-inf) is 0.
+pub fn exp(x: float) -> float {
+	return x if x != x
+	return inf() if x > 709.782712893383973096
+	return 0.0 if x < -745.13321910194110842
+
+	ax := fabs(x)
+	return 1.0 + x if ax < 3.725290298461914e-09
+
+	# x = k*ln2 + r with |r| <= ln2/2, and r carried as hi - lo so the reduction loses nothing
+	mut k := 0
+	mut hi := x
+	mut lo := 0.0
+	if ax > 0.34657359123229975 {
+		if ax >= 1.0397205352783203 {
+			half := if x < 0.0 {
+				-0.5
+			} else {
+				0.5
+			}
+			k = trunc(INV_LN2 * x + half)
+		} else if x < 0.0 {
+			k = -1
+		} else {
+			k = 1
+		}
+		hi = x - float(k) * LN2_HI
+		lo = float(k) * LN2_LO
+	}
+
+	r := hi - lo
+	rr := r * r
+	c := r - rr * (1.66666666666666019037e-01 + rr * (-2.77777777770155933842e-03 + rr * (6.61375632143793436117e-05 + rr * (-1.65339022054652515390e-06 + rr * 4.13813679705723846039e-08))))
+	y := 1.0 + (r * c / (2.0 - c) - lo + hi)
+	return y if k == 0
+	return ldexp(y, k)
+}
+
+## log returns the natural logarithm of x. log(0) is -infinity, log(+inf) is +inf and
+## log(NaN) is NaN; a negative x raises ValueError, the domain error, as `sqrt` does.
+pub fn log(x: float) -> float {
+	return x if x != x
+	raise ValueError("math.log: domain error (negative input)") if x < 0.0
+	return -inf() if x == 0.0
+	return x if x == inf()
+
+	# x = 2^k * m with m in [sqrt(2)/2, sqrt(2)), so f = m - 1 is small either side of zero
+	mut k := exponent_of(x)
+	mut m := ldexp(x, -k)
+	if m > 1.4142135623730951 {
+		m = m * 0.5
+		k = k + 1
+	}
+
+	f := m - 1.0
+	hfsq := 0.5 * f * f
+	s := f / (2.0 + f)
+	z := s * s
+	w := z * z
+	t1 := w * (3.999999999940941908e-01 + w * (2.222219843214978396e-01 + w * 1.531383769920937332e-01))
+	t2 := z * (6.666666666666735130e-01 + w * (2.857142874366239149e-01 + w * (1.818357216161805012e-01 + w * 1.479819860511658591e-01)))
+	dk := float(k)
+	return s * (hfsq + t2 + t1) + dk * LN2_LO - hfsq + f + dk * LN2_HI
+}
+
+## tanh returns the hyperbolic tangent of x, in [-1, 1]. tanh(±inf) is ±1, tanh(NaN) is NaN
+## and a zero keeps its sign.
+pub fn tanh(x: float) -> float {
+	return x if x != x
+
+	ax := fabs(x)
+	mut t := ax
+	if ax > 20.0 {
+		t = 1.0
+	} else if ax > 0.5493063926696776 {
+		t = 1.0 - 2.0 / (expm1(2.0 * ax) + 2.0)
+	} else if ax > 0.2554128170013427 {
+		e := expm1(2.0 * ax)
+		t = e / (e + 2.0)
+	} else if ax >= MIN_NORMAL {
+		e := expm1(-2.0 * ax)
+		t = -e / (e + 2.0)
+	}
+	return -t if x < 0.0
+	return t
+}
+
+# expm1 is exp(x) - 1 without the cancellation that subtraction would cost near zero; tanh
+# is built on it. x is finite and |x| <= 40 here, so the overflow branch is not needed.
+fn expm1(x: float) -> float {
+	ax := fabs(x)
+	return x if ax < 5.551115123125783e-17
+
+	mut k := 0
+	mut hi := x
+	mut lo := 0.0
+	mut c := 0.0
+	mut r := x
+	if ax > 0.34657359123229975 {
+		if ax < 1.0397205352783203 {
+			if x < 0.0 {
+				hi = x + LN2_HI
+				lo = -LN2_LO
+				k = -1
+			} else {
+				hi = x - LN2_HI
+				lo = LN2_LO
+				k = 1
+			}
+		} else {
+			half := if x < 0.0 {
+				-0.5
+			} else {
+				0.5
+			}
+			k = trunc(INV_LN2 * x + half)
+			t := float(k)
+			hi = x - t * LN2_HI
+			lo = t * LN2_LO
+		}
+		r = hi - lo
+		c = (hi - r) - lo
+	}
+
+	hfx := 0.5 * r
+	hxs := r * hfx
+	r1 := 1.0 + hxs * (-3.33333333333331316428e-02 + hxs * (1.58730158725481460165e-03 + hxs * (-7.93650757867487942473e-05 + hxs * (4.00821782732936239552e-06 + hxs * -2.01099218183624371326e-07))))
+	t := 3.0 - r1 * hfx
+	mut e := hxs * ((r1 - t) / (6.0 - r * t))
+	return r - (r * e - hxs) if k == 0
+
+	e = r * (e - c) - c
+	e = e - hxs
+	return 0.5 * (r - e) - 0.5 if k == -1
+	if k == 1 {
+		return -2.0 * (e - (r + 0.5)) if r < -0.25
+		return 1.0 + 2.0 * (r - e)
+	}
+	return ldexp(r - e + 1.0, k) - 1.0 if k < 0 or k > 56
+	twopk := ldexp(1.0, k)
+	return (r - e + (1.0 - ldexp(1.0, -k))) * twopk if k < 20
+	return (r - (e + ldexp(1.0, -k)) + 1.0) * twopk
+}
+
+## sin returns the sine of x, in radians. sin(±inf) and sin(NaN) are NaN and a zero keeps its
+## sign. The argument is reduced modulo pi/2 exactly, so a large x answers as accurately as a
+## small one.
+pub fn sin(x: float) -> float {
+	ax := fabs(x)
+	if ax <= 0.7853984832763671 {
+		return x if ax < 1.4901161193847656e-08
+		return k_sin(x, 0.0, false)
+	}
+	return x - x if x != x or ax == inf()
+
+	(n, y0, y1) := rem_pio2(x)
+	q := ((n % 4) + 4) % 4
+
+	return k_sin(y0, y1, true) if q == 0
+	return k_cos(y0, y1) if q == 1
+	return -k_sin(y0, y1, true) if q == 2
+
+	return -k_cos(y0, y1)
+}
+
+## cos returns the cosine of x, in radians. cos(±inf) and cos(NaN) are NaN. The argument is
+## reduced modulo pi/2 exactly, so a large x answers as accurately as a small one.
+pub fn cos(x: float) -> float {
+	ax := fabs(x)
+	if ax <= 0.7853984832763671 {
+		return 1.0 if ax < 1.0536709282860102e-08
+		return k_cos(x, 0.0)
+	}
+	return x - x if x != x or ax == inf()
+
+	(n, y0, y1) := rem_pio2(x)
+	q := ((n % 4) + 4) % 4
+
+	return k_cos(y0, y1) if q == 0
+	return -k_sin(y0, y1, true) if q == 1
+	return -k_cos(y0, y1) if q == 2
+
+	return k_sin(y0, y1, true)
+}
+
+# k_sin is sin on [-pi/4, pi/4], of the reduced argument x + y with y the tail of x.
+fn k_sin(x: float, y: float, tail: bool) -> float {
+	z := x * x
+	w := z * z
+	r := 8.33333333332248946124e-03 + z * (-1.98412698298579493134e-04 + z * 2.75573137070700676789e-06) + z * w * (-2.50507602534068634195e-08 + z * 1.58969099521155010221e-10)
+	v := z * x
+	return x + v * (-1.66666666666666324348e-01 + z * r) if not tail
+	return x - ((z * (0.5 * y - v * r) - y) - v * -1.66666666666666324348e-01)
+}
+
+# k_cos is cos on [-pi/4, pi/4], of the reduced argument x + y with y the tail of x.
+fn k_cos(x: float, y: float) -> float {
+	z := x * x
+	w := z * z
+	r := z * (4.16666666666666019037e-02 + z * (-1.38888888888741095749e-03 + z * 2.48015872894767294178e-05)) + w * w * (-2.75573143513906633035e-07 + z * (2.08757232129817482790e-09 + z * -1.13596475577881948265e-11))
+	hz := 0.5 * z
+	v := 1.0 - hz
+	return v + (((1.0 - v) - hz) + (z * r - x * y))
+}
+
+# rem_pio2 answers (n, y0, y1) with x = n*pi/2 + y0 + y1 and |y0 + y1| <= pi/4. Below 2^20 *
+# pi/2, pi/2 is subtracted in up to three pieces of 33 bits, each exact in n*piece, and a
+# further piece is taken only while cancellation has eaten the precision of the last.
+# Beyond that, x is handed to rem_pio2_large.
+fn rem_pio2(x: float) -> (int, float, float) {
+	ax := fabs(x)
+	if ax < 1647099.0 {
+		n := round(x * 6.36619772367581382433e-01)
+		fnn := float(n)
+		mut r := x - fnn * 1.57079632673412561417e+00
+		mut w := fnn * 6.07710050650619224932e-11
+		mut y0 := r - w
+
+		# fdlibm compares the exponents of x and y0; a ratio below 2^-16 (2^-49) includes every
+		# case that comparison takes, and a further round is never less accurate
+		if fabs(y0) < ax * 1.52587890625e-05 {
+			t := r
+			w = fnn * 6.07710050630396597660e-11
+			r = t - w
+			w = fnn * 2.02226624879595063154e-21 - ((t - r) - w)
+			y0 = r - w
+			if fabs(y0) < ax * 1.7763568394002505e-15 {
+				t2 := r
+				w = fnn * 2.02226624871116645580e-21
+				r = t2 - w
+				w = fnn * 8.47842766036889956997e-32 - ((t2 - r) - w)
+				y0 = r - w
+			}
+		}
+		return (n, y0, (r - y0) - w)
+	}
+
+	# |x| as three 24-bit pieces of a number in [2^23, 2^24), scaled by 2^(e0)
+	e := exponent_of(ax)
+	mut z := ldexp(ax, 23 - e)
+	mut tx: list[float] = []
+	for _ in 0..2 {
+		t := float(trunc(z))
+		tx.append(t)
+		z = (z - t) * TWO24
+	}
+	tx.append(z)
+	mut nx := 3
+	for tx[nx - 1] == 0.0 {
+		nx = nx - 1
+	}
+	(n, y0, y1) := rem_pio2_large(tx, nx, e - 23)
+	return (-n, -y0, -y1) if x < 0.0
+	return (n, y0, y1)
+}
+
+# IPIO2 is 2/pi in 24-bit pieces: its first 1584 bits after the binary point, enough to
+# reduce the largest float. PIO2_PIECES is pi/2 in pieces of 24 bits, each exact.
+const IPIO2 := ipio2_table()
+const PIO2_PIECES := pio2_table()
+
+fn ipio2_table() -> list[int] {
+	return [
+		0xA2F983,
+		0x6E4E44,
+		0x1529FC,
+		0x2757D1,
+		0xF534DD,
+		0xC0DB62,
+		0x95993C,
+		0x439041,
+		0xFE5163,
+		0xABDEBB,
+		0xC561B7,
+		0x246E3A,
+		0x424DD2,
+		0xE00649,
+		0x2EEA09,
+		0xD1921C,
+		0xFE1DEB,
+		0x1CB129,
+		0xA73EE8,
+		0x8235F5,
+		0x2EBB44,
+		0x84E99C,
+		0x7026B4,
+		0x5F7E41,
+		0x3991D6,
+		0x398353,
+		0x39F49C,
+		0x845F8B,
+		0xBDF928,
+		0x3B1FF8,
+		0x97FFDE,
+		0x05980F,
+		0xEF2F11,
+		0x8B5A0A,
+		0x6D1F6D,
+		0x367ECF,
+		0x27CB09,
+		0xB74F46,
+		0x3F669E,
+		0x5FEA2D,
+		0x7527BA,
+		0xC7EBE5,
+		0xF17B3D,
+		0x0739F7,
+		0x8A5292,
+		0xEA6BFB,
+		0x5FB11F,
+		0x8D5D08,
+		0x560330,
+		0x46FC7B,
+		0x6BABF0,
+		0xCFBC20,
+		0x9AF436,
+		0x1DA9E3,
+		0x91615E,
+		0xE61B08,
+		0x659985,
+		0x5F14A0,
+		0x68408D,
+		0xFFD880,
+		0x4D7327,
+		0x310606,
+		0x1556CA,
+		0x73A8C9,
+		0x60E27B,
+		0xC08C6B
+	]
+}
+
+fn pio2_table() -> list[float] {
+	return [
+		1.57079625129699707031e+00,
+		7.54978941586159635335e-08,
+		5.39030252995776476554e-15,
+		3.28200341580791294123e-22,
+		1.27065575308067607349e-29,
+		1.22933308981111328932e-36,
+		2.73370053816464559624e-44,
+		2.16741683877804819444e-51
+	]
+}
+
+fn float_zeros(n: int) -> list[float] {
+	mut out: list[float] = []
+	for _ in 0..n {
+		out.append(0.0)
+	}
+	return out
+}
+
+fn int_zeros(n: int) -> list[int] {
+	mut out: list[int] = []
+	for _ in 0..n {
+		out.append(0)
+	}
+	return out
+}
+
+# rem_pio2_large is fdlibm's __kernel_rem_pio2 for a double: x is |x| as nx 24-bit pieces
+# scaled by 2^e0, and the answer is (n mod 8, y0, y1) with x = n*pi/2 + y0 + y1. It multiplies
+# x by only the bits of 2/pi that reach the fraction of the product (Payne and Hanek), and
+# takes more of them while the fraction comes out zero, so cancellation never decides the
+# answer.
+fn rem_pio2_large(x: list[float], nx: int, e0: int) -> (int, float, float) {
+	jk := 4
+	jx := nx - 1
+	mut jv := (e0 - 3) / 24
+	if jv < 0 {
+		jv = 0
+	}
+
+	mut q0 := e0 - 24 * (jv + 1)
+
+	mut f := float_zeros(20)
+	mut j := jv - jx
+	for i in 0..(jx + jk + 1) {
+		if j >= 0 {
+			f[i] = float(IPIO2[j])
+		}
+		j = j + 1
+	}
+
+	mut q := float_zeros(20)
+	for i in 0..(jk + 1) {
+		mut fw := 0.0
+		for jj in 0..(jx + 1) {
+			fw = fw + x[jj] * f[jx + i - jj]
+		}
+		q[i] = fw
+	}
+
+	mut iq := int_zeros(20)
+	mut jz := jk
+	mut z := 0.0
+	mut n := 0
+	mut ih := 0
+	for {
+		# distill q[] into 24-bit integers, last first
+		z = q[jz]
+		mut i := 0
+		mut jj := jz
+		for jj > 0 {
+			fw := float(trunc(TWON24 * z))
+			iq[i] = trunc(z - TWO24 * fw)
+			z = q[jj - 1] + fw
+			i = i + 1
+			jj = jj - 1
+		}
+
+		# n is the integer part mod 8; the fraction stays in z and iq[]
+		z = ldexp(z, q0)
+		z = z - 8.0 * float(floor(z * 0.125))
+		n = trunc(z)
+		z = z - float(n)
+		ih = 0
+		if q0 > 0 {
+			sh := trunc(ldexp(1.0, 24 - q0))
+			top := iq[jz - 1] / sh
+			n = n + top
+			iq[jz - 1] = iq[jz - 1] - top * sh
+			ih = iq[jz - 1] / trunc(ldexp(1.0, 23 - q0))
+		} else if q0 == 0 {
+			ih = iq[jz - 1] / 8388608
+		} else if z >= 0.5 {
+			ih = 2
+		}
+
+		# a fraction above one half is taken as 1 - fraction, one more quadrant on
+		if ih > 0 {
+			n = n + 1
+			mut carry := 0
+			for k in 0..jz {
+				v := iq[k]
+				if carry == 0 {
+					if v != 0 {
+						carry = 1
+						iq[k] = 16777216 - v
+					}
+				} else {
+					iq[k] = 16777215 - v
+				}
+			}
+			if q0 == 1 {
+				iq[jz - 1] = iq[jz - 1] % 8388608
+			} else if q0 == 2 {
+				iq[jz - 1] = iq[jz - 1] % 4194304
+			}
+			if ih == 2 {
+				z = 1.0 - z
+				if carry != 0 {
+					z = z - ldexp(1.0, q0)
+				}
+			}
+		}
+
+		# a fraction that came out zero to here needs more bits of 2/pi
+		break if z != 0.0
+		mut rest := 0
+		mut b := jz - 1
+		for b >= jk {
+			rest = rest | iq[b]
+			b = b - 1
+		}
+		break if rest != 0
+		mut more := 1
+		for iq[jk - more] == 0 {
+			more = more + 1
+		}
+		for t in (jz + 1)..(jz + more + 1) {
+			f[jx + t] = float(IPIO2[jv + t])
+			mut fw := 0.0
+			for jj in 0..(jx + 1) {
+				fw = fw + x[jj] * f[jx + t - jj]
+			}
+			q[t] = fw
+		}
+		jz = jz + more
+	}
+
+	# drop the zero pieces at the end, or split the last one if it grew past 24 bits
+	if z == 0.0 {
+		jz = jz - 1
+		q0 = q0 - 24
+		for iq[jz] == 0 {
+			jz = jz - 1
+			q0 = q0 - 24
+		}
+	} else {
+		z = ldexp(z, -q0)
+		if z >= TWO24 {
+			fw := float(trunc(TWON24 * z))
+			iq[jz] = trunc(z - TWO24 * fw)
+			jz = jz + 1
+			q0 = q0 + 24
+			iq[jz] = trunc(fw)
+		} else {
+			iq[jz] = trunc(z)
+		}
+	}
+
+	# the fraction as floats, times pi/2
+	mut fw := ldexp(1.0, q0)
+	mut i := jz
+	for i >= 0 {
+		q[i] = fw * float(iq[i])
+		fw = fw * TWON24
+		i = i - 1
+	}
+	mut fq := float_zeros(20)
+	i = jz
+	for i >= 0 {
+		mut acc := 0.0
+		mut k := 0
+		for k <= jk and k <= jz - i {
+			acc = acc + PIO2_PIECES[k] * q[i + k]
+			k = k + 1
+		}
+		fq[jz - i] = acc
+		i = i - 1
+	}
+
+	# fold the products into a head and a tail
+	mut head := 0.0
+	i = jz
+	for i >= 0 {
+		head = head + fq[i]
+		i = i - 1
+	}
+	mut tail := fq[0] - head
+	for t in 1..(jz + 1) {
+		tail = tail + fq[t]
+	}
+	return (n % 8, head, tail) if ih == 0
+	return (n % 8, -head, -tail)
+}
+
+## erf returns the error function of x, 2/sqrt(pi) times the integral of e^(-t^2) from 0 to
+## x, in [-1, 1]. erf(±inf) is ±1, erf(NaN) is NaN and a zero keeps its sign.
+pub fn erf(x: float) -> float {
+	return x if x != x
+
+	ax := fabs(x)
+	if ax < 0.84375 {
+		# 8x + efx8*x, then an exact eighth, keeps a subnormal x from underflowing early
+		return 0.125 * (8.0 * x + 1.02703333676410069053e+00 * x) if ax < 3.725290298461914e-09
+
+		z := x * x
+		r := 1.28379167095512558561e-01 + z * (-3.25042107247001499370e-01 + z * (-2.84817495755985104766e-02 + z * (-5.77027029648944159157e-03 + z * -2.37630166566501626084e-05)))
+		s := 1.0 + z * (3.97917223959155352819e-01 + z * (6.50222499887672944485e-02 + z * (5.08130628187576562776e-03 + z * (1.32494738004321644526e-04 + z * -3.96022827877536812320e-06))))
+		return x + x * (r / s)
+	}
+
+	mut y := 1.0
+	if ax < 6.0 {
+		y = 1.0 - erfc_mid(ax)
+	}
+	return -y if x < 0.0
+	return y
+}
+
+# erfc_mid is erfc(x) for 0.84375 <= x < 6.
+fn erfc_mid(x: float) -> float {
+	if x < 1.25 {
+		s := x - 1.0
+		p := -2.36211856075265944077e-03 + s * (4.14856118683748331666e-01 + s * (-3.72207876035701323847e-01 + s * (3.18346619901161753674e-01 + s * (-1.10894694282396677476e-01 + s * (3.54783043256182359371e-02 + s * -2.16637559486879084300e-03)))))
+		q := 1.0 + s * (1.06420880400844228286e-01 + s * (5.40397917702171048937e-01 + s * (7.18286544141962662868e-02 + s * (1.26171219808761642112e-01 + s * (1.36370839120290507362e-02 + s * 1.19844998467991074170e-02)))))
+		return 1.0 - 8.45062911510467529297e-01 - p / q
+	}
+
+	s := 1.0 / (x * x)
+	mut r := 0.0
+	mut d := 0.0
+	if x < 2.8571414947509766 {
+		r = -9.86494403484714822705e-03 + s * (-6.93858572707181764372e-01 + s * (-1.05586262253232909814e+01 + s * (-6.23753324503260060396e+01 + s * (-1.62396669462573470355e+02 + s * (-1.84605092906711035994e+02 + s * (-8.12874355063065934246e+01 + s * -9.81432934416914548592e+00))))))
+		d = 1.0 + s * (1.96512716674392571292e+01 + s * (1.37657754143519042600e+02 + s * (4.34565877475229228821e+02 + s * (6.45387271733267880336e+02 + s * (4.29008140027567833386e+02 + s * (1.08635005541779435134e+02 + s * (6.57024977031928170135e+00 + s * -6.04244152148580987438e-02)))))))
+	} else {
+		r = -9.86494292470009928597e-03 + s * (-7.99283237680523006574e-01 + s * (-1.77579549177547519889e+01 + s * (-1.60636384855821916062e+02 + s * (-6.37566443368389627722e+02 + s * (-1.02509513161107724954e+03 + s * -4.83519191608651397019e+02)))))
+		d = 1.0 + s * (3.03380607434824582924e+01 + s * (3.25792512996573918826e+02 + s * (1.53672958608443695994e+03 + s * (3.19985821950859553908e+03 + s * (2.55305040643316442583e+03 + s * (4.74528541206955367215e+02 + s * -2.24409524465858183362e+01))))))
+	}
+
+	# z keeps at most 21 bits, so -z*z - 0.5625 is exact
+	z := float(trunc(x * 262144.0)) / 262144.0
+	return exp(-z * z - 0.5625) * exp((z - x) * (z + x) + r / d) / x
+}
+
+# exponent_of returns e with 2^e <= x < 2^(e+1), for a finite x > 0, subnormals included:
+# a binary search over the powers of two, each exact from ldexp.
+fn exponent_of(x: float) -> int {
+	mut lo := -1074
+	mut hi := 1023
+	for lo < hi {
+		mid := lo + (hi - lo + 1) / 2
+		if ldexp(1.0, mid) <= x {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return lo
 }

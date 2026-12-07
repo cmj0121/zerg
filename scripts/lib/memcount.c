@@ -13,6 +13,9 @@
  * The counters are atomic because a worker thread frees what another thread
  * allocated — the same reason ref.c reaches for __atomic_fetch_add for a refcount.
  * `total` never decreases, so it is the floor that says the program allocated at all.
+ *
+ * `max` is the largest single request, in bytes: a list's buffer is one allocation of its
+ * capacity times its element's size, so this is where `mem-check.sh` reads a stride from.
  */
 #include "zergrt.h"
 
@@ -21,6 +24,7 @@
 
 static long g_total;
 static long g_live;
+static long g_max;
 
 void *zrt_alloc(size_t n) {
 	void *p = malloc(n);
@@ -33,6 +37,10 @@ void *zrt_alloc(size_t n) {
 	if (p != NULL) {
 		__atomic_fetch_add(&g_total, 1, __ATOMIC_RELAXED);
 		__atomic_fetch_add(&g_live, 1, __ATOMIC_RELAXED);
+		long seen = __atomic_load_n(&g_max, __ATOMIC_RELAXED);
+		while ((long)n > seen &&
+			!__atomic_compare_exchange_n(&g_max, &seen, (long)n, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+		}
 	}
 	return p;
 }
@@ -49,7 +57,8 @@ void zrt_free(void *p) {
  * both streams apart, so a counter line can never be mistaken for the program's output.
  */
 static void memcount_report(void) {
-	fprintf(stderr, "zrt-mem: total=%ld live=%ld\n",
+	fprintf(stderr, "zrt-mem: max=%ld total=%ld live=%ld\n",
+		__atomic_load_n(&g_max, __ATOMIC_RELAXED),
 		__atomic_load_n(&g_total, __ATOMIC_RELAXED),
 		__atomic_load_n(&g_live, __ATOMIC_RELAXED));
 }

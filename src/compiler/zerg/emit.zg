@@ -13043,6 +13043,8 @@ pub fn c_is_int_lit(x: ast.Expr) -> bool {
 # c_unexpr lowers a prefix operator. Like c_ternary it is a function only so its operand
 # can be checked before it is rendered, a match arm having nowhere to put a statement.
 fn c_unexpr(mut &em: Emitter, oper: str, x: ast.Expr, sb: Subst) -> str {
+	return c_expr(em, c_not_call(x), sb) if oper == "~" and c_has_bit_impl(em, oper, c_infer(em, x))
+
 	check.chk_unary(em, oper, x)
 	inner := c_expr(em, x, sb)
 
@@ -20917,7 +20919,11 @@ fn c_infer_ident(mut &em: Emitter, n: str) -> ast.Ty {
 
 fn c_infer_unary(mut &em: Emitter, oper: str, x: ast.Expr) -> ast.Ty {
 	return ast.Ty.TBool if oper == "not"
-	return c_infer(em, x)
+
+	t := c_infer(em, x)
+	return c_infer(em, c_not_call(x)) if oper == "~" and c_has_bit_impl(em, oper, t)
+
+	return t
 }
 
 fn c_infer_binary(mut &em: Emitter, oper: str, a: ast.Expr, b: ast.Expr) -> ast.Ty {
@@ -30300,7 +30306,7 @@ fn c_emit_file_at(f: ast.File, ms: Mods, mut &diags: list[ast.Diag]) -> str {
 # point of doing it this way — a hand-built one is a second spelling of what the parser
 # produces, and the two drift the day a spec grows a field. Three lines through the real
 # parser cannot disagree with the real parser.
-const ZG_BUILTIN_SPECS := "spec Into[T] {\n\tfn into() -> T\n}\n\nspec New[A] {\n\tfn This.new(a: A) -> Result[This]\n}\n\nspec Eq {\n\tfn eq(o: This) -> bool\n\tfn ne(o: This) -> bool\n}\n\nspec Ord: Eq {\n\tfn less(o: This) -> bool\n}\n\nspec Hash {\n\tfn hash() -> uint\n}\n\nspec BitAnd {\n\tfn bitand(o: This) -> This\n}\n\nspec BitOr {\n\tfn bitor(o: This) -> This\n}\n\nspec BitXor {\n\tfn bitxor(o: This) -> This\n}\n\nspec Shl {\n\tfn shl(n: int) -> This\n}\n\nspec Shr {\n\tfn shr(n: int) -> This\n}\n"
+const ZG_BUILTIN_SPECS := "spec Into[T] {\n\tfn into() -> T\n}\n\nspec New[A] {\n\tfn This.new(a: A) -> Result[This]\n}\n\nspec Eq {\n\tfn eq(o: This) -> bool\n\tfn ne(o: This) -> bool\n}\n\nspec Ord: Eq {\n\tfn less(o: This) -> bool\n}\n\nspec Hash {\n\tfn hash() -> uint\n}\n\nspec BitAnd {\n\tfn bitand(o: This) -> This\n}\n\nspec BitOr {\n\tfn bitor(o: This) -> This\n}\n\nspec BitXor {\n\tfn bitxor(o: This) -> This\n}\n\nspec Shl {\n\tfn shl(n: int) -> This\n}\n\nspec Shr {\n\tfn shr(n: int) -> This\n}\n\nspec Not {\n\tfn bitnot() -> This\n}\n"
 
 # c_with_builtin_specs adds them to a program that does not declare them itself. A program IS
 # allowed to declare its own `Into` or `Eq` — the check is by name, so a spec by that name
@@ -32171,8 +32177,9 @@ pub fn c_has_ord(mut &em: Emitter, t: ast.Ty) -> bool {
 }
 
 # c_bit_spec is the spec a bitwise operator desugars to (docs/core/specs.md), or "" for an
-# operator that is not one of the five. `~` is not here: its `Not` is not declared.
+# operator that is not bitwise. The prefix `~` is among them, as `Not`.
 pub fn c_bit_spec(oper: str) -> str {
+	return "Not" if oper == "~"
 	return "BitAnd" if oper == "&"
 	return "BitOr" if oper == "|"
 	return "BitXor" if oper == "^"
@@ -32207,6 +32214,12 @@ fn c_bit_call(oper: str, a: ast.Expr, b: ast.Expr) -> ast.Expr {
 		meth = "shl"
 	}
 	return ast.Expr.EMethod(a, meth, [b], 0, 0)
+}
+
+# c_not_call is `~x` on a declared type: `x.bitnot()`, named with the `bit` its siblings
+# carry because `not` is a reserved word. It is handed back the way c_bit_call's is.
+fn c_not_call(x: ast.Expr) -> ast.Expr {
+	return ast.Expr.EMethod(x, "bitnot", [], 0, 0)
 }
 
 # c_lowered is the C a step produced — or NOTHING, when this walk is checking rather than

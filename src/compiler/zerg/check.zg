@@ -3969,7 +3969,7 @@ fn chk_unary_ty(mut &em: emit.Emitter, oper: str, t: ast.Ty) {
 		chk_at(em, rule.Rule.NegWantsNumeric, f"operator `-` takes a numeric operand, and this one is {ast.ty_name(t)}")
 	}
 	if oper == "~" and chk_wrong_int(t) {
-		chk_at(em, rule.Rule.BitNotWantsInt, f"operator `~` takes an int operand, and this one is {ast.ty_name(t)}")
+		chk_at(em, rule.Rule.BitNotWantsInt, f"operator `~` takes an int operand{chk_not_spec_hint(t)}, and this one is {ast.ty_name(t)}")
 	}
 }
 
@@ -4097,6 +4097,13 @@ fn chk_bit_spec_hint(oper: str, ta: ast.Ty) -> str {
 	return "" if emit.c_named_of(ta) == ""
 
 	return f" or a left operand that implements `{emit.c_bit_spec(oper)}`"
+}
+
+# chk_not_spec_hint is chk_bit_spec_hint for the prefix `~`, which has one operand to name.
+fn chk_not_spec_hint(t: ast.Ty) -> str {
+	return "" if emit.c_named_of(t) == ""
+
+	return " or one that implements `Not`"
 }
 
 fn chk_is_bitwise(oper: str) -> bool {

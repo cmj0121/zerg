@@ -1318,47 +1318,12 @@ fn main() {
 }
 EOF
 
-# An INHERENT method on a built-in is what stays refused; a spec's impl on one is built, which
-# is how `codec` gives each primitive its row.
-expect "$ZERG" impl-on-a-primitive E9047 <<'EOF'
-impl int {
-	fn tag() -> int {
-		return 1
-	}
-}
-
-fn main() {
-	print 1
-}
-EOF
-
 # GRAMMAR#impl-decl derives type parameters on the `impl` itself — `impl generics? …` —
 # and its comment says why they sit there: a `T` introduced at that position is what the
 # TARGET is allowed to spell. There was no parse path for it at all, so the head began at
 # a `[` where a name was expected and the compiler answered "an `impl` needs a name, and
 # `[` is not one": a complaint about the token under the cursor, for a production the
 # grammar derives in full. The parameters are read now, and the form is named.
-
-# A TARGET WITH TYPE ARGUMENTS NAMES A SPECIALIZATION, and an `impl` on one is built: the
-# applied name is a type. What is left of the gap is the BUILT-IN container, which is not a
-# declared type at all — a `list[int]` is `TList(TInt)` — so there is no name to key an
-# implementation by.
-
-expect "$ZERG" impl-on-a-builtin-container E9038 'on `list[int]`' <<'EOF'
-spec Size {
-	fn size() -> int
-}
-
-impl Size for list[int] {
-	fn size() -> int {
-		return 1
-	}
-}
-
-fn main() {
-	print 1
-}
-EOF
 
 # AND THE ARITY, from the side a declaration that takes NO parameters is on. It used to be
 # accepted with the `[int]` silently erased, then refused as `no type named Box[int]` — true,

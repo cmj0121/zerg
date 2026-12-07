@@ -155,6 +155,11 @@ pub enum Rule {
 	# scalar takes a type argument. It was `E9075`, an alias waiting to be built; GRAMMAR derives none.
 	TypedefTakesNoGenerics = 2098
 
+	# GRAMMAR#impl-decl: an `impl` names a declared type or a scalar, and `list[int]` is neither — a
+	# built-in container is a structure over an element and has no name to key an implementation
+	# by. A program gives one a spec through a `struct` that holds it. It was `E9038`.
+	ImplOnBuiltinContainer = 2099
+
 	# checking — a form whose meaning does not hold together — reported against the tree, all at once
 	NotPublicMember = 3001
 	AssignTargetNotAPlace = 3002
@@ -395,6 +400,11 @@ pub enum Rule {
 	# `impl New[A] for int`: a scalar's `new` is its built-in conversion, guarded, so an impl
 	# beside it would be a second `new` that `int.new(…)` never reaches.
 	NewOnScalar = 3170
+
+	# `impl int { … }`: an inherent impl belongs with its type, and a built-in's owner is the
+	# language — no spec's module can own one either, so the orphan rule has neither of its two
+	# owners. A spec's impl on a scalar is built. It was `E9047`.
+	InherentImplOnBuiltin = 3171
 
 	# emitting — a form this compiler will not lower
 	LoopKeywordOutsideLoop = 4001
@@ -638,10 +648,8 @@ pub enum Rule {
 	NotYetParameterizedSpec = 9001
 	NotYetImplAssocType = 9015
 	NotYetAssocTypeProjection = 9028
-	NotYetImplTypeArgument = 9038
 	NotYetTypedefNonScalar = 9042
 	NotYetJumpOutOfGuard = 9043
-	NotYetImplOnBuiltin = 9047
 	NotYetMutateListRvalue = 9049
 	NotYetMapKeyType = 9052
 	NotYetListMethod = 9056

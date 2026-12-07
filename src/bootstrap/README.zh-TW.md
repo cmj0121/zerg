@@ -588,6 +588,11 @@ chan[int]() }`——或任何不是字面值、模組常數，或它們之間算
   不花任何代價：編譯器自己的原始碼不宣告泛型 `type`。`a-generic-type-alias` 與
   `a-generic-type-alias-over-a-tuple` 帶著 `seed-gap` 標記。
 
+- **容器上的 spec `impl` 在這裡被接受。** `impl Size for list[int]` 不是 Zerg:實作以型別的名字為鍵，
+  內建容器沒有名字，`zerg` 會具名拒絕（`E2099`）。種子接受這個 impl,只拒絕對它方法的呼叫。這對 bootstrap
+  不花任何代價：編譯器自己的原始碼不在容器上實作 spec。`a-spec-impl-on-a-builtin-container` 帶著 `seed-gap`
+  標記。
+
 ## 修改種子時
 
 讓一項改動可以放心進行的不變量：**自舉原始碼所產生的 C 不得變動**。若那是真正的死碼移除，前後產生的 C 會逐位元組

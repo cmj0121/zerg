@@ -8401,6 +8401,64 @@ fn main() {
 }
 EOF
 
+# An INHERENT impl belongs with its type, and a built-in's owner is the language: no spec's
+# module can own it either, so the orphan rule has neither owner. It was `E9047`, a method on a
+# primitive waiting to be built; a spec's impl on a scalar is built, and that is the way in.
+reject an-inherent-impl-on-a-scalar E3171 'an inherent `impl` on the built-in type `int`' <<'EOF'
+impl int {
+	fn tag() -> int {
+		return 1
+	}
+}
+
+fn main() {
+	print 1
+}
+EOF
+
+reject an-inherent-impl-on-str E3171 'the built-in type `str`' <<'EOF'
+impl str {
+	fn tag() -> int {
+		return 1
+	}
+}
+
+fn main() {
+	print 1
+}
+EOF
+
+# GRAMMAR#impl-decl keys an implementation by a type's name, and a built-in container has none:
+# `list[int]` is a structure over an element. It was `E9038`; a `struct` holding the list is
+# the type a program implements. The seed accepts the impl while nothing calls it, its gap.
+reject a-spec-impl-on-a-builtin-container E2099 'an `impl` on `list[int]`' seed-gap <<'EOF'
+spec Size {
+	fn size() -> int
+}
+
+impl Size for list[int] {
+	fn size() -> int {
+		return 1
+	}
+}
+
+fn main() {
+	print 1
+}
+EOF
+
+reject an-inherent-impl-on-a-builtin-container E2099 'an `impl` on `map[str, int]`' <<'EOF'
+impl map[str, int] {
+	fn size() -> int {
+		return 1
+	}
+}
+
+fn main() {
+	print 1
+}
+EOF
+
 # A no-argument directive written twice in one comma list says nothing the first did not, and a
 # list that means the same with an item gone is two spellings for one thing.
 reject a-decorator-repeated-in-its-list E2095 <<'EOF'

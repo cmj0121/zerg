@@ -360,6 +360,9 @@ seed 全程維持句子比對:代碼是語言的契約,而 seed 是建置正式�
 | `E3169` | 在走訪它的 `for … in` 裡 `del …`——迴圈離開時還會讀它的運算元                                          |
 | `E3170` | 內建型別 `…` 上的 `impl New`——scalar 的 `new` 就是加上 guard 的轉換,而且是內建的                      |
 | `E3171` | 對內建型別 `…` 做 inherent `impl`——inherent impl 屬於它的型別                                         |
+| `E3172` | `…(…)` 作用在 … 上:`f32` 是只與 `float` 互轉的儲存格式                                                |
+| `E3173` | … 上的運算子 `…`:`f32` 是沒有數值 profile 的儲存格式                                                  |
+| `E3174` | f32 是儲存格式，沒有 rendering——請 render 它放寬成的 `float`                                          |
 | `E4001` | `break` / `continue` 在它所屬的迴圈之外                                                               |
 | `E4002` | `raise … from` 的 cause 不是 `Err`                                                                    |
 | `E4004` | `…(…)` names one side of an `Either`, which holds exactly one value                                   |
@@ -652,6 +655,10 @@ composite 都有了，`print xs` 與 `xs.display()` 也都在用；只剩走 `st
 **有一個離開 E9xxx,因為語言放棄了這個形式(#442)。** `E9063` 把 `i8`…`i64`、`u8`…`u64`、`f32` 與 `f64` 當作還沒宣告的
 固定寬度階梯而拒絕。Zerg 的純量是 `int`、`uint`、`byte`、`rune` 與 `float`,而 FFI 的表已經把每一個對映到固定的 C
 型別，所以階梯什麼都沒加;C 的平台寬度是只用在邊界的別名。這個拒絕現在是一條規則,`E3166`。
+
+**還有一個離開階梯、成為自己的一類(#506)。** `E3166` 原本連同其他寬度一起拒絕 `f32`。它現在是儲存格式，一個沒有數值
+profile 的原始型別（[型別](../core/types.zh-TW.md)):除了與 `float` 互轉之外的轉換是 `E3172`,運算子是 `E3173`,
+rendering 是 `E3174`。`f16` 取代它列進階梯的名單。
 
 **`sizeof` / `alignof` 也一起(#442)。** `E9046` 把兩者當作還沒建的編譯期 built-in 而拒絕，並把「佈局屬於 built-in 還是
 函式庫設施」留作懸案。答案是兩者都不是：原始型別的大小由語言固定,`p.offset(n)` 以指向的元素計數，所以沒有東西要指名

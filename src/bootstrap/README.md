@@ -716,11 +716,17 @@ byte(N)` and `byte(N * 3)` are compile errors. The seed folds the literal alone:
   (`E3021`). It costs the bootstrap nothing: the compiler's own arms agree on their types.
   `a-match-answering-an-optional-then-a-value` carries the `seed-gap` marker.
 
-- **THE FIXED-WIDTH LADDER BUILDS HERE.** `i8`…`i64`, `u8`…`u64`, `f32` and `f64` are not Zerg types:
+- **THE FIXED-WIDTH LADDER BUILDS HERE.** `i8`…`i64`, `u8`…`u64` and `f64` are not Zerg types:
   the five scalars are each a fixed C type at the boundary already, and `zerg` refuses a width by
-  name (`E3166`). The seed declares all ten and builds `i32(5)` and `fn f(x: i32)`, so here it is the
-  broader compiler. It costs the bootstrap nothing: the compiler's own sources name no width. The four
-  `fixed-width-*` cases carry the `seed-gap` marker.
+  name (`E3166`). The seed declares them and builds `i32(5)` and `fn f(x: i32)`, so here it is the
+  broader compiler. It costs the bootstrap nothing: the compiler's own sources name no width. The
+  `fixed-width-*` cases carry the `seed-gap` marker, except `fixed-width-f16`, which both refuse.
+
+- **`f32` HAS A NUMERIC PROFILE HERE.** In `zerg`, `f32` is a storage format: it converts to and from
+  `float` alone (`E3172`), takes no operator (`E3173`) and has no rendering (`E3174`). The seed types it
+  as a fixed-width float, so `f32(n)` on an `int`, `int(x)`, `x + x`, `x == x`, `-x` and `print x` all
+  build here. It costs the bootstrap nothing: the compiler's own sources name no `f32`. The `f32-*` cases
+  the seed accepts carry the `seed-gap` marker.
 
 - **`sizeof[T]` AND `alignof[T]` BUILD HERE.** Neither is a Zerg built-in: a primitive's size is fixed
   by the language and `p.offset(n)` counts pointees, and `zerg` refuses both by name (`E3167`). The

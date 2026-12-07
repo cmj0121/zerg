@@ -593,7 +593,7 @@ deco-arg    ::= type-name | const-expr        # derive(Encode, Decode), align(16
   send-only (a sender); or a **function type** `fn(P…) -> R` (group 5). A trailing **`?`** makes any type an
   **optional** — `str?`. A type name is just an identifier, so the set of built-in **numeric** types
   (`int`, `uint`, `byte`, `rune`, `float`) is a **semantic** decision, not grammar — and there is no
-  fixed-width `i32`/`u8`/`f64`/… beside them (_E3166_).
+  fixed-width `i32`/`u8`/`f64`/… beside them (_E3166_); `f32` is a storage format, not a width.
 - **`struct` / `enum`.** [`GRAMMAR#struct-decl`](../../GRAMMAR) is a **product** with named, typed fields
   (a [`GRAMMAR#field-list`](../../GRAMMAR) of [`GRAMMAR#field`](../../GRAMMAR)) and
   [`GRAMMAR#enum-decl`](../../GRAMMAR) a **sum** (a [`GRAMMAR#variant-list`](../../GRAMMAR) of

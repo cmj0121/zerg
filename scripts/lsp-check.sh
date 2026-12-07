@@ -3543,8 +3543,8 @@ print("QUICKFIX  %d quick fixes in lib.zg, the ones `zerg lint` places, from eit
 prog = os.path.join(cost_dir, "many.zg")
 with open(prog, "w", encoding="utf-8") as f:
     for i in range(4000):
-        f.write("fn f%d() -> float {\n\tx: float = 1 / 2\n\treturn x\n}\n\n" % i)
-    f.write("fn main() {\n\tprint f0() + f3999()\n}\n")
+        f.write("fn g%d() -> float {\n\tx: float = 1 / 2\n\treturn x\n}\n\n" % i)
+    f.write("fn main() {\n\tprint g0() + g3999()\n}\n")
 ref = subprocess.run([zerg, "build", "--emit", "check", prog], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 if ref.returncode != 0:
     print("QUICKFIX  the cost fixture does not check: %s" % ref.stderr.decode("utf-8", "replace").strip())

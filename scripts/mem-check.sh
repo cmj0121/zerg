@@ -4857,6 +4857,104 @@ fn count(m: set[str]) -> int {
 
 ZG
 
+# --- a storage format's stride -------------------------------------------------------
+#
+# Not a leak: the other question this allocator can answer exactly. `f32` exists so that a
+# buffer of one costs four bytes an element rather than a `float`'s eight (docs/core/types.md),
+# and that is a size, so it is read as one. A list's buffer is ONE allocation of its capacity
+# times its element's size plus a fixed header, and memcount.c reports the largest request it
+# saw. So the same program is run at 2^20 elements and at 2^19, each a capacity exactly, and the
+# two buffers differ by 2^19 strides: the header cancels and the stride is what is left.
+#
+# THE `float` TWIN IS THE RULER. The same program over `list[float]` must read eight: a case that
+# read four for both would be measuring something other than the element.
+STRIDE_N=1048576
+
+# stride_max <name> <count> — runs the case's binary at <count> elements and echoes the largest
+# allocation it made.
+stride_max() {
+	local name=$1 n=$2 line max
+	if ! ZMEM_ROUNDS="$n" "$WORK/$name.bin" >"$WORK/$name.out" 2>"$WORK/err"; then
+		printf 'RUN    %-14s exited non-zero at %s elements\n' "$name" "$n" >&2
+		head -5 "$WORK/err" >&2
+		return 1
+	fi
+	if [ "$(cat "$WORK/$name.out")" != "$n" ]; then
+		printf 'LEN    %-14s built %s elements, not %s\n' "$name" "$(cat "$WORK/$name.out")" "$n" >&2
+		return 1
+	fi
+	line="$(grep '^zrt-mem: ' "$WORK/err" | tail -1)"
+	max="${line#*max=}"
+	max="${max%% *}"
+	[ -n "$max" ] || {
+		printf 'RUN    %-14s printed no largest allocation\n' "$name" >&2
+		return 1
+	}
+	printf '%s\n' "$max"
+}
+
+# measure_stride <name> <want> — the body arrives on stdin; ZMEM_ROUNDS is the element count.
+measure_stride() {
+	local name=$1 want=$2 big small
+	emit_case "$name"
+	cases=$((cases + 1))
+
+	if ! "$ZERG" build --emit c "$WORK/$name.zg" >"$WORK/$name.c" 2>"$WORK/$name.emit.log"; then
+		printf 'EMIT   %-14s\n' "$name"
+		head -5 "$WORK/$name.emit.log"
+		fail=1
+		return 0
+	fi
+	# shellcheck disable=SC2046  # one path per line, no spaces
+	if ! $CC -std=c11 -g -I "$RT" -o "$WORK/$name.bin" "$WORK/$name.c" $(rt_sources) 2>"$WORK/$name.cc.log"; then
+		printf 'CC     %-14s\n' "$name"
+		head -10 "$WORK/$name.cc.log"
+		fail=1
+		return 0
+	fi
+	big="$(stride_max "$name" "$STRIDE_N")" || {
+		fail=1
+		return 0
+	}
+	small="$(stride_max "$name" $((STRIDE_N / 2)))" || {
+		fail=1
+		return 0
+	}
+	if [ $((big - small)) -ne $((STRIDE_N / 2 * want)) ]; then
+		printf 'STRIDE %-14s buffers of %s and %s bytes at %s and %s elements; %s bytes each differ by %s\n' \
+			"$name" "$big" "$small" "$STRIDE_N" "$((STRIDE_N / 2))" "$want" "$((STRIDE_N / 2 * want))"
+		fail=1
+		return 0
+	fi
+	printf 'ok     %-14s a %s-byte buffer for %s elements, %s bytes each\n' "$name" "$big" "$STRIDE_N" "$want"
+}
+
+measure_stride stride_f32 4 <<'ZG'
+fn main() {
+	n := rounds()
+	mut xs: list[f32] = []
+	mut i := 0
+	for i < n {
+		xs.append(f32(0.5))
+		i = i + 1
+	}
+	print xs.len()
+}
+ZG
+
+measure_stride stride_float 8 <<'ZG'
+fn main() {
+	n := rounds()
+	mut xs: list[float] = []
+	mut i := 0
+	for i < n {
+		xs.append(0.5)
+		i = i + 1
+	}
+	print xs.len()
+}
+ZG
+
 if [ "$fail" -ne 0 ]; then
 	printf '\nmem-check: a value outlives the scope that made it\n' >&2
 	printf 'mem-check: the sources, the C and the binaries are kept in %s\n' "$WORK" >&2

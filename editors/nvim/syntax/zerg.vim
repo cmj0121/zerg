@@ -76,7 +76,7 @@ syntax keyword zergOperator not and or is in as from
 " Built-in type names and generic constructors. Capitalized built-ins (Ref, Result,
 " Either, This) are already caught by the `\<\u\w*\>` type match below, so only the
 " lowercase built-ins need naming here.
-syntax keyword zergType bool byte rune int uint float str ptr
+syntax keyword zergType bool byte rune int uint float f32 str ptr
 syntax keyword zergType list map set chan
 
 " Constants. `this` (the method receiver) is highlighted like nil/true/false.

@@ -406,6 +406,13 @@ pub enum Rule {
 	# owners. A spec's impl on a scalar is built. It was `E9047`.
 	InherentImplOnBuiltin = 3171
 
+	# `f32` is a storage format with no numeric profile (docs/core/types.md): it converts to and
+	# from `float` alone, no operator takes one and it has no rendering — the value is widened to a
+	# `float`, computed or rendered there, and stored back.
+	StorageFormatConv = 3172
+	StorageFormatOperand = 3173
+	StorageFormatRendering = 3174
+
 	# emitting — a form this compiler will not lower
 	LoopKeywordOutsideLoop = 4001
 	FromCauseNotErr = 4002

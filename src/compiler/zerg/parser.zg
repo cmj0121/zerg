@@ -526,7 +526,7 @@ fn p_name(mut &p: Parser, what: str) -> str {
 # no `set[T]` in this language yet (docs/runtime/package.md marks it absent), so nothing is
 # bound and nothing is knocked out; a mention is not a binding.
 pub fn p_prelude_role(lx: str) -> str {
-	return "a built-in scalar type" if lx == "int" or lx == "uint" or lx == "float" or lx == "bool" or lx == "str" or lx == "byte" or lx == "rune"
+	return "a built-in scalar type" if lx == "int" or lx == "uint" or lx == "float" or lx == "bool" or lx == "str" or lx == "byte" or lx == "rune" or lx == "f32"
 	return "a built-in list alias" if lx == "bytearray" or lx == "runearray"
 	return "a built-in container type" if lx == "list" or lx == "map"
 	return "an error-carrier type" if lx == "Either" or lx == "Result" or lx == "Err"
@@ -1175,6 +1175,7 @@ fn parse_base_type(mut &p: Parser) -> ast.Ty {
 
 	return ast.Ty.TUint if name == "uint"
 	return ast.Ty.TRune if name == "rune"
+	return ast.Ty.TF32 if name == "f32"
 	return ast.Ty.TNil if name == "nil"
 
 	# A generic ARGUMENT list on a user type — `Ref[int]`, `Atomic[int]`, `B[T]`. The four
@@ -1340,6 +1341,7 @@ fn conv_ty(name: str) -> ast.Ty {
 	return ast.Ty.TRune if name == "rune"
 	return ast.Ty.TByte if name == "byte"
 	return ast.Ty.TFloat if name == "float"
+	return ast.Ty.TF32 if name == "f32"
 	return ast.Ty.TBool if name == "bool"
 
 	return ast.Ty.TStr

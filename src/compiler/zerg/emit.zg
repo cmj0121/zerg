@@ -1010,6 +1010,7 @@ fn c_type(t: ast.Ty) -> str {
 		Ty.TByte      => "uint8_t"
 		Ty.TUint      => "uint64_t"
 		Ty.TRune      => "int32_t"
+		Ty.TF32       => "float"
 		Ty.TNamed(nm) => c_named_ctype(nm)
 		Ty.TList(_)   => "zrt_list"
 
@@ -1301,6 +1302,7 @@ fn c_into(mut &em: Emitter, want: ast.Ty, e0: ast.Expr, sb: Subst) -> str {
 fn c_into_is_copy(mut &em: Emitter, want: ast.Ty, e0: ast.Expr, e: ast.Expr) -> bool {
 	return false if c_is_arr(want) and c_is_listlit(e0)
 	return false if c_is_float(want) and c_is_lit_tree(e)
+	return false if c_is_f32(want) and c_f32_adopts(e)
 	return false if c_is_uint(want) and c_is_wide_uint_lit(e)
 	return false if c_gen_variant_of(em, want, e) != ""
 
@@ -1327,6 +1329,7 @@ fn c_into_shaped(mut &em: Emitter, want: ast.Ty, e0: ast.Expr, e: ast.Expr, sb: 
 	# against it by chk_lit_pair_in_range, so the C arithmetic and the checked arithmetic the
 	# checker folded with cannot disagree about a value both have already agreed fits.
 	return c_lit_checked(em, e) if c_is_float(want) and c_is_lit_tree(e)
+	return f"((float)({c_into(em, ast.Ty.TFloat, e, sb)}))" if c_is_f32(want) and c_f32_adopts(e)
 
 	# A LITERAL PAST i64 AT A `uint` POSITION is rendered from its own bound, and here rather
 	# than in c_int_dec because here is where the target is known. c_int_dec measures against
@@ -2626,6 +2629,28 @@ pub fn c_is_rune(t: ast.Ty) -> bool {
 	return match t {
 		Ty.TRune => true
 		_        => false
+	}
+}
+
+# c_is_f32 is the storage format alone. It is in no scalar class (c_scalar_class): an `f32` is
+# not a number any operator, conversion table or rendering reads, so every one of them asks for
+# it by name or refuses it, and none can take it for a `float` by falling through.
+pub fn c_is_f32(t: ast.Ty) -> bool {
+	return match t {
+		Ty.TF32 => true
+		_       => false
+	}
+}
+
+# c_f32_adopts is a literal an `f32` position takes as it is (docs/core/types.md): a tree of
+# number literals under the four operators a `float` literal tree is built from. It is computed
+# in `float` and rounded once, at the store, so `x: f32 = 1.5` needs no `f32(…)` around a constant.
+pub fn c_f32_adopts(e: ast.Expr) -> bool {
+	return match e {
+		Expr.EFloat(_) => true
+		Expr.EUnary(o, x) => o == "-" and c_f32_adopts(x)
+		Expr.EBinary(o, a, b) => (o == "+" or o == "-" or o == "*" or o == "/") and c_f32_adopts(a) and c_f32_adopts(b)
+		_ => c_is_int_lit(e)
 	}
 }
 
@@ -6986,10 +7011,10 @@ pub fn c_builtin_check(mut &em: Emitter, n0: str) {
 # something a reader had to derive from three tests and a substring, and the list it stood in
 # for is ten entries long.
 fn c_fixed_width_check(mut &em: Emitter, n: str) {
-	ladder := ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64"]
+	ladder := ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f16", "f64"]
 	return if not c_name_in(ladder, n)
 
-	raise c_diag(em, rule.Rule.FixedWidthNotAType, f"`{n}` is not a Zerg type — the integers are `int`, `uint`, `byte` and `rune` and the float is `float`, each a fixed width at the C boundary already (docs/runtime/ffi.md), so there is no ladder of widths beside them")
+	raise c_diag(em, rule.Rule.FixedWidthNotAType, f"`{n}` is not a Zerg type — the integers are `int`, `uint`, `byte` and `rune` and the float is `float`, each a fixed width at the C boundary already (docs/runtime/ffi.md), so there is no ladder of widths beside them; `f32` is a storage format for `float`, not a width to compute in")
 }
 
 # c_type_decls writes every type declaration a unit needs, IN DEPENDENCY ORDER: the enums,
@@ -13560,6 +13585,12 @@ fn c_in_not_a_set(mut &em: Emitter, set: ast.Expr) -> str {
 # reversed spelling reads as "this error has a ValueError inside it", which is the CAUSE chain,
 # and telling those two apart is the whole reason `in` exists separately from `is`.
 fn c_in_test(mut &em: Emitter, x: ast.Expr, set: ast.Expr, sb: Subst) -> str {
+	# A MEMBERSHIP IS AN EQUALITY, and an `f32` has none (check.chk_f32_operand).
+	if c_is_f32(c_infer(em, x)) {
+		check.chk_f32_operand(em, "operator `in` on f32")
+		return "0"
+	}
+
 	name := c_ident_name(set)
 	kind := c_err_kind(name)
 
@@ -13709,6 +13740,7 @@ fn c_conv(mut &em: Emitter, ty: ast.Ty, x: ast.Expr, nm: str, sb: Subst) -> str 
 	# target is in hand right here, which is the same reason c_into can answer for a typed
 	# position — and the conversion is a no-op besides, the value already being of the type.
 	return c_uint_lit(x) if c_is_uint(ty) and c_is_wide_uint_lit(x)
+	return c_conv_f32(em, ty, xt0, x, nm, sb) if c_is_f32(ty) or c_is_f32(xt0)
 
 	if c_is_str(ty) {
 		em.used_str = true
@@ -13858,6 +13890,23 @@ fn c_conv(mut &em: Emitter, ty: ast.Ty, x: ast.Expr, nm: str, sb: Subst) -> str 
 	# two apart — a `uint` was a spelling rather than a type, and the deviation that admitted
 	# it stood right here. TUint answers for itself now.
 	return c_conv_scalar(em, c_scalar_class(ty), c_scalar_bits(ty), xt, ty, c_expr(em, x, sb))
+}
+
+# c_conv_f32 is the storage format's two conversions and nothing else (docs/core/types.md):
+# `f32(x)` rounds a `float` to the nearest binary32, `float(v)` widens one back exactly. An
+# `f32` has no numeric profile, so every other pair — `f32(i)`, `int(v)`, `str(v)` — is refused
+# with the step through `float` it needs, rather than met by a C cast that would compute one.
+fn c_conv_f32(mut &em: Emitter, ty: ast.Ty, xt: ast.Ty, x: ast.Expr, nm: str, sb: Subst) -> str {
+	return c_expr(em, x, sb) if c_is_f32(ty) and c_is_f32(xt)
+	return f"((float)({c_into(em, ast.Ty.TFloat, x, sb)}))" if c_is_f32(ty) and (c_is_float(xt) or c_is_unknown(xt) or c_f32_adopts(x))
+	return f"((double)({c_expr(em, x, sb)}))" if c_is_float(ty) and c_is_f32(xt)
+
+	mut fix := f"`f32(float(x))`"
+	if c_is_f32(xt) {
+		fix = f"`{nm}(float(v))`"
+	}
+	check.chk_at(em, rule.Rule.StorageFormatConv, f"`{nm}(…)` over {ast.ty_name(xt)}: `f32` is a storage format that converts to and from `float` alone — write {fix}")
+	return "0"
 }
 
 # The conversion-relevant SHAPE of a scalar: what the value is, independent of how wide it
@@ -14195,6 +14244,7 @@ fn c_display_check(mut &em: Emitter, t: ast.Ty, where: str) {
 	# refused is exactly what would have been rendered.
 	mut seen: list[str] = []
 	bad := c_identity_part(em, t, seen)
+	raise c_diag(em, rule.Rule.StorageFormatRendering, c_f32_no_rendering(t)) if c_is_f32(bad)
 	if not c_is_unknown(bad) {
 		mut what := "a place to send to or to jump to"
 		if c_is_handle_ty(bad) {
@@ -14217,6 +14267,14 @@ fn c_display_check(mut &em: Emitter, t: ast.Ty, where: str) {
 	# AFTER the identity, so a composite holding both is told about the part a reader can
 	# least work around: nil can be given a type, and a channel has no rendering to be given.
 	check.chk_no_nil_value(em, t, where)
+}
+
+# c_f32_no_rendering is the sentence for an `f32`, or a composite holding one, in a rendering
+# position: the storage format has none, and the step to one is the widening a reader writes.
+fn c_f32_no_rendering(t: ast.Ty) -> str {
+	return "an f32 is a storage format and has no rendering — render the `float` it widens to, `float(v)`" if c_is_f32(t)
+
+	return f"a {ast.ty_name(t)} renders by its parts, and an f32 among them is a storage format with no rendering — render the `float` values it widens to"
 }
 
 fn c_display(t: ast.Ty, inner: str) -> str {
@@ -14601,6 +14659,7 @@ fn c_no_render_says(mut &em: Emitter, t: ast.Ty) -> str {
 	mut seen: list[str] = []
 	bad := c_identity_part(em, t, seen)
 
+	return c_f32_no_rendering(t) if c_is_f32(bad)
 	return f"a {ast.ty_name(t)} is an identity rather than a value, so there are no parts to render instead: it has no rendering, and none is coming" if ast.ty_eq(bad, t)
 	return f"a {ast.ty_name(t)} renders by its parts, and a {ast.ty_name(bad)} among them is an identity rather than a value: it has no rendering, and none is coming" if not c_is_unknown(bad)
 
@@ -25646,8 +25705,13 @@ fn c_render_runs(mut &em: Emitter, t: ast.Ty, mut &seen: list[str]) -> bool {
 # that is an identity — the type itself when it is one, TUnknown when there is none. It stops
 # where c_render_runs does: a type that declares its own rendering and a box answer for what
 # they hold, and a shape already on the walk is not walked again.
+#
+# AN `f32` STOPS THE WALK TOO, for a different reason: it is a value, but a storage format has no
+# rendering of its own (docs/core/types.md), and widening it to a `float`'s digits would print
+# the double nearest the binary32 rather than the number a reader stored. Each caller names it
+# apart from an identity (c_f32_no_rendering).
 fn c_identity_part(mut &em: Emitter, t: ast.Ty, mut &seen: list[str]) -> ast.Ty {
-	return t if c_is_identity(t)
+	return t if c_is_identity(t) or c_is_f32(t)
 	return ast.Ty.TUnknown if c_is_spec_name(em, c_named_of(t)) or c_declares_rendering(em, t) or not c_has_parts(em, t)
 
 	key := c_render_key(em, t)
@@ -32352,6 +32416,7 @@ fn c_frame_arr_bytes(e: ast.Ty, n: str) -> int {
 fn c_scalar_min_bytes(t: ast.Ty) -> int {
 	return match t {
 		Ty.TRune  => 4
+		Ty.TF32   => 4
 		Ty.TInt   => 8
 		Ty.TUint  => 8
 		Ty.TFloat => 8

@@ -520,7 +520,7 @@ deco-arg    ::= type-name | const-expr        # derive(Encode, Decode)、align(1
   為 receive-only（receiver）、`chan[T]<-` 為 send-only（sender）；或一個**函式型別** `fn(P…) -> R`
   （group 5）。結尾的 **`?`** 使任何型別成為 **optional**——`str?`。型別名只是 identifier,所以內建**數值**型別集合
   （`int`、`uint`、`byte`、`rune`、`float`）是**語意**的決定,非文法——而它們旁邊沒有固定寬度的
-  `i32`/`u8`/`f64`/…(_E3166_)。
+  `i32`/`u8`/`f64`/…(_E3166_);`f32` 是儲存格式，不是寬度。
 - **`struct` / `enum`。** [`GRAMMAR#struct-decl`](../../GRAMMAR) 是具名、定型 field 的**乘積**（一個
   [`GRAMMAR#field-list`](../../GRAMMAR) 由 [`GRAMMAR#field`](../../GRAMMAR) 組成），
   [`GRAMMAR#enum-decl`](../../GRAMMAR) 則是每個 [`GRAMMAR#variant`](../../GRAMMAR) 帶選用 payload 的**和**

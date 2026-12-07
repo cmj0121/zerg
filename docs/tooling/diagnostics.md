@@ -385,6 +385,9 @@ shipping compiler rather than a part of it (the line
 | `E3169` | `del …` inside the `for … in` that walks it — the loop reads its operand on the way out               |
 | `E3170` | `impl New` on the built-in type `…` — a scalar's `new` is its conversion, guarded, and built in       |
 | `E3171` | an inherent `impl` on the built-in type `…` — an inherent impl belongs with its type                  |
+| `E3172` | `…(…)` over …: `f32` is a storage format that converts to and from `float` alone                      |
+| `E3173` | operator `…` on …: `f32` is a storage format with no numeric profile                                  |
+| `E3174` | an f32 is a storage format and has no rendering — render the `float` it widens to                     |
 | `E4001` | `…` outside of a loop: it belongs to a `for`, and a `select` arm is not one                           |
 | `E4002` | a `from` cause is an `Err`, and … is not one                                                          |
 | `E4004` | `…(…)` names one side of an `Either`, which holds exactly one value                                   |
@@ -709,6 +712,11 @@ anywhere else is `E3165`, and a public associated fn is how a dependent builds o
 `f32` and `f64` as a fixed-width ladder not yet declared. Zerg's scalars are `int`, `uint`, `byte`, `rune`
 and `float`, and the FFI table already maps each to a fixed C type, so a ladder adds nothing; C's platform
 widths are the boundary-only aliases. The refusal is a rule now, `E3166`.
+
+**And one left the ladder for a class of its own (#506).** `E3166` refused `f32` with the rest. It is a
+storage format now, a primitive with no numeric profile ([Types](../core/types.md)): a conversion other than
+to or from `float` is `E3172`, an operator is `E3173` and a rendering is `E3174`. `f16` took its place on
+the ladder's list.
 
 **And `sizeof` / `alignof` with it (#442).** `E9046` refused both as compile-time built-ins not yet built,
 with whether a layout is a built-in or a library facility left open. It is neither: a primitive's size is

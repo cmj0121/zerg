@@ -46,6 +46,12 @@ pub enum Ty {
 	# a type and not a spelling of `int`: a str is UTF-8, so the thing a loop hands you is a
 	# code point and not a byte, and a language that called both `int` could not say which.
 	TRune
+
+	# TF32 is `f32`, a STORAGE FORMAT and not a number to compute in (docs/core/types.md): an
+	# IEEE-754 binary32 held in four bytes, which `float(x)` widens and `f32(x)` rounds back
+	# into. It is a type of its own because a `list[f32]` is laid out at four bytes per
+	# element, and it has no numeric profile, so no operator, rendering or hash reads one.
+	TF32
 	TNamed(str)
 	TList(Ty)
 	TFn(list[Ty], Ty)
@@ -3622,6 +3628,7 @@ pub fn ty_name(t: Ty) -> str {
 		Ty.TByte         => "byte"
 		Ty.TUint         => "uint"
 		Ty.TRune         => "rune"
+		Ty.TF32          => "f32"
 		Ty.TNamed(n)     => n
 		Ty.TList(e)      => f"list[{ty_name(e)}]"
 		Ty.TFn(ps, r)    => f"fn({ty_names(ps)}) -> {ty_name(r)}"

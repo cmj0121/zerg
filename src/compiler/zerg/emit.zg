@@ -20586,7 +20586,7 @@ fn c_infer_methcall(mut &em: Emitter, target: ast.Expr, meth: str, args: list[as
 
 		# the `_` arm is the NAMESPACED call — a module's names are the one free-function
 		# space — so it answers what a free call of that name answers, generics included
-		_ => c_infer_ns_call(em, target, meth, args)
+		_ => c_infer_ns_call(em, target, meth, args, land)
 	}
 }
 
@@ -20594,16 +20594,20 @@ fn c_infer_methcall(mut &em: Emitter, target: ast.Expr, meth: str, args: list[as
 # row the emission path calls (c_key_in). Asked by name alone it was the reader's module's, or
 # the first file's: `bb.ret(1)` on a `bb` answering `str` and an `aa` answering `int` was typed
 # `int` and printed a pointer (#214).
-fn c_infer_ns_call(mut &em: Emitter, target: ast.Expr, meth: str, args: list[ast.Expr]) -> ast.Ty {
+#
+# `land` is where the answer lands, as for a bare call: `q: heap.Heap[int] = heap.new()` solves
+# `new`'s `T` from the binding exactly as `new()` written in `heap` itself does. Dropped here, a
+# qualified generic whose parameter only the position decides was refused as undecided (E4009).
+fn c_infer_ns_call(mut &em: Emitter, target: ast.Expr, meth: str, args: list[ast.Expr], land: ast.Ty) -> ast.Ty {
 	mod := c_ns_mod_of(em, c_ident_name(target))
 	gk := c_ns_generic(em, c_ident_name(target), meth)
 	if mod != "" and (gk == "" or not c_is_generic(em, gk)) {
 		r := c_sig_row_in(em, c_ns_scope(em, c_ident_name(target), meth), c_sig_key("", meth))
 		return c_sig_row_ret(em, r) if r >= 0 and em.sig_mod[r] == mod
 	}
-	return c_infer_call(em, gk, args, ast.Ty.TUnknown) if gk != ""
+	return c_infer_call(em, gk, args, land) if gk != ""
 
-	return c_infer_call(em, meth, args, ast.Ty.TUnknown)
+	return c_infer_call(em, meth, args, land)
 }
 
 # c_elem_ty is what `x[i]` yields: a map indexes to its VALUE type, a list to its element.

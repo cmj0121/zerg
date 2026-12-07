@@ -32,11 +32,8 @@ fn positive(x: int) -> bool { return x > 0 }
 result := xs.map(double).filter(positive).fold(0, add)
 ```
 
-> **[not yet]** The adapters themselves do not exist. `xs.map(double)` reports _E9056 NotImplemented: the list
-> method `map` — this compiler has `len` and `append`_, and `filter` and `fold` answer the same way, so the
-> chain above has nothing to chain. Method calls do chain, and the ones a `list` has are the two named in
-> that message; until the adapters land, the loop below is not merely the procedural-first alternative but
-> the only spelling.
+Each adapter is lazy and the chain is one concrete type per link: nothing runs until `fold` asks for the
+elements, and nothing is boxed ([Iteration](../core/specs.md)).
 
 Or, procedural-first, just loop — the idiom [Control Flow](control-flow.md) endorses (append into another
 collection):
@@ -50,9 +47,7 @@ for x in xs {
 ```
 
 The type is written on the left because the empty list has none of its own — `mut out := []` is _E3034 the
-binding `out` gives the empty list `[]`, which has no type of its own_. That matters more here than it
-usually would: with the adapters unbuilt this loop is the only spelling, so it had better be one that
-builds.
+binding `out` gives the empty list `[]`, which has no type of its own_.
 
 When an inline function is genuinely one-off, the parameter type its position supplies keeps it short:
 
@@ -60,9 +55,8 @@ When an inline function is genuinely one-off, the parameter type its position su
 ys := xs.map(fn(x) -> int { return x *% 2 })   # x: int taken from xs; -> int written
 ```
 
-> **[not yet]** What is left unbuilt in this line is `map`, marked above as _E9056_. The untyped parameter is not:
-> `x` takes its type from the function type the closure is checked against, so the line could be written
-> `xs.map(fn(x) { return x *% 2 })` the day the adapter exists.
+The parameter goes untyped because `x` takes its type from the function type the closure is checked against.
+The result type stays written: a closure with no `->` answers `void`, so `map` would have nothing to map to.
 
 ## Builders
 

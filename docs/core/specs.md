@@ -575,8 +575,9 @@ tests) — "what concrete type is boxed here?", never "are these two the same va
 > **[not yet]** Of the built-in specs this section describes, these are declared by the compiler: **`Eq`** above,
 > **`Ord`** and **`Hash`** below, the bitwise **`BitAnd`**, **`BitOr`**, **`BitXor`**, **`Not`**, **`Shl`** and
 > **`Shr`**,
-> **`Into[T]`** ([Types](types.md#into--an-ordinary-conversion-spec)) and **`New[A]`**
-> ([Types](types.md#new--the-checked-constructor)). `Error`, `Iterator` / `Iterable`, the sealed `Ref`, and the
+> **`Into[T]`** ([Types](types.md#into--an-ordinary-conversion-spec)), **`New[A]`**
+> ([Types](types.md#new--the-checked-constructor)) and **`Iterator[T]`** (Iteration, below). `Error`, `Iterable`,
+> the sealed `Ref`, and the
 > other operator specs — `Add`, `Sub`, `Mul`, `Div` — do not exist as declarations at all, so they cannot be
 > named: `impl Add for P` reports _error: E3013 no spec named `Add`_, the ordinary message for a spec nobody wrote.
 > A type without `Ord` is refused by the operator rather than by the spec: `P(1) < P(2)` reports _E3044 operator `<`
@@ -689,35 +690,56 @@ explicitly**, handling `float`'s two traps: a **reflexive** `eq` with **canonica
 the two `hash()` calls answer the same `uint`) for `Hash`, and a **total order** (IEEE `totalOrder`,
 `NaN` at an end) for `Ord`. A stdlib total-order/hashable `float` wrapper is deferred.
 
-**Iteration.** An **`Iterator[T]`** has `next() -> Result[T]` — `Left(v)` for the next element, or
-`Right(StopIteration)` at the end (**`StopIteration`** is a built-in `Err`). An **`Iterable[T]`** has
-`iter()`, producing a fresh `Iterator[T]`. The element type is pinned by **coherence** rather than by a
-member kind: a type declares **at most one** `Iterable[T]` impl, so `for x in X` still has **one**
-element type — it requires `X: Iterable[T]`, binds `x: T` to each `Left`,
-**exits cleanly on `Right(StopIteration)`**, and **raises any other `Right(err)`** — a mid-stream failure
-is never silently swallowed (drive `next()` by hand and `guard` to inspect it). Since `<-ch` already
-yields `Result[T]`, **a channel is an `Iterator[T]`**: `for v in ch` drains it, ending on a
-clean close and re-raising a producer crash. An `Iterator[T]` is trivially `Iterable[T]`, so **lazy
-adapters** (`map`, `filter`, `take`, `zip`, …) are ordinary stdlib iterators that chain — each returns a
-**concrete adapter type** (`map` a `Map[This, U]` that is `Iterator[U]`, holding the source and the
-closure), so a chain stays fully **monomorphized**, no boxing. `for mut x in X` binds each element as an
-in-place `mut` — only when `X` is `mut`.
+**Iteration.** An **`Iterator[T]`** has `mut fn next() -> T?` — the next element, or `nil` at the end. A
+failure mid-stream is **raised**, so it never reads as an end and is never silently swallowed. That is the split
+a channel's receive already makes ([Concurrency](../code/coroutine.md)), and it is the one an implementer can
+write: `StopIteration` is not constructible (_E4063_). An **`Iterable[T]`** has `iter()`, producing a fresh
+`Iterator[T]`. The element type is pinned by **coherence** rather than by a member kind: a type declares **at
+most one** `Iterator[T]` impl, so `for x in X` has **one** element type — it binds `x: T` to each element, ends
+at `nil`, and a raise leaves the loop as any raise does. **A channel is an `Iterator[T]`**: `ch.next()` is
+`<-ch`, and `for v in ch` drains it, ending on a clean close and re-raising a producer crash. **A `list` is an
+`Iterable[T]`**: `xs.iter()` answers a fresh iterator over it, and an adapter written on a list is asked of
+one, so `xs.map(f)` is `xs.iter().map(f)`.
 
-> **[not yet]** **Driving the protocol by hand** is not built. `next()` has one receiver that is an
-> `Iterator[T]` without an `impl` — a channel — so `ch.next()` is _E9107 NotImplemented: the method `next`
-> on a chan[int] — receive one element with `<-ch`, or drain the channel with `for v in ch`_. `iter()`
-> reaches further, because the sentence above derives it further: `for x in X` requires `X: Iterable[T]`,
-> so **every receiver that loop walks** — a `list`, a `map`, a `str` and a channel — is an `Iterable[T]`
-> the language gives rather than one a program declares, and each answers _E9107 NotImplemented: the method
-> `iter` on a chan[int] — `for v in x` walks this value directly, and that is the loop an iterator would be
-> handed to_. The loop is built and does the whole protocol — it ends on a clean close and re-raises a
-> producer crash — so what is missing is only the spelling that lets a reader put a `guard` around one
-> element, which is the spelling the paragraph above recommends. `next()` on anything but a channel, and
-> `iter()` on a receiver no loop walks, would each be a method of a declared `Iterator[T]` or `Iterable[T]`
-> impl — neither spec is declared, so both are refused **permanently**. The CODE a reader meets is the
-> RECEIVER's, not the missing spec's: a name no type declares is answered by the fallback of whatever type
-> family the receiver turned out to be, and a `list`, a `map`, an `Err` and a carrier each have one of
-> their own. `E3131` is the answer for a receiver with **no** family at all — an `int`, a `str`, a
-> `struct`. This chapter quotes no number for the rest on purpose: which family a value turned out to be
-> is not part of the finding, and a list of five codes here is a list that drifts the next time one
-> splits.
+`Iterator` provides its **lazy adapters** from `next`. `map`, `filter`, `take` and `zip` each return a
+**concrete adapter type** — `map` a `Map[This, T, R]` that is `Iterator[R]`, holding the source and the
+closure — so a chain stays fully **monomorphized**, no boxing, and nothing runs until something asks for an
+element. `fold` and `count` consume one, and `collect` gathers what is left into a `list[T]`. The program below
+drives `next()` by hand, walks an adapter chain with `for`, and folds one: it prints `1` to `3`, then `4` and
+`9`, then `14`. `for mut x in X` binds each element as an in-place `mut` — only when `X` is `mut`.
+
+```zerg
+struct Count {
+    pub n: int
+    pub max: int
+}
+
+impl Iterator[int] for Count {
+    mut fn next() -> int? {
+        return nil if this.n >= this.max
+
+        this.n = this.n + 1
+        return this.n
+    }
+}
+
+fn main() {
+    mut c := Count(0, 3)
+    for {
+        v := c.next() ?? break
+        print v
+    }
+    for sq in Count(0, 3).map(fn(x: int) -> int { return x * x }).filter(fn(x: int) -> bool { return x > 1 }) {
+        print sq
+    }
+    print [1, 2, 3].map(fn(x: int) -> int { return x * x }).fold(0, fn(a: int, b: int) -> int { return a + b })
+}
+```
+
+> **[not yet]** `iter()` on the rest of what `for … in` walks is not built: a `map`, a `str` and a channel
+> answer _E9107 NotImplemented: the method `iter` on a chan[int] — `for v in x` walks this value directly, and
+> that is the loop an iterator would be handed to_. `Iterable[T]` is not declared, so a program cannot implement
+> it for a type of its own; a type that implements `Iterator[T]` is walked by `for` directly. The CODE a reader
+> meets for any other name is the RECEIVER's: a name no type declares is answered by the fallback of whatever
+> type family the receiver turned out to be, and a `list`, a `map`, an `Err` and a carrier each have one of
+> their own. `E3131` is the answer for a receiver with **no** family at all — an `int`, a `str`, a `struct`.

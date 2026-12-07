@@ -268,12 +268,11 @@ above holds here as well: `grow(ps[i], x)` inside `for x in ps[0].xs` compiles, 
 list as it stood when the loop began.
 
 To transform in place, use a single `mut` method whose internal walk is controlled (`xs.retain(pred)`), or
-rebuild (`xs = xs.filter(pred)` — a rebind after the loop). To accumulate while reading `xs`, append to a
-**different** collection.
+rebuild (`xs = xs.filter(pred).collect()` — a rebind after the loop). To accumulate while reading `xs`, append
+to a **different** collection.
 
-> **[not yet]** Neither alternative exists: `xs.retain(pred)` is _E9056 NotImplemented: the list method
-> `retain`_ and `xs.filter(pred)` is _NotImplemented: the list method `filter`_, so a transform is written
-> as a `for` that appends into a second `list`, and a rebind after the loop.
+> **[not yet]** The first alternative does not exist: `xs.retain(pred)` is _E9056 NotImplemented: the list
+> method `retain`_, so an in-place transform is the rebuild.
 
 ## Fixed-size arrays — `[T; N]`
 

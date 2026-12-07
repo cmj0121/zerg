@@ -76,12 +76,13 @@ its last statement's, its locals end with it, and only the taken branch runs.
 
 **`for`** — the one loop keyword, three forms: **`for { … }`** infinite (leave via `break` / `return`),
 **`for x in it { … }`** over an `it: Iterable`, binding `x` **by copy** each round (**`for mut x`** binds
-in place, only when `it` is `mut`; the iteration protocol — clean `StopIteration` exit, any other error
-re-raised — is [Iteration](../core/specs.md)), and **`for cond { … }`** the **while** form — repeat while `cond`
-(a `bool`) holds. There is **no `while` keyword** (bare `for cond` is the while loop) and **no C-style
-three-clause `for`**. The infinite form, the while form, and `for x in it` over a **range**, a **`list`**, a
-**`map`** (binding each **key**) all work. Over a **`str`** it binds each **`rune`** — the code points, not
-the bytes; walk `bytearray(s)` when you want those. An **open** range counts up without end: `for i in n..`
+in place, only when `it` is `mut`; the iteration protocol — `next()` until it answers `nil`, a raise leaving
+the loop as any raise does — is [Iteration](../core/specs.md)), and **`for cond { … }`** the **while** form —
+repeat while `cond` (a `bool`) holds. There is **no `while` keyword** (bare `for cond` is the while loop) and
+**no C-style three-clause `for`**. The infinite form, the while form, and `for x in it` over a **range**, a
+**`list`**, a **`map`** (binding each **key**) and an **`Iterator`** — one a program declares, or an adapter
+chain — all work. Over a **`str`** it binds each **`rune`** — the code points, not the bytes; walk
+`bytearray(s)` when you want those. An **open** range counts up without end: `for i in n..`
 leaves by `break`, `return` or a raise, and a step past the largest `int` raises `OverflowError`.
 **`for mut x`** binds each element **in place** over a `list` or an array
 ([Collections](collections.md#iterating--mutation)). Testing membership with **`v in range`** (`x in 0..n` →
@@ -126,13 +127,9 @@ instead an **if-expression being returned** (`return if c { a } else { b }` yiel
 conditional-return `if` takes a **bare condition and no block**.
 
 `for` is a statement — it yields no value; build a result with an iterator adapter (`map` / `filter` /
-`fold`) or by appending into another collection ([Collections](collections.md)), never a break-with-value.
-
-> **[not yet]** The iterator adapters are not built: `xs.map(f)` is _E9056 NotImplemented: the list method
-> `map` — this compiler has `len` and `append`_, and the same sentence answers _NotImplemented: the list
-> method `filter`_ and _NotImplemented: the list method `fold`_. So appending into another collection is
-> the only way to carry a result out of a loop this phase. Each is named rather than covered by a `…`,
-> because `E9056` is split by a list of names and `make method-gaps` reads these markers to hold it.
+`fold`, [Iteration](../core/specs.md)) or by appending into another collection ([Collections](collections.md)),
+never a break-with-value. An adapter is lazy: `xs.map(f).filter(p)` runs nothing until `fold`, `count`,
+`collect` or a `for` asks it for elements.
 
 ## Pattern matching
 

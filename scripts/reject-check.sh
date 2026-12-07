@@ -8455,10 +8455,14 @@ EOF
 
 # --- there is no fixed-width ladder ------------------------------------------------
 #
-# `i8`…`i64`, `u8`…`u64`, `f32` and `f64` are not Zerg types: the five scalars are each a fixed C
+# `i8`…`i64`, `u8`…`u64`, `f16` and `f64` are not Zerg types: the five scalars are each a fixed C
 # type at the boundary already (docs/runtime/ffi.md). They were refused as a ladder not yet
 # declared (`E9063`). A width is an ordinary identifier, so without the rule `i32(x)` would read
-# as a misspelled call. The SEED builds every one of these, which is its gap and not a form.
+# as a misspelled call. The SEED builds the ladder it declares, which is its gap and not a form.
+#
+# `f32` LEFT THE LADDER (#506): it is a storage format for `float`, and its own rules follow.
+# Every other name on the ladder is held here, one case each, so a name that drops off the list
+# in emit.zg's c_fixed_width_check turns its case red.
 reject fixed-width-conversion E3166 seed-gap <<'EOF'
 fn main() {
 	print i32(5)
@@ -8474,7 +8478,24 @@ EOF
 
 reject fixed-width-float E3166 seed-gap <<'EOF'
 fn main() {
-	print f32(1.5)
+	print f64(1.5)
+}
+EOF
+
+for w in i8 i16 i64 u16 u32 u64; do
+	reject "fixed-width-$w" E3166 "\`$w\` is not a Zerg type" seed-gap <<EOF
+fn main() {
+	x: $w = 1
+	print 1
+}
+EOF
+done
+
+# `f16` is no width the seed declares either, so both compilers refuse it.
+reject fixed-width-f16 E3166 <<'EOF'
+fn main() {
+	x: f16 = 1.5
+	print 1
 }
 EOF
 
@@ -8483,6 +8504,84 @@ type W = u8
 
 fn main() {
 	print 1
+}
+EOF
+
+# --- `f32` is a storage format -------------------------------------------------------
+#
+# docs/core/types.md: an `f32` converts to and from `float` alone (`E3171`), takes no operator
+# (`E3172`) and has no rendering (`E3173`). The SEED gives `f32` a numeric profile — arithmetic,
+# every conversion, a rendering — which is its gap, not a form.
+reject f32-from-int E3171 '`f32(…)` over int' seed-gap <<'EOF'
+fn main() {
+	n := 3
+	x := f32(n)
+	print float(x)
+}
+EOF
+
+reject f32-to-int E3171 '`int(…)` over f32' seed-gap <<'EOF'
+fn main() {
+	x := f32(1.5)
+	print int(x)
+}
+EOF
+
+reject f32-to-str E3171 '`str(…)` over f32' seed-gap <<'EOF'
+fn main() {
+	x := f32(1.5)
+	print str(x)
+}
+EOF
+
+reject f32-arithmetic E3172 'operator `+` on f32 and f32' seed-gap <<'EOF'
+fn main() {
+	x := f32(1.5)
+	y := x + x
+	print float(y)
+}
+EOF
+
+reject f32-equality E3172 'operator `==` on f32 and f32' seed-gap <<'EOF'
+fn main() {
+	x := f32(1.5)
+	print x == x
+}
+EOF
+
+reject f32-negation E3172 'operator `-` on f32' seed-gap <<'EOF'
+fn main() {
+	x := f32(1.5)
+	print float(-x)
+}
+EOF
+
+reject f32-membership E3172 'operator `in` on f32' <<'EOF'
+fn main() {
+	x := f32(1.5)
+	print x in [x]
+}
+EOF
+
+reject f32-print E3173 'an f32 is a storage format and has no rendering' seed-gap <<'EOF'
+fn main() {
+	x := f32(1.5)
+	print x
+}
+EOF
+
+reject f32-print-list E3173 'a list[f32] renders by its parts' <<'EOF'
+fn main() {
+	xs: list[f32] = [1.5, 2.5]
+	print xs
+}
+EOF
+
+reject f32-binds-a-float E3033 'cannot bind float to a f32 binding' <<'EOF'
+fn main() {
+	v := 1.5
+	x: f32 = v
+	print float(x)
 }
 EOF
 

@@ -477,9 +477,9 @@ pub fn ends_item(k: Kind) -> bool {
 	}
 }
 
-# is_scalar_name is whether an identifier names one of the seven scalar types, which is what a
+# is_scalar_name is whether an identifier names one of the scalar types, which is what a
 # call of it is a conversion for (parser.is_conv). It lives at the token layer so `zerg fmt`,
 # which reads no tree, asks the same question the parser does.
 pub fn is_scalar_name(name: str) -> bool {
-	return name == "int" or name == "byte" or name == "str" or name == "float" or name == "bool" or name == "uint" or name == "rune"
+	return name == "int" or name == "byte" or name == "str" or name == "float" or name == "bool" or name == "uint" or name == "rune" or name == "f32"
 }

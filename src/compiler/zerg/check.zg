@@ -2201,6 +2201,10 @@ fn chk_call_name(key: str) -> str {
 # The pair `_expr` / plain is this file's existing shape for one question asked two ways —
 # c_is_nil_lit and c_is_nil_expr are the same twins.
 pub fn chk_fits_expr(mut &em: emit.Emitter, want: ast.Ty, got: ast.Ty, e: ast.Expr) -> bool {
+	# AN `f32` POSITION TAKES A FLOAT LITERAL, and only a literal: a `float` value is rounded by
+	# a written `f32(x)`, which is the conversion a reader can see (emit.c_f32_adopts).
+	return true if emit.c_is_f32(want) and emit.c_f32_adopts(e)
+
 	# A LITERAL ADOPTS ITS POSITION; A VALUE DOES NOT. That is the whole of what a position
 	# does to a number — docs/core/type-system.md's "a position may WRAP a value; it never
 	# CONVERTS one" — so the only expression this clause lets across a type boundary is one
@@ -3800,6 +3804,14 @@ pub fn chk_argument(mut &em: emit.Emitter, key: str, row: int, pos: int, arg: as
 pub fn chk_binary(mut &em: emit.Emitter, oper: str, ta: ast.Ty, tb: ast.Ty, ea: ast.Expr, eb: ast.Expr) {
 	return if emit.c_is_unknown(ta) or emit.c_is_unknown(tb)
 
+	# A STORAGE FORMAT IS NO OPERAND, of any family: `f32` has no numeric profile, so not even
+	# `==` reads one (docs/core/types.md). Asked first, because every family below would answer
+	# it with a sentence about a kind of value rather than with the step it needs.
+	if emit.c_is_f32(ta) or emit.c_is_f32(tb) {
+		chk_f32_operand(em, f"operator `{oper}` on {ast.ty_name(ta)} and {ast.ty_name(tb)}")
+		return
+	}
+
 	chk_const_divisor(em, oper, eb)
 
 	# An OPTIONAL is not an operand of ANY of them. `x == nil` is the first thing a person
@@ -3945,11 +3957,21 @@ pub fn chk_binary(mut &em: emit.Emitter, oper: str, ta: ast.Ty, tb: ast.Ty, ea: 
 	}
 }
 
+# chk_f32_operand is the one sentence every operator on an `f32` gets: what to write instead.
+pub fn chk_f32_operand(mut &em: emit.Emitter, what: str) {
+	chk_at(em, rule.Rule.StorageFormatOperand, f"{what}: `f32` is a storage format with no numeric profile — widen it with `float(v)`, compute in `float`, and store the result back with `f32(…)`")
+}
+
 # chk_unary raises when a prefix operator's operand is not what it takes.
 pub fn chk_unary(mut &em: emit.Emitter, oper: str, x: ast.Expr) {
 	t := emit.c_infer(em, x)
 
 	return if emit.c_is_unknown(t)
+
+	if emit.c_is_f32(t) {
+		chk_f32_operand(em, f"operator `{oper}` on f32")
+		return
+	}
 
 	# A `type X = Y` takes Y's prefix operators for the same reason it takes Y's binary ones
 	# (chk_binary): `not f` on a `type Flag = bool` and `-c` on a `Celsius` are operations on

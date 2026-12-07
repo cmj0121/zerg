@@ -383,6 +383,9 @@ shipping compiler rather than a part of it (the line
 | `E3168` | `del …` inside a loop that `…` was declared outside of — the next iteration would use it              |
 | `E3169` | `del …` inside the `for … in` that walks it — the loop reads its operand on the way out               |
 | `E3170` | `impl New` on the built-in type `…` — a scalar's `new` is its conversion, guarded, and built in       |
+| `E3171` | `…(…)` over …: `f32` is a storage format that converts to and from `float` alone                      |
+| `E3172` | operator `…` on …: `f32` is a storage format with no numeric profile                                  |
+| `E3173` | an f32 is a storage format and has no rendering — render the `float` it widens to                     |
 | `E4001` | `…` outside of a loop: it belongs to a `for`, and a `select` arm is not one                           |
 | `E4002` | a `from` cause is an `Err`, and … is not one                                                          |
 | `E4004` | `…(…)` names one side of an `Either`, which holds exactly one value                                   |

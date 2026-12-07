@@ -358,6 +358,9 @@ seed 全程維持句子比對:代碼是語言的契約,而 seed 是建置正式�
 | `E3168` | 在迴圈裡 `del …`,而 `…` 宣告在迴圈之外——下一圈會在 del 之後用到它                                     |
 | `E3169` | 在走訪它的 `for … in` 裡 `del …`——迴圈離開時還會讀它的運算元                                          |
 | `E3170` | 內建型別 `…` 上的 `impl New`——scalar 的 `new` 就是加上 guard 的轉換,而且是內建的                      |
+| `E3171` | `…(…)` 作用在 … 上:`f32` 是只與 `float` 互轉的儲存格式                                                |
+| `E3172` | … 上的運算子 `…`:`f32` 是沒有數值 profile 的儲存格式                                                  |
+| `E3173` | f32 是儲存格式，沒有 rendering——請 render 它放寬成的 `float`                                          |
 | `E4001` | `break` / `continue` 在它所屬的迴圈之外                                                               |
 | `E4002` | `raise … from` 的 cause 不是 `Err`                                                                    |
 | `E4004` | `…(…)` names one side of an `Either`, which holds exactly one value                                   |

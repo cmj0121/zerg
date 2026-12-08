@@ -1651,13 +1651,6 @@ fn main() {
 }
 EOF
 
-expect "$ZERG" list-filter E9056 'the list method `filter`' <<'EOF'
-fn main() {
-	xs := [1, 2, 3]
-	print xs.filter(fn(v: int) -> bool { return v > 1 }).len()
-}
-EOF
-
 expect "$ZERG" list-insert E9056 'the list method `insert`' <<'EOF'
 fn main() {
 	xs := [1, 2, 3]
@@ -1674,17 +1667,18 @@ fn main() {
 }
 EOF
 
-expect "$ZERG" list-map E9056 'the list method `map`' <<'EOF'
-fn main() {
-	xs := [1, 2, 3]
-	print xs.map(fn(v: int) -> int { return v + 1 }).len()
+# THE ADAPTERS ARE BUILT, and stand aside for a program that declares one of the names the builtin
+# protocol uses — which this compiler does not yet reserve. That is its limit, so it is a form refused
+# by name, never the permanent answer a name the language does not give a list gets.
+expect "$ZERG" list-map-stood E9056 'the list method `map` — this program declares a name the builtin `Iterator` protocol uses' <<'EOF'
+struct Map {
+	pub a: int
 }
-EOF
 
-expect "$ZERG" list-fold E9056 'the list method `fold`' <<'EOF'
 fn main() {
 	xs := [1, 2, 3]
-	print xs.fold(0, fn(a: int, b: int) -> int { return a + b })
+	print Map(1).a
+	print xs.map(fn(v: int) -> int { return v + 1 }).count()
 }
 EOF
 
@@ -1720,14 +1714,6 @@ expect "$ZERG" builtin-format E9107 'the method `format` on a int — a spec is 
 fn main() {
 	x := 5
 	print x.format("04d")
-}
-EOF
-
-expect "$ZERG" channel-next E9107 'the method `next` on a chan[int]' <<'EOF'
-fn main() {
-	ch := chan[int](1)
-	ch <- 1
-	print ch.next()
 }
 EOF
 
@@ -1807,14 +1793,7 @@ EOF
 # `iter` IS GIVEN ON WHAT `for … in` WALKS, not on a channel alone. docs/core/specs.md derives
 # it from `for x in X` requiring `X: Iterable[T]`, and that loop walks a list, a map and a str
 # as well — each of which was answering its own family's permanent rejection for a loop the
-# language gives it. The channel case above pins the fourth.
-expect "$ZERG" list-iter E9107 'the method `iter` on a list[int]' <<'EOF'
-fn main() {
-	xs := [1, 2]
-	print xs.iter()
-}
-EOF
-
+# language gives it. A list's is built; the channel case above and these two pin the rest.
 expect "$ZERG" map-iter E9107 'the method `iter` on a map[str, int]' <<'EOF'
 fn main() {
 	m := {"a": 1}

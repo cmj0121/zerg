@@ -62,11 +62,12 @@ its own_(或 _the empty map `{:}`_)——先把它綁到一個寫了型別的名
 
 **`for`**——唯一的迴圈關鍵字、三種形式：**`for { … }`** 無窮（用 `break` / `return` 離開）、
 **`for x in it { … }`** 走訪 `it: Iterable`，每一輪以 **copy** 綁定 `x`（**`for mut x`** 就地綁定，僅當 `it` 為
-`mut`；迭代協定——`StopIteration` 乾淨結束、其他 error re-raise——見 [迭代](../core/specs.zh-TW.md)）、以及 **`for cond { … }`**
-即 **while** 形式——當 `cond`（一個 `bool`）成立時反覆執行。**沒有 `while` 關鍵字**（裸 `for cond` 就是 while 迴圈）、
-也**沒有 C 式三段 `for`**。無窮形式、while 形式、以及 `for x in it` 走訪一個 **range**、一個 **`list`**、一個
-**`map`**（綁每個 **key**）都可用。走訪一個 **`str`** 會綁每個 **`rune`**——是 code point 而不是 byte;
-要走 byte 就用 `bytearray(s)`。**開放** range 會無止盡地往上數:`for i in n..` 靠 `break`、`return` 或
+`mut`；迭代協定——反覆呼叫 `next()` 直到它回答 `nil`,raise 則像任何 raise 一樣離開迴圈——見
+[迭代](../core/specs.zh-TW.md)）、以及 **`for cond { … }`** 即 **while** 形式——當 `cond`（一個 `bool`）成立時
+反覆執行。**沒有 `while` 關鍵字**（裸 `for cond` 就是 while 迴圈）、也**沒有 C 式三段 `for`**。無窮形式、while
+形式、以及 `for x in it` 走訪一個 **range**、一個 **`list`**、一個 **`map`**（綁每個 **key**）與一個
+**`Iterator`**（程式自己宣告的,或一條 adapter 鏈）都可用。走訪一個 **`str`** 會綁每個 **`rune`**——是 code point
+而不是 byte;要走 byte 就用 `bytearray(s)`。**開放** range 會無止盡地往上數:`for i in n..` 靠 `break`、`return` 或
 raise 離開，而跨過最大 `int` 的那一步會 raise `OverflowError`。**`for mut x`** 在 `list` 或陣列上把每個元素
 **就地**綁定（[集合](collections.zh-TW.md#迭代與變動)）。用
 **`v in range`** 測試成員關係（`x in 0..n` → `bool`）可用，而有號整數的 range 也是一個**值**——可以綁定、傳遞、
@@ -106,14 +107,10 @@ for {
 條件後接一個**區塊**的前導 `if` 反而是**被 return 出去的 if-expression**（`return if c { a } else { b }` 產出一個值）；
 conditional-return 的 `if` 取的是**裸條件、沒有區塊**。
 
-`for` 是 statement——不產出值；要組結果就鏈一個 iterator adapter（`map` / `filter` / `fold`）或 append 進另一個
-collection（[Collections](collections.zh-TW.md)），不要 break-with-value。
-
-> **[not yet]** iterator adapter 尚未建置：`xs.map(f)` 是 _E9056 NotImplemented: the list method `map` — this
-> compiler has `len` and `append`_,同一句話也回答 _NotImplemented: the list method `filter`_ 與
-> _NotImplemented: the list method `fold`_。所以這個階段要把結果帶出迴圈，唯一的辦法是 append 進另一個
-> collection。三個名字各自寫出來而不是用一個 `…` 帶過,因為 `E9056` 是靠一份名字清單分家的,而
-> `make method-gaps` 會讀這些標記來把它釘住。
+`for` 是 statement——不產出值；要組結果就鏈一個 iterator adapter（`map` / `filter` / `fold`,
+[迭代](../core/specs.zh-TW.md)）或 append 進另一個 collection（[Collections](collections.zh-TW.md)），不要
+break-with-value。adapter 是 lazy 的:`xs.map(f).filter(p)` 在 `fold`、`count`、`collect` 或一個 `for` 來要元素
+之前什麼都不執行。
 
 ## 模式比對（Pattern matching）
 

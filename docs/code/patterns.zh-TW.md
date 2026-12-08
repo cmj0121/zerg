@@ -27,10 +27,8 @@ fn positive(x: int) -> bool { return x > 0 }
 result := xs.map(double).filter(positive).fold(0, add)
 ```
 
-> **[not yet]** 這些 adapter 本身不存在。`xs.map(double)` 報 _E9056 NotImplemented: the list method `map` — this
-> compiler has `len` and `append`_，`filter` 與 `fold` 的回答一樣，所以上面那條鏈沒有東西可鏈。method call 確實
-> 可鏈，而一個 `list` 有的就是那則訊息裡點名的兩個；在 adapter 落地之前，下面的迴圈就不只是 procedural-first
-> 的替代方案，而是唯一的寫法。
+每個 adapter 都是 lazy 的,鏈上每一節都是一個具體型別:`fold` 來要元素之前什麼都不會執行,也沒有任何東西被 box
+([迭代](../core/specs.zh-TW.md))。
 
 或者,procedural-first,直接迴圈——這是 [控制流](control-flow.zh-TW.md) 推薦的慣用法（append 進另一個
 collection）:
@@ -44,8 +42,7 @@ for x in xs {
 ```
 
 型別寫在左邊,因為空 list 自己沒有型別——`mut out := []` 是 _E3034 the binding `out` gives the empty list `[]`,
-which has no type of its own_。這件事在這裡比平常更要緊:adapter 尚未建置時,這個迴圈是唯一的寫法,那它最好是一個
-建得起來的寫法。
+which has no type of its own_。
 
 若 inline 函式真的只用一次,由 position 供給的參數型別能讓它短:
 
@@ -53,8 +50,8 @@ which has no type of its own_。這件事在這裡比平常更要緊:adapter 尚
 ys := xs.map(fn(x) -> int { return x *% 2 })   # x: int 取自 xs;-> int 寫出來
 ```
 
-> **[not yet]** 這一行還沒建的是 `map`,標在上面。沒有型別的參數**不是**:`x` 會從 closure 被檢查的函式型別
-> 取得型別,所以等 adapter 存在的那天,這一行可以直接寫成 `xs.map(fn(x) { return x *% 2 })`。
+參數不寫型別,因為 `x` 會從 closure 被檢查的函式型別取得型別。結果型別要寫出來:沒有 `->` 的 closure 回答
+`void`,`map` 就沒有東西可以 map 成。
 
 ## Builder
 

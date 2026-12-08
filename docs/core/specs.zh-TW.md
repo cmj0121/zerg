@@ -473,9 +473,9 @@ Zerg **不設兩值之間的 instance-identity 測試**：copy-by-value 下值�
 
 > **[not yet]** 本節所描述的內建 spec 裡,編譯器宣告的是:上面的 **`Eq`**、下面的 **`Ord`** 與 **`Hash`**、
 > bitwise 的 **`BitAnd`**、**`BitOr`**、**`BitXor`**、**`Not`**、**`Shl`** 與 **`Shr`**、
-> **`Into[T]`**（見 [型別轉換](types.zh-TW.md#into--一個普通的轉換-spec)）以及 **`New[A]`**
-> （見 [型別轉換](types.zh-TW.md#new--checked-建構式)）。`Error`、`Iterator` / `Iterable`、sealed 的
-> `Ref`,以及其餘的運算子 spec——`Add`、`Sub`、`Mul`、`Div`——根本不以宣告的形式存在,所以它們指名不了:
+> **`Into[T]`**（見 [型別轉換](types.zh-TW.md#into--一個普通的轉換-spec)）、**`New[A]`**
+> （見 [型別轉換](types.zh-TW.md#new--checked-建構式)）與 **`Iterator[T]`**（見下方迭代）。`Error`、`Iterable`、
+> sealed 的 `Ref`,以及其餘的運算子 spec——`Add`、`Sub`、`Mul`、`Div`——根本不以宣告的形式存在,所以它們指名不了:
 > `impl Add for P` 報 _error: E3013 no spec named `Add`_,也就是「沒有人寫過這個 spec」的普通訊息。沒有 `Ord` 的
 > 型別是被運算子、而不是被 spec 擋下:`P(1) < P(2)` 報的是 _E3044 operator `<` orders two
 > numbers or two strs, and these are P and P_,它指名的是運算元型別,對缺席的 `Ord` 隻字未提。其中好幾個所描述的**行為**是
@@ -573,28 +573,53 @@ key，而一個**含** `float` 的複合型別會透明地繼承這點：一個 
 同一個 `uint`）；`Ord` 需要一個 **total order**（IEEE `totalOrder`，`NaN` 排到端點）。一個 stdlib 的
 total-order／hashable `float` wrapper 延後。
 
-**迭代。** 一個 **`Iterator[T]`** 有 `next() -> Result[T]`——`Left(v)` 是下一個元素，`Right(StopIteration)` 表示
-結束（**`StopIteration`** 是內建的 `Err`）。一個 **`Iterable[T]`** 有 `iter()`、產生一個全新的 `Iterator[T]`。
-元素型別由 **coherence** 釘死、而不是由某種成員種類：一個型別至多宣告**一個** `Iterable[T]` impl，所以
-`for x in X` 仍然只有**一個**元素型別——它需 `X: Iterable[T]`、把 `x: T` 綁到每個 `Left`，
-**在 `Right(StopIteration)` 乾淨結束**，而**對任何其他 `Right(err)` 則 raise**——迭代中途的失敗絕不被靜默
-吞掉（要檢視就手動 `next()` 再 `guard`）。因為 `<-ch` 本就回 `Result[T]`，**channel 就是一個 `Iterator[T]`**：
-`for v in ch` 會 drain 它，在乾淨關閉時結束、並把 producer 的崩潰重新 raise。`Iterator[T]` 也 trivially 是
-`Iterable[T]`，所以 **lazy adapters**（`map`、`filter`、`take`、`zip`…）就是普通的 stdlib 迭代器、可鏈式——每個
-回傳一個**具體 adapter 型別**（`map` 回傳身為 `Iterator[U]` 的 `Map[This, U]`，存著來源與 closure），所以整條鏈全程
-**monomorphize**、不 box。`for mut x in X` 把每個元素綁成就地的 `mut`——僅當 `X` 為 `mut`。
+**迭代。** 一個 **`Iterator[T]`** 有 `mut fn next() -> T?`——下一個元素,或在結束時回 `nil`。串流中途的失敗是被
+**raise** 的,所以它絕不會被讀成結束、也絕不被靜默吞掉。這正是 channel 的 receive 已經做的切分
+（[並行](../code/coroutine.zh-TW.md)）,也是實作者寫得出來的那一種:`StopIteration` 不可建構（_E4063_）。一個
+**`Iterable[T]`** 有 `iter()`、產生一個全新的 `Iterator[T]`。元素型別由 **coherence** 釘死、而不是由某種成員種類:
+一個型別至多宣告**一個** `Iterator[T]` impl,所以 `for x in X` 只有**一個**元素型別——它把 `x: T` 綁到每個元素、
+在 `nil` 結束,而 raise 像任何 raise 一樣離開迴圈。**channel 就是一個 `Iterator[T]`**:`ch.next()` 就是 `<-ch`,
+`for v in ch` 會 drain 它,在乾淨關閉時結束、並把 producer 的崩潰重新 raise。**`list` 是一個 `Iterable[T]`**:
+`xs.iter()` 回答一個走訪它的全新迭代器,而寫在 list 上的 adapter 是問那個迭代器的,所以 `xs.map(f)` 就是
+`xs.iter().map(f)`。
 
-> **[not yet]** **手動驅動這套協定**沒有建置。`next()` 只有一個不靠 `impl` 就身為 `Iterator[T]` 的接收者
-> ——channel——所以 `ch.next()` 是 _E9107 NotImplemented: the method `next` on a chan[int] — receive one
-> element with `<-ch`, or drain the channel with `for v in ch`_。`iter()` 觸及得更遠,因為上一段也推導得更
-> 遠:`for x in X` 需要 `X: Iterable[T]`,所以**那個迴圈走過的每一個接收者**——`list`、`map`、`str` 與
-> channel——都是語言給的 `Iterable[T]`、而非程式宣告出來的,每一個都回答 _E9107 NotImplemented: the method
-> `iter` on a chan[int] — `for v in x` walks this value directly, and that is the loop an iterator would be
-> handed to_。迴圈本身是建好的、而且把整套協定都做了——它在乾淨關閉時結束、並把 producer 的崩潰重新
-> raise——所以缺的只是那個讓讀者能對單一元素包一層 `guard` 的拼法,也就是上一段建議的拼法。channel 以外的
-> `next()`,以及沒有任何迴圈走過的接收者上的 `iter()`,都會是某個已宣告 `Iterator[T]` 或 `Iterable[T]` impl
-> 的方法——而這兩個 spec 都還沒有被宣告,所以兩者都被**永久**拒絕。讀者遇到的那個代碼是**接收者**的、不是那個
-> 缺席的 spec 的:一個沒有任何型別宣告過的名字,是由接收者最後屬於哪個型別族的那個 fallback 回答的,而
-> `list`、`map`、`Err` 與載體各自都有一個。`E3131` 是**沒有**任何型別族的接收者的答案——一個 `int`、一個
-> `str`、一個 `struct`。這一章刻意不為其餘的情形引任何號碼:一個值最後屬於哪個型別族並不是這個發現的一部分,
-> 而在這裡列五個代碼,就是下一次有代碼分裂時會漂掉的那種列表。
+`Iterator` 從 `next` 提供它的 **lazy adapters**。`map`、`filter`、`take` 與 `zip` 各回傳一個**具體 adapter 型別**
+——`map` 回傳身為 `Iterator[R]` 的 `Map[This, T, R]`,存著來源與 closure——所以整條鏈全程 **monomorphize**、不
+box,在有人要元素之前什麼都不執行。`fold` 與 `count` 消耗一個迭代器,`collect` 則把剩下的收進一個 `list[T]`。下面
+的程式手動驅動 `next()`、用 `for` 走一條 adapter 鏈、再 fold 一個:它印出 `1` 到 `3`,接著 `4` 與 `9`,最後
+`14`。`for mut x in X` 把每個元素綁成就地的 `mut`——僅當 `X` 為 `mut`。
+
+```zerg
+struct Count {
+    pub n: int
+    pub max: int
+}
+
+impl Iterator[int] for Count {
+    mut fn next() -> int? {
+        return nil if this.n >= this.max
+
+        this.n = this.n + 1
+        return this.n
+    }
+}
+
+fn main() {
+    mut c := Count(0, 3)
+    for {
+        v := c.next() ?? break
+        print v
+    }
+    for sq in Count(0, 3).map(fn(x: int) -> int { return x * x }).filter(fn(x: int) -> bool { return x > 1 }) {
+        print sq
+    }
+    print [1, 2, 3].map(fn(x: int) -> int { return x * x }).fold(0, fn(a: int, b: int) -> int { return a + b })
+}
+```
+
+> **[not yet]** `for … in` 走訪的其餘接收者上的 `iter()` 沒有建置:`map`、`str` 與 channel 回答 _E9107
+> NotImplemented: the method `iter` on a chan[int] — `for v in x` walks this value directly, and that is the
+> loop an iterator would be handed to_。`Iterable[T]` 沒有被宣告,所以程式不能為自己的型別實作它;實作
+> `Iterator[T]` 的型別直接由 `for` 走訪。讀者遇到其他名字時的那個代碼是**接收者**的:一個沒有任何型別宣告過
+> 的名字,是由接收者最後屬於哪個型別族的那個 fallback 回答的,而 `list`、`map`、`Err` 與載體各自都有一個。
+> `E3131` 是**沒有**任何型別族的接收者的答案——一個 `int`、一個 `str`、一個 `struct`。

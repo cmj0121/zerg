@@ -4681,7 +4681,7 @@ fn c_with_impl_insts(mut &em: Emitter, f: ast.File, record: bool, alone: bool, m
 			ai = ai + 1
 			continue if c_app_base(applied) != c_app_base(ip.target) or c_tpl_unmet_ix(em, r, ai - 1, applied) != ""
 
-			impls.append(ast.ImplDecl(ip.on, ip.args, applied, [], [], ip.path, ip.line, ip.col, ip.end_line, ip.end_col, ip.keyed))
+			impls.append(ast.ImplDecl(ip.on, c_tpl_args_at(em, ip, applied), applied, [], [], ip.path, ip.line, ip.col, ip.end_line, ip.end_col, ip.keyed))
 		}
 	}
 
@@ -4691,14 +4691,19 @@ fn c_with_impl_insts(mut &em: Emitter, f: ast.File, record: bool, alone: bool, m
 		owner := em.tpl_fn_owner[mi]
 		mi = mi + 1
 		owned := c_name_in(mine, c_tpl_method_key(m))
-		continue if not owned and not alone
+
+		# A METHOD SEATED AS A TEMPLATE IS SEATED BY EVERY UNIT, owned or not: it defines nothing
+		# until a call specializes it, and the call may be in any of them. And the builtin
+		# prelude's are no unit's, so each unit keeps a `static` copy of what it uses.
+		seats := c_is_template(m) or c_wraps_recv(m)
+		continue if not owned and not alone and not seats and not c_is_builtin_decl(m.path)
 
 		mut ti := 0
 		for ti < em.inst_tys.len() {
 			applied := em.inst_tys[ti]
 			if c_app_base(applied) == c_app_base(m.recv) and c_tpl_unmet_ix(em, owner, ti, applied) == "" {
 				inst := c_tpl_method_for(em, f, m, applied)
-				if not c_seat_tpl_method(em, inst) {
+				if not c_seat_tpl_method(em, inst) and (owned or alone or c_is_builtin_decl(m.path)) {
 					if owned {
 						fns.append(inst)
 					} else {
@@ -4789,7 +4794,8 @@ fn c_tpl_unmet_calc(mut &em: Emitter, ip: ast.ImplDecl, applied: str) -> str {
 	sol := generic.gen_solve(ip.tparams, decls, actuals, em.ty_apps)
 	mut i := 0
 	for i < sol.len() and i < ip.tbounds.len() {
-		for b in c_split_bounds(ip.tbounds[i]) {
+		for b0 in c_split_bounds(ip.tbounds[i]) {
+			b := c_bound_at(b0, ip.tparams, sol)
 			return c_bound_unmet_says(sol[i], b, ip.target, ip.tparams[i]) if not c_tpl_meets(em, sol[i], b)
 		}
 		i = i + 1
@@ -4815,10 +4821,48 @@ fn c_tpl_spec_row(mut &em: Emitter, nm: str, sp: str) -> int {
 	mut r := 0
 	for r < em.impl_tpls.len() {
 		ip := em.impl_tpls[r]
-		return r if ast.spec_key(ip.on, ip.args) == sp and c_app_base(ip.target) == c_app_base(nm)
+		return r if c_app_base(ip.target) == c_app_base(nm) and c_tpl_spec_at(em, ip, nm) == sp
 		r = r + 1
 	}
 	return -1
+}
+
+# c_tpl_keyed_at is a materialized method's spec key read at its instantiation, the same reading
+# c_tpl_args_at gives its impl: `next$Iterator[T]` of `Take[S, T]` is `next$Iterator[int]` of
+# `Take[Count, int]`, or the impl asks for a member nothing supplies under its key.
+fn c_tpl_keyed_at(m: ast.FnDecl, tps: list[str], sol: list[ast.Ty]) -> ast.FnDecl {
+	return m if m.spec_of == "" or not c_is_applied(m.spec_of)
+
+	mut out := m
+	out.name = c_bound_at(m.name, tps, sol)
+	out.spec_of = c_bound_at(m.spec_of, tps, sol)
+	return out
+}
+
+# c_tpl_args_at is a template impl's spec ARGUMENTS at one instantiation of its target: the
+# materialized `impl Iterator[int] for Take[Count, int]` is checked against `Iterator[int]`, and
+# left at `Iterator[T]` its `next` was told it answers `int?` where the spec declares `T?`.
+fn c_tpl_args_at(mut &em: Emitter, ip: ast.ImplDecl, applied: str) -> list[ast.Ty] {
+	return ip.args if ip.args.len() == 0
+
+	mut decls: list[ast.Ty] = [ast.Ty.TNamed(ip.target)]
+	mut actuals: list[ast.Ty] = [ast.Ty.TNamed(applied)]
+	sol := generic.gen_solve(ip.tparams, decls, actuals, em.ty_apps)
+	mut nokeys: list[str] = []
+	mut novals: list[str] = []
+	return generic.subst_tys(generic.TySubst(ip.tparams, sol, nokeys, novals, em.ty_apps, c_place(em)), ip.args)
+}
+
+# c_tpl_spec_at is the spec a template impl implements at one instantiation of its target. The
+# spec's arguments may name the impl's parameters — `impl[S, T, U] Iterator[U] for Map[S, T, U]`
+# — so `Map[Count, int, str]` implements `Iterator[str]`, which is the spelling a bound asks for.
+fn c_tpl_spec_at(mut &em: Emitter, ip: ast.ImplDecl, nm: str) -> str {
+	key := ast.spec_key(ip.on, ip.args)
+	return key if not c_is_applied(key)
+
+	mut decls: list[ast.Ty] = [ast.Ty.TNamed(ip.target)]
+	mut actuals: list[ast.Ty] = [ast.Ty.TNamed(nm)]
+	return c_bound_at(key, ip.tparams, generic.gen_solve(ip.tparams, decls, actuals, em.ty_apps))
 }
 
 # c_tpl_spec_unmet is why `nm` does not implement `sp` when a template impl of it is the one it
@@ -4942,7 +4986,7 @@ fn c_tpl_method_key(m: ast.FnDecl) -> str {
 #
 # It answers whether the method was seated as a template, so the caller knows not to emit it.
 fn c_seat_tpl_method(mut &em: Emitter, inst: ast.FnDecl) -> bool {
-	return false if not c_is_template(inst)
+	return false if not c_is_template(inst) and not c_wraps_recv(inst)
 
 	key := c_sig_key(inst.recv, inst.name)
 	return true if c_is_generic(em, key)
@@ -4950,6 +4994,33 @@ fn c_seat_tpl_method(mut &em: Emitter, inst: ast.FnDecl) -> bool {
 	em.gen_names.append(key)
 	em.gen_tpls.append(inst)
 	return true
+}
+
+# c_wraps_recv is a method of a specialization whose answer WRAPS its own receiver — `take` on
+# `Take[S, T]` answers `Take[Take[S, T], T]`. Materialized with the type, its answer is a type to
+# build, whose own `take` is one more, and the chain never ends; so it is seated as a template
+# with no parameters of its own, and specialized by the call that asks for it, as `map[R]` is.
+fn c_wraps_recv(m: ast.FnDecl) -> bool {
+	return false if m.recv == "" or not c_is_applied(m.recv)
+
+	ret := c_named_of(m.ret)
+	return ret != m.recv and c_is_applied(ret) and c_holds_text(ret, m.recv)
+}
+
+fn c_holds_text(s: str, part: str) -> bool {
+	b := bytearray(s)
+	p := bytearray(part)
+	mut i := 0
+	for i + p.len() <= b.len() {
+		mut j := 0
+		for j < p.len() and b[i + j] == p[j] {
+			j = j + 1
+		}
+		return true if j == p.len()
+
+		i = i + 1
+	}
+	return false
 }
 
 fn c_tpl_methods_late(mut &em: Emitter, applied: str) {
@@ -4977,9 +5048,9 @@ fn c_tpl_methods_late(mut &em: Emitter, applied: str) {
 	for ii < em.impl_tpls.len() {
 		ip := em.impl_tpls[ii]
 		ii = ii + 1
-		continue if ip.on == "" or c_app_base(applied) != c_app_base(ip.target) or c_impls(em, applied, ast.spec_key(ip.on, ip.args)) or c_tpl_unmet_ix(em, ii - 1, ai, applied) != ""
+		continue if ip.on == "" or c_app_base(applied) != c_app_base(ip.target) or c_impls(em, applied, c_tpl_spec_at(em, ip, applied)) or c_tpl_unmet_ix(em, ii - 1, ai, applied) != ""
 
-		em.impl_on.append(ast.spec_key(ip.on, ip.args))
+		em.impl_on.append(c_tpl_spec_at(em, ip, applied))
 		em.impl_target.append(applied)
 	}
 }
@@ -4995,7 +5066,8 @@ fn c_tpl_method_at(mut &em: Emitter, m: ast.FnDecl, applied: str) -> ast.FnDecl 
 	mut nokeys: list[str] = []
 	mut novals: list[str] = []
 	su := generic.TySubst(tps, sol, nokeys, novals, em.ty_apps, c_place(em))
-	return generic.subst_method(su, m, applied)
+	c_note_tpl_apps(em, m, su)
+	return c_tpl_keyed_at(generic.subst_method(su, m, applied), tps, sol)
 }
 
 # c_tpl_params_at is c_tpl_params asked of the TABLES: the arguments of a template receiver
@@ -5064,7 +5136,68 @@ fn c_tpl_method_for(mut &em: Emitter, f: ast.File, m: ast.FnDecl, applied: str) 
 	mut nokeys: list[str] = []
 	mut novals: list[str] = []
 	su := generic.TySubst(tps, sol, nokeys, novals, em.ty_apps, c_place(em))
-	return generic.subst_method(su, m, applied)
+	c_note_tpl_apps(em, m, su)
+	return c_tpl_keyed_at(generic.subst_method(su, m, applied), tps, sol)
+}
+
+# c_note_tpl_apps writes down what a method that is STILL a template after its receiver is
+# specialized spells in its signature. `filter[P]` on `Filter[S, T]` answers `Filter[Filter[S, T],
+# P]`; at `Filter[Count, int]` that is `Filter[Filter[Count, int], P]`, a name no source wrote, and
+# the call that later solves `P` takes it apart by its row. Only a template's rows are noted: an
+# ordinary method's signature is closed here, and building every closed name it spells is how a
+# method answering its own receiver wrapped once more would never stop being built.
+fn c_note_tpl_apps(mut &em: Emitter, m: ast.FnDecl, su: generic.TySubst) {
+	return if m.tparams.len() == 0 and not c_wraps_recv(m)
+
+	c_note_sig_apps(em, m, su)
+}
+
+# c_note_sig_apps notes the rows one signature spells under one substitution. It is asked again
+# when the call solves the template's own parameters, which is what turns the noted
+# `Filter[Filter[Count, int], P]` into the `Filter[Filter[Count, int], int]` the call answers.
+#
+# A NOTED ROW IS KEPT OUT OF THE TABLE-WIDE SUBSTITUTION (c_subst_apps), which matches rows by a
+# parameter's NAME: every instantiation of `filter[P]` would close every row any other one noted,
+# each closed row would be built, and each build notes its own `filter` one level deeper — a
+# chain that never ends. The rows a call needs are exactly the ones its own signature spells.
+fn c_note_sig_apps(mut &em: Emitter, m: ast.FnDecl, su: generic.TySubst) {
+	c_note_app(em, m.ret, su)
+	for pm in m.params {
+		c_note_app(em, pm.ty, su)
+	}
+}
+
+const ZG_NOTED_ROW := "<noted>"
+
+fn c_is_noted_row(a: ast.TyApp) -> bool {
+	return parser.strings_has_prefix(a.path, ZG_NOTED_ROW)
+}
+
+fn c_note_app(mut &em: Emitter, t: ast.Ty, su: generic.TySubst) {
+	for p in generic.gen_parts(em.ty_apps, t) {
+		c_note_app(em, p, su)
+	}
+
+	nm := c_named_of(t)
+	return if nm == "" or not c_is_applied(nm)
+
+	mut i := 0
+	for i < em.ty_apps.len() {
+		a := em.ty_apps[i]
+		i = i + 1
+		continue if a.name != nm
+
+		args := generic.subst_tys(su, a.args)
+		key := ast.spec_key(a.base, args)
+		if not c_app_recorded(em, key) {
+			mut path := a.path
+			if not c_is_noted_row(a) {
+				path = ZG_NOTED_ROW + a.path
+			}
+			em.ty_apps.append(ast.TyApp(key, a.base, args, path, a.line, a.col))
+		}
+		return
+	}
 }
 
 fn c_gen_struct_row(mut &em: Emitter, nm: str) -> int {
@@ -6054,13 +6187,66 @@ fn c_instantiate(mut &em: Emitter, name: str, args: list[ast.Expr], land: ast.Ty
 		actuals.append(c_infer_arg(em, tpl.tparams, decls, i, args[i]))
 		i = i + 1
 	}
-	sol := c_solve_open_variants(em, tpl.tparams, generic.gen_solve(tpl.tparams, decls, actuals, em.ty_apps), decls, args)
+	sol := c_solve_from_bounds(em, tpl, c_solve_open_variants(em, tpl.tparams, generic.gen_solve(tpl.tparams, decls, actuals, em.ty_apps), decls, args))
 
 	# AN ARGUMENT THAT NEEDS THE PARAMETER IS REFUSED BEFORE THE LANDING IS READ: the landing
 	# solves the call, and never passes down into an argument the call is solved from — so
 	# `tp(gk([Two.L(P(7))]))` is still E3156 though `tp` takes a `Two[P, int]`.
 	c_gen_variants_unpositioned(em, tpl.tparams, sol, decls, args)
 	return c_instantiate_at(em, name, c_land_fill(em, tpl.tparams, sol, tpl.ret, land))
+}
+
+# c_solve_from_bounds solves a parameter no argument mentions from ANOTHER parameter's bound:
+# `zip[O: Iterator[V], V](other: O)` is handed an `O`, and the impl that `O` meets the bound by is
+# what says which `V` it is. Only the bound that names the parameter as its whole argument is
+# read, and only an impl the solved type has: anything else leaves it unsolved, for
+# c_check_solved to name.
+fn c_solve_from_bounds(mut &em: Emitter, tpl: ast.FnDecl, sol: list[ast.Ty]) -> list[ast.Ty] {
+	mut out := sol
+	mut i := 0
+	for i < out.len() {
+		if c_is_unknown(out[i]) {
+			mut j := 0
+			for j < out.len() and j < tpl.tbounds.len() {
+				if not c_is_unknown(out[j]) {
+					for b in c_split_bounds(tpl.tbounds[j]) {
+						sp := c_app_base(b)
+						if b == f"{sp}[{tpl.tparams[i]}]" {
+							got := c_impl_arg(em, out[j], sp)
+							if not c_is_unknown(got) {
+								out[i] = got
+							}
+						}
+					}
+				}
+				j = j + 1
+			}
+		}
+		i = i + 1
+	}
+	return out
+}
+
+# c_impl_arg is the one argument `t`'s impl of the one-parameter spec `sp` was written with, or
+# unknown: a plain impl's as written, a template impl's as its instantiation reads it.
+fn c_impl_arg(mut &em: Emitter, t: ast.Ty, sp: str) -> ast.Ty {
+	nm := c_named_of(t)
+	return ast.Ty.TUnknown if nm == ""
+
+	for ip in em.tpl_plain {
+		return ip.args[0] if ip.target == nm and ip.on == sp and ip.args.len() == 1
+	}
+	return ast.Ty.TUnknown if not c_is_applied(nm)
+
+	mut r := 0
+	for r < em.impl_tpls.len() {
+		ip := em.impl_tpls[r]
+		r = r + 1
+		continue if ip.on != sp or ip.args.len() != 1 or c_app_base(ip.target) != c_app_base(nm)
+
+		return c_tpl_args_at(em, ip, nm)[0]
+	}
+	return ast.Ty.TUnknown
 }
 
 # c_infer_arg is the type of the i-th argument of a generic call being solved. A parameter whose
@@ -6188,9 +6374,18 @@ fn c_instantiate_at(mut &em: Emitter, name: str, sol: list[ast.Ty]) -> str {
 	c_check_solved(em, tpl, sol)
 	c_check_bounds(em, tpl, sol)
 	c_check_inst_budget(em, name)
+
 	mut nk: list[str] = []
 	mut nv: list[str] = []
-	c_record_apps(em, generic.TySubst(tpl.tparams, sol, nk, nv, em.ty_apps, c_place(em)))
+	su := generic.TySubst(tpl.tparams, sol, nk, nv, em.ty_apps, c_place(em))
+	c_note_sig_apps(em, tpl, su)
+	c_record_apps(em, su)
+
+	# A NOTED ROW IS BUILT BY THE CALL THAT SPELLS IT, and by nothing else (c_note_sig_apps)
+	c_mint_own_app(em, tpl.ret, su)
+	for pm in tpl.params {
+		c_mint_own_app(em, pm.ty, su)
+	}
 	inst := generic.subst_fn(tpl, sol, c_place(em), em.ty_apps)
 	c_record_bounds(em, inst.name, tpl, sol)
 	em.inst_names.append(key)
@@ -6273,7 +6468,8 @@ fn c_check_bounds(mut &em: Emitter, tpl: ast.FnDecl, sol: list[ast.Ty]) {
 		if c_is_value_param(tpl.tbounds[i], sol[i]) {
 			c_check_value_param(em, tpl.name, tpl.tparams[i], tpl.tbounds[i], sol[i])
 		} else {
-			for b in c_split_bounds(tpl.tbounds[i]) {
+			for b0 in c_split_bounds(tpl.tbounds[i]) {
+				b := c_bound_at(b0, tpl.tparams, sol)
 				raise c_bound_unmet(em, c_bound_unmet_says(sol[i], b, tpl.name, tpl.tparams[i])) if not c_satisfies(em, sol[i], b)
 			}
 		}
@@ -6311,6 +6507,46 @@ pub fn c_bound_unmet(mut &em: Emitter, why: str) -> str {
 # use instead, and a code reported from two spellings would be two rules under one identity.
 pub fn c_bound_rule() -> rule.Rule {
 	return rule.Rule.TypeParamBoundUnmet
+}
+
+# c_bound_at is a bound as one instantiation reads it. A bound may name the template's OTHER
+# parameters — `impl[S: Iterator[T], T, U]` — and `S` meets `Iterator[int]`, not `Iterator[T]`:
+# each parameter the call solved is spelled in, the way an applied name spells its arguments.
+fn c_bound_at(b: str, tparams: list[str], sol: list[ast.Ty]) -> str {
+	return b if not c_is_applied(b)
+
+	mut out := ""
+	mut word := ""
+	for ch in bytearray(b + " ") {
+		if c_is_word_byte(ch) {
+			word = word + str([ch])
+			continue
+		}
+		out = out + c_bound_word(word, tparams, sol) + str([ch])
+		word = ""
+	}
+	return c_trim_last(out)
+}
+
+fn c_bound_word(w: str, tparams: list[str], sol: list[ast.Ty]) -> str {
+	mut i := 0
+	for i < tparams.len() and i < sol.len() {
+		return ast.ty_name(sol[i]) if tparams[i] == w and not c_is_unknown(sol[i])
+
+		i = i + 1
+	}
+	return w
+}
+
+fn c_trim_last(s: str) -> str {
+	b := bytearray(s)
+	mut out: list[byte] = []
+	mut i := 0
+	for i + 1 < b.len() {
+		out.append(b[i])
+		i = i + 1
+	}
+	return str(out)
 }
 
 fn c_bound_unmet_says(t: ast.Ty, b: str, owner: str, tp: str) -> str {
@@ -6408,8 +6644,10 @@ fn c_build_sigs(mut &em: Emitter, f: ast.File) {
 
 			# AND THE TEMPLATE TABLE FOR A GENERIC ONE, which is what lets a call on a BOX be
 			# told from a call on a concrete type. Both reach `c_gen_meth_resolved`; only the
-			# box has nothing to dispatch through.
-			if req.tparams.len() != 0 and not c_has_gen_method(em, sp.name, req.name) {
+			# box has nothing to dispatch through. A PARAMETERIZED spec's bare name is no box at
+			# all — its members still spell the spec's own `T` — so it seats no template, and the
+			# applications below are what a call on one of its boxes is typed by.
+			if req.tparams.len() != 0 and sp.params.len() == 0 and not c_has_gen_method(em, sp.name, req.name) {
 				em.gen_names.append(c_sig_key(sp.name, req.name))
 				em.gen_tpls.append(c_default_method(sp, self_ip, req))
 			}
@@ -6835,7 +7073,7 @@ fn c_sig_row_ret(mut &em: Emitter, r: int) -> ast.Ty {
 # c_has_gen_method is whether a type declares a GENERIC method of this base name — the
 # template table's answer to `c_has_method`, which reads signatures a template has none of.
 pub fn c_has_gen_method(mut &em: Emitter, recv: str, name: str) -> bool {
-	key := c_sig_key(recv, name)
+	key := c_gen_meth_key(em, recv, name)
 	for k in em.gen_names {
 		return true if k == key
 	}
@@ -6859,7 +7097,7 @@ fn c_recv_name(mut &em: Emitter, tty: ast.Ty) -> str {
 }
 
 fn c_gen_meth_resolved(mut &em: Emitter, recv: str, meth: str, target: ast.Expr, args: list[ast.Expr]) -> str {
-	key := c_sig_key(recv, meth)
+	key := c_gen_meth_key(em, recv, meth)
 	return meth if recv == "" or not c_is_generic(em, key)
 
 	# A BOX CANNOT DISPATCH ONE. docs/core/specs.md: a witness table holds one entry per type
@@ -6889,6 +7127,27 @@ fn c_gen_meth_resolved(mut &em: Emitter, recv: str, meth: str, target: ast.Expr,
 		actuals.append(a)
 	}
 	return c_sig_meth_of(c_instantiate(em, key, actuals, ast.Ty.TUnknown))
+}
+
+# c_gen_meth_key is the template a method call on `recv` names: the bare key, or — for a member of
+# a parameterized spec, keyed by it (c_with_spec_keys) — the one template keyed under that name.
+# Two would be the ambiguity c_meth_resolved refuses, and the bare key is left for it to.
+fn c_gen_meth_key(mut &em: Emitter, recv: str, meth: str) -> str {
+	key := c_sig_key(recv, meth)
+	return key if recv == "" or c_is_generic(em, key)
+
+	pfx := f"{recv}#{meth}$"
+	mut found := ""
+	for k in em.gen_names {
+		if parser.strings_has_prefix(k, pfx) {
+			return key if found != ""
+
+			found = k
+		}
+	}
+	return key if found == ""
+
+	return found
 }
 
 fn c_meth_resolved(mut &em: Emitter, recv: str, meth: str) -> str {
@@ -7596,7 +7855,11 @@ fn c_tpl_sites(mut &em: Emitter) -> list[Site] {
 			}
 		}
 	}
+
+	# a method seated for wrapping its receiver (c_wraps_recv) names a type its call builds
 	for fn_i in em.gen_tpls {
+		continue if not c_is_template(fn_i)
+
 		c_fn_sites(fn_i, fn_i.tparams, fn_i.path, fn_i.line, fn_i.col, out)
 	}
 
@@ -10835,19 +11098,27 @@ fn c_carrier_method_unknown(mut &em: Emitter, tty: ast.Ty, meth: str) -> str {
 # questions — went on answering both with `NotImplemented:`. So `xs.wobble()`, a method the
 # language does not give a list and never will, was refused as a form somebody is waiting for.
 #
-# The eight below are the list methods the chapters mark `[not yet]`: growth, the checked read,
-# the window and the in-place transform from docs/code/collections.md, and the three adapters
-# from docs/code/control-flow.md and docs/code/patterns.md. Each retires the day it is built.
-# Any other name is a method the LANGUAGE does not give a list, and there is no such day.
+# The names below are the list methods the chapters mark `[not yet]`: growth, the checked read,
+# the window and the in-place transform from docs/code/collections.md. Each retires the day it
+# is built, as the iterator adapters did (c_list_iterates). Any other name is a method the
+# LANGUAGE does not give a list, and there is no such day.
 #
-# The three bindings are ADJACENT to the raise on purpose: scripts/method-gaps-check.sh reads
-# this list by walking up from the raise while the lines are bindings, so a comment or a blank
-# line between them hides every name above it. The comment goes here, where the walk stops.
+# The bindings are ADJACENT to the raise on purpose: scripts/method-gaps-check.sh reads this
+# list by walking up from the raise while the lines are bindings, so a comment or a blank line
+# between them hides every name above it. The comment goes here, where the walk stops.
+#
+# An adapter reaches here built only when the program declared a name the builtin protocol uses,
+# and the protocol stood aside for it (c_with_builtin_iter): that is a limit of this compiler,
+# which does not yet reserve those names, and not a method the language withholds.
 fn c_list_method_unknown(mut &em: Emitter, meth: str) -> str {
-	collection := meth == "insert" or meth == "remove" or meth == "slice" or meth == "retain"
-	adapters := meth == "map" or meth == "filter" or meth == "fold"
-	unbuilt := collection or adapters
-	return c_diag(em, rule.Rule.NotYetListMethod, f"NotImplemented: the list method `{meth}` — this compiler has `len`, `append` and `get` (docs/code/collections.md)") if unbuilt
+	stood := c_iter_method(meth) and not c_builtin_iter(em)
+	why := if stood {
+		"this program declares a name the builtin `Iterator` protocol uses (`Iterator`, `ListIter`, `Map`, `Filter`, `Take` or `Zip`), and the protocol stands aside for it"
+	} else {
+		"this compiler has `len`, `append` and `get`"
+	}
+	unbuilt := meth == "insert" or meth == "remove" or meth == "slice" or meth == "retain"
+	return c_diag(em, rule.Rule.NotYetListMethod, f"NotImplemented: the list method `{meth}` — {why} (docs/code/collections.md)") if unbuilt or stood
 
 	return c_diag(em, rule.Rule.ListMethodUnknown, f"the list method `{meth}` — a list answers `len`, `append` and `get`, and is read with `xs[i]`")
 }
@@ -14700,7 +14971,6 @@ fn c_specified_meth_says(mut &em: Emitter, tty: ast.Ty, meth: str) -> str {
 
 	return "a spec is unread here (`E9012` is the same gap spelled in an f-string hole), and `f\"{x}\"` renders without one" if renders and meth == "format"
 	return f"a spec is unread here (`E9012` is the same gap spelled in an f-string hole), and there is no spec-less rendering to fall back on — {c_no_render_says(em, tty)}" if meth == "format"
-	return "receive one element with `<-ch`, or drain the channel with `for v in ch`" if meth == "next" and ast.ty_is_chan(tty)
 	return "`for v in x` walks this value directly, and that is the loop an iterator would be handed to" if meth == "iter" and c_ty_is_iterable(tty)
 
 	return ""
@@ -14805,7 +15075,49 @@ fn c_method(mut &em: Emitter, target: ast.Expr, meth: str, args: list[ast.Expr],
 		c_either_no_context(em, f"{en}.{meth}")
 	}
 
+	return c_expr(em, ast.Expr.ERecv(target), sb) if c_chan_next(em, target, meth, args)
+
+	if c_list_iterates(em, target, meth) {
+		it := c_list_iter(target)
+		return c_expr(em, it, sb) if meth == "iter"
+
+		return c_method_on(em, it, meth, args, l, c, sb)
+	}
+
 	return c_method_on(em, target, meth, args, l, c, sb)
+}
+
+# c_list_iterates is whether `xs.meth(…)` is a list walked through the iteration protocol: `iter`
+# itself, or one of the adapters `Iterator` provides (docs/core/specs.md, Iteration). A list is an
+# `Iterable` and not an `Iterator` — it is walked, not consumed — so each of these is asked of a
+# fresh `xs.iter()`, and `xs.map(f)` is `xs.iter().map(f)`: the same lazy `Map` a declared
+# iterator answers. A program that declares its own `Iterator` or `ListIter` has no prelude
+# (c_with_builtin_iter), and its lists keep the methods they had.
+fn c_list_iterates(mut &em: Emitter, target: ast.Expr, meth: str) -> bool {
+	return false if not c_iter_method(meth)
+
+	return c_builtin_iter(em) and c_is_list(c_infer(em, target))
+}
+
+# c_chan_next is `ch.next()`: a channel is an `Iterator` (docs/core/specs.md, Iteration), and its
+# `next` is the receive — `T?`, `nil` once it is closed clean, the producer's `Err` raised.
+fn c_chan_next(mut &em: Emitter, target: ast.Expr, meth: str, args: list[ast.Expr]) -> bool {
+	return meth == "next" and args.len() == 0 and ast.ty_is_chan(c_infer(em, target))
+}
+
+# c_iter_method is a name a list answers through its iterator: `iter` itself, and each adapter.
+fn c_iter_method(meth: str) -> bool {
+	return meth == "iter" or c_iter_adapter(meth)
+}
+
+fn c_iter_adapter(meth: str) -> bool {
+	return meth == "map" or meth == "filter" or meth == "take" or meth == "zip" or meth == "fold" or meth == "count" or meth == "collect"
+}
+
+# c_list_iter is `xs.iter()` spelled as what it answers: a `ListIter` at the list's start. It is
+# written nowhere, so it carries no place (ast.Expr).
+fn c_list_iter(xs: ast.Expr) -> ast.Expr {
+	return ast.Expr.ECall("ListIter", [xs, ast.Expr.EInt("0", 0, 0)], [], 0, 0)
 }
 
 fn c_method_enum(mut &em: Emitter, en: str, target: ast.Expr, meth: str, args: list[ast.Expr], l: int, c: int, sb: Subst) -> str {
@@ -15486,7 +15798,7 @@ fn c_spec_declares_assoc(mut &em: Emitter, sp: str, meth: str) -> bool {
 }
 
 pub fn c_gen_method_is_assoc(mut &em: Emitter, recv: str, meth: str) -> bool {
-	return c_gen_is_assoc(em, c_sig_key(recv, meth))
+	return c_gen_is_assoc(em, c_gen_meth_key(em, recv, meth))
 }
 
 # c_gen_is_assoc is `is_assoc` for a TEMPLATE, which has no signature row to carry `sig_assoc`.
@@ -16554,6 +16866,10 @@ fn c_record_apps(mut &em: Emitter, su: generic.TySubst) {
 	mut j := 0
 	for j < em.ty_apps.len() {
 		b := em.ty_apps[j]
+		if c_is_noted_row(b) {
+			j = j + 1
+			continue
+		}
 		r := c_gen_struct_row(em, b.base)
 		if r >= 0 and not c_name_in(em.inst_tys, b.name) and not c_args_open(em, b.args) {
 			c_gen_type_on_demand(em, em.gen_structs[r], b.name, b.args)
@@ -16614,6 +16930,10 @@ fn c_subst_apps(mut &em: Emitter, su: generic.TySubst) {
 		n := em.ty_apps.len()
 		for i < n {
 			a := em.ty_apps[i]
+			if c_is_noted_row(a) {
+				i = i + 1
+				continue
+			}
 			args := generic.subst_tys(su, a.args)
 			nm := ast.spec_key(a.base, args)
 			if nm != a.name and not c_app_recorded(em, nm) {
@@ -20531,6 +20851,15 @@ fn c_infer_coalesce(mut &em: Emitter, a: ast.Expr, b: ast.Expr) -> ast.Ty {
 }
 
 fn c_infer_methcall(mut &em: Emitter, target: ast.Expr, meth: str, args: list[ast.Expr], land: ast.Ty) -> ast.Ty {
+	return c_infer(em, ast.Expr.ERecv(target)) if c_chan_next(em, target, meth, args)
+
+	if c_list_iterates(em, target, meth) {
+		it := c_list_iter(target)
+		return c_infer(em, it) if meth == "iter"
+
+		return c_infer_methcall(em, it, meth, args, land)
+	}
+
 	# `E.of(n)` is partial, so it answers `E?` — see c_enum_of
 	en := c_ident_name(target)
 	if en != "" and c_is_enum_name(em, en) and not c_enum_declares_fn(em, en, meth) {
@@ -27611,14 +27940,48 @@ fn c_forin(mut &em: Emitter, var: str, iter: ast.Expr, body: list[ast.Stmt], ind
 	# EACH KIND OF ITERABLE IS A HELPER'S: this frame is paid once per level of nested loops,
 	# and at -O0 every kind's temporaries would be paid at every level.
 	return c_forin_shaped(em, var, iter, ct, body, ind) if c_forin_is_shaped(ct)
+	return c_block(em, [c_foriter(em, var, iter, body)], ind) if c_is_iterator(em, ct)
 
 	return c_forlist(em, var, iter, ct, body, ind)
+}
+
+# c_foriter is `for x in it` over an `Iterator` (docs/core/specs.md, Iteration), as the loop it
+# is defined to be: the iterator is copied into a binding of the loop's own, and each round takes
+# `next()` until it answers `nil`. A raise from `next` leaves the loop as any raise does.
+#
+#     {
+#         mut <it> := it
+#         for {
+#             x := <it>.next() ?? break
+#             …
+#         }
+#     }
+fn c_foriter(mut &em: Emitter, var: str, iter: ast.Expr, body: list[ast.Stmt]) -> ast.Stmt {
+	hid := c_tmp(em, "zgt_iter")
+	step := ast.Expr.ECoalesce(ast.Expr.EMethod(ast.Expr.EIdent(hid, 0, 0), "next", [], 0, 0), ast.Expr.ENil, [ast.Stmt.SBreak])
+	mut round: list[ast.Stmt] = [ast.Stmt.SLet(var, ast.Ty.TUnknown, false, false, false, step, 0, 0)]
+	for st in body {
+		round.append(st)
+	}
+	return ast.Stmt.SScope([ast.Stmt.SLet(hid, ast.Ty.TUnknown, false, true, false, iter, 0, 0), ast.Stmt.SFor(false, ast.Expr.ENil, round)], false)
+}
+
+# c_is_iterator is whether `t` implements the builtin `Iterator` (c_with_builtin_iter), and so is
+# walked by its `next`.
+fn c_is_iterator(mut &em: Emitter, t: ast.Ty) -> bool {
+	return c_builtin_iter(em) and not c_is_unknown(c_impl_arg(em, t, "Iterator"))
+}
+
+# c_builtin_iter is whether this program has the builtin protocol rather than one of its own.
+fn c_builtin_iter(mut &em: Emitter) -> bool {
+	r := c_gen_struct_row(em, "ListIter")
+	return r >= 0 and c_is_builtin_decl(em.gen_structs[r].path)
 }
 
 # c_forlist is a `for … in` over a list — or over a type no rule could walk, refused first.
 fn c_forlist(mut &em: Emitter, var: str, iter: ast.Expr, ct: ast.Ty, body: list[ast.Stmt], ind: str) -> str {
 	if not c_is_list(ct) and not c_is_unknown(ct) {
-		check.chk_at(em, rule.Rule.NotIterable, f"`for … in` walks a list, an array, a map, a str, a range or a channel, and {ast.ty_name(ct)} is not iterable{c_not_iterable_why(ct)}")
+		check.chk_at(em, rule.Rule.NotIterable, f"`for … in` walks a list, an array, a map, a str, a range, a channel or an `Iterator`, and {ast.ty_name(ct)} is not iterable{c_not_iterable_why(ct)}")
 	}
 
 	elem := c_list_elem(ct)
@@ -30386,7 +30749,193 @@ pub fn c_with_builtin_specs(prog: ast.File) -> ast.File {
 			out.specs.append(s)
 		}
 	}
+	return c_with_builtin_iter(out)
+}
+
+# ZG_BUILTIN_ITER is the iteration protocol and its lazy adapters (docs/core/specs.md,
+# Iteration), as source for the reason ZG_BUILTIN_SPECS is. A spec alone cannot say it: each
+# adapter answers a TYPE of its own — `map` a `Map[This, T, R]` holding the source and the
+# closure — so the declarations come with it, and a chain is one monomorphized type per link
+# with nothing boxed. `ListIter` is what `xs.iter()` answers on a list (c_list_iter).
+#
+# The protocol is `next() -> T?`: `nil` is the end, and a failure is RAISED. That is the split
+# a channel's receive already makes (docs/code/coroutine.md), and it is the one an implementer
+# can write: `StopIteration` is not constructible (E4063).
+#
+# Its type parameters are spelled `_T`, `_S` and so on because an open application is told from
+# a closed one by whether its arguments name a declared type (c_app_is_open): a program's own
+# `enum T` would close `ListIter[T]` and instantiate the prelude over it.
+const ZG_BUILTIN_ITER := """
+pub spec Iterator[_T] {
+	mut fn next() -> _T?
+
+	fn map[_R](f: fn(_T) -> _R) -> Map[This, _T, _R] {
+		return Map(this, f)
+	}
+
+	fn filter(keep: fn(_T) -> bool) -> Filter[This, _T] {
+		return Filter(this, keep)
+	}
+
+	fn take(n: int) -> Take[This, _T] {
+		none: _T? = nil
+		return Take(this, n, none)
+	}
+
+	fn zip[_O: Iterator[_V], _V](other: _O) -> Zip[This, _T, _O, _V] {
+		a: _T? = nil
+		b: _V? = nil
+		return Zip(this, other, a, b)
+	}
+
+	fn fold[_A](seed: _A, f: fn(_A, _T) -> _A) -> _A {
+		mut src := this
+		mut acc := seed
+		for {
+			v := src.next() ?? break
+			acc = f(acc, v)
+		}
+		return acc
+	}
+
+	fn count() -> int {
+		mut src := this
+		mut n := 0
+		for {
+			_ := src.next() ?? break
+			n = n + 1
+		}
+		return n
+	}
+
+	fn collect() -> list[_T] {
+		mut src := this
+		mut out: list[_T] = []
+		for {
+			v := src.next() ?? break
+			out.append(v)
+		}
+		return out
+	}
+}
+
+struct ListIter[_T] {
+	pub xs: list[_T]
+	pub at: int
+}
+
+impl[_T] Iterator[_T] for ListIter[_T] {
+	mut fn next() -> _T? {
+		return nil if this.at >= this.xs.len()
+
+		this.at = this.at + 1
+		return this.xs[this.at - 1]
+	}
+}
+
+struct Map[_S, _T, _R] {
+	pub src: _S
+	pub f: fn(_T) -> _R
+}
+
+impl[_S: Iterator[_T], _T, _R] Iterator[_R] for Map[_S, _T, _R] {
+	mut fn next() -> _R? {
+		v := this.src.next() ?? return nil
+		return this.f(v)
+	}
+}
+
+struct Filter[_S, _T] {
+	pub src: _S
+	pub keep: fn(_T) -> bool
+}
+
+impl[_S: Iterator[_T], _T] Iterator[_T] for Filter[_S, _T] {
+	mut fn next() -> _T? {
+		for {
+			v := this.src.next() ?? break
+			return v if this.keep(v)
+		}
+		return nil
+	}
+}
+
+struct Take[_S, _T] {
+	pub src: _S
+	pub left: int
+	pub none: _T?
+}
+
+impl[_S: Iterator[_T], _T] Iterator[_T] for Take[_S, _T] {
+	mut fn next() -> _T? {
+		return nil if this.left <= 0
+
+		this.left = this.left - 1
+		return this.src.next()
+	}
+}
+
+struct Zip[_S, _T, _O, _V] {
+	pub src: _S
+	pub other: _O
+	pub a: _T?
+	pub b: _V?
+}
+
+impl[_S: Iterator[_T], _T, _O: Iterator[_V], _V] Iterator[(_T, _V)] for Zip[_S, _T, _O, _V] {
+	mut fn next() -> (_T, _V)? {
+		a := this.src.next() ?? return nil
+		b := this.other.next() ?? return nil
+		return (a, b)
+	}
+}
+"""
+
+# c_with_builtin_iter adds the protocol to a program that declares none of its names. It is
+# ALL OR NOTHING: a program's own `Iterator`, or its own `Map`, would meet the other half of it
+# in the middle — an adapter implementing a spec it never meant — so a program that declares
+# any of them gets none of them, and keeps every name it wrote.
+fn c_with_builtin_iter(prog: ast.File) -> ast.File {
+	bi := parser.parse_at(ZG_BUILTIN_ITER, "<builtin>")
+	for s in bi.specs {
+		return prog if c_declares_spec(prog, s.name) or c_file_declares_ty(prog, s.name)
+	}
+	for sd in bi.structs {
+		return prog if c_declares_spec(prog, sd.name) or c_file_declares_ty(prog, sd.name)
+	}
+
+	mut out := prog
+	for s in bi.specs {
+		out.specs.append(s)
+	}
+	for sd in bi.structs {
+		out.structs.append(sd)
+	}
+	for ip in bi.impls {
+		out.impls.append(ip)
+	}
+	for fd in bi.fns {
+		out.fns.append(fd)
+	}
+	for a in bi.ty_apps {
+		out.ty_apps.append(a)
+	}
+	for u in bi.ty_uses {
+		out.ty_uses.append(u)
+	}
+	for sc in bi.tp_scopes {
+		out.tp_scopes.append(sc)
+	}
+	for b in bi.blocks {
+		out.blocks.append(b)
+	}
 	return out
+}
+
+# c_is_builtin_decl is whether a declaration is the language's own (ZG_BUILTIN_SPECS,
+# ZG_BUILTIN_ITER) rather than any unit's.
+pub fn c_is_builtin_decl(path: str) -> bool {
+	return path == "<builtin>"
 }
 
 # c_declares_spec is whether the program already has a spec by this name. It is asked PER
@@ -30436,6 +30985,7 @@ pub fn c_spec_subst(t: ast.Ty, sp: ast.SpecDecl, ip: ast.ImplDecl) -> ast.Ty {
 fn c_subst_named(n: str, sp: ast.SpecDecl, ip: ast.ImplDecl) -> ast.Ty {
 	# a built-in target is its own type, never a declared name that spells it
 	return parser.p_ty_of_name(ip.target) if n == "This"
+	return ast.Ty.TNamed(c_subst_applied(n, sp, ip)) if c_is_applied(n)
 
 	mut i := 0
 	for i < sp.params.len() {
@@ -30447,6 +30997,33 @@ fn c_subst_named(n: str, sp: ast.SpecDecl, ip: ast.ImplDecl) -> ast.Ty {
 		i = i + 1
 	}
 	return ast.Ty.TNamed(n)
+}
+
+# c_subst_applied is an APPLIED name in a spec — `Map[This, T, U]` — spelled for one impl. Its
+# arguments are inside the name and this has no row to take them apart with, so each WORD is
+# replaced: `This` and every parameter the impl gave are spelled the way `ast.spec_key` spells an
+# argument, which is `ty_name` all the way down, so the result is the name a row would build.
+fn c_subst_applied(n: str, sp: ast.SpecDecl, ip: ast.ImplDecl) -> str {
+	mut out := ""
+	mut word := ""
+	for b in bytearray(n) {
+		if c_is_word_byte(b) {
+			word = word + str([b])
+			continue
+		}
+		out = out + c_subst_word(word, sp, ip) + str([b])
+		word = ""
+	}
+	return out + c_subst_word(word, sp, ip)
+}
+
+fn c_subst_word(w: str, sp: ast.SpecDecl, ip: ast.ImplDecl) -> str {
+	return w if w == "" or c_is_applied(w)
+	return ast.ty_name(c_subst_named(w, sp, ip))
+}
+
+fn c_is_word_byte(b: byte) -> bool {
+	return (b >= b'a' and b <= b'z') or (b >= b'A' and b <= b'Z') or (b >= b'0' and b <= b'9') or b == b'_' or b == b'.'
 }
 
 fn c_subst_all(ts: list[ast.Ty], sp: ast.SpecDecl, ip: ast.ImplDecl) -> list[ast.Ty] {
@@ -30487,10 +31064,72 @@ pub fn c_with_spec_defaults(prog: ast.File, one: ast.File) -> ast.File {
 			# generated default and skip it, so the body was declared and never defined.
 			continue if c_method_defined(one, ip.target, req.name, c_impl_spec_of(ip))
 
-			out.fns.append(c_default_method(sp, ip, req))
+			su := c_seat_subst(prog, sp, ip, req)
+			out.fns.append(c_seat_method(su, ip, req))
+			c_seat_apps(prog, su, req, ip.tparams.len() > 0, out)
 		}
 	}
 	return out
+}
+
+# c_seat_subst is what a provided member means on one implementer: `This` is the target, and each
+# of the spec's own parameters is the argument the impl gave it. The application rows travel with
+# it, because a default that returns `Map[This, T, U]` names its parts inside a NAME, which only a
+# row can take apart (generic.TySubst says why).
+#
+# A MEMBER'S OWN PARAMETER CAN BE CAPTURED. `map[U]` seated on `impl[S, T, U] Iterator[U] for
+# Map[S, T, U]` turns the spec's `T` into the impl's `U`, and the member's own `U` would then be
+# the same name: `Map[This, T, U]` came out `Map[Map[S, T, U], U, U]`. Such a parameter is
+# renamed in the same substitution (c_seat_tparam), so nothing it puts in is read again.
+fn c_seat_subst(prog: ast.File, sp: ast.SpecDecl, ip: ast.ImplDecl, req: ast.FnDecl) -> generic.TySubst {
+	mut names := ["This"]
+	mut args := [parser.p_ty_of_name(ip.target)]
+	mut i := 0
+	for i < sp.params.len() and i < ip.args.len() {
+		names.append(sp.params[i])
+		args.append(ip.args[i])
+		i = i + 1
+	}
+	for tp in req.tparams {
+		if c_name_in(ip.tparams, tp) {
+			names.append(tp)
+			args.append(ast.Ty.TNamed(c_seat_tparam(tp)))
+		}
+	}
+	nokeys: list[str] = []
+	novals: list[str] = []
+	return generic.TySubst(names, args, nokeys, novals, prog.ty_apps, "\n" + ast.place_line(ip.path, ip.line, ip.col))
+}
+
+# c_seat_apps writes down what the seated member's applied names are MADE of. Substitution makes
+# `Map[Count, int, U]` out of the spec's `Map[This, T, U]` and cannot record its parts, so the rows
+# written inside the member are put through the same substitution here, the way c_record_apps
+# closes the emitter's table for an instantiated function.
+#
+# On a TEMPLATE impl the rows are NOTED (c_note_sig_apps says why): `take` seated on `Take[S, T]`
+# spells `Take[Take[S, T], T]`, and the table-wide substitution each instantiation runs would
+# close it at every depth there is.
+fn c_seat_apps(prog: ast.File, su: generic.TySubst, req: ast.FnDecl, noted: bool, mut &out: ast.File) {
+	for a in prog.ty_apps {
+		continue if a.path != req.path or a.line < req.line or a.line > req.end_line
+
+		args := generic.subst_tys(su, a.args)
+		nm := ast.spec_key(a.base, args)
+		if nm != a.name and not c_file_has_app(out, nm) {
+			mut path := a.path
+			if noted {
+				path = ZG_NOTED_ROW + a.path
+			}
+			out.ty_apps.append(ast.TyApp(nm, a.base, args, path, a.line, a.col))
+		}
+	}
+}
+
+fn c_file_has_app(f: ast.File, nm: str) -> bool {
+	for a in f.ty_apps {
+		return true if a.name == nm
+	}
+	return false
 }
 
 # c_with_spec_defaults_self is the whole-program view: every impl in it is its own unit's.
@@ -30514,6 +31153,47 @@ fn c_default_method(sp: ast.SpecDecl, ip: ast.ImplDecl, req: ast.FnDecl) -> ast.
 		ps.append(ast.Param(pm.name, c_spec_subst(pm.ty, sp, ip), pm.is_ref, pm.has_def, pm.def, pm.line, pm.col))
 	}
 	return ast.FnDecl(req.name, ip.target, ps, req.has_ret, c_spec_subst(req.ret, sp, ip), generic.subst_this(ast.Ty.TNamed(ip.target), req.body), req.is_pub, req.path, req.line, req.col, req.tparams, req.tbounds, req.in_unsafe, false, false, false, true, req.is_assoc, c_impl_spec_of(ip), req.name_line, req.name_col, req.end_line, req.end_col, req.foreign)
+}
+
+# c_seat_method is c_default_method for the body an `impl` is GIVEN (c_with_spec_defaults), where
+# the whole program's application rows are in hand: an applied name in the signature and every
+# spec parameter in the body are the implementer's too, so `map` on a `Count` answers
+# `Map[Count, int, U]` rather than a name still spelling the spec's `T`.
+fn c_seat_method(su: generic.TySubst, ip: ast.ImplDecl, req: ast.FnDecl) -> ast.FnDecl {
+	mut ps: list[ast.Param] = []
+	for pm in req.params {
+		ps.append(ast.Param(pm.name, c_seat_ty(su, pm.ty), pm.is_ref, pm.has_def, pm.def, pm.line, pm.col))
+	}
+	return ast.FnDecl(req.name, ip.target, ps, req.has_ret, c_seat_ty(su, req.ret), generic.subst_seated(su, req.body), req.is_pub, req.path, req.line, req.col, c_seat_tparams(su, req.tparams), c_seat_bounds(su, req.tbounds), req.in_unsafe, false, false, false, true, req.is_assoc, c_impl_spec_of(ip), req.name_line, req.name_col, req.end_line, req.end_col, req.foreign)
+}
+
+# c_seat_tparam is a member's own parameter renamed out of the way of the impl's. The quote is a
+# byte no identifier holds, so the new name meets nothing a program wrote.
+fn c_seat_tparam(tp: str) -> str {
+	return tp + "'"
+}
+
+# c_seat_tparams is the member's own parameter list as the seat renamed it.
+fn c_seat_tparams(su: generic.TySubst, tps: list[str]) -> list[str] {
+	mut out: list[str] = []
+	for tp in tps {
+		out.append(c_named_of(c_seat_ty(su, ast.Ty.TNamed(tp))))
+	}
+	return out
+}
+
+# c_seat_bounds is the member's own bounds as the seat reads them: `zip[O: Iterator[V], V]` keeps
+# `V` and a bound naming the spec's `T` names what the impl gave it.
+fn c_seat_bounds(su: generic.TySubst, bs: list[str]) -> list[str] {
+	mut out: list[str] = []
+	for b in bs {
+		out.append(c_bound_at(b, su.names, su.args))
+	}
+	return out
+}
+
+fn c_seat_ty(su: generic.TySubst, t: ast.Ty) -> ast.Ty {
+	return generic.subst_tys(su, [t])[0]
 }
 
 # c_inherited_by is the IMPL a seated default is a member of — its index in `f.impls` — and -1
@@ -30846,7 +31526,16 @@ fn c_spec_boxable(req: ast.FnDecl) -> bool {
 
 		i = i + 1
 	}
-	return true
+
+	# AN ANSWER THAT SPELLS `This` INSIDE ANOTHER TYPE — `take` answering `Take[This, T]` — is a
+	# different type for every implementer, so one slot cannot hold them all. A bare `This` is
+	# re-boxed as the spec; one inside an application has no box to be.
+	return not c_applied_names_this(req.ret)
+}
+
+fn c_applied_names_this(t: ast.Ty) -> bool {
+	nm := c_named_of(t)
+	return nm != "" and c_is_applied(nm) and c_holds_text(nm, "This")
 }
 
 fn c_is_this_ty(t: ast.Ty) -> bool {
@@ -30967,7 +31656,19 @@ fn c_spec_render_register(mut &em: Emitter, key: str, target: str) -> str {
 	# gives `ct` a `const char*`, so `const {ct} *` is `const const char* *` and `TNamed("str")`
 	# is not the str `c_render_of` knows how to render.
 	pp := c_helper_name("p", "")
-	body := c_render_of(em, parser.p_ty_of_name(target), f"(*({ct} const *){pp})", true)
+
+	# A TARGET WITH NO RENDERING still gets a slot, because the table is written for every impl
+	# and not for the boxes a program makes. Handed to c_render_of, a part that is a `fn` came out
+	# as a number and cc refused it against C nobody wrote; the slot says what `print` would have
+	# said of the unboxed value, at the one moment a boxed one is rendered.
+	mut seen: list[str] = []
+	tt := parser.p_ty_of_name(target)
+	if not c_is_unknown(c_identity_part(em, tt, seen)) {
+		em.svt_decls.append(f"static const char *{rn}(const void *{pp}) {{\n    (void){pp};\n    zrt_abort({c_str_lit(c_no_render_says(em, tt))});\n}}\n")
+		return rn
+	}
+
+	body := c_render_of(em, tt, f"(*({ct} const *){pp})", true)
 	em.svt_decls.append(f"static const char *{rn}(const void *{pp}) {{\n    return {body};\n}}\n")
 	return rn
 }

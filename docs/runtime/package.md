@@ -501,10 +501,13 @@ imported explicitly like any package: `io`, `math`, further collections, and the
 Because the prelude is built-in rather than an implicit import, "no ambient imports" holds without
 exception.
 
-> **[not yet]** Of the built-in specs the prelude promises, only **`Eq`**, **`Ord`**, **`Hash`** and
-> **`Into[T]`** exist. `Error`, `Iterator` / `Iterable`, `Ref` and the operator specs are not declared, so
+> **[not yet]** Of the built-in specs the prelude promises, only **`Eq`**, **`Ord`**, **`Hash`**, **`Into[T]`**
+> and **`Iterator[T]`** exist. `Error`, `Iterable`, `Ref` and the operator specs are not declared, so
 > `impl Error for P` reports _E3013 no spec named `Error`_ — nothing in the program declares one. `set` and `Ref[T]`
-> are likewise absent — `list` and `map` are the containers there are.
+> are likewise absent — `list` and `map` are the containers there are. `Iterator` is bound but not reserved: a
+> program that declares it, or a type named like one of its adapters (`ListIter`, `Map`, `Filter`, `Take`,
+> `Zip`), keeps its own, and the builtin protocol stands aside — an adapter asked of a list is then refused by
+> name, as `E9056`, saying so.
 
 ### Testing & visibility
 

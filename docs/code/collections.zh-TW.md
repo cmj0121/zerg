@@ -239,12 +239,11 @@ _E3164_）。map、set、`str`、range 與 channel 沒有可綁定的槽位（_E
 (`p.xs[0] = 9`)都不是結構性改動,可以編譯。上面的索引規則在這裡同樣成立:`for x in ps[0].xs` 裡的
 `grow(ps[i], x)` 可以編譯,而迴圈走的仍是迴圈開始時的那個 list。
 
-想就地轉換的話，用一個內部走訪受控的 `mut` method（`xs.retain(pred)`），或是重建（`xs = xs.filter(pred)`——迴圈後
-rebind）。想邊讀 `xs` 邊累積，就 append 到**另一個** collection。
+想就地轉換的話，用一個內部走訪受控的 `mut` method（`xs.retain(pred)`），或是重建
+（`xs = xs.filter(pred).collect()`——迴圈後 rebind）。想邊讀 `xs` 邊累積，就 append 到**另一個** collection。
 
-> **[not yet]** 這兩個替代方案都不存在：`xs.retain(pred)` 是 _E9056 NotImplemented: the list method `retain`_,
-> `xs.filter(pred)` 是 _NotImplemented: the list method `filter`_，所以一次轉換今天得寫成一個 append 進第二個
-> `list` 的 `for`，再在迴圈之後 rebind。
+> **[not yet]** 第一個替代方案不存在：`xs.retain(pred)` 是 _E9056 NotImplemented: the list method
+> `retain`_，所以就地轉換就是重建。
 
 ## 定長陣列——`[T; N]`
 

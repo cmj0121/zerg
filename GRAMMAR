@@ -288,7 +288,10 @@ postfix-expr ::= recv-base ( postfix )*
 recv-base    ::= '<-' recv-base | primary   # '<-ch' receive (group 9); '(<-ch)?' etc.
 primary      ::= literal | fstr-lit | fcmd-lit | fn-expr | match-expr | guard-expr | if-expr
                | unsafe-expr | asm-expr | chan-new | list-lit | map-lit | tuple-lit | block
-               | identifier | '(' expr ')'
+               | identifier | type-call | '(' expr ')'
+type-call    ::= ( identifier '.' )* type-name type-args '.' identifier '(' arg-list? ')'
+             # an associated fn reached through a type WITH its arguments —
+             # 'Pair[int, str].make(1, "a")', 'le.List[le.U32, uint].decode(src)' (#499)
 
 postfix      ::= '.' identifier        # field or method access
                | '.' dec-int           # tuple element by STATIC index — 't.0', 't.1' (0-based)
@@ -304,16 +307,21 @@ arg          ::= ( identifier ':' )? expr   # positional, or named 'name: value'
 # 'a[..]' is the one place a '..' stands with neither bound: it is an INDEX's form, not a
 # range's, so 'a[..n]' and 'r := ..' are still a range with no lower bound (range-expr).
 #
-# A postfix '[ … ]' is ALWAYS an INDEX. Type arguments are written only in TYPE position
-# (base-type, group 7), so the two surfaces no longer share a bracket and nothing here has
-# to be resolved to be parsed: this postfix is decided by the syntax that carries it, never
-# by what a name happens to mean in scope. The pattern grammar (group 6) is context-free
-# for the same reason and by the same kind of rule.
+# A postfix '[ … ]' is an INDEX. Type arguments are written in TYPE position (base-type,
+# group 7), and in expression position only as the TYPE a type-call names — never after a
+# function, so 'f[T](x)' is no form. Nothing here has to be resolved to be PARSED: a
+# top-level comma ('Pair[int, str]' — an index takes one value) or a bracket only a type
+# writes ('Box[list[int]]', 'Box[fn(int)]') makes a type-call by its tokens. A ONE-NAME
+# argument is the tokens of an index — 'Box[int].make(3)' and 'xs[i].f()' — and parses as
+# that index; what it MEANS is read afterwards, in the order a name is read anywhere: a
+# binding is indexed, and a generic type no binding shadows is given its type argument.
+# The pattern grammar (group 6) is context-free by the same kind of rule.
 #
 # A generic call INFERS its type arguments from the argument types; where inference is not
-# enough, a typed binding steers it ('xs: list[int] = empty()') instead of an argument list
-# at the call site. The str bridges that were spelled with explicit arguments — 'list[byte](s)',
-# 'list[rune](s)' — become ordinary named types; WHICH names is a library decision and not a
+# enough, a typed binding steers it ('xs: list[int] = empty()') — or, for an associated fn,
+# the type-call names the instantiation — instead of an argument list at the call site.
+# The str bridges that were spelled with explicit arguments — 'list[byte](s)', 'list[rune](s)'
+# — become ordinary named types; WHICH names is a library decision and not a
 # grammatical one, like every other built-in type name (group 7).
 
 # Composite literals build values in expression position. A tuple is a parenthesized

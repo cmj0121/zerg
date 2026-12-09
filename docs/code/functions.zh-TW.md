@@ -16,8 +16,8 @@
 宣告型別的綁定也不能替代呼叫的引數。generic 型別上一個都沒寫到的(`Box.one`)在每個 `Box[…]` 下都是同一個
 fn,也就是一個值。
 
-> 只把引數寫出來、不呼叫,也一樣不會實例化,而且它不是一個等著被建的形式:後綴 `[ … ]` **永遠**是索引
-> ([`GRAMMAR`](../../GRAMMAR)),所以沒有任何導得出的東西會到這裡。`m := map[str, int]` 是 _E2072 `map[…]`
+> 只把引數寫出來、不呼叫,也一樣不會實例化,而且它不是一個等著被建的形式:函式之後的後綴 `[ … ]` **永遠**是
+> 索引([`GRAMMAR`](../../GRAMMAR)),所以沒有任何導得出的東西會到這裡。`m := map[str, int]` 是 _E2072 `map[…]`
 > with no call after it — this compiler instantiates a generic at the call, so its type arguments have to
 > arrive with the arguments_。被實例化的那個值這一期沒有自己的拼法;把呼叫包進 closure,或指名一個具體的
 > 函式。(`f := id[int]` 又是另一個答案——generic 函式的名字不是值,_E3069 undefined name `id`_。)
@@ -49,7 +49,7 @@ _E3081 the closure parameter `x` has no type, and this position gives it none_�
 
 不是名字的被呼叫者是一個運算式。透過容器裡的函式**值**呼叫已經建置——`fs[0](x)`,以及索引是一個名字的
 `fs[i](x)`——optional method call `p?.m(…)` 也已建置：只有 `p` 存在時才呼叫 `m`（見[錯誤](errors.zh-TW.md)）。使用點
-的顯式型別引數——`id[int](7)`——已經離開這個語言:postfix 的中括號一律是索引（見[文法](../surface/grammar.zh-TW.md)）,
+的顯式型別引數——`id[int](7)`——已經離開這個語言：函式後的 postfix 中括號是索引（見[文法](../surface/grammar.zh-TW.md)）,
 所以當 `id` 是函式而不是 binding 時它會被指名拒絕——_E2035 `id[int](…)` writes a call's type arguments, and a
 postfix `[ … ]` is an index_。
 

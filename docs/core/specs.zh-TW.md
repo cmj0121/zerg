@@ -155,8 +155,9 @@ inherent impl,而型別的主人是語言本身。
 所以它的方法與 associated fn 都不在那裡,要求其中之一的使用——`Box(N(1)).get()` 或 `Box.make(N(1))`——會因該
 bound 被拒收(_E4010_),即使那個本體從未用到它。
 
-這種 impl 的 **associated fn** 經由不帶參數的型別取用——`Box.make(3)`——因為後綴的 `[…]` 是索引,從來不是型別
-參數。impl 的參數如同泛型 `fn` 的參數,由呼叫解出,所以 `Box.make(3)` 就是 `Box[int]` 的 `make`。fn 在簽名與
+這種 impl 的 **associated fn** 經由不帶參數的型別取用——`Box.make(3)`——impl 的參數如同泛型 `fn` 的參數,
+由呼叫解出,所以 `Box.make(3)` 就是 `Box[int]` 的 `make`。也可以經由寫出引數的實例化取用——`Box[int].make(3)`、
+`Pair[int, str].make(1, "a")`（[`GRAMMAR#type-call`](../../GRAMMAR)）——它在讀呼叫之前就決定了每個參數。fn 在簽名與
 本體中都沒寫到的參數沒有東西要決定——`fn one() -> int` 在每個 `T` 之下都是同一個本體。寫到了卻沒有任何引數
 能決定的參數,取自答案落地的位置,所以 `b: Box[int] = Box.empty()` 就是 `Box[int]` 的 `empty`;沒有位置時
 則被拒收(_E4009_)。

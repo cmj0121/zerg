@@ -1,0 +1,292 @@
+# The `le` suite — every wire type's bytes, its round trip, its range and its random access.
+#
+# WHITE-BOX, as src/stdlib/strings_test.zg sets out: this file is a file of the `le` module, so
+# its names are called bare. src/stdlib/be_test.zg asks the same questions of `be`, and
+# the two differ only in the order the bytes are expected in: little-endian, least significant byte first.
+
+import (
+	"codec"
+	"math"
+)
+
+fn wire[T: Encode](x: T) -> list[byte] {
+	mut out := codec.Encoder()
+	x.encode(out)
+	return out.bytes
+}
+
+# overflows is whether `r` failed with an `OverflowError`.
+fn overflows[T](r: Result[T]) -> bool {
+	return match r {
+		Left(_)  => false
+		Right(e) => e is OverflowError
+	}
+}
+
+fn fails[T](r: Result[T]) -> bool {
+	return match r {
+		Left(_)  => false
+		Right(_) => true
+	}
+}
+
+fn is_neg_zero(v: float) -> bool {
+	return v == 0.0 and 1.0 / v < 0.0
+}
+
+fn f16_back(v: float) -> float {
+	mut src := codec.Decoder(wire(F16.new(v)!))
+	back := F16.decode(src)!
+	assert src.remaining() == 0
+	return back.v
+}
+
+fn bf16_back(v: float) -> float {
+	mut src := codec.Decoder(wire(BF16.new(v)!))
+	back := BF16.decode(src)!
+	assert src.remaining() == 0
+	return back.v
+}
+
+fn f32_back(v: float) -> float {
+	mut src := codec.Decoder(wire(F32.new(v)!))
+	back := F32.decode(src)!
+	assert src.remaining() == 0
+	return back.v
+}
+
+# --- the integers ---------------------------------------------------------------------------
+
+#[test]
+fn test_i8_is_one_byte_twos_complement() {
+	assert wire(I8(-1)) == [byte(255)]
+	assert wire(I8(127)) == [byte(127)]
+	for v in [-128, -1, 0, 1, 127] {
+		mut src := codec.Decoder(wire(I8(v)))
+		assert I8.decode(src)!.v == v
+	}
+	assert overflows(I8.new(128))
+	assert overflows(I8.new(-129))
+}
+
+#[test]
+fn test_u16_is_two_bytes_in_order() {
+	assert wire(U16(258)) == [byte(2), byte(1)]
+	for v in [0, 1, 258, 65535] {
+		mut src := codec.Decoder(wire(U16(v)))
+		assert U16.decode(src)!.v == v
+	}
+	assert overflows(U16.new(65536))
+	assert overflows(U16.new(-1))
+}
+
+#[test]
+fn test_i16_round_trips_its_range() {
+	assert wire(I16(-2)) == [byte(254), byte(255)]
+	for v in [-32768, -2, 0, 32767] {
+		mut src := codec.Decoder(wire(I16(v)))
+		assert I16.decode(src)!.v == v
+	}
+	assert overflows(I16.new(32768))
+	assert overflows(I16.new(-32769))
+}
+
+#[test]
+fn test_u32_is_four_bytes_in_order() {
+	assert wire(U32(16909060)) == [byte(4), byte(3), byte(2), byte(1)]
+	for v in [0, 16909060, 4294967295] {
+		mut src := codec.Decoder(wire(U32(v)))
+		assert U32.decode(src)!.v == v
+	}
+	assert overflows(U32.new(4294967296))
+	assert overflows(U32.new(-1))
+}
+
+#[test]
+fn test_i32_round_trips_its_range() {
+	assert wire(I32(-2)) == [byte(254), byte(255), byte(255), byte(255)]
+	for v in [-2147483648, -2, 0, 2147483647] {
+		mut src := codec.Decoder(wire(I32(v)))
+		assert I32.decode(src)!.v == v
+	}
+	assert overflows(I32.new(2147483648))
+	assert overflows(I32.new(-2147483649))
+}
+
+#[test]
+fn test_new_builds_what_is_in_range() {
+	assert I8.new(-5)!.v == -5
+	assert U16.new(65535)!.v == 65535
+	assert I32.new(-7)!.v == -7
+}
+
+#[test]
+fn test_a_short_input_fails_to_decode_and_moves_nothing() {
+	mut src := codec.Decoder([byte(1)])
+	assert fails(U16.decode(src))
+	assert fails(F32.decode(src))
+	assert src.at == 0
+}
+
+# --- the floats -----------------------------------------------------------------------------
+
+#[test]
+fn test_f16_bytes_are_binary16() {
+	assert wire(F16(1.0)) == [byte(0), byte(60)]
+	assert wire(F16.new(65504.0)!) == [byte(255), byte(123)]
+	assert wire(F16.new(-2.0)!) == [byte(0), byte(192)]
+}
+
+#[test]
+fn test_f16_round_trips_normal_values() {
+	for v in [1.0, -2.5, 0.5, 1024.0, 65504.0, math.ldexp(1.0, -14)] {
+		assert f16_back(v) == v
+	}
+}
+
+#[test]
+fn test_f16_round_trips_subnormals() {
+	tiny := math.ldexp(1.0, -24)
+	assert wire(F16.new(tiny)!) == [byte(1), byte(0)]
+	assert f16_back(tiny) == tiny
+	assert f16_back(1023.0 * tiny) == 1023.0 * tiny
+	assert f16_back(-3.0 * tiny) == -3.0 * tiny
+}
+
+#[test]
+fn test_f16_keeps_the_sign_of_zero_and_infinity() {
+	assert wire(F16.new(-0.0)!) == [byte(0), byte(128)]
+	assert is_neg_zero(f16_back(-0.0))
+	assert not is_neg_zero(f16_back(0.0))
+	assert wire(F16.new(math.inf())!) == [byte(0), byte(124)]
+	assert f16_back(math.inf()) == math.inf()
+	assert f16_back(-math.inf()) == -math.inf()
+}
+
+#[test]
+fn test_f16_nan_comes_back_a_nan() {
+	assert wire(F16.new(math.nan())!) == [byte(0), byte(126)]
+	back := f16_back(math.nan())
+	assert back != back
+}
+
+#[test]
+fn test_f16_new_rounds_to_nearest_even_in_range() {
+	assert F16.new(2049.0)!.v == 2048.0
+	assert F16.new(2051.0)!.v == 2052.0
+	assert F16.new(65519.0)!.v == 65504.0
+	assert F16.new(math.ldexp(1.0, -25))!.v == 0.0
+	assert F16.new(math.ldexp(3.0, -26))!.v == math.ldexp(1.0, -24)
+}
+
+#[test]
+fn test_f16_new_refuses_only_a_true_overflow() {
+	assert overflows(F16.new(65520.0))
+	assert overflows(F16.new(-1.0e6))
+	assert not fails(F16.new(math.inf()))
+}
+
+#[test]
+fn test_bf16_is_binary32_cut_to_seven_mantissa_bits() {
+	assert wire(BF16(1.0)) == [byte(128), byte(63)]
+	for v in [1.0, -2.0, 0.15625, math.ldexp(1.0, -133), math.ldexp(255.0, 120)] {
+		assert bf16_back(v) == v
+	}
+	assert is_neg_zero(bf16_back(-0.0))
+	assert bf16_back(-math.inf()) == -math.inf()
+	back := bf16_back(math.nan())
+	assert back != back
+	assert BF16.new(1.0 + math.ldexp(1.0, -8))!.v == 1.0
+	assert overflows(BF16.new(math.ldexp(1.0, 128)))
+}
+
+#[test]
+fn test_f32_is_binary32() {
+	assert wire(F32.new(0.1)!) == [byte(205), byte(204), byte(204), byte(61)]
+	for v in [1.0, -0.375, 3.4028234663852886e38, math.ldexp(1.0, -126), math.ldexp(1.0, -149)] {
+		assert f32_back(v) == v
+	}
+	assert is_neg_zero(f32_back(-0.0))
+	assert f32_back(math.inf()) == math.inf()
+	back := f32_back(math.nan())
+	assert back != back
+	assert overflows(F32.new(3.5e38))
+}
+
+# --- random access --------------------------------------------------------------------------
+
+#[test]
+fn test_at_counts_values_not_bytes() {
+	mut out := codec.Encoder()
+	U16(7).encode(out)
+	U16(258).encode(out)
+	U16(65535).encode(out)
+	assert U16.at(out.bytes, 0).v == 7
+	assert U16.at(out.bytes, 1).v == 258
+	assert U16.at(out.bytes, 2).v == 65535
+
+	mut fs := codec.Encoder()
+	F32.new(1.5)!.encode(fs)
+	F32.new(-0.25)!.encode(fs)
+	assert F32.at(fs.bytes, 1).v == -0.25
+	assert I8.at([byte(1), byte(255)], 1).v == -1
+	assert I32.at(wire(I32(-9)), 0).v == -9
+	assert U32.at(wire(U32(9)), 0).v == 9
+	assert I16.at(wire(I16(-9)), 0).v == -9
+	assert F16.at(wire(F16(0.5)), 0).v == 0.5
+	assert BF16.at(wire(BF16(0.5)), 0).v == 0.5
+}
+
+# --- Count and List -------------------------------------------------------------------------
+
+#[test]
+fn test_the_integer_types_are_counts() {
+	assert U32.of_len(5)!.len() == 5
+	assert U16.of_len(3)!.len() == 3
+	assert I8.of_len(4)!.len() == 4
+	assert I16.of_len(4)!.len() == 4
+	assert I32.of_len(4)!.len() == 4
+	assert overflows(U16.of_len(65536))
+	assert overflows(U32.of_len(-1))
+	assert uint.of_len(9)!.len() == 9
+}
+
+#[test]
+fn test_a_list_is_its_count_then_its_items() {
+	l := List[U16, I8].new([I8(1), I8(-1)])!
+	assert wire(l) == [byte(2), byte(0), byte(1), byte(255)]
+	mut src := codec.Decoder(wire(l))
+	back := List[U16, I8].decode(src)!
+	assert back.items.len() == 2
+	assert back.items[1].v == -1
+	assert src.remaining() == 0
+}
+
+#[test]
+fn test_a_list_built_in_its_file_takes_its_count_type_from_the_position() {
+	l: List[U32, str] = List(["a", "bc"])
+	mut src := codec.Decoder(wire(l))
+	back := List[U32, str].decode(src)!
+	assert back.items == ["a", "bc"]
+}
+
+#[test]
+fn test_new_refuses_items_its_count_cannot_hold() {
+	mut xs: list[int] = []
+	mut k := 0
+	for k < 128 {
+		xs.append(k)
+		k = k + 1
+	}
+	assert overflows(List[I8, int].new(xs))
+	xs.append(0)
+	assert List[U16, int].new(xs)!.items.len() == 129
+}
+
+#[test]
+fn test_decode_refuses_a_count_past_the_bytes_that_remain() {
+	mut src := codec.Decoder([byte(3), byte(0), byte(0), byte(0), byte(1), byte(2)])
+	assert fails(List[U32, byte].decode(src))
+	mut neg := codec.Decoder([byte(255)])
+	assert fails(List[I8, byte].decode(neg))
+}

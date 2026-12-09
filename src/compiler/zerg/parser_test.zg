@@ -190,6 +190,18 @@ fn test_optional_chain_call() {
 	assert where(let_value(ss[0])) == "p@2:7 ?.q()@2:10 ?.m()@2:16 .n@2:20"
 }
 
+# a type-call's target is the TYPE its tokens spell when they settle it — a comma, or a bracket
+# only a type writes — at the place its name starts; one name in the bracket is the tokens of
+# an index and stays one, for the emitter to read
+#[test]
+fn test_type_call_target() {
+	ss := body_of("fn main() {\n\tp := Pair[int, str].make(1)\n\tb := Box[list[int]].make(2)\n\tr := xs[i].f()\n\tc := Box[int].make(3)\n}\n")
+	assert where(let_value(ss[0])) == "Pair[int, str]@2:7 .make()@2:22"
+	assert where(let_value(ss[1])) == "Box[list[int]]@3:7 .make()@3:22"
+	assert where(let_value(ss[2])) == "? .f()@4:13"
+	assert where(let_value(ss[3])) == "? .make()@5:16"
+}
+
 # a call's callee is a name like any other, and a named argument's name is one too — it
 # resolves to the parameter it fills
 #[test]

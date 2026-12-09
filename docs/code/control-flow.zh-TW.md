@@ -9,7 +9,7 @@
 副作用而跑的 **statement**；**`if`** 則**兩者皆是**——既是 statement，也（在帶強制結尾 `else` 時）是 expression。**區塊**
 （block）本身就是一個 expression，其值是**最後一個 statement 的值**，所以以 expression 收尾的分支會把該值帶出來。
 
-**區塊自己就到得了值的位置**：`x := { y := 1  y + 1 }`、當作引數的區塊、`return` 之後的區塊。它的值是最後一個
+**區塊自己就到得了值的位置**：`x := { y := 1; y + 1 }`、當作引數的區塊、`return` 之後的區塊。它的值是最後一個
 statement 的值——expression statement 交出它的 expression，其他任何 statement、以及空區塊，都交出 `nil`。lexer 插入的
 `;` 只**分隔** statement，並不像某些語言的結尾 `;` 那樣把值丟掉。決定一個 `{` 開的是區塊還是 **map literal** 的是那個
 `:`（見[型別](../core/types.zh-TW.md)與 `GRAMMAR#map-lit`），這也正是空 map 寫成 `{:}`、而沒有 `:` 的大括號永遠是區塊
@@ -30,29 +30,22 @@ then 區塊內**:`x` 不在 `else` 的作用域、也不在 `if` 之後。它是
 以及作為被回傳的 if 運算式(`return if x := opt { use(x) } else { fallback }`)。它也載得住 non-POD 的
 `str?`——解包後的 `str` 僅綁在 then 區塊內。
 
-**每個分支必須產出相同型別**,而兩個構造用同一句話說它——_E3020 an `if` expression answers ONE type, and its
-branches give int and float_,與 `match` 的 `E3021` 並排。`nil` 分支是例外,而它其實不算例外:它沒有型別可以不一致,所以
-`x: int? = if c { 1 } else { nil }` 是一個 carrier,一邊拿值、一邊拿缺席。其他每個分支都自帶型別,literal 也不
-例外——一個分支不是它兄弟的 typed position,就像一個 match arm 不是下一個 arm 的一樣。空的 `[]` 或 `{:}`
-沒有型別可帶,所以當分支或 arm 時它是 _E3034 this expression gives the empty list `[]`, which has no type of
-its own_(或 _the empty map `{:}`_)——先把它綁到一個寫了型別的名字,再產出那個名字。
+**每個分支必須產出相同型別**，而兩個構造用同一句話說它——_E3020 an `if` expression answers ONE type, and its
+branches give int and float_，與 `match` 的 `E3021` 並排。每個分支都自帶型別，literal 也不例外——一個分支不是它
+兄弟的 typed position，就像一個 match arm 不是下一個 arm 的一樣。空的 `[]` 或 `{:}` 沒有型別可帶，所以當分支或
+arm 時它是 _E3034 this expression gives the empty list `[]`, which has no type of its own_（或 _the empty map
+`{:}`_）——先把它綁到一個寫了型別的名字，再產出那個名字。
 
-那個 `nil` 分支降階成**缺席**:填入 carrier 的動作被分配到各個分支上,每一種拼法各自進入 carrier,所以 `c` 為假時
-`x: int? = if c { 1 } else { nil }` 是空的——`x ?? 99` 回答 `99`。過去它把整個三元式當成單一個 present payload 包
-起來,`nil` 於是變成 present carrier 裡的一個零,缺席就這樣不見了、而且任何階段都沒有回報;鏡像的寫法(`nil` 在
-**then** 分支)則是直接被拒絕——一種拼法會抱怨,另一種靜默答錯。
+`nil` 分支沒有型別可以不一致：它降階成**缺席**，每個分支各自進入 carrier，所以 `c` 為假時
+`x: int? = if c { 1 } else { nil }` 是空的，`x ?? 99` 回答 `99`，不論 `nil` 在哪一個分支。`if` 外面沒有 `T?`
+位置時，`nil` 分支只有在另一個分支本身就是 optional 時才是那份缺席：`y := if c { pick() } else { nil }` 是一個
+`T?`。在其他任何型別旁邊（`Result[T]` 也一樣），它沒有型別可當，所以 `y := if c { 3 } else { nil }` 是
+_E3020 … its branches give int and nil_，`match` 的 `nil` arm 也同樣是 _E3021_。
 
-`if` 外面沒有 `T?` 位置時,`nil` 分支只有在另一個分支本身就是 optional 時才是那份缺席:
-`y := if c { pick() } else { nil }` 是一個 `T?`。在其他任何型別旁邊(`Result[T]` 也一樣),它沒有型別可當,所以
-`y := if c { 3 } else { nil }` 是 _E3020 … its branches give int and nil_,`match` 的 `nil` arm 也同樣是 _E3021_。
-
----
-
-綁定形式在**運算式位置**也已建置:`return if x := opt { use(x) } else { fallback }` 在 `opt` 存在時產出
-`use(x)`、否則產出 `fallback`;`x` 只在 then 分支裡有效,一型規則是 `if` 的那一條(_E3020_)。它就是它讀起來的那個
-`match`——對 `T?`(接收 `<-ch` 也是一個)是 `nil` 之後的一個裸名字,對 `Result[T]` 是 `_` 之前的 `Left(v)`——而
-回答 `nil` 的分支填入 carrier 的方式和一般 `if` 相同:`o` 缺席時 `x: int? = if v := o { v } else { nil }` 是空的。
-**`else if` 串**跨兩種開頭都成立:`x := if a { 1 } else if v := o { v } else { 3 }`。
+運算式位置上的綁定形式，就是它讀起來的那個 `match`——對 `T?`（接收 `<-ch` 也是一個）是 `nil` 之後的一個裸名字，
+對 `Result[T]` 是 `_` 之前的 `Left(v)`——一型規則是 `if` 的那一條（_E3020_），而回答 `nil` 的分支填入 carrier
+的方式和一般 `if` 相同：`o` 缺席時 `x: int? = if v := o { v } else { nil }` 是空的。**`else if` 串**跨兩種開頭
+都成立：`x := if a { 1 } else if v := o { v } else { 3 }`。
 
 **多個語句**的分支已建置:它就是 `{ … }` 本來就是的那個區塊運算式,所以它的值是最後一個語句的值、它的區域變數
 隨它結束,而且只有被取用的那一支會執行。
@@ -125,8 +118,7 @@ _E2073 `print` is a statement, and an expression is wanted here_(arm 裡的 `ret
 `match` 是 _E4019 non-exhaustive match: missing variant …_（所以**新增一個 dependent 的 `match` 未處理的
 `enum` variant 會讓建置失敗**，在編譯期抓到、而非默默放過）。帶 guard 或 range 的 arm（見下）**不**計入覆蓋——編譯器
 無法證明 guard 成立——所以該 case 仍需要一個**無 guard** 的 arm 或結尾的 **`_`**。既然每個值都已被靜態覆蓋，
-沒有 `match` 會在執行期失敗，也沒有一個會 raise `MatchError` 這個種類（[錯誤](errors.zh-TW.md)）；
-而**多餘**的 arm（已被前面 arm 覆蓋者）是 warning。
+沒有 `match` 會在執行期失敗，也沒有一個會 raise `MatchError` 這個種類（[錯誤](errors.zh-TW.md)）。
 
 > 一個已被前面 arm 覆蓋的 arm 會被報出來，而兩半分別由兩個工具報。**catch-all** 後面再接任何 arm 是編譯錯誤
 > ——_E4032 this catch-all arm makes the following arms unreachable_——因為 binding 或 `_` 吞下每一個值，後面
@@ -140,14 +132,14 @@ _E2073 `print` is a statement, and an expression is wanted here_(arm 裡的 `ret
 （`[a, b]`、`[a, ..]`、`[a, .., z]`）、以及一個 **range** arm（`1..=2 =>`，以 containment 比對）都會觸發。
 list 先以**長度**比對——指名每個元素的 pattern 用 `==`，帶 `..` 的用 `>=`——而 `..` 的位置決定其餘：在它之前的
 元素在自己的索引上，在它之後的則是距**尾端**那麼遠。**具名**的 rest（`[h, ..t]`）把 pattern 沒指名的元素依序綁成
-一個與 subject 同型別的新 list——跟每個綁定一樣是 copy——並在 arm 結束時交還。只有 `[..]` 是 catch-all。一個 **or-pattern**（`A | B =>`，
-以及綁定形式 `A(x) | B(x) =>`）也會觸發：它的降階是兩側條件的 **or**，而讓它成為一種形式的規則是**兩側綁同樣的
-名字**——arm 的 body 只有一個，所以只有一側供應的名字是一個「有時候才在」的名字（_E4088_）。有綁定時，那個名字
-讀的是**當時匹配的那一側**；而只要有一側涵蓋一切，整個就涵蓋一切：`_ | A` 就是多寫了幾個字的 `_`。
+一個與 subject 同型別的新 list——跟每個綁定一樣是 copy——並在 arm 結束時交還。只有 `[..]` 是 catch-all。
+一個 **or-pattern**（`A | B =>`，以及綁定形式 `A(x) | B(x) =>`）也會觸發：它的降階是兩側條件的 **or**，而讓它
+成為一種形式的規則是**兩側綁同樣的名字**——arm 的 body 只有一個，所以只有一側供應的名字是一個「有時候才在」
+的名字（_E4088_）。有綁定時，那個名字讀的是**當時匹配的那一側**；而只要有一側涵蓋一切，整個就涵蓋一切：
+`_ | A` 就是多寫了幾個字的 `_`。
 
-**`str` literal** 的 arm 比的是**文字**,走的是 expression 的 `==` 所用的同一個 `strcmp`。它曾被降階成**指標**
-比較,所以 `match s { "y" => 1  _ => -1 }` 在 `s == "y"` 時回答 `-1`——而且無聲,因為結尾的 `_` 吸收掉每一次落空,
-且兩個相等的 literal 不保證共用儲存。
+**`str` literal** 的 arm 比的是**文字**，走的是 expression 的 `==` 所用的同一個 `strcmp`，從不比兩個字串存放在
+哪裡：`s == "y"` 時 `match s { "y" => 1  _ => -1 }` 回答 `1`。
 
 variant 的 **payload** 每個位置都收一個 pattern（GRAMMAR#variant-pat）：`Node(Leaf(a), _)`、`Circle(0)`、
 `Click(P{x: 0, y})`。payload 在 tag 之後測試，所以一個位置的測試讀的是 tag 剛指名的那個 variant；payload 裡的
@@ -165,9 +157,10 @@ msg := match ev {
 ```
 
 `match` 的 **pattern** 永不窺看 existential 的真實型別——spec 當型別用是單向抹除、無 downcast——它只解構 variant、比對
-值，如此而已；它對 existential 唯一允許的，是布林的 **`is`** 測試（見 [Spec 與 Generics](../core/specs.zh-TW.md)），用作**條件**、絕不作為交回
-具體值的綁定。一個 **product pattern** 能**依欄位**解構一個 `struct`（`Div{q, r}`）、或**依位置**解構一個 tuple（`(a, b)`），每一
-部分以 copy 綁定；它在 `match` arm 與普通的 `:=` 綁定（`(q, r) := divmod(x, y)`，也就是多重回傳被消費的方式）都可用；
+值，如此而已；它對 existential 唯一允許的，是布林的 **`is`** 測試（見
+[Spec 與 Generics](../core/specs.zh-TW.md)），用作**條件**、絕不作為交回具體值的綁定。一個 **product pattern**
+能**依欄位**解構一個 `struct`（`Div{q, r}`）、或**依位置**解構一個 tuple（`(a, b)`），每一部分以 copy 綁定；
+它在 `match` arm 與普通的 `:=` 綁定（`(q, r) := divmod(x, y)`，也就是多重回傳被消費的方式）都可用；
 **tuple pattern 在 `match` arm 裡已經建好了**,而且會巢狀:元素本身就是 pattern,所以 `((a, b), c)` 與
 `((1, b), c)` 都是 arm,而元素全部都是綁定的 pattern 就是一個 **catch-all**——不必寫 `_`。它的元數是型別的事實,
 也照事實檢查——_E4082 a tuple pattern names 3 element(s) and a (int, int) has 2_、
@@ -179,10 +172,9 @@ _E4083 a tuple pattern matches a tuple_。**struct pattern 在那裡也建好了
 所以在一個 `P` 上寫 `Q{x} := p` 拿到的就是 arm 拿到的那個 _E4085_——**target** 是什麼、它和 pattern 差在哪,見
 [Pattern](patterns.zh-TW.md)。**guard 條件**可用:一個 arm 可在 pattern 之後帶一個
 **`if expr`**（`Left(v) if v > 0`），它也必須成立該 arm 才觸發；guard 看得到 pattern 的**綁定**，而在 `A | B if c`
-上（待 or-pattern 落地——見上）涵蓋**整個 or-pattern**。帶 guard 的 arm **不**計入 exhaustiveness，所以帶 guard 的
-case 仍需要一個無 guard 的 arm 或 `_`。一個 **range arm**（`200..300 =>`、`400..=499 =>`、`500.. =>`）是 match 專屬的
-語法糖，等同 `_ if _ in <range>`——它以**range 包含關係**比對（不是值相等）、**不綁定**任何值、同樣不計入覆蓋（要綁值
-就寫 `x if x in <range>`）。它的 **bound 是編譯期常數**:一個 literal，或一個常數的**名字**
+上涵蓋**整個 or-pattern**。一個 **range arm**（`200..300 =>`、`400..=499 =>`、`500.. =>`）是 match 專屬的
+語法糖，等同 `_ if _ in <range>`——它以**range 包含關係**比對（不是值相等）、**不綁定**任何值，也和帶 guard
+的 arm 一樣不計入覆蓋（要綁值就寫 `x if x in <range>`）。它的 **bound 是編譯期常數**:一個 literal，或一個常數的**名字**
 （[`GRAMMAR#range-bound`](../../GRAMMAR)），也就是任何初始式編譯器折得動的 `:=` 或 `const` 綁定——所以 `LO..HI`
 與 `MID..=HI` 讀起來就是它們指的那些數字，而由其他常數搭出來的 bound（`const MID := LO + 50`）與直接寫死的一樣好。
 一個**不是**常數的名字——執行期才讀到的值、`mut` 綁定——會報在要它的那個 arm 上，而不是報在該綁定自己那行；而

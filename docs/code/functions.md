@@ -28,11 +28,12 @@ value.
 > its own this phase; wrap the call in a closure or name a concrete function. (`f := id[int]` is a different
 > answer again — a generic function's name is not a value, _E3069 undefined name `id`_.)
 
-A function type is written `fn(P...) -> R`; a parameter's
-`mut &` is **part of the type**, so `fn(mut &int) -> bool` and `fn(int) -> bool` are distinct types (they
-differ in calling convention — mutable-reference vs copy). Visibility is **not** part of the type: `pub`
-exports a top-level function's **name**, never travels with the value, and is meaningless on an
-anonymous function.
+A function type is written `fn(P...) -> R`; a parameter's `mut &` is **part of the type**, so
+`fn(mut &int) -> bool` and `fn(int) -> bool` are distinct types that differ in calling convention (mutable
+reference vs copy), and a value of one is not a value of the other — _E3033 cannot bind fn(mut &int) -> void to
+a fn(int) -> void binding_. A call through a value reads the convention from the type it calls, so the borrow
+rules hold there exactly as at a call by name. Visibility is **not** part of the type: `pub` exports a
+top-level function's **name**, never travels with the value, and is meaningless on an anonymous function.
 
 An **anonymous function may omit its parameter types, and its return type with them** — they come from the
 function type it is checked against, which is [carve-out (c)](../core/types.md). Every typed position
@@ -66,11 +67,6 @@ where inference is not enough a **typed binding** steers it — `xs: list[int] =
 question would need an inference failure a typed position cannot fix, and the one that looks like it — a
 type parameter appearing only in the return — is exactly what the binding's type answers.
 
-The `mut &` distinction is **carried by the type**: `fn(mut &int)` and `fn(int)` are two types, and a value
-of one is not a value of the other — _E3033 cannot bind fn(mut &int) -> void to a fn(int) -> void binding_.
-A call through a value reads the convention from the type it is calling, having no callee name to read it
-from, so the borrow rules hold there exactly as they do at a call by name.
-
 **A function's type is its input/output contract, and only that.** It reveals its parameters — with `mut &`
 marking the one argument-level effect, a mutable reference that writes back to the caller — and its result, where a
 recoverable failure shows as a `Result` / `Either`. It tracks **no other effect**: whether a function does
@@ -85,16 +81,13 @@ is rebindable, `f := …` is not — and is orthogonal to everything above.
 ## Naming: a property, and its two writes
 
 A **convention**, not a rule the compiler enforces — the language has no opinion about identifiers beyond
-`GRAMMAR`. It is written down because it had become a coincidence that held everywhere in this tree and
-was stated nowhere, and a convention nobody can look up is one the next contributor breaks by accident.
+`GRAMMAR`. It is written down so the next contributor can look it up rather than break it by accident.
 
 > **`xxx` reads, `set_xxx` writes, `del_xxx` removes.**
 
-The test that makes it decidable, and the reason it is a short rule rather than a taste:
+What makes it decidable rather than a taste:
 
 > **The trio applies to a PROPERTY — something with a getter, named for the thing rather than for the act.**
-
-Both halves of that sentence do work.
 
 - **`os.env` has a getter**, and it is a noun: `env(key)` names what it answers. So the environment is a
   property, and its writes are `set_env` and `del_env` — not `put_env`, not `unset_env`, not `env_set`.
@@ -216,9 +209,7 @@ for x in xs {
 
 > **[not yet]** The coroutine spelling of that loop is not available. A closure **literal** is not one of
 > `spawn`'s three callee forms — `spawn fn () { … }()` is _E4078_ — and `spawn work()` on the **named**
-> closure above is _E9103_, with a place: both keywords lower to a C thunk whose body names a symbol, and a
-> function value has none. Calling the literal where it is written, without `spawn`, is built. (It used to
-> emit `zg_work()` into that thunk and die inside `cc`, which is the one outcome the standing rule
-> forbids.) `spawn handle(x)` is the form
-> that works, and it snapshots its argument at the `spawn`, which gets the same per-iteration value by the
-> other route. See [Coroutines & Channels](coroutine.md).
+> closure above is _E9103_: a `spawn` lowers to a C thunk whose body names a symbol, and a function value has
+> none. Calling the literal where it is written, without `spawn`, is built. `spawn handle(x)` is the form that
+> works: it snapshots its argument at the `spawn`, which gets the same per-iteration value by the other route.
+> See [Coroutines & Channels](coroutine.md).

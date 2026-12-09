@@ -54,8 +54,7 @@ short-circuits, chains right-to-left, and works on any `Either`.
 **`?.` — optional chain (`T?` only).** `a?.b` reads `.b` when `a` has a value, else short-circuits
 the chain to `nil` in place (unlike `?`, never returns from the function); use on any non-`T?` type
 is a compile error. A field that is **itself optional flattens** — the chain answers that field's
-type rather than a nested `T??`, which is not a type the language can write. This holds in
-both compilers.
+type rather than a nested `T??`, which is not a type the language can write.
 
 `a?.m(…)` calls a method the same way: `m` runs on `a`'s value when there is one, its arguments are
 evaluated only then, and the call answers `R?` — flattened like a field when `m` already answers one, so
@@ -106,8 +105,8 @@ one, since `assert` is the one diverge that takes **no postfix `if`**: `assert c
 without its assertions would be two programs; so `zerg lint` reports one outside a `*_test.zg` file as
 `L602` — not a weaker check than you meant, a **less specific** one.
 
-**The built-in error taxonomy is a TREE.** This phase ships a **fixed set of six** error kinds, and some
-of them are **kinds of** others:
+**The built-in error taxonomy is a TREE.** This phase ships a **fixed set** of error kinds, and some of
+them are **kinds of** others:
 
 ```text
 ValueError            a value was not one this could accept
@@ -169,15 +168,15 @@ the three the concurrency chapter names — `SendOnClosedError`, `DeadlockError`
 reports a claim that did not hold as a **failure** and anything else that reached the top of a test body as a
 **crash**, and it tells them apart by asking `e is AssertionError`.
 
-**`StopIteration` is testable but not constructible**, and so are `StackOverflowError` and `MatchError`.
-It is a name a program may put on the right of `is` and may **not** call: `raise StopIteration("…")` is
-_E4063 `StopIteration` is testable but not constructible_ in **both** compilers, because it is the marker
-a channel's clean close already wears — see [Concurrency](coroutine.md) for what a sender able to raise it
-would cost its consumer.
-`StackOverflowError` is another such name: the runtime raises it when a call cannot fit, never a program,
-so `raise StackOverflowError("…")` is _E4063_ too. So is `raise MatchError("…")`: a match's coverage is
-checked when it is compiled, so no match fails at run time and no program may claim one did. An abort is **not
-catchable as control flow**: no `try`/`catch`,
+**`StopIteration`, `StackOverflowError` and `MatchError` are testable but not constructible**: a program
+may put each on the right of `is` and may **not** call it —
+`raise StopIteration("…")` is _E4063 `StopIteration` is testable but not constructible_, and so is a `raise`
+of either of the other two.
+`StopIteration` is the marker a channel's clean close already wears (see [Concurrency](coroutine.md) for what
+a sender able to raise it would cost its consumer), the runtime raises `StackOverflowError` when a call
+cannot fit, and a match's coverage is checked when it is compiled, so no program may claim one failed.
+
+An abort is **not catchable as control flow**: no `try`/`catch`,
 no inspecting _which_ abort fired, no resuming the failed expression. Semantically it is a **stack
 unwind that runs scope cleanup** — every scope from the raise point to where it stops **runs its
 `defer`s** and is freed in order, its `Ref` values (channels and `Ref[T]`) refcount-decremented, exactly
@@ -243,10 +242,10 @@ calls deeper than the reserve; and of a second overflow while the first one is s
 > the specification pins is that the depth is bounded, that reaching the bound ends the program by name,
 > and that an overflow a check catches unwinds like any other abort.
 
-A **`DeadlockError`** — every coroutine blocked with no progress possible — is now the clean abort the spec
-asks for: it unwinds, runs the pending `defer`s, and a `guard` catches it. It is raised on `main`'s
-coroutine and re-raised on **every** detection rather than once, so a `guard` that retries unchanged turns
-the deadlock into a livelock; see [Concurrency](coroutine.md) for why both are deliberate.
+A **`DeadlockError`** — every coroutine blocked with no progress possible — is a clean abort: it unwinds,
+runs the pending `defer`s, and a `guard` catches it. It is raised on `main`'s coroutine and re-raised on
+**every** detection rather than once, so a `guard` that retries unchanged turns the deadlock into a livelock;
+see [Concurrency](coroutine.md) for why both are deliberate.
 
 **`guard` — demote an abort to a value (abort → value).** `guard { … }` runs a block and reifies any
 abort inside it as an `Err`, so the expression is always a **`Result[T]`** (`T` = the block's value
@@ -261,14 +260,14 @@ fn read_config(s: str) -> Result[Config] {
 ```
 
 > **One limit on what a guarded block may be, and it is loud.** A `return`, `break` or `continue`
-> that LEAVES the block is refused in both compilers — _E9043 NotImplemented: `return` leaving a
+> that LEAVES the block is refused — _E9043 NotImplemented: `return` leaving a
 > `guard` block — the guard's handler would stay installed on a frame that has returned_. The
 > handler is pushed before the block and popped after it, so a jump in between takes the frame
 > away and leaves the handler on it. A loop written **inside** the guard is unaffected: its
 > `break` never crosses the frame.
 
 A block whose value is a name **bound inside it** is ordinary, which is most of what a guard holds
-several statements for — `guard { x := parse(s)  check(x) }`. The value is **copied** out rather
+several statements for — `guard { x := parse(s); check(x) }`. The value is **copied** out rather
 than aliased, so the bindings are still released on the way past and the answer outlives the block.
 
 `Result[T]` **survives in a signature**, so `read_config` above is an ordinary function and what it returns
@@ -311,9 +310,8 @@ answered from the operand's own type as a compile-time constant, which
 [Specs & Generics](../core/specs.md#type-tests--is) decides — a **boxed** operand being the one whose
 answer is read at runtime, off the witness table it was boxed against.
 The set of errors reachable here is treated as **open** for coverage, so an `is`-chain can never be
-exhaustive: a **catch-all is mandatory**. An unmatched error would abort like any uncovered `match`, with a
-`MatchError` — but because the final `match` arm is always unconditional the compiler never emits one (the
-catch-all requirement is a static rule), so `e is MatchError` is a test no reachable error answers `true`.
+exhaustive: a **catch-all is mandatory**, a static rule, and `e is MatchError` is a test no reachable error
+answers `true`.
 
 This splits error handling by whether you own a **closed** set. When you need an error's **kind** decided by
 value, keep it concrete — an **`Either[T, ValueError]`** (never erased) whose right a `match` reads by value.

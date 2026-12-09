@@ -9374,30 +9374,37 @@ fn c_enum_variant_copy(mut &em: Emitter, en: str, vd: ast.VariantDef) -> str {
 # walks a struct's fields in.
 fn c_enum_drop_helper(mut &em: Emitter, ed: ast.EnumDecl) -> str {
 	nm := c_ty_cname(ed.name)
+	mut tails := ""
 	mut out := "static void " + c_ty_helper("drop", ed.name) + "(" + nm + " *v) {\n    switch (v->tag) {\n"
 	for vd in ed.variants {
-		body := c_enum_variant_drop(em, ed.name, vd)
+		mut tys: list[ast.Ty] = []
+		mut drops: list[str] = []
+		c_enum_variant_slots(em, ed.name, vd, tys, drops)
+		key := [nm, vd.name]
+		tails = tails + c_drop_tails(em, nm, key, tys, drops)
+		body := c_drop_slots(em, key, tys, drops, tys.len() - 1, "        ")
 		if body != "" {
 			out = out + "    case " + strconv.to_string(c_variant_tag_in(em, ed.name, vd.name), 10) + ":\n" + body + "        break;\n"
 		}
 	}
-	return out + "    default: break;\n    }\n}\n\n"
+	return tails + out + "    default: break;\n    }\n}\n\n"
 }
 
-fn c_enum_variant_drop(mut &em: Emitter, en: str, vd: ast.VariantDef) -> str {
-	mut out := ""
-	mut i := vd.fields.len() - 1
-	for i >= 0 {
+# c_enum_variant_slots is one variant's payload as c_drop_slots walks it: a boxed slot is a
+# counted cell, given back by a release, and any other slot by its type's own drop.
+fn c_enum_variant_slots(mut &em: Emitter, en: str, vd: ast.VariantDef, mut &tys: list[ast.Ty], mut &drops: list[str]) {
+	mut i := 0
+	for i < vd.fields.len() {
 		slot := f"v->u.{vd.name}.f{i}"
+		tys.append(vd.fields[i])
 		if c_is_boxed(em, en, vd.name, i) {
 			em.used_rt = true
-			out = out + "        zrt_release(" + slot + ");\n"
-		} else if c_needs_copy(em, vd.fields[i]) {
-			out = out + "        " + c_drop_stmt(em, vd.fields[i], slot) + "\n"
+			drops.append(f"zrt_release({slot});")
+		} else {
+			drops.append(c_drop_owed(em, vd.fields[i], slot))
 		}
-		i = i - 1
+		i = i + 1
 	}
-	return out
 }
 
 # c_elem_vt is the element vtable a `list[T]` is built with — how the runtime duplicates
@@ -9591,50 +9598,78 @@ fn c_elem_vt_helper(mut &em: Emitter, t: ast.Ty) -> str {
 # mark and an abort runs on its way to the handler.
 fn c_drop_helper(mut &em: Emitter, sd: ast.StructDecl) -> str {
 	nm := c_ty_cname(sd.name)
+	mut tys: list[ast.Ty] = []
+	mut drops: list[str] = []
+	for fd in sd.fields {
+		tys.append(fd.ty)
+		drops.append(c_drop_owed(em, fd.ty, "v->zg_" + fd.name))
+	}
+	key := [nm]
+	tails := c_drop_tails(em, nm, key, tys, drops)
+	return tails + "static void " + c_ty_helper("drop", sd.name) + "(" + nm + " *v) {\n" + c_drop_slots(em, key, tys, drops, tys.len() - 1, "    ") + "}\n\n"
+}
+
+# c_drop_tails is every cleanup an aggregate's drop registers, one per slot that owes a tail,
+# each dropping the slots below it. A struct's fields, an enum variant's payload and a tuple's
+# elements are all this one walk: `tys` is what each slot holds, `drops` the C statement that
+# gives it back ("" for a slot that owes nothing), and `key` names the aggregate (and, for an
+# enum, the variant). The tails take the aggregate by `void *`, as `zrt_defer` hands it back.
+fn c_drop_tails(mut &em: Emitter, cty: str, key: list[str], mut &tys: list[ast.Ty], mut &drops: list[str]) -> str {
 	mut out := ""
 	mut i := 0
-	for i < sd.fields.len() {
-		if c_drop_tail_owed(em, sd, i) {
-			out = out + "static void " + c_drop_tail(sd, i) + "(void *p) {\n    " + nm + " *v = (" + nm + " *)p;\n" + c_drop_fields(em, sd, i - 1) + "}\n"
+	for i < tys.len() {
+		if c_drop_tail_owed(em, tys, drops, i) {
+			out = out + "static void " + c_drop_tail(key, i) + "(void *p) {\n    " + cty + " *v = (" + cty + " *)p;\n" + c_drop_slots(em, key, tys, drops, i - 1, "    ") + "}\n"
 		}
 		i = i + 1
 	}
-	return out + "static void " + c_ty_helper("drop", sd.name) + "(" + nm + " *v) {\n" + c_drop_fields(em, sd, sd.fields.len() - 1) + "}\n\n"
+	return out
 }
 
-# c_drop_fields is the walk itself, from field `top` down to the first: reverse declaration
-# order. At a field that owes a tail it hands the remaining fields to that tail and stops.
-fn c_drop_fields(mut &em: Emitter, sd: ast.StructDecl, top: int) -> str {
+# c_drop_slots is the walk itself, from slot `top` down to the first: reverse declaration
+# order. At a slot that owes a tail it hands the remaining slots to that tail and stops.
+fn c_drop_slots(mut &em: Emitter, key: list[str], mut &tys: list[ast.Ty], mut &drops: list[str], top: int, ind: str) -> str {
 	mut out := ""
 	mut i := top
 	for i >= 0 {
-		fd := sd.fields[i]
-		if c_drop_tail_owed(em, sd, i) {
+		if c_drop_tail_owed(em, tys, drops, i) {
 			em.used_rt = true
-			return out + "    { size_t zgt_mk = zrt_scope_mark();\n    zrt_defer(" + c_drop_tail(sd, i) + ", v);\n    " + c_drop_stmt(em, fd.ty, "v->zg_" + fd.name) + "\n    zrt_unwind_to(zgt_mk); }\n"
+			return out + ind + "{ size_t zgt_mk = zrt_scope_mark();\n" + ind + "zrt_defer(" + c_drop_tail(key, i) + ", v);\n" + ind + drops[i] + "\n" + ind + "zrt_unwind_to(zgt_mk); }\n"
 		}
-		if c_needs_copy(em, fd.ty) {
-			out = out + "    " + c_drop_stmt(em, fd.ty, "v->zg_" + fd.name) + "\n"
+		if drops[i] != "" {
+			out = out + ind + drops[i] + "\n"
 		}
 		i = i - 1
 	}
 	return out
 }
 
-# c_drop_tail names the cleanup that drops the fields below `i`.
-fn c_drop_tail(sd: ast.StructDecl, i: int) -> str {
-	return c_helper_ofs("droptail", [c_ty_cname(sd.name), strconv.to_string(i, 10)])
+# c_drop_owed is the statement giving back the value at `place` when its type owes a drop, and
+# "" when it owes none, the way c_drop_slots tells a slot to skip.
+fn c_drop_owed(mut &em: Emitter, t: ast.Ty, place: str) -> str {
+	return "" if not c_needs_copy(em, t)
+
+	return c_drop_stmt(em, t, place)
 }
 
-# c_drop_tail_owed is whether field `i` can run a drop action while a field below it still
+# c_drop_tail names the cleanup that drops the slots below `i`.
+fn c_drop_tail(key: list[str], i: int) -> str {
+	mut parts := key
+	parts.append(strconv.to_string(i, 10))
+	return c_helper_ofs("droptail", parts)
+}
+
+# c_drop_tail_owed is whether slot `i` can run a drop action while a slot below it still
 # owes a drop — the one case in which an abort inside it would lose something.
-fn c_drop_tail_owed(mut &em: Emitter, sd: ast.StructDecl, i: int) -> bool {
+fn c_drop_tail_owed(mut &em: Emitter, mut &tys: list[ast.Ty], mut &drops: list[str], i: int) -> bool {
+	return false if drops[i] == ""
+
 	mut seen: list[str] = []
-	return false if not c_drop_runs_action(em, sd.fields[i].ty, seen)
+	return false if not c_drop_runs_action(em, tys[i], seen)
 
 	mut j := i - 1
 	for j >= 0 {
-		return true if c_needs_copy(em, sd.fields[j].ty)
+		return true if drops[j] != ""
 		j = j - 1
 	}
 	return false
@@ -25660,7 +25695,7 @@ fn c_tuple_ty(mut &em: Emitter, elems: list[ast.Expr]) -> ast.Ty {
 # which scripts/mem-check.sh counts.
 #
 # THE FIELDS ARE RELEASED IN REVERSE, which is the order docs/core/memory.md pins inside an
-# aggregate and the order c_enum_variant_drop already walks.
+# aggregate and the order an enum payload is walked in; c_drop_slots is the walk for both.
 fn c_tuple_helpers(mut &em: Emitter, name: str, tys: list[ast.Ty]) -> str {
 	mut out := f"static {name} {c_helper_of("copy", name)}({name} v) {{\n    {name} r = v;\n"
 	mut i := 0
@@ -25673,16 +25708,17 @@ fn c_tuple_helpers(mut &em: Emitter, name: str, tys: list[ast.Ty]) -> str {
 	}
 	out = out + "    return r;\n}\n"
 
-	out = out + f"static void {c_helper_of("drop", name)}({name} *v) {{\n"
-	mut j := tys.len() - 1
-	for j >= 0 {
+	mut ts := tys
+	mut drops: list[str] = []
+	mut j := 0
+	for j < ts.len() {
 		fj := f"f{strconv.to_string(j, 10)}"
-		if c_needs_copy(em, tys[j]) {
-			out = out + "    " + c_drop_stmt(em, tys[j], f"v->{fj}") + "\n"
-		}
-		j = j - 1
+		drops.append(c_drop_owed(em, ts[j], f"v->{fj}"))
+		j = j + 1
 	}
-	return out + "}\n"
+	key := [name]
+	out = c_drop_tails(em, name, key, ts, drops) + out
+	return out + f"static void {c_helper_of("drop", name)}({name} *v) {{\n" + c_drop_slots(em, key, ts, drops, ts.len() - 1, "    ") + "}\n"
 }
 
 # c_arr_index reads or writes one slot of `[T; N]`. The bound is CHECKED AT RUNTIME like a

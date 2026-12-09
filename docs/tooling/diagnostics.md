@@ -472,7 +472,7 @@ shipping compiler rather than a part of it (the line
 | `E4092` | cannot derive `From` for `…`: no variant carries exactly one payload                                  |
 | `E4093` | a type application gives the wrong number of arguments                                                |
 | `E4094` | a generic type named without its arguments                                                            |
-| `E4095` | a type parameter no field mentions, so a construction cannot solve it                                 |
+| `E4095` | a type parameter no field mentions, and the construction has no position to take it from              |
 | `E4096` | `deref` on something that is not a `Ref[T]`                                                           |
 | `E4097` | `Ref`'s drop action is not a named function                                                           |
 | `E4098` | `#[derive(Ord)]` on a type with a `float` field                                                       |

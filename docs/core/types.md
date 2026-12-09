@@ -653,8 +653,10 @@ spec New[A] {
 
 - **A scalar's `new` is its conversion, guarded.** `int.new(s)` is `guard { int(s) }`, and the parser reads it
   that way. So it accepts exactly the pairs the table above accepts, and its `Right` carries the kind the abort
-  would have: `int.new("zz")` is a `ValueError`, `byte.new(300)` and `uint.new(-1)` are `OverflowError`s, and
-  none of them aborts. `str.new(x)` and `bool.new(x)` are the guarded `str(x)` and `bool(x)`.
+  would have: `int.new("zz")` is a `ValueError`, `byte.new(n)` with `n` holding 300 and `uint.new(n)` with `n`
+  holding -1 are `OverflowError`s, and none of them aborts. A **constant** argument is the constant rule above:
+  `byte.new(300)` is _E3029_ at compile time, as `byte(300)` is. `str.new(x)` and `bool.new(x)` are the guarded
+  `str(x)` and `bool(x)`.
 - **It is built in and closed.** `impl New[str] for int` is _E3170_, because `int.new(…)` would never reach it.
   A scalar therefore meets no `New[A]` bound, just as no built-in type implements `Into`.
 - **A declared type opts in** by implementing it, and `new` is where it validates: it answers `Right(err)` for
@@ -668,12 +670,12 @@ spec New[A] {
 - **A call resolves one `new`.** A type implementing both `New[str]` and `New[int]` declares `new` twice, so
   `T.new(x)` outside a bound is _E3154_, as for any associated fn two impls declare — and `T(x)` with it.
 
-> **[not yet]** A **generic** type's `New`: outside its file `Box(a)` would be `Box.new(a)!`, and a template's
-> associated fn is not reached through the bare type yet. It is refused rather than built field-wise, which would
-> step round the `new` the type wrote — _E9123 NotImplemented: `Box(…)` outside its file, and the generic `Box`
-> implements `New`_.
+- **A generic type is no different.** `impl[T] New[list[T]] for Span[T]` makes `Span([1, 9])` outside its file
+  `Span.new([1, 9])!`, and the impl's `T` is solved from the value as a bare-type associated fn's is
+  ([Specs & Generics](specs.md)): this one is `Span[int]`'s `new`.
 
 `zerg fmt` writes `guard { int(s) }` as `int.new(s)` (`F411`, [Formatter](../tooling/fmt.md)). It leaves a
 declared type's `guard { T(x) }` alone: whether `T` implements `New`, and whether the line sits in `T`'s own
-file, are facts a token pass does not have. `zerg desugar` declines to write `T(a)` as `T.new(a)!` for the same
-reason ([Desugar](../tooling/desugar.md)).
+file, are facts a token pass does not have. `zerg desugar` **declines** to write `T(a)` as `T.new(a)!` for the
+same reason, and that is the decision, not a gap ([Desugar](../tooling/desugar.md)): the rule stays the
+compiler's lowering, and a pass that guessed would rewrite a plain construction into a call that does not exist.

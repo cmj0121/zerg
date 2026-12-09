@@ -95,8 +95,12 @@ No name is reserved now. Four were: `#[sealed]` is built, and the language dropp
 
   **Implementing `New` seals the same constructor**, with the same _E3165_, and gives back one shape outside the
   file: `Cents(a)` is `Cents.new(a)!` ([Type Conversion](types.md#new--the-checked-constructor)). A sealed type
-  without `New` has no such shape — every construction outside goes through a named associated fn. What
-  `#[sealed]` is for once `New` exists is an open question, and nothing on this page answers it yet.
+  without `New` has no such shape — every construction outside goes through a named associated fn.
+
+  **`#[sealed]` stays, for the invariant `New` cannot state** (#496). `New[A]` checks one value, so it fits a
+  type built from one input; `#[sealed]` is for the rest — a type whose invariant ties several inputs together
+  (`Span.of(lo, hi)` with `lo <= hi`), one with several named constructors and no single input to prefer, or
+  one that is never built outside its file at all. Neither replaces the other, and a type may have both.
 
 - **`#[repr]`** / **`#[packed]`** / **`#[align]`** — the memory-**layout** decorators, for width, padding
   and alignment against an external ABI. **Dropped from the language**: a `struct` is a C `struct` at natural

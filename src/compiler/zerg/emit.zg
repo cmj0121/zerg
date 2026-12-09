@@ -16803,7 +16803,7 @@ fn c_call_gen_struct(mut &em: Emitter, name: str, args: list[ast.Expr], l: int, 
 	# parameters are solved from `a` as any bare-type associated fn's are (c_gen_assoc_recv).
 	return c_expr(em, c_new_force(name, args, l, c), sb) if c_new_sugar(em, name, args)
 
-	return c_gen_construct(em, name, args, sb)
+	return c_gen_construct(em, name, args, c_land_for(em, l, c), sb)
 }
 
 # c_call_free is a call of a declared free function, the last kind c_call asks about.
@@ -16957,8 +16957,8 @@ fn c_k_row(mut &em: Emitter, c: ast.ConstDecl) -> int {
 # a signature was instantiated by c_with_type_insts before any check ran; one that exists only
 # because a body constructed it has no written application to be found by, so it registers on
 # demand — which is the path a tuple and a carrier already take (c_spelled_register).
-fn c_gen_construct(mut &em: Emitter, base: str, args: list[ast.Expr], sb: Subst) -> str {
-	return c_construct(em, c_gen_applied(em, base, args), args, sb)
+fn c_gen_construct(mut &em: Emitter, base: str, args: list[ast.Expr], land: ast.Ty, sb: Subst) -> str {
+	return c_construct(em, c_gen_applied(em, base, args, land), args, sb)
 }
 
 # c_construct is the ONE place a field-wise `T(…)` is emitted, from the plain path and the
@@ -16979,7 +16979,12 @@ fn c_construct(mut &em: Emitter, name: str, args: list[ast.Expr], sb: Subst) -> 
 # c_gen_applied is the specialization a construction NAMES, solved and registered — the half
 # both ends share, so the type a body is emitted as and the type inference reports cannot be
 # two different answers.
-fn c_gen_applied(mut &em: Emitter, base: str, args: list[ast.Expr]) -> str {
+#
+# A PARAMETER NO FIELD MENTIONS COMES FROM THE POSITION, as a generic enum variant's does:
+# `n: List[U32, int] = List(xs)` solves `T` from `xs` and takes `C` from `land`, the type of the
+# position the construction is written in (c_land_at). The arguments solve first and the
+# position fills only what they left open; a bare `b := B(xs)` is no position, and E4095.
+fn c_gen_applied(mut &em: Emitter, base: str, args: list[ast.Expr], land: ast.Ty) -> str {
 	tpl := em.gen_structs[c_gen_struct_row(em, base)]
 
 	mut decls: list[ast.Ty] = []
@@ -16991,17 +16996,39 @@ fn c_gen_applied(mut &em: Emitter, base: str, args: list[ast.Expr]) -> str {
 		actuals.append(c_infer(em, a))
 	}
 
-	sol := c_solve_open_variants(em, tpl.tparams, generic.gen_solve(tpl.tparams, decls, actuals, em.ty_apps), decls, args)
+	sol := c_gen_land_fill(em, base, c_solve_open_variants(em, tpl.tparams, generic.gen_solve(tpl.tparams, decls, actuals, em.ty_apps), decls, args), land)
 	c_gen_variants_unpositioned(em, tpl.tparams, sol, decls, args)
 	mut i := 0
 	for i < sol.len() {
-		raise c_diag(em, rule.Rule.TypeArgUndecided, f"the type parameter `{tpl.tparams[i]}` of `{base}` is not decided by this construction — no field's type mentions it, so there is nothing to solve it from") if c_is_unknown(sol[i])
+		raise c_diag(em, rule.Rule.TypeArgUndecided, f"the type parameter `{tpl.tparams[i]}` of `{base}` is not decided by this construction — no field's type mentions it, so it comes from where the value lands: write the type there (`x: {base}[…] = {base}(…)`); a bare binding is not a position") if c_is_unknown(sol[i])
 		i = i + 1
 	}
 
 	applied := ast.spec_key(base, sol)
 	c_gen_type_on_demand(em, tpl, applied, sol)
 	return applied
+}
+
+# c_gen_land_fill fills what `sol` left open from `land` when the position is an application of
+# the template `base` itself; any other position leaves `sol` as it is, for E4095 to name.
+fn c_gen_land_fill(mut &em: Emitter, base: str, sol: list[ast.Ty], land: ast.Ty) -> list[ast.Ty] {
+	nm := c_named_of(land)
+	return sol if not c_is_applied(nm) or c_app_base(nm) != base
+
+	for a in em.ty_apps {
+		continue if a.name != nm or a.args.len() != sol.len()
+
+		mut out := sol
+		mut i := 0
+		for i < out.len() {
+			if c_is_unknown(out[i]) {
+				out[i] = a.args[i]
+			}
+			i = i + 1
+		}
+		return out
+	}
+	return sol
 }
 
 # c_gen_type_on_demand registers a specialization the declaration sweep never saw and places
@@ -21203,7 +21230,7 @@ fn c_infer_call(mut &em: Emitter, name: str, args: list[ast.Expr], land: ast.Ty)
 		# `Box(a)` outside its file is `Box.new(a)!`, and answers what that does
 		return c_infer(em, c_new_force(name, args, em.at_line, em.at_col)) if c_new_sugar(em, name, args)
 
-		return ast.Ty.TNamed(c_gen_applied(em, name, args))
+		return ast.Ty.TNamed(c_gen_applied(em, name, args, land))
 	}
 
 	return c_intrinsic_ret(name) if c_is_intrinsic(em, name)

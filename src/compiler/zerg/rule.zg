@@ -728,10 +728,6 @@ pub enum Rule {
 	# value yet.
 	NotYetTypeValueParam = 9122
 
-	# `Box(a)` outside the file of a GENERIC `Box` that implements `New`: the sugar is `Box.new(a)!`,
-	# and an associated fn of a template's spec impl does not resolve through the bare type yet.
-	NotYetGenericNew = 9123
-
 	# a built-in error kind written in a TYPE position — `Either[int, ValueError]`. The kind is a
 	# constructor and a run-time tag; a type the checker holds a Right to is not built.
 	NotYetErrKindAsType = 9124

@@ -544,9 +544,10 @@ spec New[A] {
 ```
 
 - **scalar 的 `new` 就是加上 guard 的轉換。** `int.new(s)` 就是 `guard { int(s) }`,parser 也照這樣讀。所以它接受的
-  配對與上表完全相同,`Right` 帶的 kind 也與 abort 時相同:`int.new("zz")` 是 `ValueError`,`byte.new(300)` 與
-  `uint.new(-1)` 是 `OverflowError`,而且都不會 abort。`str.new(x)` 與 `bool.new(x)` 是加上 guard 的 `str(x)` 與
-  `bool(x)`。
+  配對與上表完全相同,`Right` 帶的 kind 也與 abort 時相同:`int.new("zz")` 是 `ValueError`,`n` 存著 300 時的
+  `byte.new(n)` 與 `n` 存著 -1 時的 `uint.new(n)` 是 `OverflowError`,而且都不會 abort。**常數**引數走上面的常數
+  規則:`byte.new(300)` 跟 `byte(300)` 一樣,在編譯期就是 _E3029_。`str.new(x)` 與 `bool.new(x)` 是加上 guard 的
+  `str(x)` 與 `bool(x)`。
 - **它是內建且封閉的。** `impl New[str] for int` 是 _E3170_,因為 `int.new(…)` 永遠不會呼叫到它。因此 scalar 不滿足
   任何 `New[A]` bound,正如沒有內建型別實作 `Into`。
 - **宣告的型別以實作它來加入**,而 `new` 就是它驗證的地方:對拒收的輸入回答 `Right(err)`。
@@ -557,10 +558,12 @@ spec New[A] {
 - **一次呼叫解析出一個 `new`。** 同時實作 `New[str]` 與 `New[int]` 的型別宣告了兩次 `new`,所以在 bound 之外
   `T.new(x)` 是 _E3154_,與任何由兩個 impl 宣告的關聯 fn 相同——`T(x)` 也跟著如此。
 
-> **[not yet]** **泛型**型別的 `New`:在檔案之外 `Box(a)` 會是 `Box.new(a)!`,而 template 的關聯 fn 還無法透過裸型別
-> 取到。它被拒收,而不是改成逐欄建構——那樣會繞過型別自己寫的 `new`——_E9123 NotImplemented: `Box(…)` outside its
-> file, and the generic `Box` implements `New`_。
+- **泛型型別也沒有不同。** `impl[T] New[list[T]] for Span[T]` 讓檔案之外的 `Span([1, 9])` 成為
+  `Span.new([1, 9])!`,impl 的 `T` 從這個值解出，就像裸型別上的關聯 fn 一樣（見 [Spec 與泛型](specs.zh-TW.md)):
+  這裡是 `Span[int]` 的 `new`。
 
 `zerg fmt` 把 `guard { int(s) }` 寫成 `int.new(s)`(`F411`,見 [Formatter](../tooling/fmt.zh-TW.md))。宣告型別的
 `guard { T(x) }` 則不動:`T` 是否實作 `New`、這一行是否在 `T` 自己的檔案裡,都是 token pass 沒有的事實。
-`zerg desugar` 基於同樣的理由,不把 `T(a)` 寫成 `T.new(a)!`(見 [Desugar](../tooling/desugar.zh-TW.md))。
+`zerg desugar` 基於同樣的理由**婉拒**把 `T(a)` 寫成 `T.new(a)!`,這是定案而不是缺口（見
+[Desugar](../tooling/desugar.zh-TW.md)):這條規則仍是編譯器的 lowering,而一個用猜的 pass 會把普通的建構改寫成
+一個不存在的呼叫。

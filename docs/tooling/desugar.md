@@ -302,6 +302,12 @@ notation for an arm that does not BIND, and the second `_` is not a name a guard
 (_E3069 undefined name `_`\_). Writing the core form means inventing a binder the source never had,
 and one that must not collide with anything the arm's body already names.
 
+**`T(a)` for a `T` with `New` is declined for good** (#496). `T(a)` is `T.new(a)!` only where `T` implements
+`New` and the call sits outside `T`'s own file ([Type Conversion](../core/types.md#new--the-checked-constructor)),
+and both facts are the declaring file's, which a token pass over the reader's file does not hold. A rule that
+guessed would turn a field-wise construction into a call of a `new` nobody wrote. The compiler lowers it, and that
+lowering is what the `examples/` and corpus gates build.
+
 ## The gates
 
 `make desugar` runs two:

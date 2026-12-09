@@ -260,6 +260,11 @@ ys := xs[..]   →   ys := xs[0..]
 第二個 `_` 並不是 guard 讀得到的名字(_E3069 undefined name `_`\_)。要寫出 core 形式，就得發明一個原始碼裡從來
 沒有的 binder，而且它不能跟 arm body 已經用到的任何名字相撞。
 
+**實作 `New` 的 `T(a)` 是永久 decline**(#496)。只有 `T` 實作了 `New`、而且呼叫寫在 `T` 自己的檔案之外時,
+`T(a)` 才是 `T.new(a)!`(見 [型別轉換](../core/types.zh-TW.md#new--checked-建構式)),而這兩件事都是宣告檔案
+那邊的事實，對讀者檔案做的 token pass 拿不到。一條用猜的規則會把逐欄建構改寫成呼叫一個沒人寫過的 `new`。
+由編譯器負責 lower,`examples/` 與 corpus 的 gate 建的就是那個 lowering。
+
 ## Gate
 
 `make desugar` 跑兩道:

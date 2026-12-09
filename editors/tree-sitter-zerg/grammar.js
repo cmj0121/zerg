@@ -676,11 +676,16 @@ module.exports = grammar({
 					$.argument_list,
 				),
 			),
+		// A type-call, `Pair[int, str].make(1, "a")`, reaches an associated fn through its type
+		// written with its arguments (GRAMMAR#type-call), so a receiver may be a generic_type.
 		method_call: ($) =>
 			prec(
 				PREC.postfix,
 				seq(
-					field("receiver", $._postfix_expression),
+					field(
+						"receiver",
+						choice($._postfix_expression, $.generic_type),
+					),
 					".",
 					field("method", $.identifier),
 					$.argument_list,

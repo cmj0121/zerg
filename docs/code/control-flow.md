@@ -12,7 +12,7 @@ produces a **value** (Pattern matching); **`for`** is a **statement** that runs 
 expression whose value is its **last statement's value**, so a branch that ends in an expression carries
 that value out.
 
-A **block reaches a value position on its own**: `x := { y := 1  y + 1 }`, a block as an argument, a
+A **block reaches a value position on its own**: `x := { y := 1; y + 1 }`, a block as an argument, a
 block after a `return`. Its value is its last statement's — an expression statement yields its expression,
 and any other statement, or an empty block, yields `nil`. The `;` the lexer inserts only **separates**
 statements; it does not discard the value the way a trailing `;` does in some languages. What decides
@@ -39,33 +39,24 @@ use(x) } else { fallback }`). It carries a non-POD `str?` too — the unwrapped 
 then-block only.
 
 **Every branch must yield the same type**, and both constructs say so in the same words —
-_E3020 an `if` expression answers ONE type, and its branches give int and float_, beside `match`'s `E3021`. A
-`nil` branch is the exception, and not one: it carries no type to disagree with, so
-`x: int? = if c { 1 } else { nil }` is a carrier taking a value on one side and absence on the
-other. Every other branch brings its own type, a literal included — a branch is not a typed
-position for its sibling, the same way one match arm is not one for the next. An empty `[]` or `{:}`
-has no type to bring, so as a branch or an arm it is _E3034 this expression gives the empty list `[]`, which
-has no type of its own_ (or _the empty map `{:}`_) — bind it to a typed name first and yield the name.
+_E3020 an `if` expression answers ONE type, and its branches give int and float_, beside `match`'s `E3021`.
+Every branch brings its own type, a literal included — a branch is not a typed position for its sibling, the
+same way one match arm is not one for the next. An empty `[]` or `{:}` has no type to bring, so as a branch or
+an arm it is _E3034 this expression gives the empty list `[]`, which has no type of its own_ (or _the empty map
+`{:}`_) — bind it to a typed name first and yield the name.
 
-That `nil` branch lowers as **absent**: the fit into the carrier is distributed over the branches, so each
-spelling enters the carrier on its own and `x: int? = if c { 1 } else { nil }` with a false `c` is empty —
-`x ?? 99` answers `99`. It used to wrap the whole ternary as one present payload, so the `nil` became a zero
-inside a present carrier and the absence was gone with nothing reported; the mirror image, `nil` in the
-**then** branch, was refused outright, so one spelling complained and the other miscompiled in silence.
+A `nil` branch carries no type to disagree with: it lowers as **absent**, each branch entering the carrier on
+its own, so `x: int? = if c { 1 } else { nil }` with a false `c` is empty and `x ?? 99` answers `99`, whichever
+branch the `nil` is in. With no `T?` slot around the `if`, a `nil` branch is that absence only beside a branch
+that is already an optional: `y := if c { pick() } else { nil }` is a `T?`. Beside any other type, a
+`Result[T]` included, it has no type to be, so `y := if c { 3 } else { nil }` is _E3020 … its branches give int
+and nil_, and a `match`'s `nil` arm is _E3021_ the same way.
 
-With no `T?` slot around the `if`, a `nil` branch is that absence only beside a branch that is already an
-optional: `y := if c { pick() } else { nil }` is a `T?`. Beside any other type, a `Result[T]` included, it has
-no type to be, so `y := if c { 3 } else { nil }` is _E3020 … its branches give int and nil_, and a `match`'s
-`nil` arm is _E3021_ the same way.
-
----
-
-The binding form is built in **expression position** too: `return if x := opt { use(x) } else { fallback }`
-yields `use(x)` when `opt` is present and `fallback` otherwise, `x` is in scope in the then-branch only, and
-the one-type rule is the `if`'s (_E3020_). It is the `match` it reads as — a bare name after `nil` over a `T?`
-(a receive `<-ch` is one), `Left(v)` before `_` over a `Result[T]` — and a branch that answers `nil` fits a
-carrier the way a plain `if`'s does: `x: int? = if v := o { v } else { nil }` is empty when `o` is. The
-**`else if` chain** holds across both heads: `x := if a { 1 } else if v := o { v } else { 3 }`.
+The binding form in expression position is the `match` it reads as — a bare name after `nil` over a `T?` (a
+receive `<-ch` is one), `Left(v)` before `_` over a `Result[T]` — with the `if`'s one-type rule (_E3020_), and a
+branch that answers `nil` fits a carrier the way a plain `if`'s does: `x: int? = if v := o { v } else { nil }`
+is empty when `o` is. The **`else if` chain** holds across both heads:
+`x := if a { 1 } else if v := o { v } else { 3 }`.
 
 A branch of **several statements** is built: it is the block expression `{ … }` already is, so its value is
 its last statement's, its locals end with it, and only the taken branch runs.
@@ -148,7 +139,7 @@ variant …_ (so **adding an `enum` variant a dependent's `match` doesn't handle
 compile time rather than silently). A guarded or range arm (below) does **not** count toward coverage — the
 compiler can't prove a guard holds — so a case still needs an **unguarded** arm or a trailing **`_`**.
 Because every value is thus statically covered, no `match` fails at run time and none raises the
-`MatchError` kind ([Errors](errors.md)); a **redundant** arm (one an earlier arm already covers) is a warning.
+`MatchError` kind ([Errors](errors.md)).
 
 > An arm an earlier arm already covers is reported, and the two halves are reported by two tools. A
 > **catch-all** followed by anything is a compile error — _E4032 this catch-all arm makes the following
@@ -174,9 +165,8 @@ is one body, so a name only one side supplies is a name that is sometimes there 
 bind, the name reads through **whichever side matched**, and a side that covers everything makes the whole
 one cover it: `_ | A` is `_` with extra words.
 
-A **`str` literal** arm compares TEXT, through the same `strcmp` an expression's `==` uses. It lowered to
-a **pointer** comparison, so `match s { "y" => 1  _ => -1 }` answered `-1` for `s == "y"` — silently, since
-the trailing `_` absorbs every miss and two equal literals may or may not share storage.
+A **`str` literal** arm compares TEXT, through the same `strcmp` an expression's `==` uses, never where the
+two strings are stored: `match s { "y" => 1  _ => -1 }` answers `1` for `s == "y"`.
 
 A variant's **payload** takes a pattern in each position (GRAMMAR#variant-pat): `Node(Leaf(a), _)`,
 `Circle(0)`, `Click(P{x: 0, y})`. The payload is tested after the tag, so a position's test reads the variant
@@ -215,11 +205,10 @@ over a `P` is the same _E4085_ the arm gets — see [Patterns](patterns.md) for 
 differs from a pattern.
 **Guard conditions** work — an
 arm may carry an **`if expr`** after its pattern (`Left(v) if v > 0`) that must also hold for the arm to
-fire; the guard sees the pattern's **bindings**, and on `A | B if c` (once or-patterns land — see above)
-covers the **whole or-pattern**. A guarded arm does **not** count toward exhaustiveness, so a guarded case
-still needs an unguarded arm or `_`. A **range arm** (`200..300 =>`, `400..=499 =>`, `500.. =>`) is a
+fire; the guard sees the pattern's **bindings**, and on `A | B if c` covers the **whole or-pattern**. A
+**range arm** (`200..300 =>`, `400..=499 =>`, `500.. =>`) is a
 match-only sugar for `_ if _ in <range>` — it matches by **range containment** (not value equality), binds
-**nothing**, and likewise doesn't count toward coverage (write `x if x in <range>` to bind the value). Its
+**nothing**, and like a guarded arm does not count toward coverage (write `x if x in <range>` to bind the value). Its
 **bounds are compile-time constants**: a literal, or the **name** of one
 ([`GRAMMAR#range-bound`](../../GRAMMAR)), which is any `:=` or `const` binding whose initializer the
 compiler folds — so `LO..HI` and `MID..=HI` read as the numbers they name, and a bound built out of other

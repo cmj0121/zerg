@@ -22,8 +22,10 @@ fn,也就是一個值。
 > arrive with the arguments_。被實例化的那個值這一期沒有自己的拼法;把呼叫包進 closure,或指名一個具體的
 > 函式。(`f := id[int]` 又是另一個答案——generic 函式的名字不是值,_E3069 undefined name `id`_。)
 
-函式型別寫成 `fn(P...) -> R`；參數的 `mut &` 是**型別的一部分**，所以 `fn(mut &int) -> bool` 與 `fn(int) -> bool` 是不同型別
-（兩者 calling convention 不同——就地 by-ref vs 複製）。可見性**不**屬於型別：`pub` 匯出的是 top-level 函式的
+函式型別寫成 `fn(P...) -> R`；參數的 `mut &` 是**型別的一部分**，所以 `fn(mut &int) -> bool` 與
+`fn(int) -> bool` 是兩個 calling convention 不同的型別（可變參考 vs 複製），其中一個的值不是另一個的值——
+_E3033 cannot bind fn(mut &int) -> void to a fn(int) -> void binding_。透過值的呼叫從它所呼叫的型別讀出慣例，
+所以借用規則在那裡成立的方式與指名呼叫完全一樣。可見性**不**屬於型別：`pub` 匯出的是 top-level 函式的
 **名字**，永不隨值移動，對匿名函式也無意義。
 
 匿名函式**可以省略參數型別,連帶省略回傳型別**——它們來自這個匿名函式被檢查時所對照的函式型別,也就是
@@ -55,10 +57,6 @@ postfix `[ … ]` is an index_。
 ——`xs: list[int] = empty()`。要重開這個問題,得先有一個「帶型別的位置也修不了的推論失敗」,而看起來像那樣的
 唯一一個——型別參數只出現在回傳位置——正好就是 binding 的型別回答掉的。
 
-`mut &` 的區分是**由型別帶著的**：`fn(mut &int)` 與 `fn(int)` 是兩個型別，其中一個的值不是另一個的值——
-_E3033 cannot bind fn(mut &int) -> void to a fn(int) -> void binding_。透過值的呼叫是從它所呼叫的那個型別讀出
-慣例的——它沒有被呼叫者的名字可讀——所以借用規則在那裡成立的方式，和指名呼叫完全一樣。
-
 **一個函式的型別就是它的輸入／輸出契約，僅此而已。** 它揭露參數——`mut &` 標出唯一的「引數層 effect」:寫回呼叫端的
 可變參考——以及結果，可回復的失敗會以 `Result` / `Either` 顯示在那裡。它**不追蹤任何其他 effect**：一個函式有沒有做
 I/O、讀 ambient 狀態（clock、randomness、`env`）、或可能 **abort**，都不出現在簽章裡。I/O 只能透過檔案的 `import`
@@ -69,16 +67,14 @@ I/O、讀 ambient 狀態（clock、randomness、`env`）、或可能 **abort**�
 
 ## 命名：一個屬性，與它的兩種寫入
 
-這是**慣例**，不是編譯器強制的規則——除了 `GRAMMAR` 之外，語言對識別字沒有意見。之所以寫下來，是因為它在這棵樹裡
-處處成立卻從未被記載，而一個查不到的慣例，下一位貢獻者只會不小心破壞它。
+這是**慣例**，不是編譯器強制的規則——除了 `GRAMMAR` 之外，語言對識別字沒有意見。寫下來，是為了讓下一位貢獻者
+查得到它，而不是不小心破壞它。
 
 > **`xxx` 讀、`set_xxx` 寫、`del_xxx` 移除。**
 
-讓它可判定的測試，也是它之所以是一條短規則而非一種品味的理由：
+讓它可判定、而不只是一種品味的，是這一句：
 
 > **這三件套適用於「屬性」——有 getter，而且名字取自那個東西、不是取自那個動作。**
-
-這句話的兩半都在做事。
 
 - **`os.env` 有 getter**，而且是名詞：`env(key)` 命名的是它回答的東西。所以環境是一個屬性，它的寫入就是 `set_env`
   與 `del_env`——不是 `put_env`、不是 `unset_env`、也不是 `env_set`。
@@ -131,7 +127,8 @@ greet("Sam", "Hi", true)     # 全 positional
 
 因為參數可以用名字挑選，**名字就成了函式契約的一部分**——改名會弄壞呼叫者，就跟改型別一樣。但預設與名字都不進
 _型別_：`fn(str, str, bool) -> str` 是型別，預設住在宣告裡、名字住在參數列——與「型別就是輸入／輸出契約、僅此
-而已」一致。兩者都是**呼叫端 sugar**：跨越 C ABI（見 [FFI](../runtime/ffi.zh-TW.md)）時，export 的函式全 positional、無預設。
+而已」一致。兩者都是**呼叫端 sugar**：跨越 C ABI（見 [FFI](../runtime/ffi.zh-TW.md)）時，export 的函式全
+positional、無預設。
 
 **variadic** 參數刻意**不提供**——改為顯式傳 `list[T]`（`sum(xs: list[int])`，呼叫 `sum([1, 2, 3])`）。這讓呼叫
 模型與 C ABI 都保持扁平，也符合 formatting 已採的 no-variadics 立場；`print` 保持是內建構造、不是使用者可定義的
@@ -179,8 +176,7 @@ for x in xs {
 ```
 
 > **[not yet]** 這個迴圈的 coroutine 寫法用不了。closure **literal** 不在 `spawn` 的三種 callee 形式之列——
-> `spawn fn () { … }()` 是 _E4078_——而對上面那個**具名** closure 寫 `spawn work()` 是 _E9103_,帶著位置:
-> 這兩個關鍵字都降階成一個 C thunk,而 thunk 的 body 指名的是一個符號,函式值沒有符號。不加 `spawn`、就地
-> 呼叫那個 literal 是建得起來的。(它以前會把 `zg_work()` 寫進那個 thunk 裡,建置死在 `cc`——那正是總則明文禁止的結局。)
-> 行得通的寫法是 `spawn handle(x)`,它在 `spawn` 當下對引數取快照,以另一條路徑拿到同樣的逐輪值。見
-> [Coroutines 與 Channels](coroutine.zh-TW.md)。
+> `spawn fn () { … }()` 是 _E4078_——而對上面那個**具名** closure 寫 `spawn work()` 是 _E9103_：`spawn`
+> 降階成一個 C thunk，thunk 的 body 指名的是一個符號，而函式值沒有符號。不加 `spawn`、就地呼叫那個 literal
+> 是建得起來的。行得通的寫法是 `spawn handle(x)`：它在 `spawn` 當下對引數取快照，以另一條路徑拿到同樣的
+> 逐輪值。見 [Coroutines 與 Channels](coroutine.zh-TW.md)。

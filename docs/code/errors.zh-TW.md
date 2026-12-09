@@ -90,7 +90,7 @@ AssertionError: parse.zg:41  assert lo == hi
 拿得掉,因為有 assertion 與沒有 assertion 的程式會是兩支程式;所以 `zerg lint` 會把 `*_test.zg` 以外的 `assert`
 報成 `L602`——它不是比你要的更弱的檢查,而是更**不精確**的那一個。
 
-**內建的錯誤分類是一棵樹。** 這個階段提供**固定的六種**錯誤,而其中有些**是另一些的一種**:
+**內建的錯誤分類是一棵樹。** 這個階段提供**固定的一組**錯誤種類,而其中有些**是另一些的一種**:
 
 ```text
 ValueError            這個值不是這裡能接受的
@@ -118,7 +118,8 @@ KeyError              沒有任何 map 持有這個 key
 別得出來,只因為「問 cause」是另一個問題。
 
 你**從中挑選**;**自訂**錯誤型別(一個實作 **`Error`** spec
-——`message() -> str`、`unwrap() -> Err?`、`code() -> byte?`,見 [內建 spec](../core/specs.zh-TW.md)——的 `struct` / `enum`)
+——`message() -> str`、`unwrap() -> Err?`、`code() -> byte?`,見 [內建 spec](../core/specs.zh-TW.md)——的
+`struct` / `enum`)
 **尚未支援**。每一種都是完整的 `Err`:帶訊息建構(`raise ValueError("bad input")`)、放進 `Result` 右側、**也**可被
 `raise`、讀 `err.message()`、用 `err is ValueError` 與 `err in ValueError` 測試,而 `guard` 會把它還原成
 `Right(err)`、message／cause／code 完整。
@@ -144,14 +145,13 @@ UTF-8 的 `str` 橋接是 `EncodingError`、越界索引是 `IndexError`、缺�
 訊息之處:`zerg test` 把不成立的主張報成**失敗**、把其他抵達測試本體頂端的東西報成**崩潰**,而它分辨兩者的方法就是問
 `e is AssertionError`。
 
-**`StopIteration` 可測試，卻無法建構**，`StackOverflowError` 與 `MatchError` 也是。
-它是一個程式可以放在 `is` 右邊、卻**不可以**呼叫的名字:
-`raise StopIteration("…")` 在**兩個編譯器**裡都是
-_E4063 `StopIteration` is testable but not constructible_,因為它正是 channel 乾淨關閉早已戴上的那個標記——一個能
-raise 它的 sender 會讓 consumer 付出什麼代價,見 [Concurrency](coroutine.zh-TW.md)。
-`StackOverflowError` 是另一個這樣的名字:它由 runtime 在一次呼叫放不下時 raise、從不由程式 raise,所以
-`raise StackOverflowError("…")` 也是 _E4063_。`raise MatchError("…")` 同樣是：match 的涵蓋性在編譯時就檢查，
-所以沒有 match 會在執行期失敗，也沒有程式可以宣稱有。
+**`StopIteration`、`StackOverflowError` 與 `MatchError` 可測試，卻無法建構**：程式可以把它們放在 `is` 右邊，
+卻**不可以**呼叫——
+`raise StopIteration("…")` 是 _E4063 `StopIteration` is testable but not constructible_，raise 另外兩個也一樣。
+`StopIteration` 正是 channel 乾淨關閉早已戴上的那個標記（一個能 raise 它的 sender 會讓 consumer 付出什麼代價，
+見 [Concurrency](coroutine.zh-TW.md)），`StackOverflowError` 由 runtime 在一次呼叫放不下時 raise，而 match 的
+涵蓋性在編譯時就檢查，所以沒有程式可以宣稱有 match 失敗。
+
 abort **不可被當控制流攔截**：沒有 `try`/`catch`、不能檢視是「哪一種」abort、也不能回到出錯處續算。語意上它是一次
 **會執行 scope 清理的 stack unwind**——從 raise 點到它停下之處，每一層 scope 都**先跑
 它的 `defer`**、再按序釋放，其 `Ref` 值（channel 與 `Ref[T]`）的 refcount 遞減，與正常的 scope 結束完全相同；絕不是
@@ -206,7 +206,7 @@ spec 派發到的方法、`defer` 或 `drop` 動作——以及自己透過 func
 > stack 的界限從哪裡來。在平台不回報 `main` stack 界限之處,它上面什麼都不檢查,只剩 guard page 的具名 fault。
 > 規範釘住的是「深度是有界的」、「碰到界限會指名結束程式」,以及「被檢查接住的溢位像其他 abort 一樣 unwind」。
 
-一個 **`DeadlockError`**——每個 coroutine 都阻塞、無法再前進——現在已是規格所要求的那次乾淨 abort:它 unwind、跑
+一個 **`DeadlockError`**——每個 coroutine 都阻塞、無法再前進——是一次乾淨的 abort：它 unwind、跑
 pending `defer`，`guard` 也攔得住。它在 `main` 的 coroutine 上 raise，而且**每一次**偵測都會重新 raise、不是只有
 一次，所以一個原封不動重試的 `guard` 會把 deadlock 變成 livelock;兩者為何都是刻意的，見
 [Concurrency](coroutine.zh-TW.md)。
@@ -224,13 +224,13 @@ fn read_config(s: str) -> Result[Config] {
 ```
 
 > **被 guard 的區塊只有一條限制，而且是大聲的。** 用 `return`、`break` 或 `continue` **離開**區塊，
-> 在兩個編譯器裡都會被拒絕——_E9043 NotImplemented: `return` leaving a `guard` block — the guard's
+> 會被拒絕——_E9043 NotImplemented: `return` leaving a `guard` block — the guard's
 > handler would stay installed on a frame that has returned_。handler 在區塊前推入、區塊後彈出，
 > 中途跳走會把 frame 帶走、把 handler 留在上面。寫在 guard **裡面**的迴圈不受影響:它的 `break`
 > 從不跨過那個 frame。
 
 區塊的值是**在區塊內綁定的名字**是很平常的事,那也正是一個 guard 要裝好幾個 statement 的主要理由——
-`guard { x := parse(s)  check(x) }`。那個值是被**複製**出來、而不是被別名,所以那些 binding 在離開時照樣釋放,
+`guard { x := parse(s); check(x) }`。那個值是被**複製**出來、而不是被別名,所以那些 binding 在離開時照樣釋放,
 而答案活得比區塊久。
 
 `Result[T]` **能在簽章裡存活**，所以上面的 `read_config` 就是一個普通函式，而它回傳的東西在呼叫端就是一個普通的
@@ -265,9 +265,8 @@ match guard { work() } {
 回答的名字,而分類裡的每一個種類都在其中。其他每一個名字都是從運算元自己的
 型別回答的編譯期常數,那由 [Spec 與 Generics](../core/specs.zh-TW.md#型別測試type-testsis) 決定;仍然
 **裝箱**的運算元是唯一在執行期得到答案的:讀的是它被裝箱時對上的那張見證表。這裡可達的錯誤集合在覆蓋上被
-視為**開放**,所以 `is` 串永遠無法窮盡:**catch-all 必備**。未命中的錯誤會像任何未覆蓋的 `match` 一樣，帶著
-`MatchError` abort——但因為最後一個 `match` arm 一律無條件，compiler 永不 emit 一個（catch-all 的要求是靜態規則），
-所以 `e is MatchError` 是任何可達的錯誤都不會回答 `true` 的測試。
+視為**開放**,所以 `is` 串永遠無法窮盡:**catch-all 必備**——這是靜態規則——而 `e is MatchError` 是任何
+可達的錯誤都不會回答 `true` 的測試。
 
 這把錯誤處理依「你握不握有**封閉**集合」分成兩路。需要以值決定錯誤**種類**時,就讓它保持具體——一個
 **`Either[T, ValueError]`**(從不抹除),其右側由 `match` 以值讀出。只認得少數幾種時,收下被抹除的 **`Result[T]`**、用

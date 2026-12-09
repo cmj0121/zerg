@@ -738,11 +738,30 @@ fn subst_sel_arms(su: TySubst, arms: list[ast.SelArm]) -> list[ast.SelArm] {
 
 # subst_type_left is what stands left of a dot. `T.zero()` names a TYPE there, and a type parameter
 # is the one type written as an expression: a bare `T` anywhere else is no value at all.
+#
+# `Box[T].make(…)` is one too, when `Box` is a type: the index the parser kept is read as its
+# argument by the emitter, so its key is substituted as a type would be — and a VALUE parameter
+# in it still as the literal it was solved to, for when the base is a binding after all.
 fn subst_type_left(su: TySubst, e: ast.Expr) -> ast.Expr {
 	return match e {
 		Expr.EIdent(n, l, c) => gen_left_ident(su, n, l, c)
+		Expr.EIndex(x, k) => ast.Expr.EIndex(subst_type_left(su, x), subst_left_key(su, k))
 		_ => subst_expr(su, e)
 	}
+}
+
+fn subst_left_key(su: TySubst, e: ast.Expr) -> ast.Expr {
+	return match e {
+		Expr.EIdent(n, l, c) => gen_left_key(su, e, n, l, c)
+		Expr.EIndex(x, k) => ast.Expr.EIndex(subst_left_key(su, x), subst_left_key(su, k))
+		_ => subst_expr(su, e)
+	}
+}
+
+fn gen_left_key(su: TySubst, e: ast.Expr, n: str, l: int, c: int) -> ast.Expr {
+	return gen_value_ident(su, e, n, l, c) if gen_value_named(su, n) != ""
+
+	return gen_left_ident(su, n, l, c)
 }
 
 # THROUGH subst_ty, because the name may be an application as well as a parameter: a `This` in an
@@ -1111,7 +1130,9 @@ fn ment_expr(nm: str, apps: list[ast.TyApp], e: ast.Expr) -> bool {
 		Expr.EStr(_) => false
 		Expr.EBool(_) => false
 		Expr.ENil => false
-		Expr.EIdent(n, _, _) => n == nm
+
+		# an applied name — `Pair[T, U].make(…)` read by the parser as the type it spells
+		Expr.EIdent(n, _, _) => ment_ty(nm, apps, ast.Ty.TNamed(n))
 	}
 }
 

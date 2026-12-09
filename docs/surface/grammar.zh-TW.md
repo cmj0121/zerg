@@ -264,11 +264,17 @@ null-safety 與 error 運算子（`?` `??` `?.` `!`）在 group 8;postfix 三個
 `postfix`,而 `??`（[`GRAMMAR#coalesce-expr`](../../GRAMMAR)，其右臂是
 [`GRAMMAR#coalesce-rhs`](../../GRAMMAR)）則在最鬆的層級。
 
-postfix 的 `[…]` **一律是索引**。型別引數只寫在**型別位置**（group 7），兩個表面不再共用一對中括號,這裡也就沒有
-任何東西需要先解析才能剖析——不需要 turbofish,也不需要符號表。泛型呼叫由引數型別**推斷**其型別引數;推斷不足時,
-以**帶型別的 binding** 引導（`xs: list[int] = empty()`）,而不是在呼叫端給一份引數清單。所以後面沒有呼叫的型別引數
-也不是一種形式：當成值的 `map[str, int]` 是 _E2072_,而 `id[int](7)` 是 _E2035_——`[int]` 會是一個索引。pattern
-文法（group 6）context-free 的理由與規則形狀完全相同。
+postfix 的 `[…]` 是**索引**。型別引數寫在**型別位置**（group 7），在表達式位置則只作為
+[`GRAMMAR#type-call`](../../GRAMMAR) 所指名的**型別**:`Pair[int, str].make(1, "a")` 呼叫該實例化的 associated
+fn,並回傳該型別。沒有任何東西需要先解析才能剖析——不需要 turbofish,也不需要符號表：頂層的逗號（索引只取一個值）
+或只有型別才會寫的中括號（`Box[list[int]]`）靠 token 本身就構成 type-call。**單一名字**的引數與索引是同樣的
+token——`Box[int].make(3)` 與 `xs[i].f()`——所以剖析成索引；它的意義隨後依名字在任何地方的讀法決定：binding
+就索引，沒有被 binding 遮蔽的泛型型別則得到它的型別引數。
+
+泛型呼叫由引數型別**推斷**其型別引數；推斷不足時，以**帶型別的 binding** 引導（`xs: list[int] = empty()`），
+或由 type-call 指名實例化，而不是在呼叫端給一份引數清單。寫在函式之後、或後面沒有呼叫的型別引數都不是一種形式：
+`id[int](7)` 是 _E2035_——`[int]` 會是一個索引——而當成值的 `map[str, int]` 是 _E2072_。pattern 文法
+（group 6）context-free 靠的是同一種規則。
 
 **不需要符號表**是一個關於編譯器的主張,所以它當成主張被檢查:`make layering` 讀兩側的 parser,斷言兩者都
 不越過自己的 token——seed 用它的 package import 與 parser 狀態,`zerg` 用它呼叫了哪些同模組檔案。這也正是
@@ -563,7 +569,8 @@ V]`。同一套
   `a < b` 也需提供 `<` 的那個 bound),且泛型函式在實例化前不是一等值。健全性靠 **coherence**(全程式一個
   `impl Spec for Type`)與 **orphan rule**(須擁有 spec 或 type 之一);泛型一律 **invariant**。**沒有 erasure 的對應物**:要求產生一份共享
   witness-table body 的 decorator 會被具名拒絕,因為 spec 是 **bound** 而不是型別。呼叫端顯式型別引數**沒有
-  表達式位置的表面**（group 4）——呼叫由引數推斷,或由帶型別的 binding 引導。**值泛型**讓參數是編譯期值、
+  表達式位置的表面**（group 4）——呼叫由引數推斷、由帶型別的 binding 引導，或經由實例化呼叫 associated fn
+  （`Box[int].make(3)`）。**值泛型**讓參數是編譯期值、
   且**無 `const` 關鍵字**:`[X: Y]` 中 Y 是 spec → X 為型別參數,Y 是具體型別 → X 為值參數（`[N: int]`,
   primitive）。函式的值參數**由引數型別推斷**（`fn sum[N: int](xs: [int; N])`）、呼叫端從不寫它,所以它跑的是
   與這裡其他推導**同一個方向**,不是那四個 carve-out 之一;型別的則寫在型別位置（`Matrix[3, 4]`）。沒有它,

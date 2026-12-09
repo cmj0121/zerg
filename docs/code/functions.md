@@ -22,7 +22,8 @@ arguments. One on a generic type that writes none of them (`Box.one`) is one fn 
 value.
 
 > Writing the arguments WITHOUT a call does not instantiate one either, and it is not a form waiting to be
-> built: a postfix `[ … ]` is ALWAYS an index ([`GRAMMAR`](../../GRAMMAR)), so nothing derived reaches this.
+> built: a postfix `[ … ]` after a function is ALWAYS an index ([`GRAMMAR`](../../GRAMMAR)), so nothing derived
+> reaches this.
 > `m := map[str, int]` is _E2072 `map[…]` with no call after it — this compiler instantiates a generic at the
 > call, so its type arguments have to arrive with the arguments_. The instantiated value has no spelling of
 > its own this phase; wrap the call in a closure or name a concrete function. (`f := id[int]` is a different
@@ -58,7 +59,7 @@ type, and this position gives it none_.
 A callee that is not a name is an expression. A call through a function VALUE held in a container is built —
 `fs[0](x)`, and `fs[i](x)` at an index that is a name — and so is the optional method call `p?.m(…)`, which
 calls `m` only when `p` is present ([Errors](errors.md)). An explicit type argument at a use site —
-`id[int](7)` — left the language: a postfix bracket is always an index ([Grammar](../surface/grammar.md)), so
+`id[int](7)` — left the language: after a function a postfix bracket is an index ([Grammar](../surface/grammar.md)), so
 where `id` is a function rather than a binding it is refused by name — _E2035 `id[int](…)` writes a call's
 type arguments, and a postfix `[ … ]` is an index_.
 

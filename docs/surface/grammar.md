@@ -288,13 +288,19 @@ The null-safety and error operators (`?` `??` `?.` `!`) live in group 8; the pos
 join `postfix` above, and `??` ([`GRAMMAR#coalesce-expr`](../../GRAMMAR), whose right arm is a
 [`GRAMMAR#coalesce-rhs`](../../GRAMMAR)) sits at the loosest level.
 
-A postfix `[…]` is **always an index**. Type arguments are written only in **type position** (group 7), so
-the two surfaces no longer share a bracket and nothing here has to be resolved to be parsed — no turbofish,
-and no symbol table. A generic call **infers** its type arguments from the argument types; where inference is
-not enough, a **typed binding** steers it (`xs: list[int] = empty()`) instead of a call-site list. So type
-arguments with no call after them are no form either: `map[str, int]` as a value is _E2072_, and `id[int](7)`
-is _E2035_ — `[int]` would be an index. The pattern grammar (group 6) is context-free for the same reason and by
-the same kind of rule.
+A postfix `[…]` is an **index**. Type arguments are written in **type position** (group 7), and in expression
+position only as the **type** a [`GRAMMAR#type-call`](../../GRAMMAR) names: `Pair[int, str].make(1, "a")` calls
+the associated fn of that instantiation, and returns that type. Nothing has to be resolved to be parsed — no
+turbofish, and no symbol table: a top-level comma (an index takes one value) or a bracket only a type writes
+(`Box[list[int]]`) makes a type-call by its tokens. A **one-name** argument is the tokens of an index —
+`Box[int].make(3)` and `xs[i].f()` — and parses as that index; what it means is read afterwards, in the order a
+name is read anywhere: a binding is indexed, and a generic type that no binding shadows is given its argument.
+
+A generic call **infers** its type arguments from the argument types; where inference is not enough, a **typed
+binding** steers it (`xs: list[int] = empty()`), or a type-call names the instantiation, instead of a call-site
+list. Type arguments after a function, or with no call after them, are no form: `id[int](7)` is _E2035_ —
+`[int]` would be an index — and `map[str, int]` as a value is _E2072_. The pattern grammar (group 6) is
+context-free by the same kind of rule.
 
 **No symbol table** is a claim about the compiler, so it is checked as one: `make layering` reads both
 parsers and asserts that neither reaches past its tokens — the seed by its package imports and its parser
@@ -648,8 +654,9 @@ deco-arg    ::= type-name | const-expr        # derive(Encode, Decode), align(16
   **coherence** (one `impl Spec for Type` program-wide) and an **orphan rule** (own the spec or the type);
   generics are **invariant**. There is **no erasing counterpart**: a decorator asking for one shared
   witness-table body is refused by name, because a spec is a **bound** and not a type. Explicit call-site type
-  arguments have **no expression-position surface** (group 4) — a call infers from its arguments, or a typed
-  binding steers it. **Value generics** let a parameter be a compile-time value with **no `const` keyword**:
+  arguments have **no expression-position surface** (group 4) — a call infers from its arguments, a typed
+  binding steers it, or an associated fn is reached through the instantiation (`Box[int].make(3)`).
+  **Value generics** let a parameter be a compile-time value with **no `const` keyword**:
   in `[X: Y]`, a spec `Y` makes `X` a type param, a concrete type `Y` a value param (`[N: int]`, a primitive).
   A function's value param is **inferred from an argument's type** (`fn sum[N: int](xs: [int; N])`) and is
   never written at the call site, so it runs the **same direction** as every other inference here and is not

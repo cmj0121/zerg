@@ -544,7 +544,6 @@ shipping compiler rather than a part of it (the line
 | `E9120` | `…` is left out of the C header: the boundary has no C form for it yet — a warning                    |
 | `E9121` | the foreign binding `…` cannot cross yet: the boundary has no C form for …                            |
 | `E9122` | a value generic parameter `…: …` on a type                                                            |
-| `E9123` | `…(…)` outside its file, and the generic `…` implements `New`                                         |
 | `E9124` | the error kind `…` as a type                                                                          |
 
 They are reported the moment a file is **read**, before its imports are scanned — scanning
@@ -738,6 +737,10 @@ the declaring module's function, bound, passed or stored, with `pub` asked as th
 `struct P { pub a: int; pub b: int = a * 2 }`. A construction now binds each field it has filled for the
 defaults after it, as a call binds the earlier arguments, so `b` reads this construction's `a`.
 
+**One retired the day a generic type's `New` was built (#496).** `E9123` refused `Box(a)` outside the file of a
+generic `Box` that implements `New`, because the template's `new` was not reached through the bare type. It is
+now, its parameters solved from `a`, so `Box(a)` is `Box.new(a)!` there as it is for a plain type.
+
 **And two more of group 7's own, because the language dropped the forms (#442).** `E9075` refused a
 generic `type X[T] = …` as an alias not yet instantiated. A `type` lowers to its scalar root, which no type
 argument reaches, and a parameterized newtype is a generic `struct`; GRAMMAR#type-decl takes no generics, and
@@ -882,6 +885,7 @@ name now is the prelude rule (`E2061`), which is about the name rather than abou
 | `E9097` | —       | the form was built: a concurrent `main` takes the args as coroutine 0  |
 | `E9106` | —       | the form was built: a module's function is a value, as a local one is  |
 | `E9071` | —       | the form was built: a field default reads the earlier fields           |
+| `E9123` | —       | the form was built: a generic type's `Box(a)` is `Box.new(a)!`         |
 | `E9075` | `E2098` | not an unbuilt form: a `type` takes no generics                        |
 | `E9005` | `E2076` | not an unbuilt form: a `struct` is a C `struct` already                |
 | `E9038` | `E2099` | not an unbuilt form: a built-in container has no name to key by        |

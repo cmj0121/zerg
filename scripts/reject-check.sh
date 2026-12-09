@@ -8401,6 +8401,56 @@ impl New[int] for Pair {
 }
 EOF
 
+# A GENERIC type's `impl New` seals it the same way: its template impl answers for every
+# instantiation, so two values outside the file are refused while `Pair(3)` builds through `new`.
+reject a-generic-constructor-sealed-by-new-given-two-values E3165 at=4:2 <<'EOF'
+import "./pair"
+
+fn main() {
+	p := pair.Pair(1, 2)
+	print pair.Pair(3).a + p.a
+}
+--- pair/mod.zg
+pub struct Pair[T] {
+	pub a: T
+	pub b: T
+}
+
+impl[T] New[T] for Pair[T] {
+	fn This.new(a: T) -> Result[Pair[T]] {
+		return Either.Left(Pair(a, a))
+	}
+}
+EOF
+
+# Two template impls of `New` on one generic type declare `new` twice, and `Box(3)` outside the
+# file says which by nothing: the two take different argument types, so either one picked would
+# build something.
+reject a-generic-new-declared-by-two-impls E3154 at=4:2 <<'EOF'
+import "./bx"
+
+fn main() {
+	b: bx.Box[int] = bx.Box(3)
+	print b.v
+}
+--- bx/mod.zg
+pub struct Box[T] {
+	pub v: T
+}
+
+impl[T] New[int] for Box[T] {
+	fn This.new(a: int) -> Result[Box[T]] {
+		return Either.Right(ValueError("int"))
+	}
+}
+
+impl[T] New[str] for Box[T] {
+	fn This.new(a: str) -> Result[Box[T]] {
+		return Either.Right(ValueError("str"))
+	}
+}
+EOF
+
 # A scalar's `new` is its conversion under a guard, read so by the parser, so an impl written
 # beside it is a second `new` no call reaches.
 reject an-impl-new-on-a-scalar E3170 <<'EOF'

@@ -3450,27 +3450,6 @@ fn main() {
 }
 EOF
 
-# A GENERIC TYPE'S `New` IS NOT BUILT. Outside its file `Box(3)` would be `Box.new(3)!`, which a
-# template's spec impl does not answer through the bare type; a field-wise build instead would
-# step round the `new` the type wrote, so the call is refused rather than built either way.
-expect "$ZERG" generic-new-sugar-outside-its-file E9123 <<'EOF'
-import "./bx"
-
-fn main() {
-	print bx.Box(3).v
-}
---- bx/mod.zg
-pub struct Box[T] {
-	pub v: T
-}
-
-impl[T] New[T] for Box[T] {
-	fn This.new(a: T) -> Result[Box[T]] {
-		return Either.Left(Box(a))
-	}
-}
-EOF
-
 # `set()` HAS NO ELEMENT TO READ, so it is built where the type is written. Inference answers
 # `set[?]` rather than refusing, because the position it lands in may say what it is — the
 # refusal belongs to the spelling that has no position, not to the form.

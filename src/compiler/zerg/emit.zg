@@ -15709,12 +15709,22 @@ fn c_assoc_fn_value(mut &em: Emitter, target: ast.Expr, tn: str, key: str, l: in
 # It is THE resolution of the form, asked by the lowering and by the inference alike, so the
 # type a call is emitted against and the type its answer is read from cannot be two answers.
 #
-# A GENERIC TYPE IS NAMED BARE — `Box.make(3)` — because a postfix `[…]` is an index and never
-# type arguments (GRAMMAR#postfix). Its impl's parameters are solved from the call, the way a
-# generic `fn`'s are (docs/core/specs.md), and the answer is the instantiation the associated fn
-# is seated on (c_gen_assoc_recv).
+# A GENERIC TYPE NAMED BARE — `Box.make(3)` — has its impl's parameters solved from the call, the
+# way a generic `fn`'s are (docs/core/specs.md), and the answer is the instantiation the
+# associated fn is seated on (c_gen_assoc_recv). Named WITH its arguments it is that
+# instantiation already: `Pair[int, str].make(…)` arrives as the applied name the parser read,
+# and `Box[int].make(…)` as an index this resolution reads as a type (c_index_type_name).
 fn c_assoc_type(mut &em: Emitter, target: ast.Expr, meth: str, args: list[ast.Expr], land: ast.Ty) -> str {
-	tn := c_ident_name(target)
+	mut tn := c_ident_name(target)
+	if tn == "" {
+		tn = c_index_type_name(em, target)
+	}
+
+	# AN APPLICATION THAT BUILT NOTHING names an argument no declaration gives, and says so as a
+	# type position would — not as the undefined value the spelling is not
+	if c_is_applied(tn) and not c_names_a_type(em, tn) {
+		c_check_type_name(em, tn, Site(ast.Ty.TNamed(tn), f"`{tn}.{meth}`", [], em.at_path, 0, 0, false))
+	}
 
 	return "" if tn == ""
 	return tn if c_is_struct_name(em, tn)
@@ -15732,6 +15742,99 @@ fn c_assoc_type(mut &em: Emitter, target: ast.Expr, meth: str, args: list[ast.Ex
 	raise c_assoc_on_spec(em, tn, meth, "the spec's own name") if c_is_spec_name(em, tn) and c_spec_declares_assoc(em, tn, meth)
 
 	return ""
+}
+
+# c_index_type_name is the type `Box[int]` spells, left of a `.f(…)`, or "" when the bracket is an
+# index. Its tokens are the ones `xs[i].f()` has, and what tells the two apart is what the base
+# is, in the order c_infer_ident reads a name: a binding is indexed, and a generic type that no
+# binding shadows was given its one type argument. The instantiation is minted here, as one a
+# type position wrote would be, and its argument count is judged by the rule that judges those.
+#
+# The argument is read as a type spelled with names: a name, a qualified name, an optional, or one
+# applied in turn (`Box[Box[int]]`). Anything else is not a type and stays the index it was.
+fn c_index_type_name(mut &em: Emitter, target: ast.Expr) -> str {
+	return "" if not c_is_index(target)
+
+	base := c_type_base_name(em, c_index_target(target))
+	return "" if base == ""
+
+	sr := c_gen_struct_row(em, base)
+	er := c_gen_enum_row(em, base)
+	return "" if sr < 0 and er < 0
+
+	t := c_written_type(em, c_index_key(target))
+	return "" if c_is_unknown(t)
+
+	tys := [t]
+	c_check_named_ty(em, t, Site(t, f"the type argument of `{base}`", [], em.at_path, 0, 0, false))
+	applied := ast.spec_key(base, tys)
+	if sr >= 0 {
+		c_type_arity(ast.TyApp(applied, base, tys, em.at_path, em.at_line, em.at_col), em.gen_structs[sr].tparams.len())
+		c_gen_type_on_demand(em, em.gen_structs[sr], applied, tys)
+	} else {
+		c_type_arity(ast.TyApp(applied, base, tys, em.at_path, em.at_line, em.at_col), em.gen_enums[er].tparams.len())
+		c_gen_enum_on_demand(em, em.gen_enums[er], applied, tys)
+	}
+	return applied
+}
+
+# c_type_base_name is the name a type-call's base spells — bare, or through the module that
+# declares it (`le.One[…]`) — or "" when it is a binding or no name at all.
+fn c_type_base_name(mut &em: Emitter, e: ast.Expr) -> str {
+	n := c_ident_name(e)
+
+	return "" if n != "" and c_is_bound(em, n)
+	return n if n != ""
+
+	return match e {
+		Expr.EField(x, f, _, _) => c_qualified_name(em, x, f)
+		_ => ""
+	}
+}
+
+# c_qualified_name is `f` when `x` is a module this file imported, which is what a qualifier in
+# type position is resolved to; "" when `x` is anything else, a value with a field included
+fn c_qualified_name(mut &em: Emitter, x: ast.Expr, f: str) -> str {
+	return "" if c_ident_name(x) == "" or c_ns_kind(em, x) != NsKind.NsModule
+
+	check.chk_ns_bound(em, c_ns_root(x))
+	return f
+}
+
+# c_written_type is the type an expression spells with names alone, or unknown.
+fn c_written_type(mut &em: Emitter, e: ast.Expr) -> ast.Ty {
+	return match e {
+		Expr.EIdent(n, _, _) => parser.p_ty_of_name(n)
+		Expr.EField(x, n, _, _) => c_written_qualified(em, x, n)
+		Expr.EIndex(_, _) => c_written_applied(em, e)
+		Expr.ETry(x) => c_written_opt(em, x)
+		_ => ast.Ty.TUnknown
+	}
+}
+
+# `int?` reads as a propagate on `int`, and is the optional of the type it spells
+fn c_written_opt(mut &em: Emitter, x: ast.Expr) -> ast.Ty {
+	t := c_written_type(em, x)
+	return t if c_is_unknown(t)
+
+	return ast.Ty.TOpt(t)
+}
+
+# a qualified name — `le.U32` — names the type its last segment does, as in type position
+fn c_written_qualified(mut &em: Emitter, x: ast.Expr, n: str) -> ast.Ty {
+	nm := c_qualified_name(em, x, n)
+	return ast.Ty.TUnknown if nm == ""
+
+	return ast.Ty.TNamed(nm)
+}
+
+# one applied in turn — `Box[Box[int]]` — is read by the same rule as the outer one; a built-in's
+# own `[` never arrives here, since the parser reads a bracket holding one as type arguments
+fn c_written_applied(mut &em: Emitter, e: ast.Expr) -> ast.Ty {
+	nm := c_index_type_name(em, e)
+	return ast.Ty.TUnknown if nm == ""
+
+	return ast.Ty.TNamed(nm)
 }
 
 # c_gen_assoc_recv is the receiver `Base.meth(…)` is seated on, when `Base` is a generic struct

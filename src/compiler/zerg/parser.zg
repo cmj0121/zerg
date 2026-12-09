@@ -4712,6 +4712,9 @@ fn p_index_expr(mut &p: Parser) -> ast.Expr {
 }
 
 fn p_index_postfix(mut &p: Parser, e: ast.Expr) -> ast.Expr {
+	start := p_type_app_start(p, e)
+	return p_type_app_target(p, start) if start >= 0
+
 	p_advance(p) # '['
 	idx := p_index_expr(p)
 
@@ -4732,6 +4735,108 @@ fn p_index_postfix(mut &p: Parser, e: ast.Expr) -> ast.Expr {
 
 	expect(p, token.Kind.RBrack)
 	return ast.Expr.EIndex(e, idx)
+}
+
+# p_type_app_start is where a TYPE WITH ITS ARGUMENTS begins, when the `[` the stream stands on
+# opens one, or -1. GRAMMAR#type-call gives `Type[A, B].f(…)` to an associated fn: a name path, a
+# bracket, then `.`, a name and `(`. What settles that the bracket is type arguments is in the
+# tokens alone, so no name is resolved: a top-level comma (an index takes one value), or a type
+# only a type can spell — a built-in's own `[`, as in `Box[list[int]]`, or a `fn` type with no
+# body after it (a `{` makes it a lambda, which an index may hold).
+# A ONE-argument list of names is the tokens `xs[i].f()` has, and stays an index here: the
+# emitter, which knows whether the base is a binding or a generic type, reads it
+# (c_index_type_name).
+#
+# A built-in type's bracket is that type's own and not this form. The name path is walked back
+# over the tokens it was read from, so the type is re-read from its first one.
+fn p_type_app_start(mut &p: Parser, base: ast.Expr) -> int {
+	segs := p_path_segs(base)
+	last := p_path_last(base)
+	return -1 if segs == 0 or p_type_only_ctor(last)
+
+	start := p.pos - (2 * segs - 1)
+	return -1 if start < 0
+
+	mut k := start
+	for k < p.pos {
+		mut want := token.Kind.Ident
+		if (k - start) % 2 == 1 {
+			want = token.Kind.Dot
+		}
+		return -1 if p.toks[k].kind != want
+
+		k = k + 1
+	}
+
+	mut depth := 0
+	mut comma := false
+	mut typed := false
+	mut braced := false
+	for k < p.toks.len() {
+		kd := p.toks[k].kind
+		return -1 if kd == token.Kind.Eof
+
+		if kd == token.Kind.Fn or (kd == token.Kind.Ident and p_type_only_ctor(p.toks[k].lexeme) and k + 1 < p.toks.len() and p.toks[k + 1].kind == token.Kind.LBrack) {
+			typed = true
+		}
+		if kd == token.Kind.LBrace {
+			braced = true
+		}
+		if kd == token.Kind.LBrack or kd == token.Kind.LParen or kd == token.Kind.LBrace {
+			depth = depth + 1
+		} else if kd == token.Kind.RBrack or kd == token.Kind.RParen or kd == token.Kind.RBrace {
+			depth = depth - 1
+			break if depth == 0
+		} else if kd == token.Kind.Comma and depth == 1 {
+			comma = true
+		}
+		k = k + 1
+	}
+
+	return -1 if not (comma or (typed and not braced)) or k + 3 >= p.toks.len()
+	return -1 if p.toks[k + 1].kind != token.Kind.Dot or p.toks[k + 2].kind != token.Kind.Ident or p.toks[k + 3].kind != token.Kind.LParen
+
+	return start
+}
+
+# p_type_only_ctor is a built-in type whose `[` is its own arguments, wherever it is written.
+fn p_type_only_ctor(name: str) -> bool {
+	return p_builtin_type_ctor(name) or name == "Either" or name == "Result"
+}
+
+# p_path_segs is how many names a name path — `a`, `a.B`, `a.b.C` — is spelled in, or 0 when the
+# expression is not one.
+fn p_path_segs(e: ast.Expr) -> int {
+	return match e {
+		Expr.EIdent(_, _, _) => 1
+		Expr.EField(x, _, _, _) => p_path_more(p_path_segs(x))
+		_ => 0
+	}
+}
+
+fn p_path_more(n: int) -> int {
+	return 0 if n == 0
+
+	return n + 1
+}
+
+# p_path_last is the name a name path ends on, the one a qualifier is written in front of.
+fn p_path_last(e: ast.Expr) -> str {
+	return match e {
+		Expr.EIdent(n, _, _) => n
+		Expr.EField(_, f, _, _) => f
+		_ => ""
+	}
+}
+
+# p_type_app_target re-reads the name path from `start` as the TYPE it spells, so the target of
+# `Pair[int, str].make(…)` is the very name `x: Pair[int, str]` declares — the application and
+# its qualifiers recorded as a type position records them — and the chain goes on from the `]`.
+fn p_type_app_target(mut &p: Parser, start: int) -> ast.Expr {
+	head := p.toks[start]
+	p.pos = start
+	t := parse_type(p)
+	return ast.Expr.EIdent(ast.ty_name(t), head.line, head.col)
 }
 
 # p_method reads the arguments of `target.fld(…)`, the call `ft` names.

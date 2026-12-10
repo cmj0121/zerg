@@ -785,6 +785,13 @@ byte(N)` and `byte(N * 3)` are compile errors. The seed folds the literal alone:
   nothing: the compiler's own sources implement no spec on a container.
   `a-spec-impl-on-a-builtin-container` carries the `seed-gap` marker.
 
+- **A PARAMETER NO FIELD MENTIONS IS GUESSED HERE, AND A POSITION IS HANDED TO cc.** With
+  `struct B[C, T] { pub xs: list[T] }`, the bare `b := B([3])` builds under the seed, which fills `C`
+  itself, and `b: B[byte, int] = B([3])` reaches cc as an initializer of an incompatible type. `zerg`
+  takes `C` from the position the construction lands in, as a generic `fn` call's result does, and
+  refuses the bare one (`E4095`). It costs the bootstrap nothing: the compiler's own sources declare
+  no such type.
+
 ## Changing the seed
 
 The invariant that makes a change safe to make: **the C emitted for the self-host source

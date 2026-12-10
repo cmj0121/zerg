@@ -29,6 +29,13 @@ pub spec Decode {
 	fn This.decode(mut &src: Decoder) -> Result[This]
 }
 
+## Count is a length on the wire: the count a `le.List` or `be.List` writes before its elements.
+## `len` is the count it holds, and `This.of_len(n)` builds one, failing when `n` does not fit.
+pub spec Count: Encode + Decode {
+	fn len() -> int
+	fn This.of_len(n: int) -> Result[This]
+}
+
 ## Encoder collects the bytes a value writes. `bytes` is the wire form so far.
 pub struct Encoder {
 	pub bytes: list[byte] = []
@@ -161,6 +168,17 @@ impl Decode for uint {
 	}
 }
 
+## A `uint` is also a count: the one a `str` and a `list` carry.
+impl Count for uint {
+	fn len() -> int {
+		return int(this)
+	}
+
+	fn This.of_len(n: int) -> Result[uint] {
+		return uint.new(n)
+	}
+}
+
 ## A `bool` is one byte, `01` for true and `00` for false; any other byte fails to decode.
 impl Encode for bool {
 	fn encode(mut &out: Encoder) {
@@ -227,33 +245,46 @@ impl Decode for str {
 ## A `float` is its IEEE-754 binary64 bits as eight little-endian bytes.
 impl Encode for float {
 	fn encode(mut &out: Encoder) {
-		float_bits(this).encode(out)
+		float_bits(this, 11, 52).encode(out)
 	}
 }
 
 impl Decode for float {
 	fn This.decode(mut &src: Decoder) -> Result[float] {
-		return float_of_bits(uint.decode(src)?)
+		return float_of_bits(uint.decode(src)?, 11, 52)
 	}
 }
 
-fn float_bits(x: float) -> uint {
-	return uint(9221120237041090560) if x != x
+# ONE PAIR SERVES EVERY WIDTH. An IEEE-754 binary format is its exponent and mantissa widths
+# and nothing else, so binary64 above and the `le` / `be` wire types' binary32, binary16 and
+# bfloat16 are the same arithmetic at other widths. Narrowing rounds once, to nearest with a tie
+# to even; the integer it rounds is below 2^53, so a `float` holds it exactly.
+
+## float_bits is `x` as the bits of the IEEE-754 binary format with `ex` exponent bits and `man`
+## mantissa bits, rounded to nearest, ties to even. A finite `x` past the format's largest finite
+## value rounds to its infinity, as IEEE-754 does; a NaN is the format's one quiet NaN.
+pub fn float_bits(x: float, ex: int, man: int) -> uint {
+	top := (uint(1) << uint(ex)) - uint(1)
+	return (top << uint(man)) | (uint(1) << uint(man - 1)) if x != x
 
 	mut sign := uint(0)
 	mut a := x
 	if x < 0.0 or (x == 0.0 and 1.0 / x < 0.0) {
-		sign = uint(1) << uint(63)
+		sign = uint(1) << uint(ex + man)
 		a = -x
 	}
 
 	return sign if a == 0.0
-	return sign | (uint(2047) << uint(52)) if a == math.inf()
+	return sign | (top << uint(man)) if a == math.inf()
 
-	# a subnormal is its mantissa times 2^-1074, and scaling it up by 2^1074 is exact
-	return sign | uint(math.trunc(math.ldexp(a, 1074))) if a < math.ldexp(1.0, -1022)
+	bias := (1 << (ex - 1)) - 1
 
-	# a normal value is 1.m times 2^e: find e, then the 52 bits after the leading 1
+	# a subnormal is its mantissa times 2^(1 - bias - man), and scaling up by the inverse is exact;
+	# a mantissa that rounds up to 2^man carries into the exponent field, which is the smallest
+	# normal, so the sum is the bits either way
+	return sign | uint(round_even(math.ldexp(a, bias - 1 + man))) if a < math.ldexp(1.0, 1 - bias)
+
+	# a normal value is 1.m times 2^e: find e, then round the `man` bits after the leading 1
 	mut e := 0
 	mut y := a
 	big := math.ldexp(1.0, 64)
@@ -274,25 +305,44 @@ fn float_bits(x: float) -> uint {
 		y = y * 2.0
 		e = e - 1
 	}
-	m := uint(math.trunc(math.ldexp(y - 1.0, 52)))
-	return sign | (uint(e + 1023) << uint(52)) | m
+
+	# a mantissa that rounds up to 2^(man + 1) carries into the exponent by the same sum, and
+	# one carried past the largest exponent is the infinity
+	q := uint(round_even(math.ldexp(y, man)))
+	bits := (uint(e + bias) << uint(man)) + q - (uint(1) << uint(man))
+	return sign | (top << uint(man)) if bits >> uint(man) >= top
+
+	return sign | bits
 }
 
-fn float_of_bits(bits: uint) -> float {
-	ex := int((bits >> uint(52)) & uint(2047))
-	m := bits & ((uint(1) << uint(52)) - uint(1))
+## float_of_bits is the value of `bits` in the IEEE-754 binary format with `ex` exponent bits and
+## `man` mantissa bits. Every one is exact in a `float`, the widths at most binary64's.
+pub fn float_of_bits(bits: uint, ex: int, man: int) -> float {
+	top := (1 << ex) - 1
+	bias := (1 << (ex - 1)) - 1
+	e := int((bits >> uint(man)) & uint(top))
+	m := bits & ((uint(1) << uint(man)) - uint(1))
 	mut v := 0.0
-	if ex == 2047 {
+	if e == top {
 		v = math.inf()
 		if m != uint(0) {
 			v = math.nan()
 		}
-	} else if ex == 0 {
-		v = math.ldexp(float(int(m)), -1074)
+	} else if e == 0 {
+		v = math.ldexp(float(int(m)), 1 - bias - man)
 	} else {
-		v = math.ldexp(float(int(m | (uint(1) << uint(52)))), ex - 1075)
+		v = math.ldexp(float(int(m | (uint(1) << uint(man)))), e - bias - man)
 	}
-	return -v if bits >> uint(63) == uint(1)
+	return -v if (bits >> uint(ex + man)) & uint(1) == uint(1)
 
 	return v
+}
+
+# round_even is `y` (finite, at least 0 and below 2^53) rounded to an integer, a tie to the even one.
+fn round_even(y: float) -> int {
+	t := math.floor(y)
+	d := y - float(t)
+	return t + 1 if d > 0.5 or (d == 0.5 and t % 2 == 1)
+
+	return t
 }

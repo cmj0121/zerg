@@ -1,0 +1,468 @@
+## le — little-endian fixed-width wire types, for reading and writing a foreign binary format
+## (pure-Zerg stdlib).
+##
+## Bundled into a program that writes `import "le"`. A foreign layout is a struct whose fields are
+## these types and that derives `Encode` and `Decode`: derive writes a struct as its fields, in
+## order, and each type here writes its own bytes. `be` is the same module in big-endian order.
+##
+## Each type holds its value in `.v`, an `int` or a `float`, and implements `New`: `le.U16(5)`
+## builds one, `le.U16(70000)` aborts, and `le.U16.new(n)` answers a `Result` whose failure is
+## an `OverflowError`. The range is checked when the value is built, so `encode` cannot fail.
+
+import "codec"
+
+# BE.ZG IS THIS FILE WITH ITS BYTE ORDER TURNED. Everything that knows the order is `put` and
+# `get` at the bottom; the rest is the same in both but for the module's name, so a change to
+# one is made to the other.
+
+## I8 is a signed byte, -128 to 127.
+pub struct I8 {
+	pub v: int
+}
+
+## U16 is an unsigned 16-bit integer, 0 to 65535.
+pub struct U16 {
+	pub v: int
+}
+
+## I16 is a signed 16-bit integer, -32768 to 32767.
+pub struct I16 {
+	pub v: int
+}
+
+## U32 is an unsigned 32-bit integer, 0 to 4294967295.
+pub struct U32 {
+	pub v: int
+}
+
+## I32 is a signed 32-bit integer, -2147483648 to 2147483647.
+pub struct I32 {
+	pub v: int
+}
+
+## F16 is an IEEE-754 binary16 float: 5 exponent bits and 10 mantissa bits.
+pub struct F16 {
+	pub v: float
+}
+
+## BF16 is a bfloat16: binary32's 8 exponent bits and 7 mantissa bits.
+pub struct BF16 {
+	pub v: float
+}
+
+## F32 is an IEEE-754 binary32 float: 8 exponent bits and 23 mantissa bits.
+pub struct F32 {
+	pub v: float
+}
+
+## List is a count of type `C` and then that many `T`s. `new` builds the count from the items,
+## so the two cannot disagree; `decode` refuses a count larger than the bytes that remain.
+pub struct List[C, T] {
+	pub items: list[T]
+}
+
+# --- New: the range is checked once, when the value is built --------------------------------
+
+impl New[int] for I8 {
+	fn This.new(a: int) -> Result[I8] {
+		if e := range_err("I8", a, -128, 127) {
+			return Either.Right(e)
+		}
+		return I8(a)
+	}
+}
+
+impl New[int] for U16 {
+	fn This.new(a: int) -> Result[U16] {
+		if e := range_err("U16", a, 0, 65535) {
+			return Either.Right(e)
+		}
+		return U16(a)
+	}
+}
+
+impl New[int] for I16 {
+	fn This.new(a: int) -> Result[I16] {
+		if e := range_err("I16", a, -32768, 32767) {
+			return Either.Right(e)
+		}
+		return I16(a)
+	}
+}
+
+impl New[int] for U32 {
+	fn This.new(a: int) -> Result[U32] {
+		if e := range_err("U32", a, 0, 4294967295) {
+			return Either.Right(e)
+		}
+		return U32(a)
+	}
+}
+
+impl New[int] for I32 {
+	fn This.new(a: int) -> Result[I32] {
+		if e := range_err("I32", a, -2147483648, 2147483647) {
+			return Either.Right(e)
+		}
+		return I32(a)
+	}
+}
+
+# A FLOAT IS ROUNDED, NOT REFUSED, when it is in range: `.v` is the value the width holds, to
+# nearest with a tie to even, so `encode` writes exactly it. Only a finite value past the
+# width's largest one fails.
+
+impl New[float] for F16 {
+	fn This.new(a: float) -> Result[F16] {
+		if e := float_err("F16", a, 5, 10) {
+			return Either.Right(e)
+		}
+		return F16(codec.float_of_bits(codec.float_bits(a, 5, 10), 5, 10))
+	}
+}
+
+impl New[float] for BF16 {
+	fn This.new(a: float) -> Result[BF16] {
+		if e := float_err("BF16", a, 8, 7) {
+			return Either.Right(e)
+		}
+		return BF16(codec.float_of_bits(codec.float_bits(a, 8, 7), 8, 7))
+	}
+}
+
+impl New[float] for F32 {
+	fn This.new(a: float) -> Result[F32] {
+		if e := float_err("F32", a, 8, 23) {
+			return Either.Right(e)
+		}
+		return F32(codec.float_of_bits(codec.float_bits(a, 8, 23), 8, 23))
+	}
+}
+
+impl[C: Count, T] New[list[T]] for List[C, T] {
+	fn This.new(a: list[T]) -> Result[List[C, T]] {
+		match C.of_len(a.len()) {
+			Left(_) => {
+			}
+			Right(e) => {
+				return Either.Right(e)
+			}
+		}
+		l: List[C, T] = List(a)
+		return l
+	}
+}
+
+# range_err is the failure of an integer outside [lo, hi], or nil.
+fn range_err(name: str, a: int, lo: int, hi: int) -> Err? {
+	return OverflowError(f"{name} holds {lo} to {hi}, not {a}") if a < lo or a > hi
+
+	return nil
+}
+
+# float_err is the failure of a finite float past the largest one the width holds, or nil:
+# float_bits rounds such a value to the width's infinity.
+fn float_err(name: str, a: float, ex: int, man: int) -> Err? {
+	return nil if a != a or a - a != 0.0
+
+	top := (uint(1) << uint(ex)) - uint(1)
+	return OverflowError(f"{name} cannot hold {a}") if (codec.float_bits(a, ex, man) >> uint(man)) & top == top
+
+	return nil
+}
+
+# --- the bytes: `encode`, `decode`, and `at` for random access ------------------------------
+#
+# `at(w, i)` reads the `i`-th of a run of values packed back to back — `i` counts values, not
+# bytes — with no cursor and no `Result`: an input too short aborts through the index check.
+# `decode` is the sequential read, whose short input is a value.
+
+impl I8 {
+	## at is the `i`-th I8 of `w`, which holds them back to back, 1 byte each.
+	pub fn at(w: list[byte], i: int) -> I8 {
+		return I8.read(w, i * 1)
+	}
+
+	fn read(w: list[byte], o: int) -> I8 {
+		return I8(signed(get(w, o, 1), 1))
+	}
+}
+
+impl Encode for I8 {
+	fn encode(mut &out: codec.Encoder) {
+		put(out, uint(this.v & 255), 1)
+	}
+}
+
+impl Decode for I8 {
+	fn This.decode(mut &src: codec.Decoder) -> Result[I8] {
+		return I8.read(src.bytes, src.advance(1)?)
+	}
+}
+
+impl Count for I8 {
+	fn len() -> int {
+		return this.v
+	}
+
+	fn This.of_len(n: int) -> Result[I8] {
+		return I8.new(n)
+	}
+}
+
+impl U16 {
+	## at is the `i`-th U16 of `w`, which holds them back to back, 2 bytes each.
+	pub fn at(w: list[byte], i: int) -> U16 {
+		return U16.read(w, i * 2)
+	}
+
+	fn read(w: list[byte], o: int) -> U16 {
+		return U16(int(get(w, o, 2)))
+	}
+}
+
+impl Encode for U16 {
+	fn encode(mut &out: codec.Encoder) {
+		put(out, uint(this.v & 65535), 2)
+	}
+}
+
+impl Decode for U16 {
+	fn This.decode(mut &src: codec.Decoder) -> Result[U16] {
+		return U16.read(src.bytes, src.advance(2)?)
+	}
+}
+
+impl Count for U16 {
+	fn len() -> int {
+		return this.v
+	}
+
+	fn This.of_len(n: int) -> Result[U16] {
+		return U16.new(n)
+	}
+}
+
+impl I16 {
+	## at is the `i`-th I16 of `w`, which holds them back to back, 2 bytes each.
+	pub fn at(w: list[byte], i: int) -> I16 {
+		return I16.read(w, i * 2)
+	}
+
+	fn read(w: list[byte], o: int) -> I16 {
+		return I16(signed(get(w, o, 2), 2))
+	}
+}
+
+impl Encode for I16 {
+	fn encode(mut &out: codec.Encoder) {
+		put(out, uint(this.v & 65535), 2)
+	}
+}
+
+impl Decode for I16 {
+	fn This.decode(mut &src: codec.Decoder) -> Result[I16] {
+		return I16.read(src.bytes, src.advance(2)?)
+	}
+}
+
+impl Count for I16 {
+	fn len() -> int {
+		return this.v
+	}
+
+	fn This.of_len(n: int) -> Result[I16] {
+		return I16.new(n)
+	}
+}
+
+impl U32 {
+	## at is the `i`-th U32 of `w`, which holds them back to back, 4 bytes each.
+	pub fn at(w: list[byte], i: int) -> U32 {
+		return U32.read(w, i * 4)
+	}
+
+	fn read(w: list[byte], o: int) -> U32 {
+		return U32(int(get(w, o, 4)))
+	}
+}
+
+impl Encode for U32 {
+	fn encode(mut &out: codec.Encoder) {
+		put(out, uint(this.v & 4294967295), 4)
+	}
+}
+
+impl Decode for U32 {
+	fn This.decode(mut &src: codec.Decoder) -> Result[U32] {
+		return U32.read(src.bytes, src.advance(4)?)
+	}
+}
+
+impl Count for U32 {
+	fn len() -> int {
+		return this.v
+	}
+
+	fn This.of_len(n: int) -> Result[U32] {
+		return U32.new(n)
+	}
+}
+
+impl I32 {
+	## at is the `i`-th I32 of `w`, which holds them back to back, 4 bytes each.
+	pub fn at(w: list[byte], i: int) -> I32 {
+		return I32.read(w, i * 4)
+	}
+
+	fn read(w: list[byte], o: int) -> I32 {
+		return I32(signed(get(w, o, 4), 4))
+	}
+}
+
+impl Encode for I32 {
+	fn encode(mut &out: codec.Encoder) {
+		put(out, uint(this.v & 4294967295), 4)
+	}
+}
+
+impl Decode for I32 {
+	fn This.decode(mut &src: codec.Decoder) -> Result[I32] {
+		return I32.read(src.bytes, src.advance(4)?)
+	}
+}
+
+impl Count for I32 {
+	fn len() -> int {
+		return this.v
+	}
+
+	fn This.of_len(n: int) -> Result[I32] {
+		return I32.new(n)
+	}
+}
+
+impl F16 {
+	## at is the `i`-th F16 of `w`, which holds them back to back, 2 bytes each.
+	pub fn at(w: list[byte], i: int) -> F16 {
+		return F16.read(w, i * 2)
+	}
+
+	fn read(w: list[byte], o: int) -> F16 {
+		return F16(codec.float_of_bits(get(w, o, 2), 5, 10))
+	}
+}
+
+impl Encode for F16 {
+	fn encode(mut &out: codec.Encoder) {
+		put(out, codec.float_bits(this.v, 5, 10), 2)
+	}
+}
+
+impl Decode for F16 {
+	fn This.decode(mut &src: codec.Decoder) -> Result[F16] {
+		return F16.read(src.bytes, src.advance(2)?)
+	}
+}
+
+impl BF16 {
+	## at is the `i`-th BF16 of `w`, which holds them back to back, 2 bytes each.
+	pub fn at(w: list[byte], i: int) -> BF16 {
+		return BF16.read(w, i * 2)
+	}
+
+	fn read(w: list[byte], o: int) -> BF16 {
+		return BF16(codec.float_of_bits(get(w, o, 2), 8, 7))
+	}
+}
+
+impl Encode for BF16 {
+	fn encode(mut &out: codec.Encoder) {
+		put(out, codec.float_bits(this.v, 8, 7), 2)
+	}
+}
+
+impl Decode for BF16 {
+	fn This.decode(mut &src: codec.Decoder) -> Result[BF16] {
+		return BF16.read(src.bytes, src.advance(2)?)
+	}
+}
+
+impl F32 {
+	## at is the `i`-th F32 of `w`, which holds them back to back, 4 bytes each.
+	pub fn at(w: list[byte], i: int) -> F32 {
+		return F32.read(w, i * 4)
+	}
+
+	fn read(w: list[byte], o: int) -> F32 {
+		return F32(codec.float_of_bits(get(w, o, 4), 8, 23))
+	}
+}
+
+impl Encode for F32 {
+	fn encode(mut &out: codec.Encoder) {
+		put(out, codec.float_bits(this.v, 8, 23), 4)
+	}
+}
+
+impl Decode for F32 {
+	fn This.decode(mut &src: codec.Decoder) -> Result[F32] {
+		return F32.read(src.bytes, src.advance(4)?)
+	}
+}
+
+impl[C: Count, T: Encode] Encode for List[C, T] {
+	fn encode(mut &out: codec.Encoder) {
+		C.of_len(this.items.len())!.encode(out)
+		for x in this.items {
+			x.encode(out)
+		}
+	}
+}
+
+impl[C: Count, T: Decode] Decode for List[C, T] {
+	fn This.decode(mut &src: codec.Decoder) -> Result[List[C, T]] {
+		c := C.decode(src)?
+		n := c.len()
+		return Either.Right(ValueError(f"le: a count of {n} is more than the {src.remaining()} bytes that remain")) if n < 0 or n > src.remaining()
+
+		mut items: list[T] = []
+		mut k := 0
+		for k < n {
+			items.append(T.decode(src)?)
+			k = k + 1
+		}
+		l: List[C, T] = List(items)
+		return l
+	}
+}
+
+# signed is the `n`-byte two's-complement value `u` read as a signed one.
+fn signed(u: uint, n: int) -> int {
+	v := int(u)
+	return v - (1 << (n * 8)) if v >= 1 << (n * 8 - 1)
+
+	return v
+}
+
+# THE BYTE ORDER IS HERE AND NOWHERE ELSE.
+
+# put writes the low `n` bytes of `u`, least significant first.
+fn put(mut &out: codec.Encoder, u: uint, n: int) {
+	mut k := 0
+	for k < n {
+		out.bytes.append(byte(int((u >> uint(k * 8)) & uint(255))))
+		k = k + 1
+	}
+}
+
+# get reads `n` bytes of `w` from `o`, least significant first.
+fn get(w: list[byte], o: int, n: int) -> uint {
+	mut u := uint(0)
+	mut k := 0
+	for k < n {
+		u = u | (uint(int(w[o + k])) << uint(k * 8))
+		k = k + 1
+	}
+	return u
+}

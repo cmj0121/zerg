@@ -66,6 +66,8 @@ stays `#`. `zerg doc` prints the `##` lines; `zerg doc --all` prints both
 | [`rand`](#rand)       | `import "rand"`    | a deterministic, non-cryptographic generator       |
 | [`sha256`](#sha256)   | `import "sha256"`  | the FIPS 180-4 digest, for naming and integrity    |
 | [`codec`](#codec)     | `import "codec"`   | the wire form `#[derive(Encode, Decode)]` writes   |
+| [`le`](#le-and-be)    | `import "le"`      | little-endian fixed-width wire types               |
+| [`be`](#le-and-be)    | `import "be"`      | big-endian fixed-width wire types                  |
 | [`net`](#net)         | `import "net"`     | TCP: dial, listen and accept, as `io` streams      |
 | [`cli`](#cli)         | `import "cli"`     | a declared command line, and the help it renders   |
 | [`atomic`](#atomic)   | `import "atomic"`  | the safe shared-mutable primitive                  |
@@ -367,17 +369,59 @@ The wire form a derived `Encode` writes and a derived `Decode` reads — the byt
 [Derive & Default Behavior](../core/derive.md)'s. A file that derives either spec imports this module.
 `Encode` is `fn encode(mut &out: Encoder)`, and `Decode` is `fn This.decode(mut &src: Decoder) -> Result[This]`.
 
-| Member                                 | Summary                                                       |
-| -------------------------------------- | ------------------------------------------------------------- |
-| `Encoder()`, `.bytes`                  | the bytes written so far                                      |
-| `Decoder(bytes)`, `.at`, `remaining()` | a cursor over the bytes, and how many are left                |
-| `advance(n) -> Result[int]`            | move past `n` bytes without copying; where they start         |
-| `count() -> Result[int]`               | a `str`'s or `list`'s count, checked against what remains     |
-| `presence() -> Result[bool]`           | an optional's `00`/`01` byte                                  |
-| `x.encode(out)`, `T.decode(src)`       | one row, for `int` `uint` `float` `bool` `byte` `str` as well |
+| Member                                 | Summary                                                        |
+| -------------------------------------- | -------------------------------------------------------------- |
+| `Encoder()`, `.bytes`                  | the bytes written so far                                       |
+| `Decoder(bytes)`, `.at`, `remaining()` | a cursor over the bytes, and how many are left                 |
+| `advance(n) -> Result[int]`            | move past `n` bytes without copying; where they start          |
+| `count() -> Result[int]`               | a `str`'s or `list`'s count, checked against what remains      |
+| `presence() -> Result[bool]`           | an optional's `00`/`01` byte                                   |
+| `x.encode(out)`, `T.decode(src)`       | one row, for `int` `uint` `float` `bool` `byte` `str` as well  |
+| `spec Count`, `len()`, `T.of_len(n)`   | a length on the wire; `uint` and `le`'s and `be`'s integers    |
+| `float_bits(x, ex, man) -> uint`       | `x` in the IEEE-754 format of those exponent and mantissa bits |
+| `float_of_bits(bits, ex, man)`         | the `float` those bits are in that format                      |
 
 Each primitive's row is an `impl Encode` and an `impl Decode` here, so `int.decode(src)?` reads an `int`.
 Every read answers a `Result`, so a short or malformed input is a value and never an abort.
+
+`Count` is `spec Count: Encode + Decode { fn len() -> int; fn This.of_len(n: int) -> Result[This] }`: the count a
+`le.List` writes before its items. `float_bits` rounds to nearest with a tie to even, and a finite value past
+the format's largest is its infinity; a NaN is the format's one quiet NaN. Both are arithmetic, never a
+reinterpretation, and `float`'s own row is them at binary64's 11 and 52 bits.
+
+## `le` and `be`
+
+Fixed-width wire types for a foreign binary format — GGUF, PNG, ELF, a network header — that needs widths
+Zerg has no type for. `le` writes each least significant byte first and `be` most significant first; the
+two declare the same names. A foreign layout is a struct of them that derives `Encode` and `Decode`.
+
+| Type                   | `.v`    | Bytes | Range or format                                  |
+| ---------------------- | ------- | ----- | ------------------------------------------------ |
+| `I8`                   | `int`   | 1     | -128 to 127                                      |
+| `U16`, `I16`           | `int`   | 2     | 0 to 65535, -32768 to 32767                      |
+| `U32`, `I32`           | `int`   | 4     | 0 to 4294967295, -2147483648 to 2147483647       |
+| `F16`, `BF16`          | `float` | 2     | IEEE-754 binary16; bfloat16, binary32's exponent |
+| `F32`                  | `float` | 4     | IEEE-754 binary32                                |
+| `List[C, T]`, `.items` |         |       | a count of type `C`, a `Count`, then the `T`s    |
+
+- **Each implements `New`.** `le.U16(5)` builds one and `le.U16(70000)` aborts; `le.U16.new(n)` answers a
+  `Result` whose failure is an `OverflowError`. A float in range is rounded to nearest, ties to even, so `.v` is
+  the value the width holds; only a finite value past its largest fails. The range is checked when the value
+  is built, so `encode` cannot fail.
+- **Each is a `Decode`, and `T.at(w, i)` is random access.** `T.decode(src)` reads the next one as a `Result`.
+  `T.at(w: list[byte], i: int)` reads the `i`-th of a run packed back to back — `i` counts values, not bytes —
+  with no cursor and no `Result`: an input too short aborts through the index check.
+- **The integers implement `Count`**, so each can be a `List`'s count.
+- **A `List` is built from its items.** `le.List[le.U32, str].new(xs)` builds the count from `xs`, so the two
+  cannot disagree, and fails when `C` cannot hold it. `decode` refuses a negative count, or one larger than the
+  bytes that remain. In its own file, `l: List[C, T] = List(xs)` takes `C` from the position
+  ([Types](../core/types.md)).
+- **There is no `I64`, `U64` or `Str`**: `int`, `uint` and `str` are already those bytes in `codec`.
+- **One program imports one of the two.** A public type name is one name across the program
+  ([Specs & Generics](../core/specs.md)), and `le` and `be` declare the same ones.
+
+A struct holding a `List` derives neither spec: derive refuses the applied generic field (_E4124_), so such
+a layout's `encode` and `decode` are hand-written, through `l.encode(out)` and `le.List[C, T].decode(src)`.
 
 ## `net`
 

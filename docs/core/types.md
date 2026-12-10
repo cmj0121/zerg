@@ -298,8 +298,15 @@ ordinary type under that name. A construction **solves its own parameters from t
 [Type System](type-system.md)'s rule for a call and a construction is one: `Box(7)` is a `Box[int]`
 wherever it is written, and `b: Box[str] = Box(1)` solves `Box[int]` and is refused at the **binding** —
 the same two steps `x: float = id(5)` takes. What a use can still get wrong is refused on its own terms:
-the wrong number of arguments (`E4093`), the template named without them (`E4094`), and a parameter no
-field's type mentions, so nothing can solve it (`E4095`).
+the wrong number of arguments (`E4093`) and the template named without them (`E4094`).
+
+A parameter no field's type mentions — a **phantom**, such as `C` in `struct List[C, T] { pub items: list[T] }`
+— is the one the arguments cannot solve, so it comes from the **position**, as a generic `fn` call's result
+does: `n: List[U32, int] = List([1, 2])` solves `T` from the argument and takes `C` from the binding. A `return`
+and an argument whose parameter mentions none of its callee's type parameters are positions too. The arguments
+solve first, and the position fills only what they left open. A construction with no position, such as
+`b := List([1, 2])`, is _E4095_. Outside the declaring file, a type that implements `New` is built through it,
+and its parameters are written on the type: `List[U32, int].new(xs)`.
 
 A type parameter is carried **through** an application: `fn get[T](b: Box[T])` and a template whose field
 names another (`struct Wrap[T] { inner: Box[T] }`) both specialize, and the type each produces is declared

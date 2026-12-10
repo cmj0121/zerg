@@ -613,13 +613,9 @@ fn main() {
 EOF
 
 # AND A PARAMETER NO ARGUMENT CAN SOLVE. A construction solves its own parameters from the
-# ARGUMENTS — docs/core/type-system.md, "`T` comes from the arguments, never from where the
-# answer lands" — so what is refused is a parameter no field's type mentions, which is the
-# same shape a generic `fn` call is refused for and the same sentence.
-#
-# IT REFUSED THE WRONG THING FIRST. This case read `b := B(1)` and expected the CONSTRUCTION
-# to be refused for having no position to read, which is exactly the rule that sentence says
-# does not exist. `oracle` found it, over a corpus case the seed had right.
+# ARGUMENTS first, and a parameter no field's type mentions comes from the position the value
+# lands in, as a generic `fn` call's result does (docs/core/types.md). A bare binding is no
+# position, so what is refused is that parameter with nowhere to take it from.
 expect "$ZERG" a-type-parameter-no-field-mentions E4095 'not decided by this construction' <<'EOF'
 struct B[T] {
 	pub n: int
@@ -628,6 +624,24 @@ struct B[T] {
 fn main() {
 	b := B(1)
 	print b.n
+}
+EOF
+
+# A POSITION OF ANOTHER TYPE SUPPLIES NOTHING. Only an application of the template being built
+# fills its parameters: an `A[int]` binding says nothing about `B`'s `C`, so the construction is
+# refused for that, before the binding is asked whether a `B` fits it.
+expect "$ZERG" a-phantom-parameter-at-another-types-position E4095 'the type parameter `C` of `B`' <<'EOF'
+struct A[T] {
+	pub n: T
+}
+
+struct B[C, T] {
+	pub xs: list[T]
+}
+
+fn main() {
+	a: A[int] = B([1])
+	print a.n
 }
 EOF
 

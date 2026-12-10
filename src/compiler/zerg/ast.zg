@@ -1220,7 +1220,7 @@ pub struct ImportDecl {
 	pub end_col: int
 }
 
-pub struct File {
+pub struct SourceFile {
 	pub imports: list[ImportDecl]
 	pub structs: list[StructDecl]
 	pub enums: list[EnumDecl]
@@ -1886,7 +1886,7 @@ pub fn nx_from(mut &nx: NameIndex, d: int, line: int, col: int) {
 # and argument lists the parser read, the contracts, and which declarations are the top level
 # of their file. A declaration the walk never recorded gains nothing here, so a place
 # the compiler did not resolve stays a place nothing answers about.
-pub fn nx_program(mut &nx: NameIndex, f: File) {
+pub fn nx_program(mut &nx: NameIndex, f: SourceFile) {
 	for b in f.blocks {
 		fi := nx_file_of(nx, b.path)
 		if fi >= 0 {
@@ -2405,7 +2405,7 @@ pub struct Symbol {
 # Only declarations. A top-level statement is in `f.stmts` and is not a declaration of
 # anything, so it is not a symbol; an import IS one, because a reader looking for where a
 # borrowed name comes from is asking exactly the question an outline answers.
-pub fn file_symbols(f: File) -> list[Symbol] {
+pub fn file_symbols(f: SourceFile) -> list[Symbol] {
 	mut none: list[Symbol] = []
 	mut out: list[Symbol] = []
 	for im in f.imports {
@@ -2521,7 +2521,7 @@ fn sym_before(a: Symbol, b: Symbol) -> bool {
 # debugging aid, so it shows SHAPE rather than every payload: each declaration, and each
 # statement by kind with the expression kinds under it. That is what answers "did the
 # parser see what I wrote", which is the only question this view exists for.
-pub fn dump_ast(f: File) -> str {
+pub fn dump_ast(f: SourceFile) -> str {
 	mut out := "file\n"
 	for im in f.imports {
 		# the binding is shown whenever it was renamed, because that is the half of an

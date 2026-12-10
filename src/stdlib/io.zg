@@ -1,10 +1,10 @@
-## io — minimal standard-stream output (Phase 1f, bundle MVP).
+## io — files, the standard streams, and the Reader / Writer specs (docs/runtime/io.md).
 ##
 ## Bundled into a program that writes `import "io"`; its members are reached
-## through the namespace, as `io.println(...)`. Each writer returns `Result[nil]`
-## per docs/runtime/io.md — a write failure is a value, not an abort — though this minimal
-## surface writes best-effort over the runtime's `zrt_write` and never yields an
-## Err yet (structured write failures land with the full Writer spec later).
+## through the namespace, as `io.open(path)` or `io.stdout`. A `File` answers a failure
+## as an `Err`. The free writers below (`write`, `println`, …) return `Result[nil]` but
+## write best-effort over the runtime's `zrt_write` and never yield an Err; the
+## whole-file leaves raise `IOError`.
 #
 # Zerg is zero-external-dependency like Go: the stdlib reaches the OS through the
 # self runtime's own primitives, never an FFI binding onto a third-party library.
@@ -126,9 +126,9 @@ pub fn write_file(path: str, data: list[byte]) {
 # supplies the primitive and inherits the conveniences. That is the shape the chapter
 # specifies, and it is what a spec's provided member is for.
 #
-# WHAT IS NOT HERE IS THE ITERATOR HALF. The chapter's `read() -> Iterator[str]`, `bytes()`
-# and `chunks(n)` are defaults over a protocol `for … in` does not walk yet, so they are not
-# written: a default that cannot be called is a promise, and the ones below are methods.
+# THE ITERATOR DEFAULTS ANSWER A CONCRETE ADAPTER, as `Iterator`'s own `map` does: `read()` is
+# a `Lines[This]`, so `for line in f.read()` is monomorphized over the stream it walks. A read
+# that fails mid-stream is RAISED out of `next`, never read as the end (docs/core/specs.md).
 
 ## Reader is a source of bytes: one required leaf, and the whole-input reads over it.
 pub spec Reader {
@@ -154,6 +154,26 @@ pub spec Reader {
 	fn read_text() -> Result[str] {
 		return str(this.read_all()?)
 	}
+
+	# zerg0: skip — the seed lowers no generic adapter (src/stdlib/embed.go)
+
+	## read walks the stream a line at a time: `for line in f.read()`. Each line comes without
+	## its `\n` (or `\r\n`), and a last line with no newline is still a line.
+	fn read() -> Lines[This] {
+		return Lines(this)
+	}
+
+	## bytes walks the stream a byte at a time.
+	fn bytes() -> Bytes[This] {
+		return Bytes(this)
+	}
+
+	## chunks walks the stream in reads of at most `n` bytes each.
+	fn chunks(n: uint) -> Chunks[This] {
+		return Chunks(this, n)
+	}
+
+	# zerg0: end
 }
 
 ## Writer is a destination for bytes: one required leaf, and the str convenience over it.
@@ -162,6 +182,13 @@ pub spec Writer {
 
 	fn write_str(s: str) -> Result[uint] {
 		return this.write(bytearray(s))
+	}
+
+	## flush hands on whatever the stream holds back. No stream here buffers — every write is
+	## its syscall (docs/runtime/io.md, Standard streams) — so the default has nothing to do.
+	## A buffered stream answers its own.
+	fn flush() -> Result[nil] {
+		return nil
 	}
 }
 
@@ -195,5 +222,189 @@ impl Fd {
 	## release gives the descriptor back to the OS. Whoever opened it owns it.
 	pub fn release() {
 		__zrt_close(this.fd)
+	}
+}
+
+# --- the adapters, files & the standard streams -----------------------------------------
+#
+# zerg0: skip — to the end of the file. The seed builds `io` for the compiler, which reaches
+# none of what follows, and none of it is in the seed's subset: a generic `impl`, an
+# `Iterator`, `Either`, a `Ref` cell (src/stdlib/embed.go).
+
+# ADAPTER_CHUNK is how much an adapter asks its stream for at a time.
+const ADAPTER_CHUNK := 4096
+
+## Lines is the line reader `read()` answers: an `Iterator[str]` over its stream.
+pub struct Lines[R] {
+	pub src: R
+
+	buf: list[byte] = []
+	pos: int = 0
+	done: bool = false
+}
+
+impl[R: Reader] Iterator[str] for Lines[R] {
+	mut fn next() -> str? {
+		for {
+			mut i := this.pos
+			for i < this.buf.len() {
+				if this.buf[i] == byte(10) {
+					mut end := i
+					if end > this.pos and this.buf[end - 1] == byte(13) {
+						end = end - 1
+					}
+					line := str(this.buf[this.pos..end])
+					this.pos = i + 1
+					return line
+				}
+				i = i + 1
+			}
+			if this.done {
+				return nil if this.pos >= this.buf.len()
+
+				last := str(this.buf[this.pos..this.buf.len()])
+				this.pos = this.buf.len()
+				return last
+			}
+
+			# THE UNREAD TAIL MOVES TO THE FRONT before the next chunk joins it, so a buffer
+			# holds at most one partial line and a chunk — never every line already answered.
+			this.buf = this.buf[this.pos..this.buf.len()]
+			this.pos = 0
+			#[allow(L202)]
+			chunk := this.src.read_bytes(uint(ADAPTER_CHUNK))!
+			if chunk.len() == 0 {
+				this.done = true
+			}
+			for b in chunk {
+				this.buf.append(b)
+			}
+		}
+		return nil
+	}
+}
+
+## Bytes is the byte reader `bytes()` answers: an `Iterator[byte]` over its stream.
+pub struct Bytes[R] {
+	pub src: R
+
+	buf: list[byte] = []
+	pos: int = 0
+	done: bool = false
+}
+
+impl[R: Reader] Iterator[byte] for Bytes[R] {
+	mut fn next() -> byte? {
+		if this.pos >= this.buf.len() {
+			return nil if this.done
+
+			#[allow(L202)]
+			this.buf = this.src.read_bytes(uint(ADAPTER_CHUNK))!
+			this.pos = 0
+			if this.buf.len() == 0 {
+				this.done = true
+				return nil
+			}
+		}
+		b := this.buf[this.pos]
+		this.pos = this.pos + 1
+		return b
+	}
+}
+
+## Chunks is the reader `chunks(n)` answers: an `Iterator[list[byte]]`, one read per element.
+pub struct Chunks[R] {
+	pub src: R
+	pub n: uint
+	done: bool = false
+}
+
+impl[R: Reader] Iterator[list[byte]] for Chunks[R] {
+	mut fn next() -> list[byte]? {
+		return nil if this.done
+
+		#[allow(L202)]
+		chunk := this.src.read_bytes(this.n)!
+		if chunk.len() == 0 {
+			this.done = true
+			return nil
+		}
+		return chunk
+	}
+}
+
+# --- files & the standard streams --------------------------------------------------------
+
+## File is an open file: an `io.Reader` and an `io.Writer` over its descriptor. Copies share it,
+## and it is closed once — by `release()`, or when the last copy goes out of scope, whichever
+## comes first. A read or a write that has to wait (a pipe, a terminal) parks the coroutine.
+pub struct File {
+	fd: Ref[int]? = nil
+}
+
+## open opens the file at `path` for reading. A missing or unreadable file is an IOError.
+pub fn open(path: str) -> Result[File] {
+	fd := __zrt_file_open(path, 0)
+	return Either.Right(IOError(f"open {path}: {__zrt_file_reason(fd)}")) if fd < 0
+
+	return File(__zrt_file_box(fd))
+}
+
+## create opens the file at `path` for writing, creating it or truncating what is there.
+pub fn create(path: str) -> Result[File] {
+	fd := __zrt_file_open(path, 1)
+	return Either.Right(IOError(f"create {path}: {__zrt_file_reason(fd)}")) if fd < 0
+
+	return File(__zrt_file_box(fd))
+}
+
+## stdin is standard input. It is never closed by a scope: it was open before the program was.
+pub stdin := File(Ref(0))
+
+## stdout is standard output, unbuffered like `print`, so the two keep the order they ran in.
+pub stdout := File(Ref(1))
+
+## stderr is standard error.
+pub stderr := File(Ref(2))
+
+impl Reader for File {
+	## read_bytes reads at most `n` bytes, waiting until at least one is there. An empty list
+	## is the end of the file. Asking for none is a ValueError, since its answer could not be
+	## told from that end.
+	fn read_bytes(n: uint) -> Result[list[byte]] {
+		return Either.Right(ValueError("io: read_bytes(0) asks for nothing, and an empty answer is the end of the file")) if n == uint(0)
+
+		if h := this.fd {
+			got := __zrt_file_read(h, n)
+			code := __zrt_file_status()
+			return Either.Right(IOError(f"read: {__zrt_file_reason(code)}")) if code < 0
+
+			return got
+		}
+		return Either.Right(IOError("read: the file is not open"))
+	}
+}
+
+impl Writer for File {
+	## write writes every byte, waiting as often as the file cannot take more, and answers the
+	## count.
+	fn write(bytes: list[byte]) -> Result[uint] {
+		if h := this.fd {
+			n := __zrt_file_write(h, bytes)
+			return Either.Right(IOError(f"write: {__zrt_file_reason(n)}")) if n < 0
+
+			return uint(n)
+		}
+		return Either.Right(IOError("write: the file is not open"))
+	}
+}
+
+impl File {
+	## release closes the file for every copy. A read or write after it is an IOError, and a
+	## second release does nothing.
+	pub fn release() {
+		if h := this.fd {
+			__zrt_file_release(h)
+		}
 	}
 }

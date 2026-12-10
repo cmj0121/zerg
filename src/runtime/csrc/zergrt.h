@@ -1397,6 +1397,25 @@ int64_t     zrt_tcp_write(int64_t *cell, zrt_list bytes);
 void        zrt_tcp_release(int64_t *cell);
 const char *zrt_tcp_reason(int64_t code);
 
+/* --- File floor (sys.c) -------------------------------------------------
+ *
+ * The leaves the stdlib `io` module's File lowers onto, in the TCP floor's shape: a descriptor
+ * in a `Ref[int]` cell (zrt_file_box) whose drop is zrt_file_release, every failure a negative
+ * code (`-errno`, or ZRT_FILE_RELEASED once the cell was released) and zrt_file_reason its
+ * sentence. zrt_file_open's mode is 0 to read and 1 to create or truncate for writing.
+ *
+ * A read or write that would wait parks the coroutine on the netpoller (zrt_io_install); the
+ * descriptor itself is never made non-blocking. zrt_file_read leaves its status for
+ * zrt_file_status, as zrt_tcp_read does. */
+#define ZRT_FILE_RELEASED (-1000101) /* the file was released */
+int64_t     zrt_file_open(const char *path, int64_t mode);
+void       *zrt_file_box(int64_t fd);
+zrt_list    zrt_file_read(int64_t *cell, uint64_t n);
+int64_t     zrt_file_status(void);
+int64_t     zrt_file_write(int64_t *cell, zrt_list bytes);
+void        zrt_file_release(int64_t *cell);
+const char *zrt_file_reason(int64_t code);
+
 /* zrt_io_install is how the scheduler lends the TCP floor its netpoller; NULLs take it back.
  * `wait` parks the current coroutine until fd is ready for `events` (poll(2) bits), answering
  * false when no coroutine is running. `cell` is the socket's cell, or NULL for a socket no

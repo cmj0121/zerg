@@ -183,7 +183,7 @@ pub fn check_lint_index(srcs: list[str], paths: list[str], ms: emit.Mods, mut &d
 	return lint_after(srcs, paths, ms, prog, notes, emit.walk_notes_kept(diags))
 }
 
-fn lint_after(srcs: list[str], paths: list[str], ms: emit.Mods, prog: ast.File, convs: list[ast.Diag], walked: bool) -> list[Finding] {
+fn lint_after(srcs: list[str], paths: list[str], ms: emit.Mods, prog: ast.SourceFile, convs: list[ast.Diag], walked: bool) -> list[Finding] {
 	mut out: list[Finding] = []
 	guard {
 		out = lint_merged(srcs, paths, ms, prog, convs, walked)
@@ -197,7 +197,7 @@ fn lint_after(srcs: list[str], paths: list[str], ms: emit.Mods, prog: ast.File, 
 # `walked` is whether the walk handed its notes back at all (emit.walk_notes_kept): on a program
 # it refused with a collected error it hands back none, and an empty `convs` then says nothing
 # about whether an L5xx rule would have fired.
-fn lint_merged(srcs: list[str], paths: list[str], ms: emit.Mods, prog: ast.File, convs: list[ast.Diag], walked: bool) -> list[Finding] {
+fn lint_merged(srcs: list[str], paths: list[str], ms: emit.Mods, prog: ast.SourceFile, convs: list[ast.Diag], walked: bool) -> list[Finding] {
 	# THE BUILT-IN SPECS TOO, and through the same function the lowering walk uses: `Into` is
 	# declared by the language, so a program that implements it declares no spec by that name
 	# — and L102 read the resulting `into` as a private function nobody calls.
@@ -358,7 +358,7 @@ fn lint_reads_name(toks: list[token.Token], at: int, name: str) -> bool {
 # duplicate goes unreported. That is deliberate: this rule may not have a false positive, and
 # reading a literal back as a value would mean a second evaluator here disagreeing with the
 # emitter about what `0x1` is.
-fn lint_dead_arms(f: ast.File, mut &out: list[Finding]) {
+fn lint_dead_arms(f: ast.SourceFile, mut &out: list[Finding]) {
 	for fd in f.fns {
 		lint_arms_body(fd.body, fd.path, out)
 	}
@@ -448,7 +448,7 @@ fn lint_bool_key(b: bool) -> str {
 	return "bfalse"
 }
 
-fn lint_idle_mut_fn(f: ast.File, mut &out: list[Finding]) {
+fn lint_idle_mut_fn(f: ast.SourceFile, mut &out: list[Finding]) {
 	refs := lint_ref_params(f)
 	for fd in f.fns {
 		if fd.recv != "" and lint_recv_is_mut(fd) and not writes_this(fd.body, refs) {
@@ -481,7 +481,7 @@ pub fn is_test_file(name: str) -> bool {
 #
 # So the sentence leads with the CONSEQUENCE. "Move it" alone is style advice about a program
 # that runs, and style advice is what a reader learns to scroll past.
-fn lint_ships_a_test(f: ast.File, mut &out: list[Finding]) {
+fn lint_ships_a_test(f: ast.SourceFile, mut &out: list[Finding]) {
 	for fd in f.fns {
 		if (fd.is_test or fd.is_fixture or fd.is_bench) and not is_test_file(fd.path) {
 			out.append(Finding("warning", fd.path, fd.line, fd.col, "L601", f"`{fd.name}` is a `{deco_of(fd)}` outside a `*_test.zg` file, so it SHIPS — it is compiled into the binary like any other function, nothing calls it, and its `import \"testing\"` travels with it; move it to a `*_test.zg` file beside its module if that is not what you meant"))
@@ -621,7 +621,7 @@ fn writes_this_arms(arms: list[ast.SelArm], refs: list[str]) -> bool {
 #
 # `who` is the function being answered for, as the finding names it, and "" when that
 # function does not answer a `T?` — so one string carries both whether to fire and what to say.
-fn lint_optionals(f: ast.File, mut &out: list[Finding]) {
+fn lint_optionals(f: ast.SourceFile, mut &out: list[Finding]) {
 	for fd in f.fns {
 		lint_opt_body(fd.body, LWhere(fd.path, fd.line, fd.col, fd.name), lint_opt_who(fd.has_ret, fd.ret, f"`{fd.name}`"), out)
 	}
@@ -708,7 +708,7 @@ fn lint_skip() {
 # It looks WITHIN ONE BLOCK, at the statements after the capture. A write from a nested
 # block, or from a later call, is not reported: this reports the shape that misleads,
 # rather than every shape that could.
-fn lint_captures(f: ast.File, mut &out: list[Finding]) {
+fn lint_captures(f: ast.SourceFile, mut &out: list[Finding]) {
 	refs := lint_ref_params(f)
 	for fd in f.fns {
 		mut muts: list[str] = []
@@ -724,7 +724,7 @@ fn lint_captures(f: ast.File, mut &out: list[Finding]) {
 # `mut &` exactly when the method is a `mut fn`, so `bump#0` names a method that writes
 # through its receiver. A spec's requirements and defaults are declarations too — `this.twice()`
 # may reach a `mut fn` no `impl` spells out — so they are read as well.
-fn lint_ref_params(f: ast.File) -> list[str] {
+fn lint_ref_params(f: ast.SourceFile) -> list[str] {
 	mut refs: list[str] = []
 	for fd in f.fns {
 		lint_ref_slots(fd, refs)
@@ -917,7 +917,7 @@ fn ref_arg(nm: str, args: list[ast.Expr], n: str, refs: list[str]) -> bool {
 }
 
 # lint_imports reports an import whose namespace nothing reaches through.
-fn lint_imports(f: ast.File, used_at: list[str], ms: emit.Mods, mut &out: list[Finding]) {
+fn lint_imports(f: ast.SourceFile, used_at: list[str], ms: emit.Mods, mut &out: list[Finding]) {
 	for im in f.imports {
 		# AN `import pub` IS USED BY BEING WRITTEN. It is a RE-EXPORT (#57 decision 5): what it
 		# does is put another file's public names on this module's surface, and a `mod.zg` whose
@@ -954,7 +954,7 @@ fn lint_imports(f: ast.File, used_at: list[str], ms: emit.Mods, mut &out: list[F
 # resolved to, and only the loader knows the roots a prefix expands under. A `dirname` in this
 # file would be the second copy of that fact, and the first thing it would get wrong is
 # `src/stdlib`, where fifteen one-file modules share a directory.
-fn lint_import_supplies_spec(f: ast.File, im: ast.ImportDecl, ms: emit.Mods) -> bool {
+fn lint_import_supplies_spec(f: ast.SourceFile, im: ast.ImportDecl, ms: emit.Mods) -> bool {
 	m := lint_import_mod(im, ms)
 	return false if m == ""
 
@@ -990,7 +990,7 @@ fn lint_file_mod(path: str, ms: emit.Mods) -> str {
 
 # lint_dead_fns reports a private function nothing calls. `main` is the program's entry —
 # the runtime calls it, so it is never "unused" no matter what the source says.
-fn lint_dead_fns(f: ast.File, calls: list[str], ids: list[str], mut &out: list[Finding]) {
+fn lint_dead_fns(f: ast.SourceFile, calls: list[str], ids: list[str], mut &out: list[Finding]) {
 	reqs := spec_required_names(f)
 	privs := lint_private_types(f)
 	for fd in f.fns {
@@ -1033,7 +1033,7 @@ fn lint_dead_fns(f: ast.File, calls: list[str], ids: list[str], mut &out: list[F
 
 # lint_private_types is `<file>#<name>` for every type declared without `pub` — the types only
 # their own file can name (#201), whose methods are therefore called from that file or not at all.
-fn lint_private_types(f: ast.File) -> list[str] {
+fn lint_private_types(f: ast.SourceFile) -> list[str] {
 	mut out: list[str] = []
 	for sd in f.structs {
 		if not sd.is_pub {
@@ -1062,7 +1062,7 @@ fn lint_called_anywhere(calls: list[str], name: str) -> bool {
 # the SPECS rather than of the impls, and deliberately: a name is checked here, not a (type,
 # name) pair, and matching more loosely errs toward saying nothing — which is the right
 # direction for a rule whose finding is "delete this".
-fn spec_required_names(f: ast.File) -> list[str] {
+fn spec_required_names(f: ast.SourceFile) -> list[str] {
 	mut out: list[str] = []
 	for sp in f.specs {
 		for r in sp.reqs {
@@ -1081,7 +1081,7 @@ fn spec_required_names(f: ast.File) -> list[str] {
 # every name a function binds, `_` among them. An unread `_` is what `_` MEANS, so "never read"
 # is the one thing there is no point saying about it — what is worth saying is that the BINDER
 # has no reader, and that is the same fact this walk already has in hand.
-fn lint_unread_bindings(f: ast.File, mut &out: list[Finding]) {
+fn lint_unread_bindings(f: ast.SourceFile, mut &out: list[Finding]) {
 	for fd in f.fns {
 		mut names: list[str] = []
 		mut ats: list[LWhere] = []
@@ -1195,7 +1195,7 @@ fn lint_is_closure(e: ast.Expr) -> bool {
 # The three cost `src/stdlib/log.zg` three `#[allow(L102)]` that suppressed a false positive
 # for as long as the walk was short — a suppression standing in for a linter defect, which
 # is the outcome an allow must never be used for.
-fn walk_program(f: ast.File, mut &ids: list[str], mut &calls: list[str], mut &ns: list[str], mut &used_at: list[str]) {
+fn walk_program(f: ast.SourceFile, mut &ids: list[str], mut &calls: list[str], mut &ns: list[str], mut &used_at: list[str]) {
 	# ONLY THE NAMES AN IMPORT COULD BIND are keyed by file. Every identifier the program reads
 	# would be tens of thousands of entries for one question about two hundred lines, and the
 	# question is only ever asked about a namespace an import brought in.

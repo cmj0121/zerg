@@ -11,25 +11,19 @@ each reusing an existing model:
 
 - a **stream** is a `Reader` or `Writer` — a byte source/sink, drained with `for`;
 - a **handle** is a `Ref[T]` — a file or socket, scope-owned and closed exactly once;
-  **[not yet]** — `Ref[T]` and its `drop` action are both built ([Values & Memory](../core/memory.md)), and
-  so is the `handle` token ([FFI](ffi.md)); what a file waits on is `io` opening one — `io.open` is _E3084
-  module `io` has no `open`_ — so the whole-file leaves below are what reading and writing go through;
 - **failure is a value** — a fallible call returns `Result[T]`, `?`-propagated; EOF is not one.
 
-> **Status.** The compiler ships a **subset** of this surface, and the subset is the **whole-file and
-> whole-stream leaves** — tabled in [Standard Library](stdlib.md#io) — plus the `print` keyword. A missing
-> or unreadable file raises **`IOError`**, which `guard { io.read_file(p) }` demotes to a `Result`; decode
-> with `str(…)` when the bytes are text. The **`Reader` / `Writer` spec surface** — `read_bytes` / `read()`
-> / `write` and the `io.stdin` · `io.stdout` · `io.stderr` stream objects described below — is
-> **[not yet]**: the intended semantics stand as specified, and reaching one of those names is **`E3084`** —
-> _module `io` has no `stdout`_ — in any position, including a method call's receiver.
+> **Status.** The stream surface below is built — `File`, `io.open` / `io.create`, the three standard
+> streams, the iterator readers and `flush()` — and so are the **whole-file and whole-stream leaves** tabled in
+> [Standard Library](stdlib.md#io), plus the `print` keyword. A leaf raises **`IOError`** for a missing or
+> unreadable file, which `guard { io.read_file(p) }` demotes to a `Result`; a stream answers the same failure
+> as an `Err`.
 
 ## Streams — `Reader` & `Writer`
 
-The two specs are built, and so is the one concrete stream this phase has: **`io.Fd`**, a raw file
-descriptor, which is what a child process's three ends are. The **module-level stream objects** —
-`io.stdin` · `io.stdout` · `io.stderr` — are still **[not yet]**, _E3084 module `io` has no `stdout`_; use
-`io.read_file` for input and `io.write` / `io.println` for output.
+Three streams implement both specs: **`io.File`** (Files & handles, below, and the three standard
+streams), **`io.Fd`**, a raw file descriptor, which is what a child process's three ends are, and
+[`net`](stdlib.md#net)'s connection.
 
 Each has **one required method**; the rest are provided defaults (Specs & Generics), so a new stream
 supplies the primitive and inherits the conveniences.
@@ -38,17 +32,19 @@ supplies the primitive and inherits the conveniences.
 blocking wait). Over it are the whole-input defaults **`read_all() -> Result[list[byte]]`** and
 **`read_text() -> Result[str]`**, the second being the first decoded.
 
-> **[not yet]** The ITERATOR defaults — **`read() -> Iterator[str]`**, the line reader `for line in f.read()`
-> walks, and `bytes()` / `chunks(n)` — are defaults over a protocol `for … in` does not walk yet
-> ([Specs & Generics](../core/specs.md)), so they are not declared: a default that cannot be called is a
-> promise rather than a method, and calling one is _E3131 the method `read` on a Fd_. For
-> possibly-invalid UTF-8, take `read_bytes` and decode under `guard`.
+The **iterator** defaults each answer a concrete adapter that is an `Iterator` ([Specs &
+Generics](../core/specs.md)), the way `map` answers a `Map`: **`read()`** is an `io.Lines[This]` over
+`str`, the line reader `for line in f.read()` walks — each line without its `\n` or `\r\n`, and a last
+line with no newline still a line; **`bytes()`** is an `io.Bytes[This]` over `byte`; **`chunks(n)`** is an
+`io.Chunks[This]` over `list[byte]`, one `read_bytes(n)` per element. A read that fails mid-stream is
+**raised** out of the loop, never read as the end. For possibly-invalid UTF-8, take `read_bytes` and decode
+under `guard`.
 
-**`Writer`** — `write(bytes: list[byte]) -> Result[uint]` (count written); provided `write_str(s: str)`.
-A **`flush()`** default is **[not yet]**: nothing this phase buffers, so it would be a method that does
-nothing — _E3131 the method `flush` on a Fd_ names it as one the type does not declare. A write failure — full
-disk, broken pipe — is a value, `?`-propagated; it never silently
-drops (that is `print`'s alone).
+**`Writer`** — `write(bytes: list[byte]) -> Result[uint]` (count written); provided `write_str(s: str)`
+and **`flush() -> Result[nil]`**. No stream in `io` buffers — every write is its own syscall — so the
+default `flush()` has nothing to hand on and answers `nil`; a buffered stream supplies its own. A write
+failure — full disk, broken pipe — is a value, `?`-propagated; it never silently drops (that is `print`'s
+alone).
 
 ```text
 fn copy_lines(src: Reader, mut &dst: Writer) -> Result[nil] {
@@ -62,24 +58,41 @@ fn copy_lines(src: Reader, mut &dst: Writer) -> Result[nil] {
 
 ## Files & handles
 
-A **`File`** is a `Ref[handle]` in an opaque newtype (the foreign-handle pattern, [FFI](ffi.md)), so it is
+A **`File`** holds its descriptor in a `Ref` cell (the foreign-handle pattern, [FFI](ffi.md)), so it is
 **closed exactly once**, at the last holder's scope exit or an explicit `del`; a file confined to one
-scope wants `defer f.close()` instead.
+scope wants `defer f.release()` instead. `release()` closes it for every copy, a read or write after it is an
+`IOError`, and a second `release()` does nothing. (The method is not spelled `close`, which is a reserved
+word: a channel's own closing.)
 
 ```text
 open(path: str)   -> Result[File]      # read; File implements Reader
 create(path: str) -> Result[File]      # write/truncate; File implements Writer
 ```
 
+```zerg
+import "io"
+
+fn main() {
+    f := io.create("/tmp/zerg-io-notes.txt")!
+    f.write_str("one\ntwo\n")!
+    f.release()
+
+    g := io.open("/tmp/zerg-io-notes.txt")!
+    defer g.release()
+    for line in g.read() {
+        print line
+    }
+    print io.open("/no/such/file")
+}
+```
+
 A missing file is an **expected** value-failure, never an abort. Open modes, seeking, and metadata are
 `io` methods — stdlib detail, not new concepts. A **socket** is the same shape: a `Ref[handle]` that is a
 `Reader` and `Writer`, and the network API is the [`net`](stdlib.md#net) module's.
 
-> **[not yet]** The `File` handle and `open` / `create` are unbuilt this phase — `io.open` is _E3084 module
-> `io` has no `open`_ — and what is wired is the pair of
-> whole-file leaves, which raise **`IOError`** (demote with `guard`) — consistent with "a missing file is an
-> expected value-failure" once `guard`ed. Neither leaf hands back a handle, so nothing has to be closed and
-> `defer f.close()` has nothing to name.
+A failure to open is an `IOError` in the `Result` naming the path and the reason —
+_open /no/such/file: no such file or directory_. The whole-file leaves remain beside the handle: they raise
+**`IOError`** (demote with `guard`) and hand back no handle, so nothing has to be closed.
 
 ## Standard streams
 
@@ -89,16 +102,20 @@ OS facts through the stdlib, like `env` and the clock ([Modules, Packages & Prog
 `display` rendering and a newline to stdout, best-effort; use `io.stdout` when you need the `Result`,
 `io.stderr`, or raw bytes.
 
-```text
+```zerg
 import "io"
-for line in io.stdin.read() { io.stdout.write_str(transform(line))? }
+
+fn main() {
+    for line in io.stdin.read() {
+        io.stdout.write_str(f"> {line}\n")!
+    }
+}
 ```
 
-> **[not yet]** The `io.stdin` / `io.stdout` / `io.stderr` stream objects are unbuilt, and writing one is
-> **`E3084`** — _module `io` has no `stdout`_ — including as a method call's receiver, the position the
-> example above writes it in. What is wired this phase is free functions
-> ([Standard Library](stdlib.md#io)); each writer returns `Result[nil]` but writes best-effort, never
-> yielding an `Err` yet.
+Each is an `io.File` over descriptor 0, 1 or 2, which no scope exit closes: the program did not open it.
+The free functions ([Standard Library](stdlib.md#io)) write the same two descriptors; each returns
+`Result[nil]` but writes best-effort, never yielding an `Err`, where `io.stdout.write(…)` answers the
+failure.
 
 **Standard output is unbuffered**, and that is what makes the two spellings one stream: `print` lowers to
 libc `printf` and `io.*` to `write(2)`, so a buffer on either would put them in the order their buffers
@@ -117,11 +134,14 @@ Native `io` reads synchronously but never blocks the runtime: a `read_bytes`/`wr
 exception is the FFI edge: a blocking **foreign (FFI) C call** parks its whole OS thread, since Zerg does not
 own that frame ([FFI](ffi.md)).
 
-> **[not yet]** Coroutine-parking `io` is part of the unbuilt stream surface above, and reaches a reader as
-> that surface does, _E3084_. Per-thread parking of a
-> blocking foreign call has arrived with the **M:N** scheduler ([Coroutines & Channels](../code/coroutine.md)): such
-> a call now occupies **one worker** while the others keep running Zerg coroutines. On a single-worker host
-> it is still the whole program that stops.
+A `File` asks before it calls: a read or write that would wait — a pipe or terminal with nothing to read,
+a full pipe — parks on the scheduler's netpoller, as a socket does, and a regular file never waits. The
+descriptor itself is never made non-blocking, since a standard stream is shared with the parent process.
+Two cases still hold their worker rather than the coroutine: a descriptor `poll(2)` cannot watch (a terminal
+on macOS) and an `io.Fd`, a child process's end, which reads and writes in place. Per-thread parking of a
+blocking foreign call has arrived with the **M:N** scheduler ([Coroutines & Channels](../code/coroutine.md)):
+such a call occupies **one worker** while the others keep running Zerg coroutines. On a single-worker host it
+is still the whole program that stops.
 
 ## Process & command execution
 

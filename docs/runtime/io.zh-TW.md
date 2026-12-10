@@ -9,23 +9,16 @@ text）——把一個值寫到 stdout 的免 import 捷徑。三個想法承載
 
 - **串流**是 `Reader` 或 `Writer`——byte 來源／去處，用 `for` 抽乾；
 - **handle** 是 `Ref[T]`——檔案或 socket，scope-owned、恰好關一次；
-  **[not yet]**——`Ref[T]` 與它的 `drop` 動作都建好了(見[值與記憶體](../core/memory.zh-TW.md)),`handle`
-  token 也是(見 [FFI](ffi.zh-TW.md));檔案等的是 `io` 去開啟一個——`io.open` 是 _E3084 module `io` has no
-  `open`_——所以讀寫都走下方的整檔 leaf;
 - **失敗是值**——會失敗的呼叫回 `Result[T]`、以 `?` 傳播；EOF 不算。
 
-> **狀態。** 編譯器只出貨這個面的**子集**，而這個子集就是**整檔與整串流的葉子**——列表見
-> [標準函式庫](stdlib.zh-TW.md#io)——外加 `print` 關鍵字。檔案不存在或不可讀會 raise **`IOError`**，可用
-> `guard { io.read_file(p) }` 降級為 `Result`；內容為文字時以 `str(…)` 解碼。
-> **`Reader` / `Writer` spec 面**——下文的 `read_bytes` / `read()` / `write` 與 `io.stdin` · `io.stdout` ·
-> `io.stderr` 串流物件——為 **[not yet]**：預期語意一如規格所述，而寫出其中任一個名字得到的是 **`E3084`**——
-> _module `io` has no `stdout`_——任何位置皆然，包含作為方法呼叫的 receiver。
+> **狀態。** 下文的串流面已實作——`File`、`io.open` / `io.create`、三個標準串流、迭代讀取器與 `flush()`——
+> [標準函式庫](stdlib.zh-TW.md#io)列出的**整檔與整串流葉子**以及 `print` 關鍵字也是。葉子遇到檔案不存在或不可讀
+> 會 raise **`IOError`**，可用 `guard { io.read_file(p) }` 降級為 `Result`；串流則把同樣的失敗以 `Err` 回答。
 
 ## 串流——`Reader` 與 `Writer`
 
-兩個 spec 都建好了，這個階段唯一的具體串流 **`io.Fd`**（一個裸 file descriptor，也就是子行程那三個端點）也是。
-還沒建的是**模組層級的串流物件**——`io.stdin`／`io.stdout`／`io.stderr`——它們仍是 **[not yet]**，
-_E3084 module `io` has no `stdout`_；今日輸入用 `io.read_file`、輸出用 `io.write` / `io.println`。
+三種串流實作兩個 spec：**`io.File`**（見下方「檔案與 handle」，三個標準串流也是它）、**`io.Fd`**（一個裸 file
+descriptor，也就是子行程那三個端點），以及 [`net`](stdlib.zh-TW.md#net) 的連線。
 
 各只有**一個 required method**；其餘是 provided default（Spec 與 Generics），所以新串流只要供給 primitive 就繼承
 所有便利方法。
@@ -34,15 +27,16 @@ _E3084 module `io` has no `stdout`_；今日輸入用 `io.read_file`、輸出用
 是整份輸入的兩個 default：**`read_all() -> Result[list[byte]]`** 與 **`read_text() -> Result[str]`**，後者是前者
 解碼後的樣子。
 
-> **[not yet]** ITERATOR 那幾個 default——**`read() -> Iterator[str]`**，也就是 `for line in f.read()` 走訪的
-> 逐行讀取，以及 `bytes()` / `chunks(n)`——是建立在一個 `for … in` 還走不動的協定之上（[Spec 與 Generics](../core/specs.zh-TW.md)），
-> 所以它們沒有被宣告：一個叫不到的 default 是承諾、不是 method，呼叫它會得到 _E3131 the method `read` on a Fd_。可能非 valid UTF-8 就用 `read_bytes` 取、在
-> `guard` 下解碼。
+**迭代**的那幾個 default 各回答一個本身就是 `Iterator` 的具體 adapter（[Spec 與 Generics](../core/specs.zh-TW.md)），
+就像 `map` 回答一個 `Map`：**`read()`** 是走訪 `str` 的 `io.Lines[This]`，也就是 `for line in f.read()` 走訪的
+逐行讀取——每一行不含它的 `\n` 或 `\r\n`，沒有換行的最後一行仍算一行；**`bytes()`** 是走訪 `byte` 的
+`io.Bytes[This]`；**`chunks(n)`** 是走訪 `list[byte]` 的 `io.Chunks[This]`，每個元素一次 `read_bytes(n)`。串流中途
+的讀取失敗會被 **raise** 出迴圈，絕不被當成結尾。可能非 valid UTF-8 就用 `read_bytes` 取、在 `guard` 下解碼。
 
-**`Writer`**——`write(bytes: list[byte]) -> Result[uint]`（寫入數量）；provided `write_str(s: str)`。
-**`flush()`** 這個 default 是 **[not yet]**：這個階段沒有任何東西有緩衝，所以它會是一個什麼都不做的 method——
-_E3131 the method `flush` on a Fd_ 指出那是這個型別沒有宣告的名字。
-寫入失敗——磁碟滿、broken pipe——是值、以 `?` 傳播；絕不靜默丟棄（那個便利只屬於 `print`）。
+**`Writer`**——`write(bytes: list[byte]) -> Result[uint]`（寫入數量）；provided `write_str(s: str)` 與
+**`flush() -> Result[nil]`**。`io` 裡沒有任何串流有緩衝——每次寫入就是它自己的 syscall——所以預設的 `flush()`
+沒有東西可交出，回答 `nil`；有緩衝的串流自己提供一個。寫入失敗——磁碟滿、broken pipe——是值、以 `?` 傳播；
+絕不靜默丟棄（那個便利只屬於 `print`）。
 
 ```text
 fn copy_lines(src: Reader, mut &dst: Writer) -> Result[nil] {
@@ -56,21 +50,39 @@ fn copy_lines(src: Reader, mut &dst: Writer) -> Result[nil] {
 
 ## 檔案與 handle
 
-一個 **`File`** 是包在 opaque newtype 裡的 `Ref[handle]`（foreign-handle 模式，[FFI](ffi.zh-TW.md)），所以它
-**恰好關一次**，在最後持有者 scope 退出或顯式 `del` 時；侷限單一 scope 的檔案則用 `defer f.close()`。
+一個 **`File`** 把它的 descriptor 放在 `Ref` cell 裡（foreign-handle 模式，[FFI](ffi.zh-TW.md)），所以它
+**恰好關一次**，在最後持有者 scope 退出或顯式 `del` 時；侷限單一 scope 的檔案則用 `defer f.release()`。
+`release()` 替每一份複本關閉它，之後的讀寫都是 `IOError`，第二次 `release()` 什麼也不做。（這個 method 不叫
+`close`，因為那是保留字：channel 自己的關閉。）
 
 ```text
 open(path: str)   -> Result[File]      # 讀；File 實作 Reader
 create(path: str) -> Result[File]      # 寫/truncate；File 實作 Writer
 ```
 
+```zerg
+import "io"
+
+fn main() {
+    f := io.create("/tmp/zerg-io-notes.txt")!
+    f.write_str("one\ntwo\n")!
+    f.release()
+
+    g := io.open("/tmp/zerg-io-notes.txt")!
+    defer g.release()
+    for line in g.read() {
+        print line
+    }
+    print io.open("/no/such/file")
+}
+```
+
 檔案不存在是**預期**的 value 失敗、絕非 abort。開檔模式、seek、metadata 都是 `io` method——stdlib 細節、不是新
 概念。**socket** 是同一形狀：一個既是 `Reader` 又是 `Writer` 的 `Ref[handle]`，
 網路 API 則屬於 [`net`](stdlib.zh-TW.md#net) 模組。
 
-> **[not yet]** `File` handle 與 `open` / `create` 此階段尚未建置；接好的是那一對整檔葉子，檔案不存在或不可讀時
-> raise **`IOError`**（用 `guard` 降級）——一經 `guard` 便與「檔案不存在是預期的 value 失敗」一致。兩個葉子都不交還
-> handle，所以沒有東西需要關閉，`defer f.close()` 也沒有可指名的對象。
+開檔失敗是 `Result` 裡一個指名路徑與原因的 `IOError`——_open /no/such/file: no such file or directory_。整檔葉子
+仍與 handle 並存：它們 raise **`IOError`**（用 `guard` 降級），也不交還 handle，所以沒有東西需要關閉。
 
 ## 標準串流
 
@@ -79,14 +91,19 @@ create(path: str) -> Result[File]      # 寫/truncate；File 實作 Writer
 **`print`** 關鍵字是免 import 捷徑——`print x` 把值的 `display` 渲染加換行寫到 stdout、盡力而為；要 `Result`、
 `io.stderr`、或原始 bytes 才用 `io.stdout`。
 
-```text
+```zerg
 import "io"
-for line in io.stdin.read() { io.stdout.write_str(transform(line))? }
+
+fn main() {
+    for line in io.stdin.read() {
+        io.stdout.write_str(f"> {line}\n")!
+    }
+}
 ```
 
-> **[not yet]** `io.stdin` / `io.stdout` / `io.stderr` 串流物件尚未建置，寫出其中一個得到的是 **`E3084`**——
-> _module `io` has no `stdout`_——包含作為方法呼叫的 receiver，也就是上方範例寫它的位置。此階段接好的是自由
-> 函式（見[標準函式庫](stdlib.zh-TW.md#io)）；各寫出器回 `Result[nil]`，但為 best-effort 寫出，尚不會產出 `Err`。
+每一個都是 descriptor 0、1 或 2 上的 `io.File`，沒有任何 scope 退出會關閉它：那不是程式開的。自由函式（見
+[標準函式庫](stdlib.zh-TW.md#io)）寫的是同樣兩個 descriptor；各回 `Result[nil]`，但為 best-effort 寫出、絕不產出
+`Err`，而 `io.stdout.write(…)` 會回答那個失敗。
 
 **標準輸出是無緩衝的**,而那正是讓兩種寫法成為同一條 stream 的原因:`print` 降到 libc `printf`、`io.*` 降到
 `write(2)`,所以任何一邊有緩衝,兩者就會依「各自緩衝 flush 的順序」而不是「程式寫下的順序」出現。它沒有緩衝,所以一
@@ -103,9 +120,12 @@ for line in io.stdin.read() { io.stdout.write_str(transform(line))? }
 `async`／`await`、沒有 function coloring。唯一例外是 FFI 邊界：一個阻塞的 **foreign（FFI）C 呼叫**會停泊整條 OS
 thread，因為 Zerg 不擁有那個 frame（[FFI](ffi.zh-TW.md)）。
 
-> **[not yet]** 會停泊 coroutine 的 `io` 屬於上文尚未建置的串流面。阻塞 foreign 呼叫的「每-thread 停泊」已隨
-> **M:N** scheduler 到來（[Coroutine 與 Channel](../code/coroutine.zh-TW.md)）：這樣一次呼叫現在只佔住**一條
-> worker**，其餘 worker 仍照跑 Zerg coroutine。在單 worker 的主機上，停下來的仍然是整個程式。
+`File` 先問再呼叫：一次會等待的讀寫——沒東西可讀的 pipe 或終端機、滿了的 pipe——會像 socket 一樣停泊在
+scheduler 的 netpoller 上，而一般檔案從不等待。descriptor 本身絕不被設成 non-blocking，因為標準串流與父行程共用。
+仍有兩種情況佔住的是 worker 而不是 coroutine：`poll(2)` 無法監看的 descriptor（macOS 上的終端機），以及
+`io.Fd`——子行程的端點，就地讀寫。阻塞 foreign 呼叫的「每-thread 停泊」已隨 **M:N** scheduler 到來
+（[Coroutine 與 Channel](../code/coroutine.zh-TW.md)）：這樣一次呼叫只佔住**一條 worker**，其餘 worker 仍照跑 Zerg
+coroutine。在單 worker 的主機上，停下來的仍然是整個程式。
 
 ## Process 與命令執行
 

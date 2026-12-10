@@ -1360,7 +1360,7 @@ fn conv_ty(name: str) -> ast.Ty {
 # last two — imports_of and declares_main — both turned out to have one. `path` may still
 # be empty, for a re-lex with no file behind it, but that is the caller saying so rather
 # than a second door that says it by default.
-pub fn parse_at(src: str, path: str) -> ast.File {
+pub fn parse_at(src: str, path: str) -> ast.SourceFile {
 	toks := lexer.tokenize(src)
 	mut p := Parser(toks, 0, "", path, false, 0, 0, [], [], [], [], [], [])
 	mut imports: list[ast.ImportDecl] = []
@@ -1656,7 +1656,7 @@ pub fn parse_at(src: str, path: str) -> ast.File {
 	# not the end of the file, because that is where the reader has to go.
 	raise p_diag_at(p, unsafe_line, unsafe_col, rule.Rule.UnsafeGroupUnterminated, "this module-level `unsafe { … }` group is never closed — a group marks a context and the context has to end, or every declaration after it is read as being inside") if in_unsafe
 
-	return ast.File(imports, structs, enums, specs, impls, fns, types, consts, derive_on, derive_spec, derive_at, stmts, p.ty_quals, p.ty_apps, p.ty_uses, p.tp_scopes, p.blocks, p.calls, inherent_tpls)
+	return ast.SourceFile(imports, structs, enums, specs, impls, fns, types, consts, derive_on, derive_spec, derive_at, stmts, p.ty_quals, p.ty_apps, p.ty_uses, p.tp_scopes, p.blocks, p.calls, inherent_tpls)
 }
 
 # p_take_top_stmt records a top-level statement for the build to refuse, and is the one

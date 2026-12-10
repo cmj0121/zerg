@@ -1833,15 +1833,15 @@ pub fn shout(s: str) -> str {
 EOF
 
 # THE SAME MEMBER, ONE POSITION ALONG: the missing member is a method call's RECEIVER rather
-# than the whole expression. `io.stdout.write(…)` is how a reader spells the stream surface
-# docs/runtime/io.md marks `[not yet]`, and the answer was "the method `write` on a ?" — the
-# fourth shape of the finding above, and the one that survived it, because the method path
-# INFERS its receiver's type and never LOWERS it, so the receiver's own rule was never asked.
-reject a-namespace-member-that-does-not-exist-as-a-receiver E3084 'has no `stdout`' <<'EOF'
+# than the whole expression. `io.stdout.write(…)` was how a reader spelled the stream surface
+# before it was built, and the answer was "the method `write` on a ?" — the fourth shape of the
+# finding above, and the one that survived it, because the method path INFERS its receiver's
+# type and never LOWERS it, so the receiver's own rule was never asked.
+reject a-namespace-member-that-does-not-exist-as-a-receiver E3084 'has no `stdpipe`' <<'EOF'
 import "io"
 
 fn main() {
-	io.stdout.write("x")
+	io.stdpipe.write("x")
 }
 EOF
 

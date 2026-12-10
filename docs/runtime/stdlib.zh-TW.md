@@ -72,8 +72,8 @@ syscall／硬體 leaf 在 C runtime（見 [`src/runtime`](../../src/runtime/READ
 ## `io`
 
 讀寫外部世界。寫入回 `Result[nil]`（失敗是一個值）；整檔操作失敗 raise `IOError`，`guard { … }` 可降級成
-`Result`。完整的 `Reader` / `Writer` 串流表面規範於 [Process 與 I/O](io.zh-TW.md)，但**尚未**實作——以下是已接線的
-leaf。
+`Result`。`Reader` / `Writer` 串流——`File`、`open` / `create`、`stdin` · `stdout` · `stderr`、逐行讀取——屬於
+[Process 與 I/O](io.zh-TW.md)；以下是與它們並存的整檔與整串流 leaf。
 
 | 函式                                      | 摘要                                       |
 | ----------------------------------------- | ------------------------------------------ |

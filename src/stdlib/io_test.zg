@@ -14,6 +14,7 @@
 # a process and the machine, and a fixed path under /tmp is a race with another run.
 import (
 	"fs"
+	"strings"
 	"testing"
 )
 
@@ -64,4 +65,116 @@ fn test_read_file_answers_every_byte_across_chunk_boundaries(ctx: testing.Contex
 #[test]
 fn test_read_file_of_a_missing_path_is_an_error() {
 	testing.assert_raises(guard { read_file("/no/such/zerg-io-suite/file") })
+}
+
+# --- File, open / create and the iterator readers -----------------------------------------
+#
+# Each test makes its own directory, for the reason the header gives, and every file it opens
+# is released or dropped before the directory goes.
+
+# lines_of answers what `read()` walks in the file at path, in order.
+fn lines_of(path: str) -> list[str] {
+	mut out: list[str] = []
+	for line in open(path)!.read() {
+		out.append(line)
+	}
+	return out
+}
+
+# THE LINE READER answers each line without its terminator, `\n` or `\r\n` alike, keeps an empty
+# line as one, and answers a last line that has no newline. A line longer than one read is one
+# line: the reader asks for 4096 bytes at a time, and the pattern's line crosses three reads.
+#[test]
+fn test_read_walks_the_lines_of_a_file() {
+	dir := __zrt_mkdtemp("/tmp/zerg-io-suite.")
+	assert dir != ""
+
+	path := dir + "/lines.txt"
+
+	long := strings.repeat("x", 9000)
+	f := create(path)!
+	f.write_str(f"one\ntwo\r\n\n{long}\nlast")!
+	f.release()
+	assert lines_of(path) == ["one", "two", "", long, "last"]
+
+	write_file(path, bytearray("only\n"))
+	assert lines_of(path) == ["only"]
+
+	write_file(path, [])
+	assert lines_of(path).len() == 0
+
+	fs.remove(path)
+	assert __zrt_remove_dir(dir)
+}
+
+# bytes() walks every byte once, and chunks(n) every byte in reads of at most n — the sizes
+# straddle the adapters' own 4096-byte read for the reason the read_file test sizes do.
+#[test]
+fn test_bytes_and_chunks_answer_every_byte() {
+	dir := __zrt_mkdtemp("/tmp/zerg-io-suite.")
+	assert dir != ""
+	path := dir + "/data.bin"
+	want := pattern(CHUNK + 7)
+	write_file(path, want)
+
+	mut got: list[byte] = []
+	for b in open(path)!.bytes() {
+		got.append(b)
+	}
+	assert got == want
+
+	mut joined: list[byte] = []
+	mut reads := 0
+	for c in open(path)!.chunks(uint(1000)) {
+		assert c.len() <= 1000
+		for b in c {
+			joined.append(b)
+		}
+		reads = reads + 1
+	}
+	assert joined == want
+	assert reads == 5
+
+	fs.remove(path)
+	assert __zrt_remove_dir(dir)
+}
+
+# A FAILURE IS A VALUE, and it names what was asked: a missing file to open, a directory that
+# is not there to create in, a write to a file opened for reading, and any use after release.
+#[test]
+fn test_a_file_failure_is_an_err_naming_it() {
+	dir := __zrt_mkdtemp("/tmp/zerg-io-suite.")
+	assert dir != ""
+	path := dir + "/f.txt"
+
+	missing := testing.assert_raises(guard { open(dir + "/nothing")! })
+	assert strings.contains(f"{missing}", "no such file or directory")
+	testing.assert_raises(guard { create(dir + "/no/such/dir")! })
+
+	w := create(path)!
+	assert w.write_str("abc")! == uint(3)
+	w.flush()!
+	w.release()
+	w.release()
+	gone := testing.assert_raises(guard { w.write_str("more")! })
+	assert strings.contains(f"{gone}", "released")
+
+	r := open(path)!
+	testing.assert_raises(guard { r.write_str("x")! })
+	testing.assert_raises(guard { r.read_bytes(uint(0))! })
+	assert r.read_bytes(uint(2))! == bytearray("ab")
+	assert r.read_all()! == bytearray("c")
+	r.release()
+	testing.assert_raises(guard { r.read_bytes(uint(1))! })
+
+	fs.remove(path)
+	assert __zrt_remove_dir(dir)
+}
+
+# THE STANDARD STREAMS are Files over 0, 1 and 2, and writing one answers its count.
+#[test]
+fn test_the_standard_streams_are_open() {
+	assert stdout.write_str("")! == uint(0)
+	assert stderr.write(bytearray(""))! == uint(0)
+	stdout.flush()!
 }

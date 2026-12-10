@@ -37,6 +37,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h> /* PIPE_BUF, for the File floor */
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -1944,3 +1945,218 @@ void *zrt_tcp_box(int64_t fd) {
 }
 
 #endif
+
+/* --- files (the `io` module's File floor) ------------------------------------------
+ *
+ * A File is a descriptor in a `Ref[int]` cell, as a socket is, and every leaf answers a failure
+ * as a negative code (`-errno`, or ZRT_FILE_RELEASED) for `io` to hand back as an IOError.
+ *
+ * THE DESCRIPTOR IS NEVER MADE NON-BLOCKING. A file's descriptor may be one the program shares
+ * with its parent — the standard streams always are — and O_NONBLOCK is a flag on the open file
+ * description, so setting it here would change the shell's own terminal under it. A wait is
+ * found the other way round: poll(2) with no timeout asks whether the call would block, and only
+ * a `no` parks the coroutine on the netpoller. A regular file is always ready, so a read of one
+ * never parks; a pipe or a terminal with nothing in it does. A descriptor poll(2) cannot watch
+ * (a terminal on macOS answers POLLNVAL) is handed straight to the call, which blocks its worker.
+ *
+ * g_file_mu holds a cell still while its descriptor is read out of it and while release writes
+ * the -1, so a release is seen whole. The call itself runs outside it: a read of a terminal may
+ * wait for a person, and nothing else may wait for that. */
+
+#if defined(_WIN32)
+#define POLLIN 0x1 /* file_wait's events, which nothing polls here */
+#define POLLOUT 0x4
+#endif
+
+static pthread_mutex_t g_file_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static ZRT_THREAD_LOCAL int64_t t_file_status;
+
+int64_t zrt_file_status(void) {
+	return t_file_status;
+}
+
+/* file_fd is the descriptor a cell holds now, or -1 once it was released. */
+static int file_fd(int64_t *cell) {
+	pthread_mutex_lock(&g_file_mu);
+	int fd = (int)*cell;
+	pthread_mutex_unlock(&g_file_mu);
+	return fd;
+}
+
+/* file_wait parks the coroutine until fd is ready for events, answering true when it did (the
+ * caller then reads its cell again: a park ends on a release too). It answers false when the
+ * call should be made now: the fd is ready, poll(2) cannot watch it, or nothing can park. */
+static bool file_wait(int64_t *cell, int fd, short events) {
+#if !defined(_WIN32)
+	struct pollfd p = {fd, events, 0};
+	int rc = poll(&p, 1, 0);
+	if (rc == 0 && g_io_wait != NULL) {
+		return g_io_wait(cell, fd, events);
+	}
+#else
+	(void)cell;
+	(void)fd;
+	(void)events;
+#endif
+	return false;
+}
+
+int64_t zrt_file_open(const char *path, int64_t mode) {
+	int flags = mode == 0 ? O_RDONLY : (O_WRONLY | O_CREAT | O_TRUNC);
+#ifdef O_CLOEXEC
+	flags |= O_CLOEXEC;
+#endif
+	for (;;) {
+		int fd = open(path, flags, 0644);
+		if (fd >= 0) {
+			return fd;
+		}
+		if (errno != EINTR) {
+			return -(int64_t)errno;
+		}
+	}
+}
+
+zrt_list zrt_file_read(int64_t *cell, uint64_t n) {
+	zrt_list out;
+	zrt_list_init(&out, sizeof(uint8_t), NULL);
+	uint8_t buf[4096];
+	size_t cap = n < sizeof(buf) ? (size_t)n : sizeof(buf);
+	for (;;) {
+		int fd = file_fd(cell);
+		if (fd < 0) {
+			t_file_status = ZRT_FILE_RELEASED;
+			return out;
+		}
+		if (cap == 0) {
+			t_file_status = 0;
+			return out;
+		}
+		if (file_wait(cell, fd, POLLIN)) {
+			continue;
+		}
+		ssize_t got = read(fd, buf, cap);
+		int err = errno;
+		if (got >= 0) {
+			zrt_list_append_raw(&out, buf, (size_t)got);
+			t_file_status = 0;
+			return out;
+		}
+		if (err == EAGAIN || err == EWOULDBLOCK) {
+			/* a descriptor some other program made non-blocking: wait on it the long way */
+#if !defined(_WIN32)
+			if (g_io_wait == NULL || !g_io_wait(cell, fd, POLLIN)) {
+				struct pollfd p = {fd, POLLIN, 0};
+				while (poll(&p, 1, -1) < 0 && errno == EINTR) {
+				}
+			}
+#endif
+		} else if (err != EINTR) {
+			t_file_status = -(int64_t)err;
+			return out;
+		}
+	}
+}
+
+/* file_chunk is how much of `left` one write(2) is handed. A pipe takes a write of at most
+ * PIPE_BUF whole once poll(2) says it is writable; a larger one may block half done, so a
+ * descriptor that is not a regular file is written in PIPE_BUF pieces. */
+static size_t file_chunk(int fd, size_t left) {
+#if !defined(_WIN32)
+	struct stat st;
+	if (left > PIPE_BUF && (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode))) {
+		return PIPE_BUF;
+	}
+#else
+	(void)fd;
+#endif
+	return left;
+}
+
+int64_t zrt_file_write(int64_t *cell, zrt_list bytes) {
+	size_t sent = 0;
+	while (sent < bytes.len) {
+		int fd = file_fd(cell);
+		if (fd < 0) {
+			return ZRT_FILE_RELEASED;
+		}
+		if (file_wait(cell, fd, POLLOUT)) {
+			continue;
+		}
+		ssize_t n = write(fd, bytes.data + sent, file_chunk(fd, bytes.len - sent));
+		int err = errno;
+		if (n >= 0) {
+			sent += (size_t)n;
+		} else if (err == EAGAIN || err == EWOULDBLOCK) {
+#if !defined(_WIN32)
+			if (g_io_wait == NULL || !g_io_wait(cell, fd, POLLOUT)) {
+				struct pollfd p = {fd, POLLOUT, 0};
+				while (poll(&p, 1, -1) < 0 && errno == EINTR) {
+				}
+			}
+#endif
+		} else if (err != EINTR) {
+			return -(int64_t)err;
+		}
+	}
+	return (int64_t)sent;
+}
+
+/* zrt_file_release closes the file once, as zrt_tcp_release closes a socket: through the
+ * scheduler when it runs, so a coroutine parked on the descriptor wakes to read the -1. */
+void zrt_file_release(int64_t *cell) {
+	pthread_mutex_lock(&g_file_mu);
+	if (g_io_release != NULL) {
+		g_io_release(cell);
+	} else if (*cell >= 0) {
+		int fd = (int)*cell;
+		*cell = -1;
+		close(fd);
+	}
+	pthread_mutex_unlock(&g_file_mu);
+}
+
+static void file_drop(void *payload) {
+	zrt_file_release((int64_t *)payload);
+}
+
+void *zrt_file_box(int64_t fd) {
+	void *box = zrt_ref_alloc(sizeof(int64_t), file_drop);
+	*(int64_t *)zrt_ref_payload(box) = fd;
+	return box;
+}
+
+/* zrt_file_reason is the sentence for a file leaf's code. */
+const char *zrt_file_reason(int64_t code) {
+	if (code == ZRT_FILE_RELEASED) {
+		return sys_str_cell("the file was released");
+	}
+	switch (-code) {
+	case ENOENT:
+		return sys_str_cell("no such file or directory");
+	case EACCES:
+	case EPERM:
+		return sys_str_cell("permission denied");
+	case EISDIR:
+		return sys_str_cell("is a directory");
+	case ENOTDIR:
+		return sys_str_cell("not a directory");
+	case EEXIST:
+		return sys_str_cell("file exists");
+	case EBADF:
+		return sys_str_cell("the file is not open for this");
+	case ENOSPC:
+		return sys_str_cell("no space left on device");
+	case EPIPE:
+		return sys_str_cell("broken pipe");
+	case EMFILE:
+	case ENFILE:
+		return sys_str_cell("too many open files");
+	default:
+		break;
+	}
+	char buf[48];
+	snprintf(buf, sizeof(buf), "system error %lld", (long long)-code);
+	return sys_str_cell(buf);
+}

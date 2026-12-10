@@ -2422,6 +2422,15 @@ fn chk_intrinsic_params(name: str) -> list[ast.Ty] {
 	return [ast.Ty.TUnknown, ast.Ty.TList(ast.Ty.TByte)] if name == "__zrt_tcp_write"
 	return [ast.Ty.TInt] if name == "__zrt_tcp_box" or name == "__zrt_tcp_reason"
 
+	# THE FILE LEAVES are `io`'s File floor, in the TCP leaves' shape. The seed has none of them
+	# either: they are written inside `io.zg`'s `# zerg0: skip` region, which the seed reads as
+	# blank lines (src/stdlib/embed.go).
+	return [ast.Ty.TStr, ast.Ty.TInt] if name == "__zrt_file_open"
+	return [ast.Ty.TUnknown] if name == "__zrt_file_release"
+	return [ast.Ty.TUnknown, ast.Ty.TUint] if name == "__zrt_file_read"
+	return [ast.Ty.TUnknown, ast.Ty.TList(ast.Ty.TByte)] if name == "__zrt_file_write"
+	return [ast.Ty.TInt] if name == "__zrt_file_box" or name == "__zrt_file_reason"
+
 	return [ast.Ty.TUnknown] if name == "__zrt_atomic_load"
 	return [ast.Ty.TUnknown, ast.Ty.TInt] if name == "__zrt_atomic_store" or name == "__zrt_atomic_swap" or name == "__zrt_atomic_add"
 	return [ast.Ty.TUnknown, ast.Ty.TInt, ast.Ty.TInt] if name == "__zrt_atomic_cas"
@@ -2433,7 +2442,7 @@ fn chk_intrinsic_params(name: str) -> list[ast.Ty] {
 # cannot distinguish "no operands" from "no such primitive" — see there.
 fn chk_intrinsic_nullary(name: str) -> bool {
 	return true if name == "__zrt_time_unix" or name == "__zrt_time_mono"
-	return true if name == "__zrt_tcp_status"
+	return true if name == "__zrt_tcp_status" or name == "__zrt_file_status"
 
 	return name == "__zrt_platform" or name == "__zrt_arch" or name == "__zrt_exe_path"
 }

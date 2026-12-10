@@ -20,6 +20,8 @@
 # the path of a real model and it reads that instead:
 #
 #     zerg build examples/31_gguf.zg -o gguf && ./gguf model.Q4_0.gguf
+#
+# beyond-the-seed: a type with arguments as a callee, `le.List[le.U32, uint].new(…)`.
 
 import (
 	"codec"

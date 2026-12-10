@@ -56,6 +56,7 @@ make                            # ./bin/zerg
 | [`28_echo.zg`](28_echo.zg)               | TCP echo：`net.listen`、`accept`、`net.dial` 與 park     |
 | [`29_parallel.zg`](29_parallel.zg)       | 分散給多個 coroutine 再收回的 matrix-vector 乘法         |
 | [`30_args.zg`](30_args.zg)               | 會 spawn 的程式裡的 `main(args)`：每個引數一個 coroutine |
+| [`31_gguf.zg`](31_gguf.zg)               | 以 `fs.map`、derive 與 `le` 解讀 GGUF 模型檔             |
 
 ## 模組這一層
 

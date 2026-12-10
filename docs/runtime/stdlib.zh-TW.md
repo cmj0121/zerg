@@ -388,8 +388,9 @@ derive 其中任一個 spec 的檔案要 import 這個模組。`Encode` 是 `fn 
 - **一個程式只 import 兩者之一。** 公開的型別名字在整個程式裡是同一個名字([Specs 與泛型](../core/specs.zh-TW.md)),
   而 `le` 與 `be` 宣告的是相同的名字。
 
-含有 `List` 的 struct 兩個 spec 都 derive 不出來:derive 拒絕套用過的泛型欄位(_E4124_),所以這種版面配置的
-`encode` 與 `decode` 要手寫，透過 `l.encode(out)` 與 `le.List[C, T].decode(src)`。
+含有 `List` 的 struct 兩個 spec 都 derive 得出來:欄位經由 `List` 自己的 `encode` 編碼,經由
+`le.List[C, T].decode(src)` 解碼,所以像 GGUF tensor info 這樣的版面配置就是一個 derived struct
+([`examples/31_gguf.zg`](../../examples/31_gguf.zg))。不是 `Count` 的計數型別在欄位處是 _E4124_。
 
 ## `net`
 

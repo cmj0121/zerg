@@ -4405,13 +4405,10 @@ fn main() {
 }
 EOF
 
-expect "$ZERG" derive-decode-over-an-applied-generic E4124 'an applied generic type' <<'EOF'
+# An applied generic field's `decode` is reached through its type with arguments, `B[Q].decode`,
+# so it is refused only where an argument is a parameter of the type being derived.
+expect "$ZERG" derive-decode-over-an-applied-generic-of-a-parameter E4124 'over a parameter of `P`' <<'EOF'
 import "codec"
-
-#[derive(Encode, Decode)]
-struct Q {
-	pub n: int
-}
 
 #[derive(Encode, Decode)]
 struct B[T] {
@@ -4419,8 +4416,35 @@ struct B[T] {
 }
 
 #[derive(Encode, Decode)]
+struct P[T] {
+	pub b: B[T]
+}
+
+fn main() {
+	print 1
+}
+EOF
+
+# A hand-written impl on a generic type stands for the instantiations that meet its bounds, so a
+# field whose argument misses one is refused at the field, not inside the derived body.
+expect "$ZERG" derive-encode-over-a-template-impl-it-misses E4124 '`rune` does not implement `Encode`' <<'EOF'
+import "codec"
+
+struct Box[T] {
+	pub items: list[T]
+}
+
+impl[T: Encode] Encode for Box[T] {
+	fn encode(mut &out: codec.Encoder) {
+		for x in this.items {
+			x.encode(out)
+		}
+	}
+}
+
+#[derive(Encode)]
 struct P {
-	pub b: B[Q]
+	pub b: Box[rune]
 }
 
 fn main() {

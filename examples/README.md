@@ -59,6 +59,7 @@ each adds one idea to the one before it.
 | [`28_echo.zg`](28_echo.zg)               | a TCP echo: `net.listen`, `accept`, `net.dial`, and a wait that parks   |
 | [`29_parallel.zg`](29_parallel.zg)       | a matrix-vector product scattered over coroutines and gathered back     |
 | [`30_args.zg`](30_args.zg)               | `main(args)` in a program that spawns: one coroutine per argument       |
+| [`31_gguf.zg`](31_gguf.zg)               | a GGUF model file through `fs.map`, derived structs and `le` wire types |
 
 ## The module layer
 

@@ -419,8 +419,10 @@ two declare the same names. A foreign layout is a struct of them that derives `E
 - **One program imports one of the two.** A public type name is one name across the program
   ([Specs & Generics](../core/specs.md)), and `le` and `be` declare the same ones.
 
-A struct holding a `List` derives neither spec: derive refuses the applied generic field (_E4124_), so such
-a layout's `encode` and `decode` are hand-written, through `l.encode(out)` and `le.List[C, T].decode(src)`.
+A struct holding a `List` derives both specs: the field encodes through `List`'s own `encode` and decodes
+through `le.List[C, T].decode(src)`, so a layout such as GGUF's tensor info is a derived struct
+([`examples/31_gguf.zg`](../../examples/31_gguf.zg)). A count type that is not a `Count` is _E4124_ at the
+field.
 
 ## `net`
 

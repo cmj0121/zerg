@@ -295,7 +295,7 @@ pub struct TySubst {
 # declare their own. A name another file declares is left unresolved here, and the emitter
 # reports it with the sentence a bare read of it gets (c_arr_len). A `_test.zg` file names its
 # whole module, as it does everywhere else.
-pub fn gen_resolve_lens(f: ast.File) -> ast.File {
+pub fn gen_resolve_lens(f: ast.SourceFile) -> ast.SourceFile {
 	mut lt := gen_len_table(f)
 	mut vs := LenViews([], [])
 
@@ -327,7 +327,7 @@ pub fn gen_resolve_lens(f: ast.File) -> ast.File {
 	for sp in f.specs {
 		specs.append(ast.SpecDecl(sp.name, sp.params, sp.supers, sp.super_args, gen_len_fns(gen_len_view(lt, vs, sp.path), sp.reqs), sp.is_pub, sp.path, sp.line, sp.col, sp.name_line, sp.name_col, sp.end_line, sp.end_col))
 	}
-	return ast.File(f.imports, structs, enums, specs, f.impls, fns, types, consts, f.derive_on, f.derive_spec, f.derive_at, f.stmts, f.ty_quals, f.ty_apps, f.ty_uses, f.tp_scopes, f.blocks, f.calls, f.inherent_tpls)
+	return ast.SourceFile(f.imports, structs, enums, specs, f.impls, fns, types, consts, f.derive_on, f.derive_spec, f.derive_at, f.stmts, f.ty_quals, f.ty_apps, f.ty_uses, f.tp_scopes, f.blocks, f.calls, f.inherent_tpls)
 }
 
 # LenTable is every folded module constant with the FILE that declares it, row for row.
@@ -407,7 +407,7 @@ fn gen_len_twice(mut &lt: LenTable, name: str, path: str) -> bool {
 # not one however it was initialised — GRAMMAR#array-type wants a const-expr, and a name that
 # can be assigned to is not a compile-time value. An initializer reads the rows its own file's
 # lengths would (gen_len_rows).
-fn gen_len_table(f: ast.File) -> LenTable {
+fn gen_len_table(f: ast.SourceFile) -> LenTable {
 	mut lt := LenTable([], [], [])
 	mut again := true
 	for again {

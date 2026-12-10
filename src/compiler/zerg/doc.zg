@@ -676,7 +676,7 @@ fn doc_is_banner(line: str) -> bool {
 #
 # The file's own lists are per KIND, so nothing in them is where the author left it; they are
 # collected and then put back into source order by `doc_sorted`.
-fn doc_file_decls(f: ast.File, mut &tv: DocTrivia, mut &out: list[DocDecl], all: bool) {
+fn doc_file_decls(f: ast.SourceFile, mut &tv: DocTrivia, mut &out: list[DocDecl], all: bool) {
 	mut ds: list[DocDecl] = []
 
 	for c in f.consts {

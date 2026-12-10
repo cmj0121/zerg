@@ -598,7 +598,7 @@ pub fn chk_ns_bound(mut &em: emit.Emitter, ns: str) {
 # is filled after signatures resolve, and a signature is exactly where a projection is written
 # — `fn take(x: It.Item)` would already have reported _no type named `Item`_, the message a
 # misspelling gets, for a form GRAMMAR derives.
-pub fn chk_assoc_projections(mut &em: emit.Emitter, f: ast.File) {
+pub fn chk_assoc_projections(mut &em: emit.Emitter, f: ast.SourceFile) {
 	for q in f.ty_quals {
 		continue if q.ns == ""
 
@@ -615,7 +615,7 @@ pub fn chk_assoc_projections(mut &em: emit.Emitter, f: ast.File) {
 	}
 }
 
-pub fn chk_ty_quals(mut &em: emit.Emitter, f: ast.File) {
+pub fn chk_ty_quals(mut &em: emit.Emitter, f: ast.SourceFile) {
 	for q in f.ty_quals {
 		# a qualifier is a place and not an extent, so the marker is posed with c_mark, which
 		# CLEARS the end — see emit.zg's `c_mark_to`, and the paragraph above it for why no
@@ -1097,7 +1097,7 @@ pub fn chk_recv_mut(mut &em: emit.Emitter, target: ast.Expr, meth: str) {
 # argument the programmer never wrote.
 
 # c_check_defaults judges every declared default in the program.
-pub fn c_check_defaults(mut &em: emit.Emitter, f: ast.File) {
+pub fn c_check_defaults(mut &em: emit.Emitter, f: ast.SourceFile) {
 	for fn_d in f.fns {
 		mut any := false
 		for pm in fn_d.params {
@@ -1314,7 +1314,7 @@ fn chk_store_through(mut &em: emit.Emitter, e: ast.Expr) {
 #
 # A declaration with no module — the entry file, a generated impl — is quiet, for the reason
 # every other rule about modules is: there is no module a reader could have written.
-fn chk_impl_local(mut &em: emit.Emitter, f: ast.File, ip: ast.ImplDecl, sp: ast.SpecDecl) {
+fn chk_impl_local(mut &em: emit.Emitter, f: ast.SourceFile, ip: ast.ImplDecl, sp: ast.SpecDecl) {
 	here := c_mod_of(em, ip.path)
 	return if here == ""
 
@@ -1336,7 +1336,7 @@ fn chk_impl_owner(mut &em: emit.Emitter, path: str, line: int, col: int, what: s
 
 # chk_type_mod is the module a declared type was written in, or "" for one this program does
 # not declare — a built-in, or a name nothing here defines.
-fn chk_type_mod(mut &em: emit.Emitter, f: ast.File, name: str) -> str {
+fn chk_type_mod(mut &em: emit.Emitter, f: ast.SourceFile, name: str) -> str {
 	for sd in f.structs {
 		return c_mod_of(em, sd.path) if sd.name == name
 	}
@@ -1363,7 +1363,7 @@ fn chk_type_mod(mut &em: emit.Emitter, f: ast.File, name: str) -> str {
 # carrying the receiver and the file it was written in. A method is legitimate in a module that
 # is not its type's exactly when a spec impl there covers the same type, which is the pair
 # `chk_impl_local` has already allowed.
-fn chk_inherent_local(mut &em: emit.Emitter, f: ast.File) {
+fn chk_inherent_local(mut &em: emit.Emitter, f: ast.SourceFile) {
 	for fn_i in f.fns {
 		continue if fn_i.recv == ""
 
@@ -1383,14 +1383,14 @@ fn chk_inherent_local(mut &em: emit.Emitter, f: ast.File) {
 
 # chk_spec_impl_here is whether this module supplies a SPEC impl for the type — the one thing
 # that makes a method on a foreign type legitimate where it is written.
-fn chk_spec_impl_here(mut &em: emit.Emitter, f: ast.File, target: str, here: str) -> bool {
+fn chk_spec_impl_here(mut &em: emit.Emitter, f: ast.SourceFile, target: str, here: str) -> bool {
 	for ip in f.impls {
 		return true if ip.target == target and c_mod_of(em, ip.path) == here
 	}
 	return false
 }
 
-pub fn chk_spec_impls(mut &em: emit.Emitter, f: ast.File) {
+pub fn chk_spec_impls(mut &em: emit.Emitter, f: ast.SourceFile) {
 	chk_inherent_local(em, f)
 	for ip in f.impls {
 		si := chk_spec_index(f, ip.on)
@@ -1421,7 +1421,7 @@ pub fn chk_spec_impls(mut &em: emit.Emitter, f: ast.File) {
 # that reads `this.n` is wrong for every implementer, including the one that happens to have an
 # `n`. Checking it where it is written reports it once and reports it even when nothing
 # implements the spec yet.
-pub fn chk_spec_defaults(mut &em: emit.Emitter, f: ast.File) {
+pub fn chk_spec_defaults(mut &em: emit.Emitter, f: ast.SourceFile) {
 	for sp in f.specs {
 		for req in sp.reqs {
 			continue if not req.has_body
@@ -1480,7 +1480,7 @@ fn chk_join(ns: list[str]) -> str {
 	return out
 }
 
-fn chk_spec_index(f: ast.File, name: str) -> int {
+fn chk_spec_index(f: ast.SourceFile, name: str) -> int {
 	mut i := 0
 	for i < f.specs.len() {
 		return i if f.specs[i].name == name
@@ -1494,7 +1494,7 @@ fn chk_spec_index(f: ast.File, name: str) -> int {
 # `spec Ord: Eq` makes an `impl Ord` also require `Eq` (GRAMMAR#spec-decl), and the whole clause
 # used to be swallowed by the scan for `{`. `seen` is what keeps a diamond — two supers
 # extending one spec — from being checked twice, and a cycle from not terminating.
-fn chk_impl_covers(mut &em: emit.Emitter, f: ast.File, ip: ast.ImplDecl, si: int, mut &seen: list[str]) {
+fn chk_impl_covers(mut &em: emit.Emitter, f: ast.SourceFile, ip: ast.ImplDecl, si: int, mut &seen: list[str]) {
 	sp := f.specs[si]
 	return if emit.c_name_in(seen, sp.name)
 
@@ -1560,7 +1560,7 @@ fn chk_impl_not_unsafe(mut &em: emit.Emitter, ip: ast.ImplDecl, sp: ast.SpecDecl
 	chk_at_place(em, sup.path, sup.line, sup.col, rule.Rule.UnsafeImplMethod, f"`{ip.target}.{req.name}` is an unsafe fn and `{sp.name}` requires a safe one — a `spec` member is never `unsafe`, so an implementation discharges what it needs with `unsafe {{ … }}` in the BODY and supplies the safe signature the contract promised (docs/core/specs.md)")
 }
 
-fn chk_impl_member(mut &em: emit.Emitter, f: ast.File, ip: ast.ImplDecl, sp: ast.SpecDecl, req: ast.FnDecl) {
+fn chk_impl_member(mut &em: emit.Emitter, f: ast.SourceFile, ip: ast.ImplDecl, sp: ast.SpecDecl, req: ast.FnDecl) {
 	# `E.zero` CAN NAME ONE THING. A variant keeps its name, so a spec's `T.zero()` would build the
 	# variant and never run the impl: a wrong value with nothing said.
 	if req.is_assoc and chk_is_variant(f, ip.target, req.name) {
@@ -1611,7 +1611,7 @@ fn chk_member_mismatch(mut &em: emit.Emitter, path: str, line: int, col: int, ip
 	chk_at_place(em, path, line, col, rule.Rule.SpecMethodMismatch, f"`{ip.target}.{req.name}` does not match what `{sp.name}` requires: {why}")
 }
 
-fn chk_is_variant(f: ast.File, target: str, name: str) -> bool {
+fn chk_is_variant(f: ast.SourceFile, target: str, name: str) -> bool {
 	for ed in f.enums {
 		continue if ed.name != target
 
@@ -3565,7 +3565,7 @@ fn chk_empty_says(n: int, says: str) -> str {
 # it collides with the same things a struct or an enum name would, and the underlying type
 # has to be one that exists — a `type X = Nope` used to be dropped on the floor along with
 # the whole declaration, so nothing said anything at all.
-pub fn chk_typedef(mut &em: emit.Emitter, td: ast.TypeDecl, f: ast.File) -> ast.Ty {
+pub fn chk_typedef(mut &em: emit.Emitter, td: ast.TypeDecl, f: ast.SourceFile) -> ast.Ty {
 	# A NAME COLLISION is not asked here. c_build_typedefs runs before the struct and enum
 	# registries exist, so asking would always answer no — c_build_top_names is the pass
 	# that already asks it of every kind of type name at once, and the typedef joins it.
@@ -3631,7 +3631,7 @@ pub fn chk_typedef(mut &em: emit.Emitter, td: ast.TypeDecl, f: ast.File) -> ast.
 # chk_typedef_root is what a chain of `type` declarations ends in: the first type that is not
 # one. A walk longer than the program has typedefs has gone round a cycle, and answers the
 # typedef name it stopped on, which is how the caller tells.
-fn chk_typedef_root(f: ast.File, t: ast.Ty) -> ast.Ty {
+fn chk_typedef_root(f: ast.SourceFile, t: ast.Ty) -> ast.Ty {
 	mut at := t
 	mut hops := 0
 	for hops <= f.types.len() {
@@ -3645,7 +3645,7 @@ fn chk_typedef_root(f: ast.File, t: ast.Ty) -> ast.Ty {
 }
 
 # chk_file_typedef is the index of the `type` declaration of this name in the File, or -1.
-fn chk_file_typedef(f: ast.File, nm: str) -> int {
+fn chk_file_typedef(f: ast.SourceFile, nm: str) -> int {
 	return -1 if nm == ""
 
 	mut i := 0
@@ -3660,7 +3660,7 @@ fn chk_file_typedef(f: ast.File, nm: str) -> int {
 # chk_file_declares_ty is whether the program declares a type by this name, asked of the
 # parsed File rather than of the emitter's registries for the one caller that runs before
 # they are built. `f` is the merged whole-program tree, so a struct in another module counts.
-fn chk_file_declares_ty(f: ast.File, nm: str) -> bool {
+fn chk_file_declares_ty(f: ast.SourceFile, nm: str) -> bool {
 	for sd in f.structs {
 		return true if sd.name == nm
 	}
@@ -4344,13 +4344,13 @@ fn chk_const_in_sight(mut &em: emit.Emitter, name: str) -> bool {
 #
 # It walks `own` for chk_top_muts' reason: once per unit, or the whole-program view would
 # repeat the finding once per module.
-pub fn chk_top_stmts(mut &em: emit.Emitter, own: ast.File) {
+pub fn chk_top_stmts(mut &em: emit.Emitter, own: ast.SourceFile) {
 	for s in own.stmts {
 		chk_at_place(em, s.path, s.line, s.col, rule.Rule.TopLevelStatement, f"`{s.word}` opens a statement at the top level, and a compiled program has nowhere to run it — outside `main` lives only immutable state readied before it (docs/runtime/package.md), so move it into a `fn` body. GRAMMAR#program derives the form for SCRIPT mode, and `nop` is the one that costs nothing to run")
 	}
 }
 
-pub fn chk_top_muts(mut &em: emit.Emitter, own: ast.File) {
+pub fn chk_top_muts(mut &em: emit.Emitter, own: ast.SourceFile) {
 	for c in own.consts {
 		if c.is_mut and not c.in_unsafe {
 			chk_at_place(em, c.path, c.line, c.col, rule.Rule.TopLevelMutOutsideUnsafe, f"the top-level binding `{c.name}` may not be `mut` outside a module-level " + "`unsafe { … }` group — module state is immutable, and shared mutable state travels by value or through channels")
@@ -4400,7 +4400,7 @@ pub fn chk_no_member(mut &em: emit.Emitter, ns: str, member: str) {
 # chk_top_muts explains: this runs once per unit, so a rule that reported over the merged
 # list said the same thing once per module of the build. Every import is judged against
 # every other; only the ones this unit wrote are spoken about.
-pub fn chk_import_names(mut &em: emit.Emitter, f: ast.File, own: ast.File) {
+pub fn chk_import_names(mut &em: emit.Emitter, f: ast.SourceFile, own: ast.SourceFile) {
 	mut i := 0
 	for i < f.imports.len() {
 		if chk_import_here(own, f.imports[i]) {
@@ -4413,7 +4413,7 @@ pub fn chk_import_names(mut &em: emit.Emitter, f: ast.File, own: ast.File) {
 # chk_import_here is whether an import of the merged program is one this unit wrote. A place
 # is the identity: the unit's rows ARE the merged rows, copied, so nothing else distinguishes
 # two imports of one module written in two files.
-fn chk_import_here(own: ast.File, im: ast.ImportDecl) -> bool {
+fn chk_import_here(own: ast.SourceFile, im: ast.ImportDecl) -> bool {
 	for o in own.imports {
 		return true if o.at == im.at and o.line == im.line and o.col == im.col
 	}
@@ -4431,7 +4431,7 @@ fn chk_import_here(own: ast.File, im: ast.ImportDecl) -> bool {
 # AND ONLY THE ROWS FROM THIS FILE. A binding belongs to the file that wrote it, so two files
 # naming two different modules `text` is two bindings and not a collision — and neither is one
 # module reached by two spellings from two files, which is what this reported before.
-fn chk_import_name(mut &em: emit.Emitter, f: ast.File, i: int) {
+fn chk_import_name(mut &em: emit.Emitter, f: ast.SourceFile, i: int) {
 	im := f.imports[i]
 	mut j := 0
 	for j < i {
@@ -4505,7 +4505,7 @@ fn chk_decl_kind(mut &em: emit.Emitter, name: str, at: str) -> str {
 # the dispatcher itself uses, so the shape this rule approves and the shape the dispatcher
 # accepts are ONE predicate rather than two readings of one contract that can drift into
 # the checker blessing a method the dispatcher then skips.
-pub fn chk_render_overrides(mut &em: emit.Emitter, f: ast.File) {
+pub fn chk_render_overrides(mut &em: emit.Emitter, f: ast.SourceFile) {
 	for fn_i in f.fns {
 		chk_render_shape(em, fn_i)
 	}

@@ -145,7 +145,7 @@ fn file_declares_a_test(path: str) -> bool {
 # has_a_test is whether a parsed file declares a `#[test]` at all. It is its own function
 # because the walk above runs inside a `guard`, and a `guard` block cannot carry the early
 # return that stops this one at the first hit.
-fn has_a_test(tree: zerg.File) -> bool {
+fn has_a_test(tree: zerg.SourceFile) -> bool {
 	for fd in tree.fns {
 		return true if fd.is_test
 	}

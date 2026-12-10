@@ -3232,7 +3232,7 @@ fn c_nx_fn_field(k: MethKind) -> bool {
 # c_nx_types records every TYPE NAME the program wrote (File.ty_uses) — a type parameter against
 # the innermost declaration in scope that declares it (File.tp_scopes), anything else against
 # the type registry — and each module qualifier a type position wrote, against its import.
-fn c_nx_types(mut &em: Emitter, f: ast.File) {
+fn c_nx_types(mut &em: Emitter, f: ast.SourceFile) {
 	mut tps: list[ast.TyUse] = []
 	mut own: list[int] = []
 	mut ids: list[int] = []
@@ -3271,12 +3271,12 @@ fn c_nx_types(mut &em: Emitter, f: ast.File) {
 
 # c_nx_impl_declares is whether an `impl` target's argument declares a type parameter — the answer
 # c_tpl_params gives for the application the parser recorded it under, the one the compiler acts on.
-fn c_nx_impl_declares(mut &em: Emitter, f: ast.File, u: ast.TyUse) -> bool {
+fn c_nx_impl_declares(mut &em: Emitter, f: ast.SourceFile, u: ast.TyUse) -> bool {
 	return u.app != "" and c_name_in(c_tpl_params(em, f, u.app), u.name)
 }
 
 # c_nx_scope_of is the innermost type-parameter scope holding a place, or -1.
-fn c_nx_scope_of(f: ast.File, path: str, line: int, col: int) -> int {
+fn c_nx_scope_of(f: ast.SourceFile, path: str, line: int, col: int) -> int {
 	mut best := -1
 	mut i := 0
 	for i < f.tp_scopes.len() {
@@ -4062,7 +4062,7 @@ fn c_sig_seen(mut &em: Emitter, key: str) -> bool {
 # c_build_generics records every generic TEMPLATE. It runs before c_build_sigs, which then
 # skips them: a template has no signature to record, because its parameter types name things
 # that are not types yet.
-fn c_build_generics(mut &em: Emitter, f: ast.File) {
+fn c_build_generics(mut &em: Emitter, f: ast.SourceFile) {
 	decls := c_tpl_decls(f)
 	for fn_i in f.fns {
 		if c_is_template(fn_i) {
@@ -4137,7 +4137,7 @@ struct TplDecls {
 	pub paths: list[str]
 }
 
-fn c_tpl_decls(f: ast.File) -> TplDecls {
+fn c_tpl_decls(f: ast.SourceFile) -> TplDecls {
 	mut out := TplDecls([], [])
 	for fn_i in f.fns {
 		if fn_i.recv == "" {
@@ -4263,7 +4263,7 @@ fn c_ns_generic(mut &em: Emitter, ns: str, name: str) -> str {
 # THAT PROGRAM BUILDS NOW, and prints 42: a template whose name another file declares is keyed
 # by its file (c_tpl_key), so the local `to_string[T]` is the local file's and `strconv.` names
 # strconv's (c_ns_generic). What is left for this rule is ONE FILE declaring the name twice.
-fn c_check_gen_dup(mut &em: Emitter, f: ast.File, tpl: ast.FnDecl, key: str) {
+fn c_check_gen_dup(mut &em: Emitter, f: ast.SourceFile, tpl: ast.FnDecl, key: str) {
 	name := tpl.name
 
 	# REPORTED at the declaration, not raised. This pass runs before any statement is
@@ -4298,7 +4298,7 @@ fn c_check_gen_dup(mut &em: Emitter, f: ast.File, tpl: ast.FnDecl, key: str) {
 # declaration-type sweep (now c_decl_types) declared `typedef struct { int32_t tag; zg_T ok; }`
 # for an UNCALLED `fn wrap[T](x: T) -> T?`, and did the same for a `(T, T)`.
 # Every future walk over `f.fns` would have been another slot; now there is nothing to miss.
-fn c_without_templates(f: ast.File) -> ast.File {
+fn c_without_templates(f: ast.SourceFile) -> ast.SourceFile {
 	mut out := f
 	mut keep: list[ast.FnDecl] = []
 	for fn_i in f.fns {
@@ -4326,7 +4326,7 @@ fn c_without_templates(f: ast.File) -> ast.File {
 # AN UNPARAMETERIZED SPEC IS UNTOUCHED, and that is a derivation rather than a carve-out: the
 # coherence rule gives a type one implementation of such a spec, so its method name alone is
 # already a key. Every existing program's C is therefore byte-identical.
-fn c_with_spec_keys(f: ast.File) -> ast.File {
+fn c_with_spec_keys(f: ast.SourceFile) -> ast.SourceFile {
 	mut out := f
 	mut keep: list[ast.FnDecl] = []
 	for fn_i in f.fns {
@@ -4361,7 +4361,7 @@ fn c_impl_spec_of(ip: ast.ImplDecl) -> str {
 # INHERENT method of the name (docs/core/specs.md — an inherent method may not share a name
 # with a spec method the type implements), a builtin spec the compiler lowers an operator to by
 # its member's name (`==` is `eq`), and a GENERIC impl, which is seated per instantiation.
-fn c_with_spec_splits(prog: ast.File, one: ast.File) -> ast.File {
+fn c_with_spec_splits(prog: ast.SourceFile, one: ast.SourceFile) -> ast.SourceFile {
 	mut out := one
 	mut impls: list[ast.ImplDecl] = []
 	for ip in one.impls {
@@ -4389,7 +4389,7 @@ fn c_with_spec_splits(prog: ast.File, one: ast.File) -> ast.File {
 # such impl on the same target declares too. A shared member that an INHERENT method also
 # names keeps the whole impl unkeyed, so that collision still reaches E4025 rather than leaving
 # the inherent method as what a bare call silently means.
-fn c_impl_splits(prog: ast.File, ip: ast.ImplDecl) -> bool {
+fn c_impl_splits(prog: ast.SourceFile, ip: ast.ImplDecl) -> bool {
 	return false if ip.args.len() != 0 or not c_impl_splittable(ip)
 
 	at := c_derive_spec_at(prog, ip.on)
@@ -4412,7 +4412,7 @@ fn c_impl_splittable(ip: ast.ImplDecl) -> bool {
 }
 
 # c_member_shared is whether another spec `ip.target` implements declares `name` as well.
-fn c_member_shared(prog: ast.File, ip: ast.ImplDecl, name: str) -> bool {
+fn c_member_shared(prog: ast.SourceFile, ip: ast.ImplDecl, name: str) -> bool {
 	key := ast.spec_key(ip.on, ip.args)
 	for o in prog.impls {
 		continue if o.target != ip.target or ast.spec_key(o.on, o.args) == key or not c_impl_splittable(o)
@@ -4429,7 +4429,7 @@ fn c_member_shared(prog: ast.File, ip: ast.ImplDecl, name: str) -> bool {
 
 # c_has_inherent is whether `target` declares `name` outside every spec impl — written in an
 # inherent `impl`, which the parser records no ImplDecl for.
-fn c_has_inherent(prog: ast.File, target: str, name: str) -> bool {
+fn c_has_inherent(prog: ast.SourceFile, target: str, name: str) -> bool {
 	for fn_i in prog.fns {
 		return true if fn_i.recv == target and fn_i.name == name and fn_i.spec_of == "" and c_impl_holding(prog.impls, fn_i) < 0
 	}
@@ -4517,7 +4517,7 @@ pub fn c_spec_base(name: str) -> str {
 # the one fact the parser holds that nothing downstream can recover: by the time the type is
 # a `TNamed` the arguments are inside its name, and only a rule that split the string apart
 # again could find them.
-fn c_with_type_insts(mut &em: Emitter, f: ast.File) -> ast.File {
+fn c_with_type_insts(mut &em: Emitter, f: ast.SourceFile) -> ast.SourceFile {
 	mut keep: list[ast.StructDecl] = []
 	for sd in f.structs {
 		if sd.tparams.len() > 0 {
@@ -4613,7 +4613,7 @@ fn c_with_type_insts(mut &em: Emitter, f: ast.File) -> ast.File {
 # `Box` in one module and `P` in another — would be defined nowhere. Those come back in
 # `others`, which the caller emits `static`, a copy per object the way a generic `fn`'s
 # specialization is (no `zgg_` name is ABI: an export is `zg_`, and a generic is never one).
-fn c_with_impl_insts(mut &em: Emitter, f: ast.File, record: bool, alone: bool, mut &others: list[ast.FnDecl]) -> ast.File {
+fn c_with_impl_insts(mut &em: Emitter, f: ast.SourceFile, record: bool, alone: bool, mut &others: list[ast.FnDecl]) -> ast.SourceFile {
 	# RECORDED ONCE AND APPLIED TWICE. The whole program is transformed and so is the ENTRY
 	# file, which carries the same declarations and is what the bodies are emitted from — but
 	# the templates are the same templates, so the second pass reads what the first wrote.
@@ -4941,7 +4941,7 @@ fn c_tpl_has(mut &em: Emitter, nm: str, b: str) -> bool {
 # `<derive:FILE>` path from its own line 1, so `Eq` and `Encode` on one `Box[T]` overlap, and
 # the spec that requires the method's name is what tells them apart. A seated DEFAULT
 # (c_default_method) keeps the spec member's place instead, which is how it is found.
-fn c_tpl_fn_owner(mut &em: Emitter, f: ast.File, m: ast.FnDecl) -> int {
+fn c_tpl_fn_owner(mut &em: Emitter, f: ast.SourceFile, m: ast.FnDecl) -> int {
 	mut i := 0
 	for i < em.impl_tpls.len() {
 		ip := em.impl_tpls[i]
@@ -5099,7 +5099,7 @@ fn c_tpl_params_at(mut &em: Emitter, recv: str) -> list[str] {
 # kind of `impl` that was. An INHERENT `impl[T] Box[T]` records no ImplDecl at all (there is no
 # spec to record), so keying on one recognised the spec half and left the inherent half to
 # reach the emitter with a receiver that is not a type.
-fn c_is_tpl_method(mut &em: Emitter, f: ast.File, fn_d: ast.FnDecl) -> bool {
+fn c_is_tpl_method(mut &em: Emitter, f: ast.SourceFile, fn_d: ast.FnDecl) -> bool {
 	return false if fn_d.recv == "" or not c_is_applied(fn_d.recv)
 
 	return c_tpl_params(em, f, fn_d.recv).len() > 0
@@ -5108,7 +5108,7 @@ fn c_is_tpl_method(mut &em: Emitter, f: ast.File, fn_d: ast.FnDecl) -> bool {
 # c_tpl_params are the parameters an applied name is open in — the arguments that name no type
 # this program declares. They are derived rather than carried because both kinds of `impl` have
 # them in the same place: written on the impl, spelled in the target.
-fn c_tpl_params(mut &em: Emitter, f: ast.File, applied: str) -> list[str] {
+fn c_tpl_params(mut &em: Emitter, f: ast.SourceFile, applied: str) -> list[str] {
 	mut out: list[str] = []
 	for a in em.ty_apps {
 		if a.name == applied {
@@ -5127,7 +5127,7 @@ fn c_tpl_params(mut &em: Emitter, f: ast.File, applied: str) -> list[str] {
 # c_impl_methods is one template impl's methods materialized for one instantiation: the impl's
 # parameters solved by matching its TARGET against that instantiation — `Box[T]` against
 # `Box[int]` — and every method rebuilt with the answer and a receiver that is a type.
-fn c_tpl_method_for(mut &em: Emitter, f: ast.File, m: ast.FnDecl, applied: str) -> ast.FnDecl {
+fn c_tpl_method_for(mut &em: Emitter, f: ast.SourceFile, m: ast.FnDecl, applied: str) -> ast.FnDecl {
 	tps := c_tpl_params(em, f, m.recv)
 	mut decls: list[ast.Ty] = [ast.Ty.TNamed(m.recv)]
 	mut actuals: list[ast.Ty] = [ast.Ty.TNamed(applied)]
@@ -5642,7 +5642,7 @@ fn c_gen_enum_row(mut &em: Emitter, nm: str) -> int {
 # `subst_fields` stands — the same arity check, the same skip for an application that is still
 # the template's own, and the same `c_subst_apps` so a payload of type `Box[T]` puts `Box[int]`
 # in the table for the loop to build on its next pass.
-fn c_enum_inst(mut &em: Emitter, f: ast.File, tpl: ast.EnumDecl, a: ast.TyApp) -> ast.EnumDecl {
+fn c_enum_inst(mut &em: Emitter, f: ast.SourceFile, tpl: ast.EnumDecl, a: ast.TyApp) -> ast.EnumDecl {
 	c_type_arity(a, tpl.tparams.len())
 
 	return c_no_enum_inst() if c_app_is_open(f, a)
@@ -5665,7 +5665,7 @@ fn c_no_enum_inst() -> ast.EnumDecl {
 # c_type_inst is one specialization: the template's fields with its parameters replaced, under
 # the applied name. It is an ordinary `StructDecl` with no parameters of its own, which is what
 # lets every pass below treat it as a type somebody declared.
-fn c_type_inst(mut &em: Emitter, f: ast.File, tpl: ast.StructDecl, a: ast.TyApp) -> ast.StructDecl {
+fn c_type_inst(mut &em: Emitter, f: ast.SourceFile, tpl: ast.StructDecl, a: ast.TyApp) -> ast.StructDecl {
 	c_type_arity(a, tpl.tparams.len())
 
 	# AN ARGUMENT THAT IS ITSELF A TYPE PARAMETER means this application is the TEMPLATE's own
@@ -5702,14 +5702,14 @@ fn c_type_arity(a: ast.TyApp, want: int) {
 #
 # It asks the PROGRAM rather than the type table, because this runs before the table is filled:
 # the instantiation has to happen before anything can register it.
-fn c_app_is_open(f: ast.File, a: ast.TyApp) -> bool {
+fn c_app_is_open(f: ast.SourceFile, a: ast.TyApp) -> bool {
 	for arg in a.args {
 		return true if c_ty_names_undeclared(f, arg)
 	}
 	return false
 }
 
-fn c_ty_names_undeclared(f: ast.File, t: ast.Ty) -> bool {
+fn c_ty_names_undeclared(f: ast.SourceFile, t: ast.Ty) -> bool {
 	nm := c_named_of(t)
 	if nm != "" {
 		return c_app_names_undeclared(f, nm) if c_is_applied(nm)
@@ -5737,14 +5737,14 @@ fn c_ty_names_undeclared(f: ast.File, t: ast.Ty) -> bool {
 # `Deep[T]` is open because `Box[T]` is. Taken as closed, the sweep built `W` at `Box[T]`, and
 # that substitution, matched by name, rewrote `Deep`'s own `W[Box[T]]` into `W[Box[Box[T]]]`
 # and so on without end; under another spelling it refused `Box[U]` as a type nobody declared.
-fn c_app_names_undeclared(f: ast.File, nm: str) -> bool {
+fn c_app_names_undeclared(f: ast.SourceFile, nm: str) -> bool {
 	for a in f.ty_apps {
 		return c_tys_name_undeclared(f, a.args) if a.name == nm
 	}
 	return false
 }
 
-fn c_tys_name_undeclared(f: ast.File, ts: list[ast.Ty]) -> bool {
+fn c_tys_name_undeclared(f: ast.SourceFile, ts: list[ast.Ty]) -> bool {
 	for t in ts {
 		return true if c_ty_names_undeclared(f, t)
 	}
@@ -5759,7 +5759,7 @@ fn c_no_inst() -> ast.StructDecl {
 
 # c_file_declares_ty asks the PROGRAM rather than the type table, because this runs before the
 # table is filled — the instantiation has to happen before anything can register it.
-fn c_file_declares_ty(f: ast.File, nm: str) -> bool {
+fn c_file_declares_ty(f: ast.SourceFile, nm: str) -> bool {
 	return true if parser.is_conv(nm) or nm == "Err"
 
 	for sd in f.structs {
@@ -6588,7 +6588,7 @@ fn c_satisfies(mut &em: Emitter, t: ast.Ty, bound: str) -> bool {
 	return c_impls(em, c_named_of(t), bound)
 }
 
-fn c_build_sigs(mut &em: Emitter, f: ast.File) {
+fn c_build_sigs(mut &em: Emitter, f: ast.SourceFile) {
 	for fn_i in f.fns {
 		key := c_sig_key(fn_i.recv, fn_i.name)
 
@@ -6696,7 +6696,7 @@ fn c_declared_twice(path: str, line: int, col: int, recv: str, name: str) -> str
 # `impl[T] Tag for Box[T]`, each with a `label`, materialized both into one C function and was
 # reported by cc. A generic impl is not keyed by its spec (c_impl_splittable), so the two are one
 # name per instantiation, and the second is refused where it is written.
-fn c_refuse_template_twins(f: ast.File) {
+fn c_refuse_template_twins(f: ast.SourceFile) {
 	mut i := 0
 	for i < f.impls.len() {
 		ip := f.impls[i]
@@ -6714,7 +6714,7 @@ fn c_refuse_template_twins(f: ast.File) {
 }
 
 # c_shared_member is a member name two specs both declare, or "" when they share none.
-fn c_shared_member(f: ast.File, a: str, b: str) -> str {
+fn c_shared_member(f: ast.SourceFile, a: str, b: str) -> str {
 	at := c_derive_spec_at(f, a)
 	bt := c_derive_spec_at(f, b)
 	return "" if at < 0 or bt < 0
@@ -6744,7 +6744,7 @@ fn c_shared_member(f: ast.File, a: str, b: str) -> str {
 # comes from this same list. A function that ends without answering is E3032 here, so the case
 # has to be written; giving it the CURRENT declaration is what keeps a wrong answer from
 # pointing at somebody else's function.
-fn c_first_with_key(f: ast.File, key: str, fallback: ast.FnDecl) -> ast.FnDecl {
+fn c_first_with_key(f: ast.SourceFile, key: str, fallback: ast.FnDecl) -> ast.FnDecl {
 	for d in f.fns {
 		return d if c_sig_key(d.recv, d.name) == key
 	}
@@ -7305,7 +7305,7 @@ fn c_fixed_width_check(mut &em: Emitter, n: str) {
 # PROGRAM, and a fact about the program is settled before the program is written out. This
 # runs the same dependency walk the sweep runs, emits nothing, and stops when it can make no
 # more progress — leaving the refusal to the sweep, which is where the name to report is.
-fn c_decide_boxes(mut &em: Emitter, f: ast.File, carriers: list[ast.Ty], tuples: list[ast.Ty]) {
+fn c_decide_boxes(mut &em: Emitter, f: ast.SourceFile, carriers: list[ast.Ty], tuples: list[ast.Ty]) {
 	mut all: list[str] = []
 	for ed in f.enums {
 		all.append(ed.name)
@@ -7380,7 +7380,7 @@ fn c_decide_boxes(mut &em: Emitter, f: ast.File, carriers: list[ast.Ty], tuples:
 	}
 }
 
-fn c_type_decls(mut &em: Emitter, f: ast.File, carriers: list[ast.Ty], tuples: list[ast.Ty]) -> str {
+fn c_type_decls(mut &em: Emitter, f: ast.SourceFile, carriers: list[ast.Ty], tuples: list[ast.Ty]) -> str {
 	mut out := ""
 
 	# EVERY name this pass will emit, collected ONCE. It is what "does this dependency have
@@ -7781,7 +7781,7 @@ pub struct Site {
 # and a function's result before its parameters. The order is load-bearing for two of the
 # three readers: typedefs are emitted in the order they are collected, and the first
 # unresolvable name is the one reported.
-fn c_decl_sites(f: ast.File) -> list[Site] {
+fn c_decl_sites(f: ast.SourceFile) -> list[Site] {
 	# a struct field and an enum payload are written where no type parameter is in scope —
 	# one empty list, spelled once
 	mut free: list[str] = []
@@ -8053,7 +8053,7 @@ fn c_decl_collect_carrier(c: ast.Ty, mut &tups: list[ast.Ty], mut &cars: list[as
 # whole. A StructDecl records no `in_unsafe`, so the group a struct was declared in is not a fact
 # this compiler has; naming that gap here is better than a rule that covers the signature and
 # quietly leaves the field.
-fn c_check_raw_scope(mut &em: Emitter, f: ast.File) {
+fn c_check_raw_scope(mut &em: Emitter, f: ast.SourceFile) {
 	for fn_i in f.fns {
 		continue if fn_i.in_unsafe
 
@@ -8070,7 +8070,7 @@ fn c_raw_says(mut &em: Emitter, fn_i: ast.FnDecl, t: ast.Ty, place: str) {
 	check.chk_at_place(em, fn_i.path, fn_i.line, fn_i.col, rule.Rule.RawPointerOutsideUnsafe, f"`{ast.ty_name(t)}` is named by {place}, and a raw address may be named only inside a module-level `unsafe {{ … }}` group (GRAMMAR#ptr-type) — outside one it would reach a caller that has not vouched, and no `unsafe {{ … }}` in this body could speak for what the caller handed over")
 }
 
-fn c_check_named_types(mut &em: Emitter, f: ast.File, sites: list[Site]) {
+fn c_check_named_types(mut &em: Emitter, f: ast.SourceFile, sites: list[Site]) {
 	# an `impl` on a PRIMITIVE arrives as a synthesized `this` of that type, and that is
 	# knowable here and nowhere below: `c_check_type_name` sees a name and a site string, so
 	# it had to claim "an `impl` on the built-in type" for any site and then print the site
@@ -8565,7 +8565,7 @@ fn c_scan_fnptr(mut &em: Emitter, sites: list[Site]) {
 # It runs before the tables are built, so a later pass never sees the second declaration
 # and cannot be confused by it — which is also what keeps the constructor from winning an
 # argument it should never have been in.
-fn c_build_top_names(mut &em: Emitter, f: ast.File) {
+fn c_build_top_names(mut &em: Emitter, f: ast.SourceFile) {
 	mut seen: list[str] = []
 	mut kind: list[str] = []
 
@@ -8859,7 +8859,7 @@ struct CNames {
 #
 # The walk is the duplicate rule's order — types, functions, constants — and a clash is reported
 # at the second declaration it meets, naming where the first one is.
-fn c_check_cnames(mut &em: Emitter, f: ast.File) {
+fn c_check_cnames(mut &em: Emitter, f: ast.SourceFile) {
 	mut t := CNames([], [], [], [], [])
 	for sd in f.structs {
 		if sd.tparams.len() == 0 {
@@ -8942,13 +8942,13 @@ fn c_cname_note(mut &em: Emitter, mut &t: CNames, cn: str, says: str, path: str,
 # reported by c_build_top_names and then belongs to the other one — which is the answer the
 # separate tables used to give by accident, each saying yes to its own question, and the
 # answer the constructor path needs: `struct A` beside `spec A` still constructs.
-fn c_build_specs(mut &em: Emitter, f: ast.File) {
+fn c_build_specs(mut &em: Emitter, f: ast.SourceFile) {
 	for sp in f.specs {
 		c_ty_register(em, sp.name, TK_SPEC, ast.Ty.TUnknown, sp.path, sp.is_pub, false, sp.name_line, sp.name_col)
 	}
 }
 
-fn c_build_typedefs(mut &em: Emitter, f: ast.File) {
+fn c_build_typedefs(mut &em: Emitter, f: ast.SourceFile) {
 	for td in f.types {
 		# chk_typedef ANSWERS the underlying type it validated, so the registry does not
 		# recompute it: a typedef whose underlying type nothing declares is registered as
@@ -8957,7 +8957,7 @@ fn c_build_typedefs(mut &em: Emitter, f: ast.File) {
 	}
 }
 
-fn c_build_structs(mut &em: Emitter, f: ast.File) {
+fn c_build_structs(mut &em: Emitter, f: ast.SourceFile) {
 	for sd in f.structs {
 		c_register_struct(em, sd)
 	}
@@ -9301,7 +9301,7 @@ fn c_copy_of(mut &em: Emitter, t: ast.Ty, x: str) -> str {
 # c_copy_helpers emits one `zgh_copy_<key>` per struct that holds a list, after the typedefs
 # and before anything that calls them, and the ELEMENT VTABLE that lets a list of that
 # struct use it.
-fn c_copy_helpers(mut &em: Emitter, f: ast.File) -> str {
+fn c_copy_helpers(mut &em: Emitter, f: ast.SourceFile) -> str {
 	mut out := ""
 	for sd in f.structs {
 		if c_needs_copy(em, ast.Ty.TNamed(sd.name)) {
@@ -9820,7 +9820,7 @@ pub fn c_named_of(t: ast.Ty) -> str {
 # reported at the variant, and the variant then takes its positional number so the rest of the
 # enum still has a shape to be checked against — one bad discriminant should be one finding,
 # not one per variant after it.
-fn c_build_enums(mut &em: Emitter, f: ast.File) {
+fn c_build_enums(mut &em: Emitter, f: ast.SourceFile) {
 	mut i := 0
 	for i < f.enums.len() {
 		c_register_enum(em, f.enums[i])
@@ -10202,7 +10202,7 @@ fn c_qualified_variant(mut &em: Emitter, target: ast.Expr, fld: str) -> str {
 # (docs/runtime/package.md): a module the build reaches at all is one every module can
 # name. A duplicate is dropped rather than added twice — a module imported by two files is
 # the ordinary case, and it costs nothing to keep the set a set.
-fn c_build_namespaces(mut &em: Emitter, f: ast.File) {
+fn c_build_namespaces(mut &em: Emitter, f: ast.SourceFile) {
 	for im in f.imports {
 		# `im.at` IS THE BINDING'S SCOPE, and it used to be reduced to that file's directory.
 		# A binding belongs to the FILE that wrote it: a module's files sharing one namespace
@@ -22154,7 +22154,7 @@ fn c_pushes(mut &em: Emitter, target: str, elem: ast.Ty, lit: ast.Expr, ind: str
 #
 # THE KEYED NAMES ARE SETTLED HERE TOO, first (c_build_const_keys): a fold reads the reader's own
 # file's constant, and so does every later lookup.
-fn c_build_const_vals(mut &em: Emitter, f: ast.File) {
+fn c_build_const_vals(mut &em: Emitter, f: ast.SourceFile) {
 	c_build_const_keys(em, f)
 
 	keep_path := em.at_path
@@ -22180,7 +22180,7 @@ fn c_build_const_vals(mut &em: Emitter, f: ast.File) {
 
 # c_build_const_keys records every module constant whose name two or more files declare
 # (kc_names). It reads the whole program, so every unit spells each one's C name alike.
-fn c_build_const_keys(mut &em: Emitter, f: ast.File) {
+fn c_build_const_keys(mut &em: Emitter, f: ast.SourceFile) {
 	for c in f.consts {
 		continue if c.recv != ""
 
@@ -22338,7 +22338,7 @@ fn c_ns_spelling(mut &em: Emitter, path: str) -> str {
 	return ast.mod_name(check.chk_drop_zg(path))
 }
 
-fn c_const_globals(mut &em: Emitter, f: ast.File, own: ast.File, whole: bool) -> str {
+fn c_const_globals(mut &em: Emitter, f: ast.SourceFile, own: ast.SourceFile, whole: bool) -> str {
 	mut out := ""
 
 	# This walk runs before any function body, so no SAt marker covers it — a finding
@@ -22579,7 +22579,7 @@ fn c_const_elsewhere(mut &em: Emitter, msg: str) {
 # not its bare name: an associated `P.LIMIT` and a module `LIMIT` are two constants, and a unit
 # holding the second used to define the first's global as well, which a linker without common
 # symbols — GCC's default on Linux — refused as a multiple definition.
-fn c_const_in(f: ast.File, k: ast.ConstDecl) -> bool {
+fn c_const_in(f: ast.SourceFile, k: ast.ConstDecl) -> bool {
 	want := c_const_scope_name(k)
 	for c in f.consts {
 		return true if c_const_scope_name(c) == want and c.path == k.path
@@ -22588,7 +22588,7 @@ fn c_const_in(f: ast.File, k: ast.ConstDecl) -> bool {
 }
 
 # c_const_assigns is the constants' values, assigned before any init() runs.
-fn c_const_assigns(mut &em: Emitter, f: ast.File) -> str {
+fn c_const_assigns(mut &em: Emitter, f: ast.SourceFile) -> str {
 	# A module constant's initializer is emitted into the ENTRY's wrapper, so the statement
 	# marker still names the entry file while the code belongs to whichever module declared
 	# the constant. The marker is pointed at the DECLARATION instead — ConstDecl carries its
@@ -22659,7 +22659,7 @@ fn c_const_assigns(mut &em: Emitter, f: ast.File) -> str {
 # the alternative needs an edge set built first. What matters is the TERMINATION — a sweep that
 # places nothing has found a cycle, and a cycle is refused by name rather than left to whatever
 # order the sweep happened to reach.
-fn c_const_order(mut &em: Emitter, f: ast.File) -> list[int] {
+fn c_const_order(mut &em: Emitter, f: ast.SourceFile) -> list[int] {
 	n := f.consts.len()
 	mut done: list[bool] = []
 	mut i := 0
@@ -22700,7 +22700,7 @@ fn c_const_order(mut &em: Emitter, f: ast.File) -> list[int] {
 # the table's own order stands, which is the source order the loader read the files in.
 # BY REFERENCE for `c_mod_of`'s reason: a value parameter copies every list on the Emitter and
 # drops every one again, once per constant.
-fn c_const_seq(mut &em: Emitter, f: ast.File) -> list[int] {
+fn c_const_seq(mut &em: Emitter, f: ast.SourceFile) -> list[int] {
 	mut keys: list[str] = []
 	for c in f.consts {
 		keys.append(check.c_mod_of(em, c.path))
@@ -22761,12 +22761,12 @@ fn c_const_seq(mut &em: Emitter, f: ast.File) -> list[int] {
 # (#386): a bare name waits for that file's row, or — where the file declares none — for every
 # row of the name, and `two.LIMIT` waits for every other file's. Waiting for more is the
 # over-approximation above again, never a wrong order.
-fn c_const_ready(f: ast.File, e: ast.Expr, done: list[bool], path: str) -> bool {
+fn c_const_ready(f: ast.SourceFile, e: ast.Expr, done: list[bool], path: str) -> bool {
 	mut seen: list[str] = []
 	return c_const_ready_at(f, e, done, seen, path)
 }
 
-fn c_const_ready_at(f: ast.File, e: ast.Expr, done: list[bool], mut &seen: list[str], path: str) -> bool {
+fn c_const_ready_at(f: ast.SourceFile, e: ast.Expr, done: list[bool], mut &seen: list[str], path: str) -> bool {
 	match e {
 		Expr.EIdent(nm, _, _) => {
 			return c_const_done(f, done, nm, path, true)
@@ -22789,7 +22789,7 @@ fn c_const_ready_at(f: ast.File, e: ast.Expr, done: list[bool], mut &seen: list[
 
 # c_const_done is whether the module constants `nm` names from `path` are assigned: the file's own
 # row when `own` and it declares one, else every row of that name in another file.
-fn c_const_done(f: ast.File, done: list[bool], nm: str, path: str, own: bool) -> bool {
+fn c_const_done(f: ast.SourceFile, done: list[bool], nm: str, path: str, own: bool) -> bool {
 	mut i := 0
 	if own {
 		for i < f.consts.len() {
@@ -22812,7 +22812,7 @@ fn c_const_done(f: ast.File, done: list[bool], nm: str, path: str, own: bool) ->
 # c_const_ready_call is the half above that reaches through a call: the callee's body, walked
 # for the constants it names. An expression that calls nothing answers yes and costs a string
 # compare.
-fn c_const_ready_call(f: ast.File, e: ast.Expr, done: list[bool], mut &seen: list[str]) -> bool {
+fn c_const_ready_call(f: ast.SourceFile, e: ast.Expr, done: list[bool], mut &seen: list[str]) -> bool {
 	nm := c_callee_name(e)
 
 	return true if nm == ""
@@ -22837,7 +22837,7 @@ fn c_const_ready_call(f: ast.File, e: ast.Expr, done: list[bool], mut &seen: lis
 # statement mentions, then what it holds. Both are exhaustive over Stmt with no catch-all, so
 # a form written inside a bare block or an `assert` is reached here rather than silently
 # contributing no dependency.
-fn c_const_ready_stmts(f: ast.File, body: list[ast.Stmt], done: list[bool], mut &seen: list[str], path: str) -> bool {
+fn c_const_ready_stmts(f: ast.SourceFile, body: list[ast.Stmt], done: list[bool], mut &seen: list[str], path: str) -> bool {
 	mut i := 0
 	for i < body.len() {
 		s := body[i]
@@ -22877,7 +22877,7 @@ fn c_seen_fn(seen: list[str], nm: str) -> bool {
 # c_diag reads still holds nothing and the refusal said `--> 0:0` — a place that is not one.
 # A constant carries its own, and the first waiting declaration is as good an entry into the
 # cycle as any: the sentence names them all.
-fn c_const_cycle_says(f: ast.File, done: list[bool]) -> str {
+fn c_const_cycle_says(f: ast.SourceFile, done: list[bool]) -> str {
 	mut names := ""
 	mut at := 0 - 1
 	mut i := 0
@@ -22945,7 +22945,7 @@ fn c_const_cycle_says(f: ast.File, done: list[bool]) -> str {
 # Every OTHER declared result — a `str`, a struct, a `Result[int]` — is refused by name:
 # each of those used to fall to the nil shape too, the value silently discarded, and a
 # value computed for nobody is the same disease at a different type.
-fn c_main_entry(mut &em: Emitter, own: ast.File, inits: str) -> str {
+fn c_main_entry(mut &em: Emitter, own: ast.SourceFile, inits: str) -> str {
 	c_main_params_check(em, own)
 
 	has_args := c_main_has_args(own)
@@ -23034,7 +23034,7 @@ fn c_main_shim(mut &em: Emitter, conc: str, plain: str) -> str {
 # forbids outright. It went unseen because it depends on the POSITION of each `init()` rather
 # than on there being two: an entry file whose init is its first function and a module whose
 # init is its second mangle to different names and linked by luck.
-fn c_init_calls(mut &em: Emitter, f: ast.File) -> str {
+fn c_init_calls(mut &em: Emitter, f: ast.SourceFile) -> str {
 	mut out := ""
 	for fd in f.fns {
 		if parser.is_init_name(fd.name) {
@@ -29921,7 +29921,7 @@ fn c_stmt_diverges(s: ast.Stmt) -> bool {
 # DRIVER asks the same question to choose what to build — a source is a module until
 # something asks it to be a program — and two answers to "is this a program" would let the
 # driver emit a library while the emitter writes a main wrapper.
-pub fn c_has_main(f: ast.File) -> bool {
+pub fn c_has_main(f: ast.SourceFile) -> bool {
 	mut i := 0
 	for i < f.fns.len() {
 		return true if f.fns[i].name == "main" and f.fns[i].recv == ""
@@ -29934,7 +29934,7 @@ pub fn c_has_main(f: ast.File) -> bool {
 # and when it spells `-> nil`, because the two mean the same entry shape. c_main_entry
 # reads every entry-shape question off this one answer: `int` (the exit status) as
 # `c_is_int`, `Result[nil]` as `c_is_result_nil`.
-fn c_main_ret(f: ast.File) -> ast.Ty {
+fn c_main_ret(f: ast.SourceFile) -> ast.Ty {
 	mut i := 0
 	for i < f.fns.len() {
 		fn_i := f.fns[i]
@@ -29971,7 +29971,7 @@ fn c_is_result_nil(t: ast.Ty) -> bool {
 #
 # It is a REJECTION and not a `NotImplemented`: the language has one entry input, so a
 # different one is not a form waiting to be built. The rule never retires.
-fn c_main_params_check(mut &em: Emitter, f: ast.File) {
+fn c_main_params_check(mut &em: Emitter, f: ast.SourceFile) {
 	mut i := 0
 	for i < f.fns.len() {
 		if f.fns[i].name == "main" and f.fns[i].recv == "" {
@@ -30003,7 +30003,7 @@ fn c_main_params_says(mut &em: Emitter, fn_d: ast.FnDecl) {
 	raise c_diag_at(fn_d.path, fn_d.line, fn_d.col, rule.Rule.MainParamNotArgs, why)
 }
 
-fn c_main_has_args(f: ast.File) -> bool {
+fn c_main_has_args(f: ast.SourceFile) -> bool {
 	mut i := 0
 	for i < f.fns.len() {
 		return true if f.fns[i].name == "main" and f.fns[i].recv == "" and f.fns[i].params.len() > 0
@@ -30015,7 +30015,7 @@ fn c_main_has_args(f: ast.File) -> bool {
 # merge_files parses several sources (a flattened module and its imported modules) and
 # returns them as one File, declarations in source order. The whole-program view every
 # pass wants: the emitter lowers it, the linter walks it.
-pub fn merge_files(srcs: list[str]) -> ast.File {
+pub fn merge_files(srcs: list[str]) -> ast.SourceFile {
 	mut none: list[str] = []
 	return merge_files_at(srcs, none)
 }
@@ -30024,8 +30024,8 @@ pub fn merge_files(srcs: list[str]) -> ast.File {
 # declares remembers the file it was written in. A whole program is one File by the time
 # anything is emitted, and a diagnostic that cannot name the file is half an address; a
 # short `paths` list simply leaves the rest unnamed rather than being an error.
-pub fn merge_files_at(srcs: list[str], paths: list[str]) -> ast.File {
-	mut fs: list[ast.File] = []
+pub fn merge_files_at(srcs: list[str], paths: list[str]) -> ast.SourceFile {
+	mut fs: list[ast.SourceFile] = []
 	mut i := 0
 	for i < srcs.len() {
 		mut path := ""
@@ -30076,7 +30076,7 @@ pub fn check_files_diag(srcs: list[str], paths: list[str], ms: Mods, mut &diags:
 # entry whose only `spawn` sat in an imported module picked the plain shim, and the spawned
 # task never ran (#392). The entry is the last unit a driver emits (load_unit appends a unit
 # after the ones it imports), so threading one flag through the loop is enough.
-pub fn emit_unit_at(prog: ast.File, own: ast.File, ms: Mods, mut &conc: bool, mut &diags: list[ast.Diag]) -> str {
+pub fn emit_unit_at(prog: ast.SourceFile, own: ast.SourceFile, ms: Mods, mut &conc: bool, mut &diags: list[ast.Diag]) -> str {
 	mut ex := no_export()
 	return emit_lib_at(prog, own, ms, conc, diags, ex)
 }
@@ -30085,7 +30085,7 @@ pub fn emit_unit_at(prog: ast.File, own: ast.File, ms: Mods, mut &conc: bool, mu
 # emit that unit itself — `--emit lib` writes only its entry, and an entry with a `main` still
 # needs the answer emit_unit_at's `conc` carries. It walks in CHECK mode and keeps no finding,
 # an abort included: the unit is not what that build reports on.
-pub fn unit_conc(prog: ast.File, own: ast.File, ms: Mods) -> bool {
+pub fn unit_conc(prog: ast.SourceFile, own: ast.SourceFile, ms: Mods) -> bool {
 	mut diags: list[ast.Diag] = []
 	mut lints: list[ast.Diag] = []
 	mut nx := ast.no_index()
@@ -30125,7 +30125,7 @@ pub fn export_for(macro: str) -> Export {
 
 # emit_lib_at is emit_unit_at for a library build: the same unit, the same findings, and the
 # header and its left-out declarations handed back in `ex`.
-pub fn emit_lib_at(prog: ast.File, own: ast.File, ms: Mods, mut &conc: bool, mut &diags: list[ast.Diag], mut &ex: Export) -> str {
+pub fn emit_lib_at(prog: ast.SourceFile, own: ast.SourceFile, ms: Mods, mut &conc: bool, mut &diags: list[ast.Diag], mut &ex: Export) -> str {
 	mut lints: list[ast.Diag] = []
 	mut nx := ast.no_index()
 	return c_emit_unit(prog, own, ms, false, false, false, false, conc, diags, lints, nx, ex)
@@ -30151,7 +30151,7 @@ const EX_UNSAFE := 2
 # `setup` says the program has module-level state that only the entry shim initializes — a
 # constant's value, an `init()`, the scheduler. A C caller runs no Zerg `main`, so every
 # function would read that state unset; nothing crosses until a library has its own way in.
-fn c_export_header(mut &em: Emitter, own: ast.File, f: ast.File, setup: bool, mut &ex: Export) -> str {
+fn c_export_header(mut &em: Emitter, own: ast.SourceFile, f: ast.SourceFile, setup: bool, mut &ex: Export) -> str {
 	mut layouts: list[str] = []
 	mut protos := ""
 	for fn_i in own.fns {
@@ -30405,7 +30405,7 @@ fn c_is_handle_opt(t: ast.Ty) -> bool {
 # EACH TAKES ITS PLACE IN SOURCE ORDER among its file's functions, ahead of the first one
 # written below it. A rule that reports a pair by which came first (E4073, a name declared
 # twice) reads that order, and a binding appended last said its own line was the second.
-fn c_with_foreign(f: ast.File) -> ast.File {
+fn c_with_foreign(f: ast.SourceFile) -> ast.SourceFile {
 	mut keep: list[ast.ConstDecl] = []
 	mut made: list[ast.FnDecl] = []
 	for c in f.consts {
@@ -30450,7 +30450,7 @@ fn c_with_foreign(f: ast.File) -> ast.File {
 
 # c_foreign_ns is the name the file `path` bound the standard library's `ffi` module to, or ""
 # when that file imports no `ffi`.
-fn c_foreign_ns(f: ast.File, path: str) -> str {
+fn c_foreign_ns(f: ast.SourceFile, path: str) -> str {
 	for im in f.imports {
 		return im.name if im.at == path and im.path == "ffi"
 	}
@@ -30478,7 +30478,7 @@ fn c_is_symbol_call(e: ast.Expr, ns: str) -> bool {
 # c_foreign_sym is the C symbol a constant binds, or "" when it is not a foreign binding. A
 # binding that IS one and is written in any other shape is refused here, by what is wrong
 # with it: this is the one place that sees the whole binding.
-fn c_foreign_sym(f: ast.File, c: ast.ConstDecl) -> str {
+fn c_foreign_sym(f: ast.SourceFile, c: ast.ConstDecl) -> str {
 	return "" if not c_is_symbol_call(c.value, c_foreign_ns(f, c.path))
 
 	args := match c.value {
@@ -30747,7 +30747,7 @@ fn c_comma_list(xs: list[str], empty: str) -> str {
 # the L5xx family (lint.check_and_lint says why that matters). Asking for the notes changes no
 # finding: `want_lints` is read by `chk_note_at` alone, so `diags` is what check_files_diag
 # reports, and `make check-equal` holds that walk to the build's.
-pub fn lint_conversions_of(f: ast.File, ms: Mods, mut &diags: list[ast.Diag]) -> list[ast.Diag] {
+pub fn lint_conversions_of(f: ast.SourceFile, ms: Mods, mut &diags: list[ast.Diag]) -> list[ast.Diag] {
 	mut nx := ast.no_index()
 	return c_lint_walk(f, ms, false, diags, nx)
 }
@@ -30756,11 +30756,11 @@ pub fn lint_conversions_of(f: ast.File, ms: Mods, mut &diags: list[ast.Diag]) ->
 # same walk. It is the language server's question, and it costs no second walk: the index is
 # recorded where that walk resolves each name. An ABORT raises out of here with `nx` untouched,
 # which is what makes the server's answer null until the next check that reaches the end.
-pub fn lint_index_of(f: ast.File, ms: Mods, mut &diags: list[ast.Diag], mut &nx: ast.NameIndex) -> list[ast.Diag] {
+pub fn lint_index_of(f: ast.SourceFile, ms: Mods, mut &diags: list[ast.Diag], mut &nx: ast.NameIndex) -> list[ast.Diag] {
 	return c_lint_walk(f, ms, true, diags, nx)
 }
 
-fn c_lint_walk(f: ast.File, ms: Mods, want_index: bool, mut &diags: list[ast.Diag], mut &nx: ast.NameIndex) -> list[ast.Diag] {
+fn c_lint_walk(f: ast.SourceFile, ms: Mods, want_index: bool, mut &diags: list[ast.Diag], mut &nx: ast.NameIndex) -> list[ast.Diag] {
 	mut lints: list[ast.Diag] = []
 
 	# MERGED ONCE and handed over twice. emit_unit's own comment records that re-parsing the
@@ -30784,7 +30784,7 @@ pub fn walk_notes_kept(diags: list[ast.Diag]) -> bool {
 }
 
 # merge_asts joins already-parsed files into the whole-program view, in order.
-pub fn merge_asts(fs: list[ast.File]) -> ast.File {
+pub fn merge_asts(fs: list[ast.SourceFile]) -> ast.SourceFile {
 	mut imports: list[ast.ImportDecl] = []
 	mut structs: list[ast.StructDecl] = []
 	mut enums: list[ast.EnumDecl] = []
@@ -30870,10 +30870,10 @@ pub fn merge_asts(fs: list[ast.File]) -> ast.File {
 	# because it reads one file at a time, and the length is part of the TYPE — so it has to
 	# become a number before anything compares two types, and this is the one door every path
 	# into the emitter goes through.
-	return generic.gen_resolve_lens(ast.File(imports, structs, enums, specs, impls, fns, types, consts, derive_on, derive_spec, derive_at, stmts, ty_quals, ty_apps, ty_uses, tp_scopes, blocks, calls, inherent_tpls))
+	return generic.gen_resolve_lens(ast.SourceFile(imports, structs, enums, specs, impls, fns, types, consts, derive_on, derive_spec, derive_at, stmts, ty_quals, ty_apps, ty_uses, tp_scopes, blocks, calls, inherent_tpls))
 }
 
-fn c_emit_file_at(f: ast.File, ms: Mods, mut &diags: list[ast.Diag]) -> str {
+fn c_emit_file_at(f: ast.SourceFile, ms: Mods, mut &diags: list[ast.Diag]) -> str {
 	mut lints: list[ast.Diag] = []
 	mut nx := ast.no_index()
 	mut conc := false
@@ -30904,7 +30904,7 @@ const ZG_BUILTIN_SPECS := "spec Into[T] {\n\tfn into() -> T\n}\n\nspec New[A] {\
 # c_with_builtin_specs adds them to a program that does not declare them itself. A program IS
 # allowed to declare its own `Into` or `Eq` — the check is by name, so a spec by that name
 # wins and nothing is injected on top of it.
-pub fn c_with_builtin_specs(prog: ast.File) -> ast.File {
+pub fn c_with_builtin_specs(prog: ast.SourceFile) -> ast.SourceFile {
 	# the parse is BOUND before it is walked: `for s in parse_at(…).specs` takes the address of
 	# an rvalue, which the seed lowers to C that cc refuses
 	bi := parser.parse_at(ZG_BUILTIN_SPECS, "<builtin>")
@@ -31061,7 +31061,7 @@ impl[_S: Iterator[_T], _T, _O: Iterator[_V], _V] Iterator[(_T, _V)] for Zip[_S, 
 # ALL OR NOTHING: a program's own `Iterator`, or its own `Map`, would meet the other half of it
 # in the middle — an adapter implementing a spec it never meant — so a program that declares
 # any of them gets none of them, and keeps every name it wrote.
-fn c_with_builtin_iter(prog: ast.File) -> ast.File {
+fn c_with_builtin_iter(prog: ast.SourceFile) -> ast.SourceFile {
 	bi := parser.parse_at(ZG_BUILTIN_ITER, "<builtin>")
 	for s in bi.specs {
 		return prog if c_declares_spec(prog, s.name) or c_file_declares_ty(prog, s.name)
@@ -31107,7 +31107,7 @@ pub fn c_is_builtin_decl(path: str) -> bool {
 # c_declares_spec is whether the program already has a spec by this name. It is asked PER
 # BUILTIN rather than once for the whole set: a program declaring its own `Into` used to
 # suppress `Eq` as well, which is a rule about one name reaching a name it never mentioned.
-fn c_declares_spec(prog: ast.File, name: str) -> bool {
+fn c_declares_spec(prog: ast.SourceFile, name: str) -> bool {
 	for s in prog.specs {
 		return true if s.name == name
 	}
@@ -31213,7 +31213,7 @@ fn c_subst_all(ts: list[ast.Ty], sp: ast.SpecDecl, ip: ast.ImplDecl) -> list[ast
 # whole program instead would define `zg_P_hello` in every unit that can see the impl.
 
 # c_with_spec_defaults adds `one`'s missing default methods, reading the specs of `prog`.
-pub fn c_with_spec_defaults(prog: ast.File, one: ast.File) -> ast.File {
+pub fn c_with_spec_defaults(prog: ast.SourceFile, one: ast.SourceFile) -> ast.SourceFile {
 	mut out := one
 	for ip in one.impls {
 		at := c_derive_spec_at(prog, ip.on)
@@ -31247,7 +31247,7 @@ pub fn c_with_spec_defaults(prog: ast.File, one: ast.File) -> ast.File {
 # Map[S, T, U]` turns the spec's `T` into the impl's `U`, and the member's own `U` would then be
 # the same name: `Map[This, T, U]` came out `Map[Map[S, T, U], U, U]`. Such a parameter is
 # renamed in the same substitution (c_seat_tparam), so nothing it puts in is read again.
-fn c_seat_subst(prog: ast.File, sp: ast.SpecDecl, ip: ast.ImplDecl, req: ast.FnDecl) -> generic.TySubst {
+fn c_seat_subst(prog: ast.SourceFile, sp: ast.SpecDecl, ip: ast.ImplDecl, req: ast.FnDecl) -> generic.TySubst {
 	mut names := ["This"]
 	mut args := [parser.p_ty_of_name(ip.target)]
 	mut i := 0
@@ -31275,7 +31275,7 @@ fn c_seat_subst(prog: ast.File, sp: ast.SpecDecl, ip: ast.ImplDecl, req: ast.FnD
 # On a TEMPLATE impl the rows are NOTED (c_note_sig_apps says why): `take` seated on `Take[S, T]`
 # spells `Take[Take[S, T], T]`, and the table-wide substitution each instantiation runs would
 # close it at every depth there is.
-fn c_seat_apps(prog: ast.File, su: generic.TySubst, req: ast.FnDecl, noted: bool, mut &out: ast.File) {
+fn c_seat_apps(prog: ast.SourceFile, su: generic.TySubst, req: ast.FnDecl, noted: bool, mut &out: ast.SourceFile) {
 	for a in prog.ty_apps {
 		continue if a.path != req.path or a.line < req.line or a.line > req.end_line
 
@@ -31291,7 +31291,7 @@ fn c_seat_apps(prog: ast.File, su: generic.TySubst, req: ast.FnDecl, noted: bool
 	}
 }
 
-fn c_file_has_app(f: ast.File, nm: str) -> bool {
+fn c_file_has_app(f: ast.SourceFile, nm: str) -> bool {
 	for a in f.ty_apps {
 		return true if a.name == nm
 	}
@@ -31299,11 +31299,11 @@ fn c_file_has_app(f: ast.File, nm: str) -> bool {
 }
 
 # c_with_spec_defaults_self is the whole-program view: every impl in it is its own unit's.
-pub fn c_with_spec_defaults_self(prog: ast.File) -> ast.File {
+pub fn c_with_spec_defaults_self(prog: ast.SourceFile) -> ast.SourceFile {
 	return c_with_spec_defaults(prog, prog)
 }
 
-fn c_method_defined(prog: ast.File, target: str, name: str, spec_of: str) -> bool {
+fn c_method_defined(prog: ast.SourceFile, target: str, name: str, spec_of: str) -> bool {
 	for fnd in prog.fns {
 		return true if fnd.recv == target and fnd.name == name and fnd.spec_of == spec_of
 	}
@@ -31375,7 +31375,7 @@ fn c_seat_ty(su: generic.TySubst, t: ast.Ty) -> ast.Ty {
 #
 # THE MEMBER IS FOUND BY ITS PLACE, which is what c_default_method copies unchanged: a method
 # the implementer wrote sits in the impl's block, never on the spec member's own line.
-pub fn c_inherited_by(f: ast.File, fn_d: ast.FnDecl) -> int {
+pub fn c_inherited_by(f: ast.SourceFile, fn_d: ast.FnDecl) -> int {
 	return -1 if fn_d.recv == ""
 
 	mut i := 0
@@ -31401,7 +31401,7 @@ fn c_provided_at(sp: ast.SpecDecl, fn_d: ast.FnDecl) -> bool {
 # decorators are expanded — the whole program, or one unit — and `all` is the whole program
 # either way: a derive that asks whether a FIELD's type has a spec has to see that type's own
 # decorators, which a unit does not hold when the type is another module's.
-pub fn c_with_derived(ft: FileTypes, all: ast.File, prog: ast.File) -> ast.File {
+pub fn c_with_derived(ft: FileTypes, all: ast.SourceFile, prog: ast.SourceFile) -> ast.SourceFile {
 	mut out := prog
 	mut i := 0
 	for i < prog.derive_on.len() {
@@ -31446,7 +31446,7 @@ pub fn c_with_derived(ft: FileTypes, all: ast.File, prog: ast.File) -> ast.File 
 # named — the derivable set is compiler-owned and a user spec in a `#[derive(…)]` is an
 # error, because generating an impl from structure needs code that reads structure, and
 # nothing user-authored may.
-fn c_derive_src(all: ast.File, prog: ast.File, target: str, nm: str) -> str {
+fn c_derive_src(all: ast.SourceFile, prog: ast.SourceFile, target: str, nm: str) -> str {
 	return c_obj_src(prog, target) if nm == "#obj"
 
 	return c_derive_encode(all, prog, target) if nm == "Encode"
@@ -31488,7 +31488,7 @@ fn c_derive_src(all: ast.File, prog: ast.File, target: str, nm: str) -> str {
 #
 # It could not be written before closures captured, because every field is a closure over
 # the wrapped value. That is also why the refusals below are what they are.
-fn c_obj_src(prog: ast.File, target: str) -> str {
+fn c_obj_src(prog: ast.SourceFile, target: str) -> str {
 	at := c_derive_spec_at(prog, target)
 	raise c_derive_diag(prog, target, rule.Rule.ObjNotOnSpec, f"`#[obj]` goes on a `spec`, and `{target}` is not one — an object is a spec's methods held as values, so there has to be a spec saying which") if at < 0
 
@@ -31572,7 +31572,7 @@ fn c_obj_wrap_name(target: str) -> str {
 }
 
 # c_derive_origin is the file that declared the type or spec a decorator stands on.
-fn c_derive_origin(prog: ast.File, target: str) -> str {
+fn c_derive_origin(prog: ast.SourceFile, target: str) -> str {
 	for sd in prog.structs {
 		return sd.path if sd.name == target
 	}
@@ -31598,7 +31598,7 @@ fn c_derive_origin(prog: ast.File, target: str) -> str {
 # A target NO declaration carries is answered pathless, which place_line already has a form
 # for. It is reachable — `#[obj]` names whatever follows it, and E4048 is what refuses a
 # decorator followed by something that is not a declaration at all.
-fn c_derive_diag(prog: ast.File, target: str, code: rule.Rule, msg: str) -> str {
+fn c_derive_diag(prog: ast.SourceFile, target: str, code: rule.Rule, msg: str) -> str {
 	for sd in prog.structs {
 		return c_diag_at(sd.path, sd.line, sd.col, code, msg) if sd.name == target
 	}
@@ -31626,7 +31626,7 @@ fn c_derive_diag(prog: ast.File, target: str, code: rule.Rule, msg: str) -> str 
 # A VARIANT WITH NO PAYLOAD IMPLIES NO CONVERSION and is skipped — there is nothing to convert
 # FROM. A variant with two implies none either, for the same reason read the other way: there
 # is no single type that is the source.
-fn c_derive_from(prog: ast.File, target: str) -> str {
+fn c_derive_from(prog: ast.SourceFile, target: str) -> str {
 	at := c_derive_enum_at(prog, target)
 	raise c_derive_diag(prog, target, rule.Rule.DeriveFromNotEnum, f"cannot derive `From` for `{target}`: it wraps a VARIANT'S PAYLOAD into the enum that holds it, and `{target}` is not an enum") if at < 0
 
@@ -31655,7 +31655,7 @@ fn c_derive_from(prog: ast.File, target: str) -> str {
 	return out
 }
 
-fn c_derive_enum_at(prog: ast.File, target: str) -> int {
+fn c_derive_enum_at(prog: ast.SourceFile, target: str) -> int {
 	mut i := 0
 	for i < prog.enums.len() {
 		return i if prog.enums[i].name == target
@@ -31774,7 +31774,7 @@ fn c_spec_vt_typedef(mut &em: Emitter, sp: ast.SpecDecl, ip: ast.ImplDecl) -> st
 # learn that this one name is special in order to SPELL it. Where the emitter has to know it
 # is a box rather than a value — boxing at a position, dispatching a call, copying, dropping —
 # it asks `c_is_spec_name`, which is a question about the Zerg type and not about the C text.
-fn c_spec_typedefs(f: ast.File) -> str {
+fn c_spec_typedefs(f: ast.SourceFile) -> str {
 	mut out := ""
 	mut seen: list[str] = []
 	for sp in f.specs {
@@ -32074,7 +32074,7 @@ pub fn c_spec_vt_register(mut &em: Emitter, sp: ast.SpecDecl, ip: ast.ImplDecl) 
 	em.svt_decls.append(out + " };\n")
 }
 
-fn c_derive_spec_at(prog: ast.File, nm: str) -> int {
+fn c_derive_spec_at(prog: ast.SourceFile, nm: str) -> int {
 	mut i := 0
 	for i < prog.specs.len() {
 		return i if prog.specs[i].name == nm
@@ -32098,7 +32098,7 @@ fn c_derive_spec_at(prog: ast.File, nm: str) -> int {
 # Two shapes are refused rather than guessed at, and both for the same reason — the rewrite
 # does not exist. A method taking `This` would need the OTHER argument matched too, and
 # nothing says the two arms agree; a variant with no payload has nothing to delegate to.
-fn c_derive_delegate(prog: ast.File, target: str, nm: str) -> str {
+fn c_derive_delegate(prog: ast.SourceFile, target: str, nm: str) -> str {
 	ed := prog.enums[c_derive_enum_at(prog, target)]
 	sp := prog.specs[c_derive_spec_at(prog, nm)]
 
@@ -32155,7 +32155,7 @@ fn c_derive_method(ed: ast.EnumDecl, target: str, nm: str, req: ast.FnDecl) -> s
 # and the pass that materializes one per instantiation is the pass that already exists. An
 # ENUM is a template the same way: read only off the structs, `enum M[T]` wrote `impl Eq for M`
 # and was told `no type named M (the receiver of eq)`, at `<derive>` again.
-fn c_derive_params(prog: ast.File, target: str) -> list[str] {
+fn c_derive_params(prog: ast.SourceFile, target: str) -> list[str] {
 	for sd in prog.structs {
 		return sd.tparams if sd.name == target
 	}
@@ -32171,7 +32171,7 @@ fn c_derive_params(prog: ast.File, target: str) -> list[str] {
 # because the body asks it of a value of one: unbounded, `Box[N]` with `N` lacking `Eq` was built
 # and its `==` on a `T` refused inside `<derive:FILE>`, a file the reader never wrote. Bounded, the
 # template impl is simply no impl for `Box[N]`, and the use asking for one is refused (#519).
-fn c_derive_head(prog: ast.File, target: str, nm: str, bounded: bool) -> str {
+fn c_derive_head(prog: ast.SourceFile, target: str, nm: str, bounded: bool) -> str {
 	tps := c_derive_params(prog, target)
 	return f"impl {nm} for {target}" if tps.len() == 0
 
@@ -32186,7 +32186,7 @@ fn c_derive_head(prog: ast.File, target: str, nm: str, bounded: bool) -> str {
 	return f"impl[{parser.join_commas(bs)}] {nm} for {c_derive_applied(prog, target)}"
 }
 
-fn c_derive_applied(prog: ast.File, target: str) -> str {
+fn c_derive_applied(prog: ast.SourceFile, target: str) -> str {
 	tps := c_derive_params(prog, target)
 	return target if tps.len() == 0
 
@@ -32206,7 +32206,7 @@ fn c_derive_applied(prog: ast.File, target: str) -> str {
 # must satisfy, and generating one silently would be this compiler deciding a second derive the
 # author did not write — the chapter says `#[derive(Ord)]` obliges you to derive or hand-write
 # `Eq` as well, and the missing-super rule is what says so.
-fn c_derive_ord(all: ast.File, prog: ast.File, target: str) -> str {
+fn c_derive_ord(all: ast.SourceFile, prog: ast.SourceFile, target: str) -> str {
 	c_derive_ord_needs_eq(prog, target)
 
 	body := c_derive_ord_body(all, prog, target)
@@ -32220,7 +32220,7 @@ fn c_derive_ord(all: ast.File, prog: ast.File, target: str) -> str {
 # `eq` and `ne`, two methods the reader never heard of, at a file they cannot open.
 #
 # So it is asked here, where the decorator the reader wrote is the thing being judged.
-fn c_derive_ord_needs_eq(prog: ast.File, target: str) {
+fn c_derive_ord_needs_eq(prog: ast.SourceFile, target: str) {
 	mut i := 0
 	for i < prog.derive_on.len() {
 		return if prog.derive_on[i] == target and prog.derive_spec[i] == "Eq"
@@ -32233,7 +32233,7 @@ fn c_derive_ord_needs_eq(prog: ast.File, target: str) {
 	raise c_derive_diag(prog, target, rule.Rule.DeriveOrdWithoutEq, f"cannot derive `Ord` for `{target}` without `Eq`: `spec Ord: Eq` makes equality a precondition of the order, and an order that disagrees with it is not the total one `Ord` means. Write `#[derive(Eq, Ord)]`, or `impl Eq for {target}` beside the derive (docs/core/derive.md)")
 }
 
-fn c_derive_ord_body(all: ast.File, prog: ast.File, target: str) -> str {
+fn c_derive_ord_body(all: ast.SourceFile, prog: ast.SourceFile, target: str) -> str {
 	for sd in prog.structs {
 		if sd.name == target {
 			c_derive_ord_fields_ok(all, prog, sd)
@@ -32258,7 +32258,7 @@ fn c_derive_ord_body(all: ast.File, prog: ast.File, target: str) -> str {
 # `float` is excluded from `Ord` because `NaN` is neither less than, equal to, nor greater than
 # anything, so a lexicographic order over one is not a total order and `Ord` is specified as
 # total.
-fn c_derive_ord_fields_ok(all: ast.File, prog: ast.File, sd: ast.StructDecl) {
+fn c_derive_ord_fields_ok(all: ast.SourceFile, prog: ast.SourceFile, sd: ast.StructDecl) {
 	for fl in sd.fields {
 		if c_derive_ty_is_float(all, fl.ty) {
 			c_derive_ord_float(prog, sd.name, f"the field `{fl.name}`")
@@ -32267,7 +32267,7 @@ fn c_derive_ord_fields_ok(all: ast.File, prog: ast.File, sd: ast.StructDecl) {
 }
 
 # c_derive_ord_payloads_ok is the same exclusion over a sum: a payload is a field by another name.
-fn c_derive_ord_payloads_ok(all: ast.File, prog: ast.File, ed: ast.EnumDecl) {
+fn c_derive_ord_payloads_ok(all: ast.SourceFile, prog: ast.SourceFile, ed: ast.EnumDecl) {
 	for v in ed.variants {
 		for ft in v.fields {
 			if c_derive_ty_is_float(all, ft) {
@@ -32277,13 +32277,13 @@ fn c_derive_ord_payloads_ok(all: ast.File, prog: ast.File, ed: ast.EnumDecl) {
 	}
 }
 
-fn c_derive_ord_float(prog: ast.File, target: str, what: str) {
+fn c_derive_ord_float(prog: ast.SourceFile, target: str, what: str) {
 	raise c_derive_diag(prog, target, rule.Rule.DeriveOrdFloat, f"cannot derive `Ord` for `{target}`: {what} is a `float`, and `float` opts out of `Ord` — `NaN` is neither less than, equal to nor greater than anything, so no order over it is total (docs/core/derive.md). Write `impl Ord for {target}` and say what the comparison means")
 }
 
 # c_derive_ty_is_float sees through a `type` declaration, since the exclusion is about the value
 # and a typedef only renames it. `left` is what ends a cycle, which is another rule's to refuse.
-fn c_derive_ty_is_float(all: ast.File, t: ast.Ty) -> bool {
+fn c_derive_ty_is_float(all: ast.SourceFile, t: ast.Ty) -> bool {
 	mut cur := t
 	mut left := all.types.len()
 	for left >= 0 {
@@ -32423,12 +32423,12 @@ fn c_derive_ord_payload_cmp(n: int, i: int) -> str {
 # `Eq` IS NOT REQUIRED HERE, unlike `Ord`: `spec Hash` names no super-spec, so `impl Hash` alone
 # is a program. What needs both is a KEY, and that is where the pair is asked for
 # (c_hashed_check).
-fn c_derive_hash(all: ast.File, prog: ast.File, target: str) -> str {
+fn c_derive_hash(all: ast.SourceFile, prog: ast.SourceFile, target: str) -> str {
 	body := c_derive_hash_body(all, prog, target)
 	return f"{c_derive_head(prog, target, "Hash", false)} {{\n\tfn hash() -> uint {{\n\t\treturn {body}\n\t}}\n}}\n"
 }
 
-fn c_derive_hash_body(all: ast.File, prog: ast.File, target: str) -> str {
+fn c_derive_hash_body(all: ast.SourceFile, prog: ast.SourceFile, target: str) -> str {
 	for sd in prog.structs {
 		if sd.name == target {
 			mut acc := "uint(0)"
@@ -32456,7 +32456,7 @@ fn c_derive_hash_mix(acc: str, h: str) -> str {
 # `Eq` uses one operator over, so it hashes as that int does. A PAYLOAD enum matches the
 # variant, starts from the variant's position — so two variants carrying equal payloads still
 # differ — and folds the payload in as a struct folds its fields.
-fn c_derive_hash_variants(all: ast.File, prog: ast.File, ed: ast.EnumDecl, target: str) -> str {
+fn c_derive_hash_variants(all: ast.SourceFile, prog: ast.SourceFile, ed: ast.EnumDecl, target: str) -> str {
 	return "__zrt_hash_word(int(this))" if not c_derive_has_payload(ed)
 
 	mut arms := ""
@@ -32490,7 +32490,7 @@ fn c_derive_hash_variants(all: ast.File, prog: ast.File, ed: ast.EnumDecl, targe
 # other field is refused at the type the reader wrote — `what` names the field — and never
 # skipped: a field left out of the fold is still a legal hash, but a skip nobody was told about
 # is a derive that did not do what it said.
-fn c_derive_hash_of(all: ast.File, prog: ast.File, target: str, tps: list[str], what: str, t: ast.Ty, x: str) -> str {
+fn c_derive_hash_of(all: ast.SourceFile, prog: ast.SourceFile, target: str, tps: list[str], what: str, t: ast.Ty, x: str) -> str {
 	return match t {
 		Ty.TInt      => f"__zrt_hash_word({x})"
 		Ty.TByte     => f"__zrt_hash_word(int({x}))"
@@ -32508,29 +32508,29 @@ fn c_derive_hash_of(all: ast.File, prog: ast.File, target: str, tps: list[str], 
 # c_derive_hash_float is the field the chapter excludes by name. `float` opts out of `Hash`
 # because its equality is not reflexive — a `NaN` is unequal to itself — so no hash can be the
 # one `equal ⇒ same hash` asks for, and a composite holding one inherits that.
-fn c_derive_hash_float(prog: ast.File, target: str, what: str) -> str {
+fn c_derive_hash_float(prog: ast.SourceFile, target: str, what: str) -> str {
 	raise c_derive_diag(prog, target, rule.Rule.DeriveHashFloat, f"cannot derive `Hash` for `{target}`: {what} is a `float`, and `float` opts out of `Hash` — `NaN` is not equal to itself, so no hash agrees with its equality (docs/core/derive.md). Write `impl Hash for {target}` and say what the hash means")
 }
 
 # c_derive_hash_other is every remaining shape: a channel end, which is an identity like a
 # function value, and the containers, which are the unbuilt half.
-fn c_derive_hash_other(prog: ast.File, target: str, what: str, t: ast.Ty) -> str {
+fn c_derive_hash_other(prog: ast.SourceFile, target: str, what: str, t: ast.Ty) -> str {
 	return c_derive_hash_identity(prog, target, what, t) if ast.ty_is_chan(t)
 
 	return c_derive_hash_unbuilt(prog, target, what, ast.ty_name(t))
 }
 
-fn c_derive_hash_identity(prog: ast.File, target: str, what: str, t: ast.Ty) -> str {
+fn c_derive_hash_identity(prog: ast.SourceFile, target: str, what: str, t: ast.Ty) -> str {
 	return c_derive_hash_none(prog, target, f"{what} is a `{ast.ty_name(t)}`, which is an identity rather than a value and has no `Hash`")
 }
 
 # c_derive_hash_none is the one place a field with NO `Hash` is refused — an identity, or a
 # declared type that carries none — because the rule is one rule whichever it is.
-fn c_derive_hash_none(prog: ast.File, target: str, why: str) -> str {
+fn c_derive_hash_none(prog: ast.SourceFile, target: str, why: str) -> str {
 	raise c_derive_diag(prog, target, rule.Rule.DeriveHashFieldNoHash, f"cannot derive `Hash` for `{target}`: {why} (docs/core/derive.md)")
 }
 
-fn c_derive_hash_named(all: ast.File, prog: ast.File, target: str, tps: list[str], what: str, n: str, x: str) -> str {
+fn c_derive_hash_named(all: ast.SourceFile, prog: ast.SourceFile, target: str, tps: list[str], what: str, n: str, x: str) -> str {
 	base := c_derive_hash_base(n)
 
 	return c_derive_hash_unbuilt(prog, target, what, n) if c_name_in(tps, base) or c_derive_is_typedef(all, base)
@@ -32539,7 +32539,7 @@ fn c_derive_hash_named(all: ast.File, prog: ast.File, target: str, tps: list[str
 	return c_derive_hash_none(prog, target, f"{what} is a `{n}`, and `{base}` has no `Hash` to mix in. Write `#[derive(Hash)]` on `{base}`, or `impl Hash for {base}`")
 }
 
-fn c_derive_hash_unbuilt(prog: ast.File, target: str, what: str, tn: str) -> str {
+fn c_derive_hash_unbuilt(prog: ast.SourceFile, target: str, what: str, tn: str) -> str {
 	raise c_derive_diag(prog, target, rule.Rule.NotYetDeriveHashField, f"NotImplemented: `#[derive(Hash)]` on `{target}`: {what} is a `{tn}`, and this compiler hashes a field that is an integer, a `bool`, a `str`, or a declared type with `Hash` (docs/core/derive.md)")
 }
 
@@ -32555,7 +32555,7 @@ fn c_derive_hash_base(n: str) -> str {
 	return str(out)
 }
 
-fn c_derive_is_typedef(prog: ast.File, n: str) -> bool {
+fn c_derive_is_typedef(prog: ast.SourceFile, n: str) -> bool {
 	for td in prog.types {
 		return true if td.name == n
 	}
@@ -32564,7 +32564,7 @@ fn c_derive_is_typedef(prog: ast.File, n: str) -> bool {
 
 # c_derive_has_hash is whether a declared type has `Hash` BEFORE any derive is expanded — so it
 # reads the decorators as well as the hand-written impls, the way c_derive_ord_needs_eq does.
-fn c_derive_has_hash(prog: ast.File, n: str) -> bool {
+fn c_derive_has_hash(prog: ast.SourceFile, n: str) -> bool {
 	mut i := 0
 	for i < prog.derive_on.len() {
 		return true if prog.derive_on[i] == n and prog.derive_spec[i] == "Hash"
@@ -32606,7 +32606,7 @@ fn c_codec_fresh(mut &g: CodecGen) -> str {
 # c_codec_ns is the name the target's file bound `codec` to, and the one place a derive is
 # refused for want of it: the impl names `codec`'s cursor, and a file that never imported the
 # module has no such name.
-fn c_codec_ns(all: ast.File, prog: ast.File, target: str, nm: str) -> str {
+fn c_codec_ns(all: ast.SourceFile, prog: ast.SourceFile, target: str, nm: str) -> str {
 	origin := c_derive_origin(prog, target)
 	for im in all.imports {
 		return im.name if im.at == origin and im.path == "codec"
@@ -32616,13 +32616,13 @@ fn c_codec_ns(all: ast.File, prog: ast.File, target: str, nm: str) -> str {
 
 # c_codec_field_refused is the one refusal a field gets: it has no row on the wire, or nothing
 # to delegate to. One rule, whichever it is, so one code.
-fn c_codec_field_refused(prog: ast.File, target: str, nm: str, why: str) -> str {
+fn c_codec_field_refused(prog: ast.SourceFile, target: str, nm: str, why: str) -> str {
 	raise c_derive_diag(prog, target, rule.Rule.DeriveCodecField, f"cannot derive `{nm}` for `{target}`: {why} (docs/core/derive.md)")
 }
 
 # c_derive_has_spec is whether a declared type has the spec BEFORE any derive is expanded: a
 # decorator naming it, or a hand-written impl.
-fn c_derive_has_spec(prog: ast.File, n: str, sp: str) -> bool {
+fn c_derive_has_spec(prog: ast.SourceFile, n: str, sp: str) -> bool {
 	return true if c_derive_decorated(prog, n, sp)
 
 	for ip in prog.impls {
@@ -32631,7 +32631,7 @@ fn c_derive_has_spec(prog: ast.File, n: str, sp: str) -> bool {
 	return false
 }
 
-fn c_derive_decorated(prog: ast.File, n: str, sp: str) -> bool {
+fn c_derive_decorated(prog: ast.SourceFile, n: str, sp: str) -> bool {
 	mut i := 0
 	for i < prog.derive_on.len() {
 		return true if prog.derive_on[i] == n and prog.derive_spec[i] == sp
@@ -32646,7 +32646,7 @@ fn c_derive_decorated(prog: ast.File, n: str, sp: str) -> bool {
 # nothing to delegate to — refused here, at the field, rather than as E4010 inside the
 # generated body. A parameter of the type being derived is bounded by that impl's own head,
 # so it passes.
-fn c_codec_arg_without(all: ast.File, tps: list[str], nm: str, n: str) -> str {
+fn c_codec_arg_without(all: ast.SourceFile, tps: list[str], nm: str, n: str) -> str {
 	for row in all.ty_apps {
 		if row.name == n {
 			for a in row.args {
@@ -32659,7 +32659,7 @@ fn c_codec_arg_without(all: ast.File, tps: list[str], nm: str, n: str) -> str {
 	return ""
 }
 
-fn c_codec_arg_bad(all: ast.File, tps: list[str], nm: str, a: ast.Ty) -> str {
+fn c_codec_arg_bad(all: ast.SourceFile, tps: list[str], nm: str, a: ast.Ty) -> str {
 	an := c_named_of(a)
 
 	return "" if c_codec_scalar(a)
@@ -32691,7 +32691,7 @@ fn c_codec_scalar(t: ast.Ty) -> bool {
 # called on and `decode` through. An applied generic type encodes like any other, but its
 # `decode` would leave the argument for the call to solve, and `decode` takes no argument that
 # mentions it — so that half is refused rather than left to E4009 at a line nobody wrote.
-fn c_codec_named(all: ast.File, prog: ast.File, target: str, tps: list[str], nm: str, what: str, n: str) -> str {
+fn c_codec_named(all: ast.SourceFile, prog: ast.SourceFile, target: str, tps: list[str], nm: str, what: str, n: str) -> str {
 	return n if c_name_in(tps, n)
 
 	base := c_derive_hash_base(n)
@@ -32708,12 +32708,12 @@ fn c_codec_named(all: ast.File, prog: ast.File, target: str, tps: list[str], nm:
 	return c_codec_field_refused(prog, target, nm, f"{what} is a `{n}`, and `{base}` has no `{nm}` to delegate to. Write `#[derive({nm})]` on `{base}`, or `impl {nm} for {base}`")
 }
 
-fn c_codec_no_row(prog: ast.File, target: str, nm: str, what: str, t: ast.Ty) -> str {
+fn c_codec_no_row(prog: ast.SourceFile, target: str, nm: str, what: str, t: ast.Ty) -> str {
 	return c_codec_field_refused(prog, target, nm, f"{what} is a `{ast.ty_name(t)}`, which has no row on the wire — an `int`, a `uint`, a `float`, a `str`, a `bool`, a `byte`, a `list`, a `[T; N]`, an optional and a declared type with `{nm}` do")
 }
 
 # c_codec_enc writes one value's encoding, as statements at `ind`.
-fn c_codec_enc(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, x: str, ind: str) -> str {
+fn c_codec_enc(all: ast.SourceFile, prog: ast.SourceFile, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, x: str, ind: str) -> str {
 	return f"{ind}{x}.encode(out)\n" if c_codec_scalar(t)
 
 	return match t {
@@ -32725,12 +32725,12 @@ fn c_codec_enc(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &
 	}
 }
 
-fn c_codec_enc_named(all: ast.File, prog: ast.File, target: str, tps: list[str], what: str, n: str, x: str, ind: str) -> str {
+fn c_codec_enc_named(all: ast.SourceFile, prog: ast.SourceFile, target: str, tps: list[str], what: str, n: str, x: str, ind: str) -> str {
 	c_codec_named(all, prog, target, tps, "Encode", what, n)
 	return f"{ind}{x}.encode(out)\n"
 }
 
-fn c_codec_enc_list(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, e: ast.Ty, x: str, ind: str) -> str {
+fn c_codec_enc_list(all: ast.SourceFile, prog: ast.SourceFile, target: str, tps: list[str], mut &g: CodecGen, what: str, e: ast.Ty, x: str, ind: str) -> str {
 	v := c_codec_fresh(g)
 	mut out := f"{ind}uint({x}.len()).encode(out)\n{ind}for {v} in {x} {{\n"
 	out = out + c_codec_enc(all, prog, target, tps, g, f"an element of {what}", e, v, ind + "\t")
@@ -32739,14 +32739,14 @@ fn c_codec_enc_list(all: ast.File, prog: ast.File, target: str, tps: list[str], 
 
 # c_codec_enc_arr writes a `[T; N]` as its N elements and no count: the length is in the type,
 # so the reader already knows it.
-fn c_codec_enc_arr(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, e: ast.Ty, x: str, ind: str) -> str {
+fn c_codec_enc_arr(all: ast.SourceFile, prog: ast.SourceFile, target: str, tps: list[str], mut &g: CodecGen, what: str, e: ast.Ty, x: str, ind: str) -> str {
 	v := c_codec_fresh(g)
 	mut out := f"{ind}for {v} in {x} {{\n"
 	out = out + c_codec_enc(all, prog, target, tps, g, f"an element of {what}", e, v, ind + "\t")
 	return out + f"{ind}}}\n"
 }
 
-fn c_codec_enc_opt(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, e: ast.Ty, x: str, ind: str) -> str {
+fn c_codec_enc_opt(all: ast.SourceFile, prog: ast.SourceFile, target: str, tps: list[str], mut &g: CodecGen, what: str, e: ast.Ty, x: str, ind: str) -> str {
 	v := c_codec_fresh(g)
 	mut out := f"{ind}match {x} {{\n{ind}\tnil => {{\n{ind}\t\tfalse.encode(out)\n{ind}\t}}\n{ind}\t{v} => {{\n{ind}\t\ttrue.encode(out)\n"
 	out = out + c_codec_enc(all, prog, target, tps, g, f"the value of {what}", e, v, ind + "\t\t")
@@ -32754,7 +32754,7 @@ fn c_codec_enc_opt(all: ast.File, prog: ast.File, target: str, tps: list[str], m
 }
 
 # c_codec_dec writes the statements that read one value and bind it to `dst`, at `ind`.
-fn c_codec_dec(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, dst: str, ind: str) -> str {
+fn c_codec_dec(all: ast.SourceFile, prog: ast.SourceFile, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, dst: str, ind: str) -> str {
 	return f"{ind}{dst} := {ast.ty_name(t)}.decode(src)?\n" if c_codec_scalar(t)
 
 	return match t {
@@ -32766,7 +32766,7 @@ fn c_codec_dec(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &
 	}
 }
 
-fn c_codec_dec_list(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, e: ast.Ty, dst: str, ind: str) -> str {
+fn c_codec_dec_list(all: ast.SourceFile, prog: ast.SourceFile, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, e: ast.Ty, dst: str, ind: str) -> str {
 	n := c_codec_fresh(g)
 	i := c_codec_fresh(g)
 	w := c_codec_fresh(g)
@@ -32779,7 +32779,7 @@ fn c_codec_dec_list(all: ast.File, prog: ast.File, target: str, tps: list[str], 
 # array with before the reads, so the first element read is the fill and the rest overwrite it
 # in place. An empty array has no first element and reads nothing, though its element type is
 # still held to the rule, as the `encode` beside it holds it.
-fn c_codec_dec_arr(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, e: ast.Ty, dst: str, ind: str) -> str {
+fn c_codec_dec_arr(all: ast.SourceFile, prog: ast.SourceFile, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, e: ast.Ty, dst: str, ind: str) -> str {
 	i := c_codec_fresh(g)
 	w := c_codec_fresh(g)
 	f := c_codec_fresh(g)
@@ -32792,20 +32792,20 @@ fn c_codec_dec_arr(all: ast.File, prog: ast.File, target: str, tps: list[str], m
 	return out + f"{ind}\t{dst}[{i}] = {w}\n{ind}\t{i} = {i} + 1\n{ind}}}\n"
 }
 
-fn c_codec_dec_opt(all: ast.File, prog: ast.File, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, e: ast.Ty, dst: str, ind: str) -> str {
+fn c_codec_dec_opt(all: ast.SourceFile, prog: ast.SourceFile, target: str, tps: list[str], mut &g: CodecGen, what: str, t: ast.Ty, e: ast.Ty, dst: str, ind: str) -> str {
 	w := c_codec_fresh(g)
 	mut out := f"{ind}mut {dst}: {ast.ty_name(t)} = nil\n{ind}if src.presence()? {{\n"
 	out = out + c_codec_dec(all, prog, target, tps, g, f"the value of {what}", e, w, ind + "\t")
 	return out + f"{ind}\t{dst} = {w}\n{ind}}}\n"
 }
 
-fn c_derive_encode(all: ast.File, prog: ast.File, target: str) -> str {
+fn c_derive_encode(all: ast.SourceFile, prog: ast.SourceFile, target: str) -> str {
 	mut g := CodecGen(c_codec_ns(all, prog, target, "Encode"), 0)
 	body := c_derive_encode_body(all, prog, target, g)
 	return f"{c_derive_head(prog, target, "Encode", true)} {{\n\tfn encode(mut &out: {g.ns}.Encoder) {{\n{body}\t}}\n}}\n"
 }
 
-fn c_derive_encode_body(all: ast.File, prog: ast.File, target: str, mut &g: CodecGen) -> str {
+fn c_derive_encode_body(all: ast.SourceFile, prog: ast.SourceFile, target: str, mut &g: CodecGen) -> str {
 	for sd in prog.structs {
 		if sd.name == target {
 			mut out := ""
@@ -32825,7 +32825,7 @@ fn c_derive_encode_body(all: ast.File, prog: ast.File, target: str, mut &g: Code
 # c_derive_encode_variants is the sum's row: the tag as an `int`, then each payload value. A
 # fieldless enum's tag is its discriminant; a payload enum's is the declaration index, since its
 # tag is opaque (E4006).
-fn c_derive_encode_variants(all: ast.File, prog: ast.File, ed: ast.EnumDecl, target: str, mut &g: CodecGen) -> str {
+fn c_derive_encode_variants(all: ast.SourceFile, prog: ast.SourceFile, ed: ast.EnumDecl, target: str, mut &g: CodecGen) -> str {
 	return "\t\tint(this).encode(out)\n" if not c_derive_has_payload(ed)
 
 	mut arms := ""
@@ -32854,14 +32854,14 @@ fn c_derive_encode_variants(all: ast.File, prog: ast.File, ed: ast.EnumDecl, tar
 	return f"\t\tmatch this {{\n{arms}\t\t}}\n"
 }
 
-fn c_derive_decode(all: ast.File, prog: ast.File, target: str) -> str {
+fn c_derive_decode(all: ast.SourceFile, prog: ast.SourceFile, target: str) -> str {
 	mut g := CodecGen(c_codec_ns(all, prog, target, "Decode"), 0)
 	ty := c_derive_applied(prog, target)
 	body := c_derive_decode_body(all, prog, target, g)
 	return f"{c_derive_head(prog, target, "Decode", true)} {{\n\tfn This.decode(mut &src: {g.ns}.Decoder) -> Result[{ty}] {{\n{body}\t}}\n}}\n"
 }
 
-fn c_derive_decode_body(all: ast.File, prog: ast.File, target: str, mut &g: CodecGen) -> str {
+fn c_derive_decode_body(all: ast.SourceFile, prog: ast.SourceFile, target: str, mut &g: CodecGen) -> str {
 	for sd in prog.structs {
 		if sd.name == target {
 			mut out := ""
@@ -32883,7 +32883,7 @@ fn c_derive_decode_body(all: ast.File, prog: ast.File, target: str, mut &g: Code
 
 # c_derive_decode_variants reads the tag and answers the variant it names, and a tag no variant
 # has is the `Result`'s failure.
-fn c_derive_decode_variants(all: ast.File, prog: ast.File, ed: ast.EnumDecl, target: str, mut &g: CodecGen) -> str {
+fn c_derive_decode_variants(all: ast.SourceFile, prog: ast.SourceFile, ed: ast.EnumDecl, target: str, mut &g: CodecGen) -> str {
 	tag := c_codec_fresh(g)
 	mut out := f"\t\t{tag} := int.decode(src)?\n"
 	payload := c_derive_has_payload(ed)
@@ -32911,13 +32911,13 @@ fn c_derive_decode_variants(all: ast.File, prog: ast.File, ed: ast.EnumDecl, tar
 	return out + f"\t\treturn Either.Right(ValueError(f\"codec: the tag {{{tag}}} names no variant of `{target}`\"))\n"
 }
 
-fn c_derive_eq(prog: ast.File, target: str) -> str {
+fn c_derive_eq(prog: ast.SourceFile, target: str) -> str {
 	body := c_derive_eq_body(prog, target)
 	ty := c_derive_applied(prog, target)
 	return f"{c_derive_head(prog, target, "Eq", true)} {{\n\tfn eq(o: {ty}) -> bool {{\n\t\treturn {body}\n\t}}\n\n\tfn ne(o: {ty}) -> bool {{\n\t\treturn not this.eq(o)\n\t}}\n}}\n"
 }
 
-fn c_derive_eq_body(prog: ast.File, target: str) -> str {
+fn c_derive_eq_body(prog: ast.SourceFile, target: str) -> str {
 	for sd in prog.structs {
 		return c_derive_fields(sd.fields) if sd.name == target
 	}
@@ -32932,7 +32932,7 @@ fn c_derive_eq_body(prog: ast.File, target: str) -> str {
 # one function rather than a sentence per spec because the rule is one rule, and a code
 # reported from two sites is two rules wearing one identity — which `error-codes-check` reports
 # and this file has been on the wrong side of before.
-fn c_derive_structureless(prog: ast.File, target: str, nm: str) -> str {
+fn c_derive_structureless(prog: ast.SourceFile, target: str, nm: str) -> str {
 	raise c_derive_diag(prog, target, rule.Rule.DeriveOnStructureless, f"cannot derive `{nm}` for `{target}` — a derive reads a type's STRUCTURE, and no struct or enum by that name is declared here (a `spec` has no structure to read: `#[obj]` is what goes on one)")
 }
 
@@ -33017,7 +33017,7 @@ fn c_derive_payload_eq(ed: ast.EnumDecl, target: str) -> str {
 	return f"match this {{\n{arms}\t\t}}"
 }
 
-fn c_build_impls(mut &em: Emitter, f: ast.File) {
+fn c_build_impls(mut &em: Emitter, f: ast.SourceFile) {
 	for ip in f.impls {
 		# THE KEY IS THE SPEC AND ITS ARGUMENTS, which is what docs/core/specs.md says a
 		# parameterized spec's identity is. Recording the name alone made `impl Into[Meters]`
@@ -33035,7 +33035,7 @@ fn c_build_impls(mut &em: Emitter, f: ast.File) {
 # out of the payload type's own parts. Registered from `c_build_impls`, which runs before
 # `c_build_structs`, the field registry was still empty and every struct payload rendered
 # through the integer arm: `zrt_display_int((int64_t)(*(const zg_Fd *)p))`, which cc refused.
-fn c_build_spec_vts(mut &em: Emitter, f: ast.File) {
+fn c_build_spec_vts(mut &em: Emitter, f: ast.SourceFile) {
 	em.spec_decls = f.specs
 	for ip in f.impls {
 		at := c_derive_spec_at(f, ip.on)
@@ -33913,7 +33913,7 @@ fn c_pg_cyclic(nn: int, mut &efrom: list[int], mut &eto: list[int]) -> list[bool
 
 # c_vrefs answers those names, a function's as itself and a field's or a spec member's as
 # `.name`, each once.
-fn c_vrefs(f: ast.File) -> ProbeGraph {
+fn c_vrefs(f: ast.SourceFile) -> ProbeGraph {
 	mut fns := c_pg_new(false)
 	for fd in f.fns {
 		c_pg_intern_str(fns, fd.name)
@@ -34215,7 +34215,7 @@ fn c_vr_expr(mut &fns: ProbeGraph, mut &got: ProbeGraph, e: ast.Expr) {
 # about anything written in it. The first function's path, because a unit is a module and every
 # declaration of one module was read from the same directory; `em.at_path` is the fallback for
 # a unit that declares no function at all.
-fn c_unit_path(own: ast.File, em: Emitter) -> str {
+fn c_unit_path(own: ast.SourceFile, em: Emitter) -> str {
 	for fd in own.fns {
 		return fd.path
 	}
@@ -34284,7 +34284,7 @@ struct TyRen {
 # c_file_types builds the table. A private struct, enum or `type` is renamed when a SECOND
 # FILE declares a type of the same name: one file declaring it twice is E4073's, and is left
 # for that rule to name. Two `pub` declarations keep their shared name and meet E3078.
-pub fn c_file_types(prog: ast.File) -> FileTypes {
+pub fn c_file_types(prog: ast.SourceFile) -> FileTypes {
 	mut names: list[str] = []
 	mut paths: list[str] = []
 	mut pubs: list[bool] = []
@@ -34454,7 +34454,7 @@ fn c_ft_written(mut &em: Emitter, n: str) -> str {
 
 # c_with_file_types applies the table to a program, each declaration by the rows of the file
 # it was written in.
-pub fn c_with_file_types(ft: FileTypes, f: ast.File) -> ast.File {
+pub fn c_with_file_types(ft: FileTypes, f: ast.SourceFile) -> ast.SourceFile {
 	return f if ft.at.len() == 0
 
 	c_ft_qualified(ft, f)
@@ -34560,7 +34560,7 @@ pub fn c_with_file_types(ft: FileTypes, f: ast.File) -> ast.File {
 # written `shape.P` arrives as the same bare `P` as the file's own. The expression side keeps
 # its qualifier and needs nothing, and a type position is refused rather than read as the
 # wrong one of the two.
-fn c_ft_qualified(ft: FileTypes, f: ast.File) {
+fn c_ft_qualified(ft: FileTypes, f: ast.SourceFile) {
 	for q in f.ty_quals {
 		continue if q.ns == ""
 
@@ -34912,7 +34912,7 @@ fn c_ft_unindex(ft: FileTypes, mut &nx: ast.NameIndex) {
 # c_emit_unit is c_emit_unit_as over a program whose private types are their files' — the
 # table built from the WHOLE program, so a unit and the program it is compiled against agree
 # on every new name — with every finding spoken back in the written spelling.
-fn c_emit_unit(prog0: ast.File, own0: ast.File, ms: Mods, whole: bool, want_lints: bool, checking: bool, want_index: bool, mut &conc: bool, mut &diags: list[ast.Diag], mut &lints: list[ast.Diag], mut &nx: ast.NameIndex, mut &ex: Export) -> str {
+fn c_emit_unit(prog0: ast.SourceFile, own0: ast.SourceFile, ms: Mods, whole: bool, want_lints: bool, checking: bool, want_index: bool, mut &conc: bool, mut &diags: list[ast.Diag], mut &lints: list[ast.Diag], mut &nx: ast.NameIndex, mut &ex: Export) -> str {
 	ft := c_file_types(prog0)
 	return c_emit_unit_as(prog0, own0, ft, ms, whole, want_lints, checking, want_index, conc, diags, lints, nx, ex) if ft.at.len() == 0 and ft.say_to.len() == 0
 
@@ -34947,7 +34947,7 @@ fn c_emit_unit(prog0: ast.File, own0: ast.File, ms: Mods, whole: bool, want_lint
 # (c_lowered). The returned C is empty, which is what a caller in this mode asked for.
 #
 # `want_index` asks for the name index as well, handed back in `nx` (lint_index_of says who asks).
-fn c_emit_unit_as(prog0: ast.File, own0: ast.File, ft: FileTypes, ms: Mods, whole: bool, want_lints: bool, checking: bool, want_index: bool, mut &conc: bool, mut &diags: list[ast.Diag], mut &lints: list[ast.Diag], mut &nx: ast.NameIndex, mut &ex: Export) -> str {
+fn c_emit_unit_as(prog0: ast.SourceFile, own0: ast.SourceFile, ft: FileTypes, ms: Mods, whole: bool, want_lints: bool, checking: bool, want_index: bool, mut &conc: bool, mut &diags: list[ast.Diag], mut &lints: list[ast.Diag], mut &nx: ast.NameIndex, mut &ex: Export) -> str {
 	# the derive expansion runs over the program the builtin specs are already in, because
 	# what it writes is `impl Eq for …` and the spec that names has to be there to meet it.
 	#

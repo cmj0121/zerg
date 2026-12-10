@@ -229,7 +229,7 @@ fn build_stage(files: list[str], emit: str, out: str, jobs: int, debug: bool, re
 		mut lex: list[zerg.Diag] = []
 		diag.lex_diags_of(unit.unit_srcs(units), unit.unit_paths(units), lex)
 		diag.report_diags(lex, unit.unit_srcs(units), unit.unit_paths(units))
-		mut trees: list[zerg.File] = []
+		mut trees: list[zerg.SourceFile] = []
 		for u in units {
 			trees.append(zerg.merge_files_at(u.srcs, u.paths))
 		}

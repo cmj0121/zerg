@@ -32648,12 +32648,16 @@ fn c_codec_field_refused(prog: ast.File, target: str, nm: str, why: str) -> str 
 }
 
 # c_derive_has_spec is whether a declared type has the spec BEFORE any derive is expanded: a
-# decorator naming it, or a hand-written impl.
+# decorator naming it, or a hand-written impl. A hand-written impl on a generic type is keyed
+# by its applied target, `List[C, T]`, and stands for every instantiation when its own
+# parameters are what it applies: `impl[C: Count, T: Encode] Encode for List[C, T]`. An
+# instantiation whose arguments miss a bound has no such impl, and the use that asks for it
+# is refused there (c_tpl_unmet_ix).
 fn c_derive_has_spec(prog: ast.File, n: str, sp: str) -> bool {
 	return true if c_derive_decorated(prog, n, sp)
 
 	for ip in prog.impls {
-		return true if ip.target == n and ip.on == sp
+		return true if ip.on == sp and (ip.target == n or (ip.tparams.len() > 0 and c_derive_hash_base(ip.target) == n))
 	}
 	return false
 }
@@ -32715,24 +32719,95 @@ fn c_codec_scalar(t: ast.Ty) -> bool {
 }
 
 # c_codec_named is what a declared field type delegates to: its own name, which `encode` is
-# called on and `decode` through. An applied generic type encodes like any other, but its
-# `decode` would leave the argument for the call to solve, and `decode` takes no argument that
-# mentions it — so that half is refused rather than left to E4009 at a line nobody wrote.
+# called on and `decode` through. An applied generic type's `decode` is reached through the type
+# with its arguments, `List[U32, uint].decode(src)`, which names the instantiation outright. An
+# argument that is a parameter of the generic type being derived is the one it cannot name, so
+# that `decode` is refused rather than left to E4009 at a line nobody wrote.
 fn c_codec_named(all: ast.File, prog: ast.File, target: str, tps: list[str], nm: str, what: str, n: str) -> str {
 	return n if c_name_in(tps, n)
 
 	base := c_derive_hash_base(n)
 
 	return c_codec_field_refused(prog, target, nm, f"{what} is a `{n}`, which is an identity rather than a value and has no wire form") if base == "Ref" or base == "handle"
-	return c_codec_field_refused(prog, target, nm, f"{what} is a `{n}`, an applied generic type, and `{base}.decode` has no argument to solve its parameter from") if base != n and nm == "Decode"
+	return c_codec_field_refused(prog, target, nm, f"{what} is a `{n}`, an applied generic type over a parameter of `{target}`, and `{base}.decode` has no argument to solve that parameter from") if base != n and nm == "Decode" and c_codec_mentions(tps, n)
 
 	if base != n and (base == target or c_derive_decorated(all, base, nm)) {
 		bad := c_codec_arg_without(all, tps, nm, n)
 		return c_codec_field_refused(prog, target, nm, f"{what} is a `{n}`, and `{bad}` has no `{nm}` — a derived `{nm}` on `{base}` asks it of every type argument") if bad != ""
 	}
+	if base != n {
+		unmet := c_codec_tpl_unmet(all, tps, nm, n)
+		return c_codec_field_refused(prog, target, nm, f"{what} is a `{n}`, and {unmet}") if unmet != ""
+	}
 	return n if base == target or c_derive_has_spec(all, base, nm)
 
 	return c_codec_field_refused(prog, target, nm, f"{what} is a `{n}`, and `{base}` has no `{nm}` to delegate to. Write `#[derive({nm})]` on `{base}`, or `impl {nm} for {base}`")
+}
+
+# c_codec_tpl_unmet is why the applied field type `n` has no hand-written template impl of
+# `nm` after all, or "": an instantiation whose argument misses its parameter's bound is not
+# there (c_tpl_unmet_ix), and the use the derived body makes of it would be refused inside a
+# `<derive>` file. So the bound is asked here, at the field.
+fn c_codec_tpl_unmet(all: ast.File, tps: list[str], nm: str, n: str) -> str {
+	base := c_derive_hash_base(n)
+	args := c_codec_app_args(all, n)
+	for ip in all.impls {
+		continue if ip.on != nm or ip.tparams.len() == 0 or c_derive_hash_base(ip.target) != base
+
+		targs := c_codec_app_args(all, ip.target)
+		mut i := 0
+		for i < targs.len() and i < args.len() {
+			k := c_name_index(ip.tparams, c_named_of(targs[i]))
+			if k >= 0 {
+				for b in c_split_bounds(ip.tbounds[k]) {
+					return f"`{ast.ty_name(args[i])}` does not implement `{b}`, which `{ip.target}`'s `{nm}` bounds `{ip.tparams[k]}` by" if not c_codec_meets(all, tps, b, args[i])
+				}
+			}
+			i = i + 1
+		}
+	}
+	return ""
+}
+
+# c_codec_app_args are the type arguments of the applied type name `n`.
+fn c_codec_app_args(all: ast.File, n: str) -> list[ast.Ty] {
+	for row in all.ty_apps {
+		return row.args if row.name == n
+	}
+	mut none: list[ast.Ty] = []
+	return none
+}
+
+# c_codec_meets is whether the type argument `a` meets the bound `b` of a codec impl: a
+# primitive with a row meets `Encode` and `Decode`, a parameter of the type being derived is
+# held to its own head, and anything else meets it by having the spec.
+fn c_codec_meets(all: ast.File, tps: list[str], b: str, a: ast.Ty) -> bool {
+	return true if c_codec_scalar(a) and (b == "Encode" or b == "Decode")
+
+	an := c_named_of(a)
+
+	return true if an != "" and c_name_in(tps, an)
+
+	return c_derive_has_spec(all, c_derive_hash_base(an), b) if an != ""
+
+	return c_derive_has_spec(all, ast.ty_name(a), b)
+}
+
+# c_codec_mentions is whether the applied type name `n` names any of `tps` among its arguments.
+fn c_codec_mentions(tps: list[str], n: str) -> bool {
+	mut word: list[byte] = []
+	mut inside := false
+	for c in bytearray(n + "]") {
+		if c == b'[' or c == b']' or c == b',' or c == b' ' or c == b'?' or c == b';' {
+			return true if inside and word.len() > 0 and c_name_in(tps, str(word))
+
+			inside = true
+			word = []
+		} else {
+			word.append(c)
+		}
+	}
+	return false
 }
 
 fn c_codec_no_row(prog: ast.File, target: str, nm: str, what: str, t: ast.Ty) -> str {

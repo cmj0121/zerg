@@ -74,10 +74,11 @@ These notes carry the rules into the language:
 - **A generic enum's variant has the same shape, and it is narrow.** A **variant solves the parameters
   it mentions and the position supplies the rest**: `e: Either[int, str] = Either.Left(1)` takes `Y` from
   the binding, because no variant of a sum type mentions every parameter — that is what a sum type IS.
-  The struct rule does not carry over, and `E4095` says why: every value of a struct carries every field,
-  and a variant does not. It applies **only** to a sum type, **only** to the parameters a variant does not
-  mention, and **only** where a position exists — a construction with none is _E3156_, naming what the
-  variant left unsolved. It sits beside the wrap rule rather than against it: a position may already put a
+  A struct's parameter no field mentions comes from the position the same way, and with no position it is
+  `E4095` ([Types](types.md)); every value of a struct carries every field, so only such a phantom is left
+  open. It applies **only** to the parameters a construction does not mention, and **only** where a
+  position exists — a variant with none is _E3156_, naming what it left
+  unsolved. It sits beside the wrap rule rather than against it: a position may already put a
   value into a carrier, and here it supplies a type the construction could not have known.
   A list or map literal joins what its variant elements solve, and the elements must agree, so a
   disagreement is refused whatever the order. A generic call reads such a variant against the parameter

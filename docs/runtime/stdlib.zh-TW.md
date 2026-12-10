@@ -61,6 +61,8 @@ syscall／硬體 leaf 在 C runtime（見 [`src/runtime`](../../src/runtime/READ
 | [`rand`](#rand)       | `import "rand"`    | 確定性、非密碼學的產生器               |
 | [`sha256`](#sha256)   | `import "sha256"`  | FIPS 180-4 摘要,用來命名與驗完整性     |
 | [`codec`](#codec)     | `import "codec"`   | `#[derive(Encode, Decode)]` 的線上格式 |
+| [`le`](#le-與-be)     | `import "le"`      | little-endian 固定寬度 wire type       |
+| [`be`](#le-與-be)     | `import "be"`      | big-endian 固定寬度 wire type          |
 | [`net`](#net)         | `import "net"`     | TCP 連線，即 `io` 的 Reader 與 Writer  |
 | [`cli`](#cli)         | `import "cli"`     | 宣告式的命令列，以及它算繪的 help      |
 | [`atomic`](#atomic)   | `import "atomic"`  | 安全的共享可變原語                     |
@@ -346,9 +348,48 @@ derive 其中任一個 spec 的檔案要 import 這個模組。`Encode` 是 `fn 
 | `count() -> Result[int]`               | `str` 或 `list` 的個數,對照剩餘位元組檢查            |
 | `presence() -> Result[bool]`           | optional 的 `00`/`01` 位元組                         |
 | `x.encode(out)`、`T.decode(src)`       | 一列,`int` `uint` `float` `bool` `byte` `str` 也一樣 |
+| `spec Count`、`len()`、`T.of_len(n)`   | 線上的長度;`uint` 與 `le`、`be` 的整數型別           |
+| `float_bits(x, ex, man) -> uint`       | `x` 在指數與尾數為這些位元數的 IEEE-754 格式中的位元 |
+| `float_of_bits(bits, ex, man)`         | 這些位元在該格式中代表的 `float`                     |
 
 每個 primitive 的列都是這裡的一個 `impl Encode` 與 `impl Decode`,所以 `int.decode(src)?` 讀出一個 `int`。
 每次讀取都回傳 `Result`,所以過短或格式錯誤的輸入是一個值,絕不是 abort。
+
+`Count` 是 `spec Count: Encode + Decode { fn len() -> int; fn This.of_len(n: int) -> Result[This] }`:`le.List`
+寫在項目之前的個數。`float_bits` 捨入到最近、平手取偶數，超過該格式最大有限值的有限值是它的無限大;NaN 是該格式
+唯一的 quiet NaN。兩者都是算術，絕不是重新解讀位元，而 `float` 自己的列就是它們在 binary64 的 11 與 52 位元。
+
+## `le` 與 `be`
+
+外部二進位格式——GGUF、PNG、ELF、網路標頭——需要 Zerg 沒有型別的寬度，這兩個模組提供這些固定寬度的 wire type。
+`le` 先寫最低位元組,`be` 先寫最高位元組;兩者宣告相同的名字。外部版面配置就是由它們組成、derive `Encode` 與
+`Decode` 的 struct。
+
+| 型別                   | `.v`    | 位元組 | 範圍或格式                                       |
+| ---------------------- | ------- | ------ | ------------------------------------------------ |
+| `I8`                   | `int`   | 1      | -128 到 127                                      |
+| `U16`、`I16`           | `int`   | 2      | 0 到 65535、-32768 到 32767                      |
+| `U32`、`I32`           | `int`   | 4      | 0 到 4294967295、-2147483648 到 2147483647       |
+| `F16`、`BF16`          | `float` | 2      | IEEE-754 binary16;bfloat16,binary32 的指數       |
+| `F32`                  | `float` | 4      | IEEE-754 binary32                                |
+| `List[C, T]`、`.items` |         |        | 型別為 `C`(一個 `Count`)的個數，接著那麼多個 `T` |
+
+- **每個都實作 `New`。** `le.U16(5)` 建出一個,`le.U16(70000)` 會 abort;`le.U16.new(n)` 回傳 `Result`,失敗是
+  `OverflowError`。範圍內的 float 以最近、平手取偶數捨入，所以 `.v` 就是該寬度能存的值；只有超過最大值的有限值會
+  失敗。範圍在建構時就檢查過，所以 `encode` 不會失敗。
+- **每個都是 `Decode`,而 `T.at(w, i)` 是隨機存取。** `T.decode(src)` 以 `Result` 讀出下一個。
+  `T.at(w: list[byte], i: int)` 讀出緊密相連排列中的第 `i` 個——`i` 數的是值，不是位元組——沒有游標也沒有
+  `Result`:輸入太短會經由索引檢查 abort。
+- **整數型別實作 `Count`**,所以每個都能當 `List` 的個數。
+- **`List` 由它的項目建構。** `le.List[le.U32, str].new(xs)` 從 `xs` 算出個數，所以兩者不會不一致，而 `C` 存不下
+  時會失敗。`decode` 拒絕負的個數，或大於剩餘位元組的個數。在它自己的檔案裡,`l: List[C, T] = List(xs)` 從位置
+  取得 `C`([型別](../core/types.zh-TW.md))。
+- **沒有 `I64`、`U64` 或 `Str`**:`int`、`uint` 與 `str` 在 `codec` 裡本來就是那些位元組。
+- **一個程式只 import 兩者之一。** 公開的型別名字在整個程式裡是同一個名字([Specs 與泛型](../core/specs.zh-TW.md)),
+  而 `le` 與 `be` 宣告的是相同的名字。
+
+含有 `List` 的 struct 兩個 spec 都 derive 不出來:derive 拒絕套用過的泛型欄位(_E4124_),所以這種版面配置的
+`encode` 與 `decode` 要手寫，透過 `l.encode(out)` 與 `le.List[C, T].decode(src)`。
 
 ## `net`
 

@@ -179,12 +179,13 @@ exposed_in_source() {
 
 # named_in_document — the declarations the document actually prints. A signature is at indent
 # 2 and a method's at 6; a function's name is required to be followed by `(` or `[` so that a
-# reflowed comment line beginning with the word `fn` cannot be counted as a declaration.
+# reflowed comment line beginning with the word `fn` cannot be counted as a declaration. A
+# type's header ends at its name, its parameters (`List[C, T]`) or a spec's supers (`: A + B`).
 named_in_document() {
 	sed -nE '
 		s/^  (unsafe )?(mut )?fn ([A-Za-z_][A-Za-z0-9_]*)[[(].*/\3/p
 		s/^      (unsafe )?(mut )?fn (This\.)?([A-Za-z_][A-Za-z0-9_]*)[[(].*/\4/p
-		s/^  (struct|enum|spec) ([A-Za-z_][A-Za-z0-9_]*)$/\2/p
+		s/^  (struct|enum|spec) ([A-Za-z_][A-Za-z0-9_]*)(\[.*|: .*)?$/\2/p
 		s/^  (const|mut) ([A-Za-z_][A-Za-z0-9_]*)[ :].*/\2/p
 		s/^  type ([A-Za-z_][A-Za-z0-9_]*) =.*/\1/p
 	' | LC_ALL=C sort -u

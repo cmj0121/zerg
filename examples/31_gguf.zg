@@ -1,0 +1,278 @@
+# 31 — A GGUF model file, read without reinterpreting a byte.
+#
+# GGUF is the file llama.cpp loads weights from: a header, typed metadata, a
+# table of tensor infos, and then the tensors themselves, each at an offset
+# into an aligned data section. Zerg never views storage as another type, so
+# every value here is BUILT from bytes: a struct that derives `Decode` reads
+# its fields in order, and each field's type says how wide it is on the wire.
+#
+#   le.U32, le.F16       a fixed width and a byte order, from `import "le"`
+#   uint, str            eight bytes, and an eight-byte count then UTF-8 —
+#                        which is exactly how GGUF writes a u64 and a string
+#   le.List[le.U32, T]   a u32 count, then that many T
+#   [byte; 16]           sixteen bytes, and no count: the length is the type's
+#
+# `fs.map` answers the file as an ordinary `list[byte]` without reading it, so
+# a model of many gigabytes costs nothing until a byte is decoded.
+#
+# Run with no argument, it first WRITES a small GGUF file with the same structs
+# — two tensors, one of them quantized to Q4_0 — and then reads it back. Give it
+# the path of a real model and it reads that instead:
+#
+#     zerg build examples/31_gguf.zg -o gguf && ./gguf model.Q4_0.gguf
+
+import (
+	"codec"
+	"fs"
+	"io"
+	"le"
+	"math"
+	"os"
+	"time"
+)
+
+# "GGUF" read as a little-endian u32
+const MAGIC := 1179993927
+const ALIGNMENT := 32
+const TYPE_F32 := 0
+const TYPE_Q4_0 := 2
+const TYPE_STRING := 8
+
+#[derive(Encode, Decode)]
+struct Header {
+	pub magic: le.U32
+	pub version: le.U32
+	pub n_tensors: uint
+	pub n_kv: uint
+}
+
+#[derive(Encode, Decode)]
+struct TensorInfo {
+	pub name: str
+	pub dims: le.List[le.U32, uint]
+	pub kind: le.U32
+	pub offset: uint
+}
+
+# BlockQ4 is 32 weights in 18 bytes: one f16 scale, and 32 four-bit codes two
+# to a byte. Code q stands for (q - 8) * d.
+#[derive(Encode, Decode)]
+struct BlockQ4 {
+	pub d: le.F16
+	pub qs: [byte; 16]
+}
+
+fn main(args: list[str]) {
+	mut path := ""
+	if args.len() > 0 {
+		path = args[0]
+	} else {
+		path = f"{os.env("TMPDIR") ?? "/tmp"}/zerg-gguf-{time.monotonic()}.gguf"
+		write_fixture(path)
+	}
+
+	w := fs.map(path)!
+	r := read(w)
+	if args.len() == 0 {
+		fs.remove(path)
+	}
+	match r {
+		Left(_) => {
+		}
+		Right(e) => {
+			io.eprintln(f"{path}: {e}")
+			os.exit(1)
+		}
+	}
+}
+
+# read decodes the header, the metadata and the tensor infos, then dequantizes
+# the first block of the first Q4_0 tensor. A file that ends early or holds a
+# malformed value is the `Result`'s failure, never an abort.
+fn read(w: list[byte]) -> Result[nil] {
+	mut src := codec.Decoder(w)
+	h := Header.decode(src)?
+	return Either.Right(ValueError("not a GGUF file")) if h.magic.v != MAGIC
+
+	print f"GGUF v{h.version.v}: {h.n_tensors} tensors, {h.n_kv} metadata keys"
+
+	mut align := ALIGNMENT
+	for _ in 0..count(h.n_kv, src.remaining())? {
+		key := str.decode(src)?
+		t := (le.U32.decode(src)?).v
+		if key == "general.alignment" and t == 4 {
+			align = (le.U32.decode(src)?).v
+			return Either.Right(ValueError("an alignment of 0")) if align == 0
+
+			print f"  {key} = {align}"
+		} else {
+			print f"  {key} = {show(src, t)?}"
+		}
+	}
+
+	mut infos: list[TensorInfo] = []
+	for _ in 0..count(h.n_tensors, src.remaining())? {
+		ti := TensorInfo.decode(src)?
+		print f"  {ti.name}: {kind_name(ti.kind.v)} {ti.dims.items} at {ti.offset}"
+		infos.append(ti)
+	}
+
+	# the tensor data starts at the next multiple of the alignment
+	data := (src.at + align - 1) / align * align
+
+	for ti in infos {
+		continue if ti.kind.v != TYPE_Q4_0
+		return Either.Right(ValueError(f"{ti.name} is at {ti.offset}, past the end")) if ti.offset > uint(w.len())
+
+		at := data + int(ti.offset)
+		mut blk := codec.Decoder(w, at)
+		b := BlockQ4.decode(blk)?
+		print f"{ti.name}, block 0 at byte {at}: d = {b.d.v}"
+		y := dequantize(b)
+		for row in 0..4 {
+			print f"  {y[row * 8..row * 8 + 8]}"
+		}
+		return nil
+	}
+	print "no Q4_0 tensor"
+	return nil
+}
+
+# dequantize is llama.cpp's dequantize_row_q4_0 for one block: the low nibbles
+# are the first 16 weights and the high nibbles the last 16.
+fn dequantize(b: BlockQ4) -> list[float] {
+	mut y: list[float] = []
+	for half in 0..2 {
+		for j in 0..16 {
+			q := (int(b.qs[j]) >> (half * 4)) & 15
+			y.append(float(q - 8) * b.d.v)
+		}
+	}
+	return y
+}
+
+# show reads one metadata value of GGUF type `t` and answers it as text; an
+# array is its element type and count, and its elements are passed over.
+fn show(mut &src: codec.Decoder, t: int) -> Result[str] {
+	return Either.Right(ValueError(f"metadata type {t} is not GGUF's")) if t < 0 or t > 12
+
+	return match t {
+		0  => f"{int(byte.decode(src)?)}"
+		1  => f"{(le.I8.decode(src)?).v}"
+		2  => f"{(le.U16.decode(src)?).v}"
+		3  => f"{(le.I16.decode(src)?).v}"
+		4  => f"{(le.U32.decode(src)?).v}"
+		5  => f"{(le.I32.decode(src)?).v}"
+		6  => f"{(le.F32.decode(src)?).v}"
+		7  => f"{bool.decode(src)?}"
+		8  => str.decode(src)?
+		9  => show_array(src)?
+		10 => f"{uint.decode(src)?}"
+		11 => f"{int.decode(src)?}"
+		_  => f"{float.decode(src)?}"
+	}
+}
+
+fn show_array(mut &src: codec.Decoder) -> Result[str] {
+	t := (le.U32.decode(src)?).v
+	n := count(uint.decode(src)?, src.remaining())?
+	for _ in 0..n {
+		show(src, t)?
+	}
+	return f"[{n} of type {t}]"
+}
+
+# count is a u64 count of entries as an `int`, refused when there are fewer bytes left than
+# entries, since every entry takes at least one.
+fn count(n: uint, left: int) -> Result[int] {
+	return Either.Right(ValueError(f"a count of {n} is more than the {left} bytes left")) if n > uint(left)
+
+	return int(n)
+}
+
+fn kind_name(k: int) -> str {
+	return match k {
+		0 => "F32"
+		1 => "F16"
+		2 => "Q4_0"
+		_ => f"type {k}"
+	}
+}
+
+# --- the fixture: a small GGUF file, written with the same structs ----------------------
+
+fn write_fixture(path: str) {
+	mut out := codec.Encoder()
+	Header(le.U32(MAGIC), le.U32(3), uint(2), uint(2)).encode(out)
+
+	"general.architecture".encode(out)
+	le.U32(TYPE_STRING).encode(out)
+	"llama".encode(out)
+	"general.alignment".encode(out)
+	le.U32(4).encode(out)
+	le.U32(ALIGNMENT).encode(out)
+
+	norm := [1.0, 0.5, -0.25, 2.0]
+	x := weights()
+	TensorInfo("output_norm.weight", dims([4]), le.U32(TYPE_F32), uint(0)).encode(out)
+	TensorInfo("blk.0.attn_q.weight", dims([32, 2]), le.U32(TYPE_Q4_0), uint(ALIGNMENT)).encode(out)
+
+	pad(out)
+	for v in norm {
+		le.F32(v).encode(out)
+	}
+	pad(out)
+	quantize(x[0..32]).encode(out)
+	quantize(x[32..64]).encode(out)
+
+	io.write_file(path, out.bytes)
+}
+
+fn dims(ns: list[int]) -> le.List[le.U32, uint] {
+	mut ds: list[uint] = []
+	for n in ns {
+		ds.append(uint(n))
+	}
+	return le.List[le.U32, uint].new(ds)!
+}
+
+# pad writes zeros up to the next multiple of the alignment
+fn pad(mut &out: codec.Encoder) {
+	for out.bytes.len() % ALIGNMENT != 0 {
+		out.bytes.append(byte(0))
+	}
+}
+
+# weights is 64 values that are not already on a Q4_0 grid
+fn weights() -> list[float] {
+	mut x: list[float] = []
+	for i in 0..64 {
+		x.append(float(i - 23) * 0.37 + float(i % 5) * 0.11)
+	}
+	return x
+}
+
+# quantize is llama.cpp's quantize_row_q4_0_ref for one block: the scale puts
+# the value of largest magnitude at code 0, and every other value rounds to
+# the nearest code.
+fn quantize(x: list[float]) -> BlockQ4 {
+	mut max := 0.0
+	for v in x {
+		if math.fabs(v) > math.fabs(max) {
+			max = v
+		}
+	}
+	d := max / -8.0
+	mut id := 0.0
+	if d != 0.0 {
+		id = 1.0 / d
+	}
+
+	mut qs: [byte; 16] = [byte(0); 16]
+	for j in 0..16 {
+		lo := math.min(15, math.trunc(x[j] * id + 8.5))
+		hi := math.min(15, math.trunc(x[j + 16] * id + 8.5))
+		qs[j] = byte(lo | (hi << 4))
+	}
+	return BlockQ4(le.F16.new(d)!, qs)
+}

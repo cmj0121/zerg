@@ -34,3 +34,4 @@ examples/27_ffi.zg	expected an expression, found 'unsafe'
 examples/28_echo.zg	cannot resolve import "net" under any source root
 examples/29_parallel.zg	the bootstrap seed does not lower a send `ch <- v`: concurrency belongs to the self-hosting compiler, which implements the whole chapter
 examples/30_args.zg	the bootstrap seed does not lower a send `ch <- v`: concurrency belongs to the self-hosting compiler, which implements the whole chapter
+examples/31_gguf.zg	expected an identifier, found '['

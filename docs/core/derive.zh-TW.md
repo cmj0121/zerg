@@ -292,9 +292,12 @@ enum 先把 tag 寫成一個 `int`，再把括號裡的每個 payload 型別依�
 
 **沒有列的形式在欄位處被拒絕**(_E4124_):`rune`、tuple、`map` 與 `set` 沒有列,
 `chan`、`Ref`、`fn` 與 handle 是 identity 而不是值,而宣告型別只有自己具備該 spec 時才能委派。型別是套用後泛型
-型別的欄位,例如 `Box[P]`(`P` 兩者都 derive),經由它自己的 `encode` 編碼,它的 `decode` 則被拒絕:derive 出的本體
-在沒有位置指出 `T` 的地方讀它,也沒有引數提到 `T`。`Box` 上 derive 出的 `Encode` 會向每個型別引數要求它,所以型別為
-`Box[rune]` 的欄位在父型別的宣告處是 _E4124_,因為 `rune` 沒有 `Encode`。`Box[int]` 欄位則經由 `int` 的編碼。
+型別的欄位,例如 `Box[P]`(`P` 兩者都 derive),經由它自己的 `encode` 編碼,並經由帶著型別引數的型別
+`Box[P].decode(src)` 解碼。只有當引數是正在 derive 的型別自己的參數時,`decode` 才被拒絕:`struct P[T]` 裡的
+`B[T]` 沒有型別可讓 derive 出的本體點名。`Box` 上 derive 出的 `Encode` 會向每個型別引數要求它,所以型別為
+`Box[rune]` 的欄位在父型別的宣告處是 _E4124_,因為 `rune` 沒有 `Encode`。手寫的
+`impl[T: Encode] Encode for Box[T]` 也以同樣方式委派,它的 bound 同樣在欄位處檢查。`Box[int]` 欄位則經由 `int`
+的編碼。
 
 **`decode` 在哪些輸入上失敗。** 以下每一種都是 `Result` 的失敗,絕不是 abort:
 

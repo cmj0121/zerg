@@ -327,10 +327,13 @@ number `int(v)` reads, including one written `= n`. When any variant carries a p
 **What has no row is refused at the field** (_E4124_): a `rune`, a tuple, a `map` and a `set` have
 no row, a `chan`, a `Ref`, a `fn` and a handle are identities rather than values,
 and a declared type delegates only when it has the spec itself. A field whose type is an applied generic
-type, `Box[P]` for a `P` that derives both, encodes through its own `encode`, and its `decode` is
-refused: the derived body reads it where no position says which `T`, and no argument mentions it. A derived
+type, `Box[P]` for a `P` that derives both, encodes through its own `encode` and decodes through
+`Box[P].decode(src)`, the type with its arguments. Only an argument that is a parameter of the type being
+derived is refused for `decode`: `B[T]` in `struct P[T]` has no type for the derived body to name. A derived
 `Encode` on `Box` asks it of every type argument, so a field of type `Box[rune]` is _E4124_ at the
-parent's declaration, since `rune` has no `Encode`. A `Box[int]` field encodes through `int`'s.
+parent's declaration, since `rune` has no `Encode`. A hand-written `impl[T: Encode] Encode for Box[T]` is
+delegated to the same way, and its bounds are asked at the field too. A `Box[int]` field encodes through
+`int`'s.
 
 **What `decode` fails on.** Each of these is the `Result`'s failure, never an abort:
 

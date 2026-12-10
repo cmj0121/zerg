@@ -75,8 +75,9 @@ stays `#`. `zerg doc` prints the `##` lines; `zerg doc --all` prints both
 ## `io`
 
 Reading and writing the outside world. A write returns `Result[nil]` (a failure is a value); a whole-file
-op raises `IOError` on failure, which `guard { … }` demotes to a `Result`. The full `Reader` / `Writer`
-stream surface is specified in [Process & I/O](io.md) but **not yet** built — these are the wired leaves.
+op raises `IOError` on failure, which `guard { … }` demotes to a `Result`. The `Reader` / `Writer` streams
+— `File`, `open` / `create`, `stdin` · `stdout` · `stderr`, the line reader — are
+[Process & I/O](io.md)'s; these are the whole-file and whole-stream leaves beside them.
 
 | Function                                  | Summary                                                   |
 | ----------------------------------------- | --------------------------------------------------------- |

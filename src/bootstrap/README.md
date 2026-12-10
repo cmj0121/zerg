@@ -540,6 +540,19 @@ byte(N)` and `byte(N * 3)` are compile errors. The seed folds the literal alone:
   with `bin/zerg` can do both, and that is every program this toolchain produces for anybody
   but its own bootstrap.
 
+- **A `# zerg0: skip` REGION OF A STDLIB FILE IS BLANK LINES TO THE SEED.** The seed compiles
+  every module it embeds whole, and it compiles `io` because the compiler imports it — so a
+  form it does not lower, written anywhere in `io`, stopped the bootstrap though nothing the
+  compiler calls reaches it. `io`'s `File`, its standard streams and its line, byte and chunk
+  readers are such forms: a generic `impl`, an `Iterator`, `Either`, a `Ref` cell. Each is
+  written between a `# zerg0: skip` line and a `# zerg0: end` line (or the end of the file), and
+  `src/stdlib/embed.go`'s `SeedCut` hands the seed blank lines in their place, so every other
+  line keeps its number. The shipping compiler reads both lines as comments.
+
+  So a program built with `bin/zerg0` has `io`'s whole-file leaves, its `Reader` / `Writer` specs
+  and `io.Fd`, and none of `io.open`, `io.create`, `io.stdin`, `io.stdout`, `io.stderr` or a
+  reader's `read()` / `bytes()` / `chunks(n)` — each is an undefined name to it.
+
 - **THE FREEZE SEES ONLY A BARE NAME.** Inside `for x in xs` the seed refuses `xs.append(v)` and
   `xs = [9]` as `zerg` does, and it refuses nothing else. The other spellings of the same
   structural change — through a PATH (`for x in p.xs { p.xs.append(v) }`), through an index by a

@@ -172,6 +172,15 @@ exposed_in_source() {
 			sub(/^[ \t]*pub[ \t]+(unsafe[ \t]+)?(mut[ \t]+)?(fn|struct|enum|const|type|spec)[ \t]+/, "", line)
 			sub(/[^A-Za-z0-9_].*$/, "", line)
 			print line
+			next
+		}
+
+		# A module BINDING has no keyword: `pub stdin := File(Ref(0))`, or with its type written.
+		match($0, /^pub[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*:/) {
+			line = $0
+			sub(/^pub[ \t]+/, "", line)
+			sub(/[^A-Za-z0-9_].*$/, "", line)
+			print line
 		}
 	' "$1" |
 		LC_ALL=C sort -u
@@ -179,14 +188,17 @@ exposed_in_source() {
 
 # named_in_document — the declarations the document actually prints. A signature is at indent
 # 2 and a method's at 6; a function's name is required to be followed by `(` or `[` so that a
-# reflowed comment line beginning with the word `fn` cannot be counted as a declaration.
+# reflowed comment line beginning with the word `fn` cannot be counted as a declaration. A
+# generic type prints its parameters after its name (`struct Lines[R]`), and the name is what
+# comes before them.
 named_in_document() {
 	sed -nE '
 		s/^  (unsafe )?(mut )?fn ([A-Za-z_][A-Za-z0-9_]*)[[(].*/\3/p
 		s/^      (unsafe )?(mut )?fn (This\.)?([A-Za-z_][A-Za-z0-9_]*)[[(].*/\4/p
-		s/^  (struct|enum|spec) ([A-Za-z_][A-Za-z0-9_]*)$/\2/p
+		s/^  (struct|enum|spec) ([A-Za-z_][A-Za-z0-9_]*)(\[[^]]*\])?$/\2/p
 		s/^  (const|mut) ([A-Za-z_][A-Za-z0-9_]*)[ :].*/\2/p
 		s/^  type ([A-Za-z_][A-Za-z0-9_]*) =.*/\1/p
+		s/^  ([A-Za-z_][A-Za-z0-9_]*)( :=|: ).*/\1/p
 	' | LC_ALL=C sort -u
 }
 
@@ -215,6 +227,11 @@ qualified_on_page() {
 		}
 		/^  (const|mut) [A-Za-z_]/ {
 			print m "." after($0, "^  [a-z]+ ")
+			kind = ""
+			next
+		}
+		/^  [A-Za-z_][A-Za-z0-9_]*( :=|: )/ {
+			print m "." after($0, "^  ")
 			kind = ""
 			next
 		}

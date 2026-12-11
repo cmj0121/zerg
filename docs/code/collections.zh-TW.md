@@ -11,8 +11,8 @@ Zerg 的內建容器——**`list`**、**`map`**、**`set`**，外加定長的 *
 | `set[T]`    | 一個**唯一成員**集合 | `T: Eq + Hash`       | **插入**序     |      |
 | `[T; N]`    | 一個**定長陣列**     | 任意 `T`（無 bound） | 索引序         |      |
 
-上表的 `map` key 需求是預期的那一種；這個階段 key——以及 **set 的成員**，那是同一個問題——僅限 **`int`** 或 **`str`**
-（見下方 [key](#keyeq-免費hash-顯式)）。
+上表的 `map` key 需求是預期的那一種，**set 的成員**問的是同一個問題；這個編譯器目前接受哪些 key 型別，見
+[key](#keyeq-免費hash-顯式)。
 
 **set 沒有字面值**：`{1}` 沒辦法跟只有一個語句的 block 分辨，所以它經由**建構子**建出來——`set([1, 2])` 從一個 list，
 以及寫在[有型別的位置](../core/types.zh-TW.md#有型別的位置typed-positions)的 `set()`，由那個型別說明它裝什麼
@@ -25,12 +25,10 @@ immutable primitive（見下）。
 ## 是值，不是 reference
 
 collection 是 **scope-owned 值**：**copy-by-value**（compiler 安全時 elide 或 move）、scope 一結束就釋放、**無
-aliasing**——複製會讓持有者拿到**自己的**元素、並對它持有的任何 **reference-counted** 元素做 **retain**
-（refcount-bump）：一個
-`chan`、一個 `Ref[T]`、一個 `str`、或一個遞迴型別的裝箱 tail。這正是那條記憶體規則——值型別的部分被複製、
-reference-counted 的部分被共享（見 [值與記憶體](../core/memory.zh-TW.md#複製語意-vs-參照語意)）。不會有「兩個名字共用一個
-容器」這種事：要共享來讀就用不可變傳參，要共享來改就用 `mut &` param；經 channel 傳送的 collection 跟其他 payload
-一樣，都是用複製的。
+aliasing**。複製讓持有者拿到**自己的**元素，並對其中任何 **reference-counted** 元素做 **retain**：`chan`、`Ref[T]`、
+`str`，或遞迴型別的裝箱 tail——也就是 [值與記憶體](../core/memory.zh-TW.md#複製語意-vs-參照語意) 的記憶體規則。沒有
+兩個名字共用一個容器：要共享來讀就用不可變傳參，要共享來改就用 `mut &` param；經 channel 傳送的 collection 跟其他
+payload 一樣是複製的。
 
 ## 可變性——一個 per-binding 的 knob
 
@@ -49,10 +47,8 @@ reference-counted 的部分被共享（見 [值與記憶體](../core/memory.zh-T
 > 指名拒絕，而且兩種容器各自回答自己的代碼——`list` 上是 _E9056 NotImplemented: the list method `insert` — this
 > compiler has `len`, `append` and `get`_ 與 _NotImplemented: the list method `remove`_,`map` 上是
 > _E9100 NotImplemented: the container method `insert`_ 與 _E9100 NotImplemented: the container method `remove`_。所以一個
-> collection 只能從尾端增長、完全不能縮短。每個名字都是引用而非描述,因為每個容器的代碼都是靠一份名字清單
-> 分成兩半——`E9056` 與 `E9100` 都一樣，一半是即將到來的形式、另一半是語言沒有的 method——而
-> `make method-gaps` 會讀這些標記來把兩份清單都釘住：在這裡被承諾、在那裡卻缺席的 method 會被永久拒絕,
-> 而在那裡列了、這裡卻沒承諾的，是編譯器單方面在承諾一個形式。
+> collection 只能從尾端增長、完全不能縮短。名字照原文引用，因為 `make method-gaps` 會讀它們，把每個代碼的
+> 「即將到來的 method」清單釘在本章上。
 
 ```text
 xs := [1, 2, 3]            # 凍結：xs.append(4) 與 xs[0] = 9 都是錯誤
@@ -103,14 +99,10 @@ tuple 會因為那個部分被拒絕，用的是那個部分自己的代碼。
 > `k in m` 是 _E9052 NotImplemented: a map key of type list[int] — it needs `Hash`_，也就是那個 map 在被建出來
 > 的地方本來就會遇到的拒絕。
 >
-> **這些訊息每一個都說 `in`，沒有一個說 `==`。** `in` 問的規則**就是**相等性規則——所以代碼跟 `a == b` 共用而不是
-> 各生一份——但一支寫著 `x in xs` 的程式裡沒有 `==`，訊息引用一個不在檔案裡的運算子，只會讓讀者回去翻自己的檔案找
-> 它。解法也隨位置不同：比較一個值的地方可以先 unwrap，而在 `in` 這裡，元素型別不對的那個東西是**集合**。
+> 這些代碼是 `==` 自己的，但每個訊息都說 `in`：寫 `x in xs` 的程式裡沒有 `==` 可找，而在 `in` 這裡要修的是集合。
 >
-> 語言**根本沒給相等性**的元素是第三個答案,而且是永久的,也是 `==` 自己的答案:一個 **channel** 或一個**函式
-> 值**是身分——_E4034 a chan[int] is an identity rather than a value, and the language gives it no
-> equality_——而一個**載體**可能什麼都沒裝著可比,_E4038_。`in` 是用 `==` 比較它的元素的,所以 `==` 沒有意思
-> 的地方 `in` 就沒有意思,而讀者被告知的就是他們把那個比較寫出來時會遇到的同一個代碼。
+> 語言**根本沒給相等性**的元素是永久的答案，同樣是 `==` 的：**channel** 或**函式值**是身分——_E4034 a chan[int] is
+> an identity rather than a value, and the language gives it no equality_——而**載體**可能什麼都沒裝著可比，_E4038_。
 
 ```text
 first := xs[0]                 # 空的話 abort
@@ -171,22 +163,18 @@ helper 的是 list 與一對邊界而不是 `xs[lo..hi]`——傳遞 list 本身
 （`F412`）;`zerg desugar` 把它寫回長的形式（`D106`）。
 
 > **[not yet]** 尚未建置的是 **method** 那個拼法：`xs.slice(a, b)` 是 _E9056 NotImplemented: the list method
-> `slice`_。**`x[a..b]`** slice-index 語法糖
-> 已建置且正確——`xs[1..3]` 產出一個全新的兩元素 `list`、`xs[0..=2]` 產出三元素的，各自都是獨立的值——所以在
-> method 落地前，子區間就用中括號那個形式寫。上面那個唯讀快照規則是兩者共同的語意。
+> `slice`_。**`x[a..b]`** 語法糖已建置——`xs[1..3]` 產出全新的兩元素 `list`、`xs[0..=2]` 產出三元素的——所以在
+> method 落地前，子區間用中括號寫。上面的快照規則是兩者共同的語意。
 >
-> 沒有**下**界的切片根本不是一種形式：`GRAMMAR#range-expr` 的下界是**必要的**，所以 `xs[..2]` 不是一個等著被建
-> 的形式——它是 _E2071 a range with no lower bound — write `xs[0..n]`_（兩側都沒有邊界的 `xs[..]` 是上面的
-> 整段切片語法糖，不是這個形式），它同時指出 list
-> **pattern** `[a, ..rest]` 是這個編譯器也沒有的另一種形式。
+> 沒有**下**界的切片根本不是一種形式：`GRAMMAR#range-expr` 規定下界必要，所以 `xs[..2]` 是 _E2071 a range with
+> no lower bound — write `xs[0..n]`_。兩側都沒有邊界的 `xs[..]` 是上面的整段切片語法糖。
 >
 > **[not yet]** 增長方法要的是一個**位置**，而 **map index** 正是一個這個編譯器取不到位址的位置：
 > `m["a"].append(3)` 是 _E9049 NotImplemented: `append` MUTATES its list, and `a map index` is a value
-> rather than a place_。list index 本來就是位置——`xs[0].append(3)` 會就地修改——而這裡沒有任何東西讓 map 的
-> 元素有所不同。**slice**、**呼叫結果**與**字面量**則不在等任何東西，因為子範圍是唯讀值，而寫下來的值根本
-> 沒有儲存空間：_E4081 `append` MUTATES its list, and `a slice` is a value rather than a place — bind it to
-> a name first_。賦值對它的目標問同一個問題：`m["a"].n = 2` 與 `xs[0..1] = [3]` 是 _E3012 cannot store
-> through a map index_ 與 _… a slice_——改成設定整個元素（`m["a"] = v`）。
+> rather than a place_。list index 本來就是位置——`xs[0].append(3)` 會就地修改。**slice**、**呼叫結果**與
+> **字面量**則永遠是值，沒有可寫的儲存空間：_E4081 `append` MUTATES its list, and `a slice` is a value
+> rather than a place — bind it to a name first_。賦值對它的目標問同一個問題：`m["a"].n = 2` 與
+> `xs[0..1] = [3]` 是 _E3012 cannot store through a map index_ 與 _… a slice_——改成設定整個元素（`m["a"] = v`）。
 
 map 用字面量建、不是呼叫它的型別：後綴的 `[ … ]` 是索引，所以 GRAMMAR 不推導對 `map[str, int]` 的呼叫，而
 `map[str, int](…)` 是 _E2094 `map[…](…)` is not a constructor — … an empty map is the literal `{:}`_,型別取自它
@@ -318,10 +306,9 @@ row := [b'\0'; WIDTH]           # WIDTH 是 top-level const——在裸 := 下�
   元素上的 `derive(Eq)`。`a.slice(p, q)` 意圖產出**唯讀 `list[T]`** view——從陣列橋回 list 家族的 COW 通道——但
   `slice` 這個 **method** 是 **[not yet]**——_E9112 NotImplemented: the array method `slice`_（見 [切片](#切片唯讀子區間)）。
 
-  > **[not yet]** **下標**那個寫法未建置的理由是它自己的,而且那是一個關於語言、而非關於這個編譯器的問題:
-  > `a[1..3]` 是 _E9117 NotImplemented: a slice of [int; 4] — an array's length is part of its type, so what
-  > a slice of one would BE is not yet specified_。一個 `list` 用一個全新的 `list[T]` 回答 range 下標;一個
-  > array 的答案會是一個依賴邊界的型別,而還沒有任何地方說過那是什麼型別。先複製進 `list` 再切。
+  > **[not yet]** **下標**寫法等的是語言而非這個編譯器：`a[1..3]` 是 _E9117 NotImplemented: a slice of [int; 4]
+  > — an array's length is part of its type, so what a slice of one would BE is not yet specified_。它的型別會
+  > 依賴邊界，而還沒有任何地方說過那是什麼型別。先複製進 `list` 再切。
 
 ## 字串與位元組
 
@@ -329,11 +316,9 @@ row := [b'\0'; WIDTH]           # WIDTH 是 top-level const——在裸 := 下�
 **`bytearray(s)`**（原始位元組、可含 NUL）或 **`runearray(s)`**（code point）橋接。兩者指的是 list 而不是新型別:
 **`bytearray` 就是 `list[byte]`**、**`runearray` 就是 `list[rune]`**——處處可與展開寫法互換,**不是** strong
 typedef（`type X = Y`,見[型別](../core/types.zh-TW.md)）。這個集合**封閉**於這兩個。反方向:建字串的方式是先
-收集進 `list`，再用
-**`str(...)`** 轉，
-它會**驗證** `str` 的 invariant（從 bytes 來的要是 valid UTF-8、無 embedded NUL）、違反就 **raise**——不信任的輸入就用
-`guard { str(bytes) }` 降級成 `Result[str]`（沿用錯誤模型的 checked 路徑，不另設 constructor）。編輯文字永遠會產生
-一個**新的** `str`。
+收集進 `list`，再用 **`str(...)`** 轉，它會**驗證** `str` 的 invariant（從 bytes 來的要是 valid UTF-8、無
+embedded NUL）、違反就 **raise**——不信任的輸入就用 `guard { str(bytes) }` 降級成 `Result[str]`（沿用錯誤模型的
+checked 路徑，不另設 constructor）。編輯文字永遠會產生一個**新的** `str`。
 
 `str` 實作 **`Ord`**、**`Hash`**、**`Add`**——收錄在 [Spec 與 Generics](../core/specs.zh-TW.md)（內建 spec）：依 code point
 字典序排序、（因為不可變）是天然的 `map`/`set` key、且 `a + b` **串接**成新 `str`。在迴圈裡建字串就用前述

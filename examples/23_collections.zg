@@ -1,8 +1,9 @@
 # 23 — The three collections this compiler builds: `list`, `map`, and `[T; N]`.
 #
-# A `list` grows (`append`) only when the binding is `mut`. A `map` is keyed by
-# `int` or `str` in this phase. An array's length is part of its type, so it
-# neither grows nor shrinks. `set` is refused by name (E9064) and is not here.
+# A `list` grows (`append`) only when the binding is `mut`. A `map` key is an
+# integer, a `bool`, a `str`, a tuple of those, or a struct or enum with `Hash`.
+# An array's length is part of its type, so it neither grows nor shrinks. A `set`
+# is a `map` with no values (docs/code/collections.md) and is not shown here.
 #
 # beyond-the-seed: `map.has` and a collection method's result type. The bootstrap
 # seed does not type those, so this example is built by `zerg` — which is what

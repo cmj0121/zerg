@@ -11,8 +11,8 @@ one canonical type per role, no variant zoo. They're just ordinary **scope-owned
 | `set[T]`    | a **unique-membership** set | `T: Eq + Hash`            | **insertion** order |        |
 | `[T; N]`    | a **fixed-size array**      | any `T` (no bound)        | index order         |        |
 
-The `map` key requirement above is the intended one; this phase a key — and a **set element**, which is the
-same question — is restricted to **`int`** or **`str`** (see [Keys](#keys--eq-free-hash-explicit) below).
+The `map` key requirement is the intended one, and a **set element** asks the same question; which key types
+this compiler takes today is in [Keys](#keys--eq-free-hash-explicit).
 
 A **set has no literal**: `{1}` cannot be told from a one-statement block, so it is built through its
 **constructor** — `set([1, 2])` from a list, and `set()` at a
@@ -26,13 +26,11 @@ hold a NUL); `str` stays a separate immutable primitive (below).
 ## Values, not references
 
 A collection is a **scope-owned value**: **copy-by-value** (the compiler elides or moves when safe), freed
-at scope exit, **no aliasing** — copying gives the holder **its own** elements and **retains**
-(refcount-bumps) any
-**reference-counted** element it holds: a `chan`, a `Ref[T]`, a `str`, or the boxed tail of a recursive
-type. That is exactly the memory rule — the value-type parts are copied, the reference-counted parts shared
-(see [Values & Memory](../core/memory.md#copy-vs-reference-semantics)). There's no shared container hiding behind two
-names: you share for **reading** with an immutable pass, for **mutation** with a `mut &` parameter; a
-collection sent over a channel is copied like any other payload.
+at scope exit, **no aliasing**. A copy gives the holder **its own** elements and **retains** any
+**reference-counted** one: a `chan`, a `Ref[T]`, a `str`, or the boxed tail of a recursive type — the memory
+rule of [Values & Memory](../core/memory.md#copy-vs-reference-semantics). No container hides behind two names:
+share for **reading** with an immutable pass, for **mutation** with a `mut &` parameter; a collection sent over
+a channel is copied like any other payload.
 
 ## Mutability — one per-binding knob
 
@@ -53,11 +51,8 @@ collection can modify its elements**.
 > NotImplemented: the list method `insert` — this compiler has `len`, `append` and `get`_ and _NotImplemented: the
 > list method `remove`_ on a `list`, _E9100 NotImplemented: the container method `insert`_ and _E9100
 > NotImplemented: the container method `remove`_ on a `map`. So a collection grows at its end and does not shrink
-> at all. Each name is quoted rather than described, because each container's code is split by a list of
-> names — `E9056`'s and `E9100`'s alike, one half a form that is coming and the other a method the language
-> does not have — and `make method-gaps` reads these markers to hold both lists to them: a method promised
-> here and missing there is refused for good, and one listed there and promised nowhere is a compiler
-> promising a form alone.
+> at all. The names are quoted verbatim because `make method-gaps` reads them to hold each code's list of
+> coming methods to this chapter.
 
 ```text
 xs := [1, 2, 3]            # frozen: xs.append(4) and xs[0] = 9 are errors
@@ -112,17 +107,12 @@ Indexing mirrors the force-vs-check split of `!` / `?`:
 > for a `map[list[int], V]` is _E9052 NotImplemented: a map key of type list[int] — it needs `Hash`_, the
 > refusal that map already meets where it is built.
 >
-> **Every one of these says `in`, and none of them says `==`.** The rule `in` asks IS the equality rule —
-> which is why the codes are shared with `a == b` rather than doubled — but a program containing `x in xs`
-> contains no `==`, and a message quoting one sends its reader through their own file looking for it. The
-> remedy differs with the site too: where a value is compared you can unwrap it, and at an `in` the thing
-> with the wrong element type is the COLLECTION.
+> These codes are `==`'s own, but each message names `in`: a program writing `x in xs` contains no `==` to
+> look for, and at an `in` the thing to fix is the collection.
 >
-> An element the language gives **no equality at all** is a third answer and a permanent one, and it is
-> `==`'s own: a **channel** or a **function value** is an identity — _E4034 a chan[int] is an identity
-> rather than a value, and the language gives it no equality_ — and a **carrier** may hold nothing to
-> compare, _E4038_. `in` compares its elements with `==`, so where `==` means nothing `in` means nothing,
-> and the reader is told by the code they would have met writing the comparison out.
+> An element the language gives **no equality at all** is a permanent answer, again `==`'s: a **channel** or a
+> **function value** is an identity — _E4034 a chan[int] is an identity rather than a value, and the language
+> gives it no equality_ — and a **carrier** may hold nothing to compare, _E4038_.
 
 ```text
 first := xs[0]                 # aborts if empty
@@ -188,24 +178,21 @@ and `xs[xs.len()..]` is the empty one. A slice of the whole list is `xs[..]`, **
 spelling `zerg fmt` writes (`F412`); `zerg desugar` writes it back out (`D106`).
 
 > **[not yet]** The **method** spelling is what is unbuilt: `xs.slice(a, b)` is _E9056 NotImplemented: the
-> list method `slice`_. The
-> **`x[a..b]`** slice-index sugar is built and correct — `xs[1..3]` yields a fresh two-element `list`,
-> `xs[0..=2]` a three-element one, each an independent value — so a subrange is written with the bracket
-> form until the method lands. The read-only snapshot rule above is the semantics of both.
+> list method `slice`_. The **`x[a..b]`** sugar is built — `xs[1..3]` yields a fresh two-element `list`,
+> `xs[0..=2]` a three-element one — so a subrange is written with brackets until the method lands. The
+> snapshot rule above is the semantics of both.
 >
-> A slice with no **lower** bound is not a form at all: a lower bound is MANDATORY in `GRAMMAR#range-expr`,
-> so `xs[..2]` is not waiting to be built — it is _E2071 a range with no lower bound — write `xs[0..n]`_ (the
-> bare `xs[..]`, with no bound on either side, is the whole-slice sugar above and not this form),
-> which also names the list PATTERN `[a, ..rest]` as a different form this compiler does not have.
+> A slice with no **lower** bound is not a form at all: `GRAMMAR#range-expr` makes the lower bound mandatory,
+> so `xs[..2]` is _E2071 a range with no lower bound — write `xs[0..n]`_. The bare `xs[..]`, bounded on neither
+> side, is the whole-slice sugar above.
 >
 > **[not yet]** A growth method needs a PLACE, and a MAP INDEX is one this compiler cannot take the
 > address of: `m["a"].append(3)` is _E9049 NotImplemented: `append` MUTATES its list, and `a map index` is
-> a value rather than a place_. A list index already is a place — `xs[0].append(3)` edits in place — and
-> nothing here makes a map's element different. A **slice**, a **call result** and a **literal** are not
-> waiting for anything, because a subrange is a read-only value and a written value has no storage at all:
-> _E4081 `append` MUTATES its list, and `a slice` is a value rather than a place — bind it to a name
-> first_. A store asks the same question of its target: `m["a"].n = 2` and `xs[0..1] = [3]` are _E3012
-> cannot store through a map index_ and _… a slice_ — set the whole element (`m["a"] = v`) instead.
+> a value rather than a place_. A list index already is one — `xs[0].append(3)` edits in place. A **slice**,
+> a **call result** and a **literal** are values for good, with no storage to write: _E4081 `append`
+> MUTATES its list, and `a slice` is a value rather than a place — bind it to a name first_. A store asks the
+> same question of its target: `m["a"].n = 2` and `xs[0..1] = [3]` are _E3012 cannot store through a map index_
+> and _… a slice_ — set the whole element (`m["a"] = v`) instead.
 
 A map is built with the literal and not by calling its type: a postfix `[ … ]` is an index, so GRAMMAR derives
 no call of `map[str, int]`, and `map[str, int](…)` is _E2094 `map[…](…)` is not a constructor — … an empty map
@@ -358,11 +345,10 @@ of the rules already stated for `list`:
   bridge from an array back into the list family — but the `slice` **method** is **[not yet]** — _E9112
   NotImplemented: the array method `slice`_ (see [Slicing](#slicing--read-only-subranges)).
 
-  > **[not yet]** The SUBSCRIPT spelling is unbuilt for its own reason, and it is a question about the
-  > language rather than about this compiler: `a[1..3]` is _E9117 NotImplemented: a slice of [int; 4] — an
-  > array's length is part of its type, so what a slice of one would BE is not yet specified_. A `list`
-  > answers a range subscript with a fresh `list[T]`; an array's would have a type that depends on its
-  > bounds, and nothing has said what that type is. Copy into a `list` and slice that.
+  > **[not yet]** The SUBSCRIPT spelling waits on the language, not this compiler: `a[1..3]` is _E9117
+  > NotImplemented: a slice of [int; 4] — an array's length is part of its type, so what a slice of one would
+  > BE is not yet specified_. Its type would depend on its bounds, and nothing says what that type is. Copy
+  > into a `list` and slice that.
 
 ## Strings & bytes
 
@@ -371,11 +357,10 @@ indexable**. Bridge through **`bytearray(s)`** (raw bytes, may hold a NUL) or **
 points). Each names a list rather than a new type: **`bytearray` IS `list[byte]`** and **`runearray` IS
 `list[rune]`** — interchangeable with the spelled-out form in every position, and **not** a strong typedef
 (`type X = Y`, [Types](../core/types.md)). The set is **closed** at these two. Going the other way, build a
-string by collecting into a `list` and converting with
-**`str(...)`**, which **validates** the
-`str` invariant (valid UTF-8 from bytes, no embedded NUL) and **raises** on violation — for untrusted
-input, `guard { str(bytes) }` demotes that to a `Result[str]` (the checked path from the error model; no
-separate constructor). Editing text always yields a **new** `str`.
+string by collecting into a `list` and converting with **`str(...)`**, which **validates** the `str`
+invariant (valid UTF-8 from bytes, no embedded NUL) and **raises** on violation — for untrusted input,
+`guard { str(bytes) }` demotes that to a `Result[str]` (the checked path from the error model; no separate
+constructor). Editing text always yields a **new** `str`.
 
 `str` implements **`Ord`**, **`Hash`**, and **`Add`** — catalogued in the
 [Specs & Generics](../core/specs.md) (Built-in specs): it sorts lexicographically by code point, is a natural

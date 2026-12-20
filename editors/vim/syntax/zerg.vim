@@ -20,9 +20,11 @@ syntax keyword zergBoolean true false
 
 " ---- Names ----
 
-" A name is a function where it is declared or called.
+" A name is a function where it is declared or called. The builtins are no keywords, so they
+" stand out only where they are called.
 syntax match zergFunction "\<\h\w*\>" contained
 syntax match zergCall "\<\h\w*\>\ze\s*("
+syntax match zergBuiltin "\<\%(arg\|read_file\|len\|byte_at\|slice\|cc\|fail\)\>\ze\s*("
 
 " A type follows ':' or '->'. Anywhere else, 'str' is just a name.
 syntax match zergType "\<\%(int\|bool\|str\)\>" contained
@@ -57,6 +59,7 @@ highlight default link zergWordOperator Operator
 highlight default link zergBoolean Boolean
 highlight default link zergFunction Function
 highlight default link zergCall Function
+highlight default link zergBuiltin Special
 highlight default link zergType Type
 highlight default link zergOperator Operator
 highlight default link zergColon Delimiter

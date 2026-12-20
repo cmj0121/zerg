@@ -8,6 +8,7 @@ all: $(SUBDIR) 		# default action
 
 clean: $(SUBDIR)	# clean-up environment
 	@find . -name '*.sw[po]' -delete
+	@rm -rf bin
 
 test: grammar			# run test
 
@@ -18,6 +19,7 @@ grammar:			# prove that GRAMMAR has only one reading
 run:				# run in the local environment
 
 build:				# build the binary/library
+	go -C src/bootstrap build -o ../../bin/zerg0 .
 
 upgrade:			# upgrade all the necessary packages
 	pre-commit autoupdate

@@ -34,4 +34,16 @@ int64_t zg_sub(int64_t a, int64_t b);
 zg_str *zg_join(zg_str *a, zg_str *b);
 bool zg_same(zg_str *a, zg_str *b);
 
+// The builtins: what Zerg cannot express. They have the names that a compiler gives to the
+// functions of a program, so a call needs no special case.
+
+zg_str *f_arg(int64_t i); // an argument of the program; empty when there are fewer
+zg_str *f_read_file(zg_str *path);
+int64_t f_len(zg_str *s);
+int64_t f_byte_at(zg_str *s, int64_t i);
+zg_str *f_slice(zg_str *s, int64_t from, int64_t to);
+// Compiles C with the runtime in a folder. Gives the exit code of cc, or 127 without a cc.
+int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out);
+void f_fail(zg_str *why); // says why and exits 1
+
 #endif

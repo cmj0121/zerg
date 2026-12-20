@@ -1,19 +1,63 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 cmj
 
+#define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE // mkdtemp, which macOS hides from POSIX
+
 #include "zerg.h"
 
+#include <errno.h>
 #include <inttypes.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
+static int arg_count;
+static char **arg_values;
 static int64_t live; // strs that are not released
 
 // raise_error ends the program, until a program can handle an exception.
 static _Noreturn void raise_error(const char *why) {
 	fprintf(stderr, "runtime error: %s\n", why);
 	exit(2);
+}
+
+static _Noreturn void raise_about(zg_str *path, const char *why) {
+	fprintf(stderr, "runtime error: %s: %s\n", path->data, why);
+	exit(2);
+}
+
+// A path is a str without a zero byte: C would stop reading it there, at another file.
+static const char *path_of(zg_str *path) {
+	if (memchr(path->data, 0, (size_t)path->len)) {
+		raise_about(path, "a path cannot hold a zero byte");
+	}
+	return path->data;
+}
+
+// Tells whether a file starts as a program of ELF or Mach-O does, so a source with the mode of
+// a program is still not one.
+static bool is_program(const char *path) {
+	static const unsigned char magic[][4] = {
+		{0x7f, 'E', 'L', 'F'}, {0xcf, 0xfa, 0xed, 0xfe}, {0xce, 0xfa, 0xed, 0xfe}, {0xca, 0xfe, 0xba, 0xbe},
+	};
+	unsigned char head[4] = {0};
+	FILE *file = fopen(path, "rb");
+	size_t n = file ? fread(head, 1, sizeof head, file) : 0;
+	if (file) {
+		fclose(file);
+	}
+	for (size_t i = 0; n == sizeof head && i < sizeof magic / sizeof magic[0]; i++) {
+		if (memcmp(head, magic[i], sizeof head) == 0) {
+			return true;
+		}
+	}
+	return false;
 }
 
 // make gives a str of len bytes, which the caller fills in through data. The memory holds the
@@ -33,9 +77,17 @@ static zg_str *make(int64_t len, char **data) {
 	return s;
 }
 
+// What is in memory already is shorter than the largest int.
+static zg_str *copy(const char *from, size_t len) {
+	char *data;
+	zg_str *s = make((int64_t)len, &data);
+	memcpy(data, from, len);
+	return s;
+}
+
 void zg_start(int argc, char **argv) {
-	(void)argc;
-	(void)argv;
+	arg_count = argc;
+	arg_values = argv;
 }
 
 int zg_end(void) {
@@ -94,4 +146,183 @@ bool zg_same(zg_str *a, zg_str *b) {
 	zg_drop(a);
 	zg_drop(b);
 	return same;
+}
+
+zg_str *f_arg(int64_t i) {
+	// The first one of C is the name of the program.
+	if (i < 0 || i >= (int64_t)arg_count - 1) {
+		return copy("", 0);
+	}
+	return copy(arg_values[i + 1], strlen(arg_values[i + 1]));
+}
+
+zg_str *f_read_file(zg_str *path) {
+	FILE *file = fopen(path_of(path), "rb");
+	if (!file) {
+		raise_about(path, strerror(errno));
+	}
+	char *text = NULL;
+	size_t len = 0, size = 0, n;
+	do {
+		if (len == size) {
+			size = size ? size * 2 : 4096;
+			text = realloc(text, size);
+			if (!text) {
+				raise_error("out of memory");
+			}
+		}
+		n = fread(text + len, 1, size - len, file);
+		len += n;
+	} while (n > 0);
+	if (ferror(file)) {
+		raise_about(path, strerror(errno));
+	}
+	fclose(file);
+	zg_str *s = copy(text, len);
+	free(text);
+	zg_drop(path);
+	return s;
+}
+
+int64_t f_len(zg_str *s) {
+	int64_t len = s->len;
+	zg_drop(s);
+	return len;
+}
+
+int64_t f_byte_at(zg_str *s, int64_t i) {
+	if (i < 0 || i >= s->len) {
+		raise_error("str index out of range");
+	}
+	int64_t c = (unsigned char)s->data[i];
+	zg_drop(s);
+	return c;
+}
+
+zg_str *f_slice(zg_str *s, int64_t from, int64_t to) {
+	if (from < 0 || to < from || to > s->len) {
+		raise_error("str slice out of range");
+	}
+	zg_str *part = copy(s->data + from, (size_t)(to - from));
+	zg_drop(s);
+	return part;
+}
+
+// put moves the program that cc built to target, and gives why it cannot, or NULL. A file may
+// appear at target while cc runs, or take the place of the program there: neither is replaced.
+// A new target is a hard link, which never replaces a file, unless the file system has none.
+static const char *put(const char *build, const char *target, const struct stat *old) {
+	if (!old && link(build, target) == 0) {
+		return NULL;
+	}
+	if (!old && errno != EPERM && errno != ENOTSUP && errno != EOPNOTSUPP) {
+		return errno == EEXIST ? "is there already, and is not a program" : strerror(errno);
+	}
+	struct stat now;
+	bool there = lstat(target, &now) == 0;
+	if (!there && errno != ENOENT) {
+		return strerror(errno);
+	}
+	if (there && !(old && now.st_dev == old->st_dev && now.st_ino == old->st_ino)) {
+		return "is there already, and is not a program";
+	}
+	return rename(build, target) == 0 ? NULL : strerror(errno);
+}
+
+// find_cc gives the path of cc in PATH, or NULL. Only a folder that starts with "/" is looked
+// in: an empty one or "." means the current folder, where anyone may have put a cc.
+static zg_str *find_cc(void) {
+	const char *at = getenv("PATH");
+	while (at && *at) {
+		const char *end = strchr(at, ':');
+		size_t len = end ? (size_t)(end - at) : strlen(at);
+		if (at[0] == '/') {
+			zg_str *cc = zg_join(copy(at, len), copy("/cc", 3));
+			struct stat st;
+			if (stat(cc->data, &st) == 0 && S_ISREG(st.st_mode) && access(cc->data, X_OK) == 0) {
+				return cc;
+			}
+			zg_drop(cc);
+		}
+		at = end ? end + 1 : NULL;
+	}
+	return NULL;
+}
+
+int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
+	// Only a program is replaced, never a source or another file of the user. A link is not a
+	// program, even when it leads to one: the program would replace the link, not what it leads to.
+	struct stat old;
+	bool exists = lstat(path_of(out), &old) == 0;
+	if (!exists && errno != ENOENT) {
+		raise_about(out, strerror(errno));
+	}
+	if (exists && !(S_ISREG(old.st_mode) && (old.st_mode & 0111) && is_program(out->data))) {
+		raise_about(out, "is there already, and is not a program");
+	}
+	zg_str *file = zg_join(zg_keep(runtime), copy("/zerg.c", 7));
+	path_of(file);
+
+	// cc reads the C from a file without a name, so nothing is left behind.
+	FILE *in = tmpfile();
+	if (!in || fwrite(code->data, 1, (size_t)code->len, in) != (size_t)code->len || fflush(in) != 0) {
+		raise_error("cannot write the C of the program");
+	}
+	rewind(in);
+	// The program is built in a folder beside out, under the same name, since the linker may
+	// write the name into it. It takes the place of out only when cc succeeds, so a build that
+	// fails changes nothing. cc takes a name that starts with "@" for a list of arguments.
+	zg_str *target = out->data[0] == '/' ? zg_keep(out) : zg_join(copy("./", 2), zg_keep(out));
+	const char *slash = strrchr(target->data, '/');
+	zg_str *dir = zg_join(copy(target->data, (size_t)(slash - target->data + 1)), copy(".zerg-XXXXXX", 12));
+	if (!mkdtemp((char *)dir->data)) {
+		raise_about(out, strerror(errno));
+	}
+	zg_str *build = zg_join(zg_keep(dir), copy(slash, strlen(slash)));
+
+	// Whoever starts the program may ignore SIGCHLD, and then no exit code arrives.
+	signal(SIGCHLD, SIG_DFL);
+	// Without a cc the code is 127, as a shell gives.
+	zg_str *cc = find_cc();
+	pid_t pid = cc ? fork() : 0;
+	if (cc && pid == 0) {
+		dup2(fileno(in), STDIN_FILENO);
+		char *argv[] = {"cc", "-std=c17", "-I", (char *)runtime->data, "-x", "c", "-", "-x", "none", (char *)file->data, "-o", (char *)build->data, NULL};
+		execv(cc->data, argv);
+		_exit(127);
+	}
+	int status = 0;
+	while (pid > 0 && waitpid(pid, &status, 0) < 0) {
+		if (errno != EINTR) {
+			pid = -1;
+		}
+	}
+	int64_t code_of_cc = !cc ? 127 : pid < 0 ? -1 : WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+	const char *why = code_of_cc == 0 ? put(build->data, target->data, exists ? &old : NULL) : NULL;
+	unlink(build->data);
+	rmdir(dir->data);
+	if (why) {
+		raise_about(out, why);
+	}
+	if (pid < 0) {
+		raise_error("cannot run cc");
+	}
+
+	fclose(in);
+	if (cc) {
+		zg_drop(cc);
+	}
+	zg_drop(file);
+	zg_drop(build);
+	zg_drop(dir);
+	zg_drop(target);
+	zg_drop(code);
+	zg_drop(runtime);
+	zg_drop(out);
+	return code_of_cc;
+}
+
+void f_fail(zg_str *why) {
+	fprintf(stderr, "%s\n", why->data);
+	exit(1);
 }

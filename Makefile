@@ -1,6 +1,7 @@
 SUBDIR :=
+PREFIX ?= $(HOME)/.local
 
-.PHONY: all clean test grammar testdata run build upgrade help $(SUBDIR)
+.PHONY: all clean test grammar testdata run build install upgrade help $(SUBDIR)
 
 all: $(SUBDIR) 		# default action
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -25,6 +26,9 @@ run:				# run in the local environment
 
 build:				# build the binary/library
 	go -C src/bootstrap build -o ../../bin/zerg0 .
+
+install:			# install zerg0 below PREFIX (~/.local), and the syntax for Vim and Neovim
+	scripts/install.sh "$(PREFIX)"
 
 upgrade:			# upgrade all the necessary packages
 	pre-commit autoupdate

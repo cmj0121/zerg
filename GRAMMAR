@@ -1,3 +1,9 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+# Copyright (c) 2026 cmj
+#
+# This file is licensed under CC-BY-SA-4.0; the full text is in LICENSES/CC-BY-SA-4.0.txt.
+# See LICENSE for the license of every other part of Zerg.
+
 # The grammar of Zerg. It holds only what the source of the compiler needs.
 #
 # Notation

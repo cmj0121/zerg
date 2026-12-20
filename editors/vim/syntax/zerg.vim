@@ -1,0 +1,72 @@
+" SPDX-License-Identifier: MIT
+" Copyright (c) 2026 cmj
+
+" The syntax of Zerg, as in GRAMMAR. Where two items match at the same place, Vim takes a
+" keyword first, and then the item that is defined last.
+
+if exists('b:current_syntax')
+  finish
+endif
+
+" ---- Keywords ----
+
+syntax keyword zergKeyword mut
+syntax keyword zergKeyword fn skipwhite nextgroup=zergFunction
+syntax keyword zergConditional if else
+syntax keyword zergRepeat for
+syntax keyword zergStatement return
+syntax keyword zergWordOperator and or not
+syntax keyword zergBoolean true false
+
+" ---- Names ----
+
+" A name is a function where it is declared or called.
+syntax match zergFunction "\<\h\w*\>" contained
+syntax match zergCall "\<\h\w*\>\ze\s*("
+
+" A type follows ':' or '->'. Anywhere else, 'str' is just a name.
+syntax match zergType "\<\%(int\|bool\|str\)\>" contained
+
+" ---- Operators ----
+
+syntax match zergOperator "[-+<>=]\|[=!<>:]="
+syntax match zergColon ":=\@!" skipwhite nextgroup=zergType
+syntax match zergArrow "->" skipwhite nextgroup=zergType
+
+" ---- Literals ----
+
+" A number has no leading zero, and no letter, digit or '_' directly after it.
+syntax match zergNumberError "\<\d\w*"
+syntax match zergNumber "\<\%(0\|[1-9]\d*\)\>"
+
+" A string ends on its line, and knows only the escapes \n, \t and \".
+syntax region zergString start=+"+ end=+"+ end=+$+ contains=zergEscapeError,zergEscape,@Spell
+syntax match zergEscapeError "\\." contained
+syntax match zergEscape "\\[nt\"]" contained
+
+" ---- Comments ----
+
+syntax keyword zergTodo TODO FIXME XXX contained
+syntax match zergComment "#.*" contains=zergTodo,@Spell
+
+highlight default link zergKeyword Keyword
+highlight default link zergConditional Conditional
+highlight default link zergRepeat Repeat
+highlight default link zergStatement Statement
+highlight default link zergWordOperator Operator
+highlight default link zergBoolean Boolean
+highlight default link zergFunction Function
+highlight default link zergCall Function
+highlight default link zergType Type
+highlight default link zergOperator Operator
+highlight default link zergColon Delimiter
+highlight default link zergArrow Operator
+highlight default link zergNumber Number
+highlight default link zergNumberError Error
+highlight default link zergString String
+highlight default link zergEscape SpecialChar
+highlight default link zergEscapeError Error
+highlight default link zergTodo Todo
+highlight default link zergComment Comment
+
+let b:current_syntax = 'zerg'

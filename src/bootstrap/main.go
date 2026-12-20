@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/alecthomas/kong"
+	"github.com/rs/zerolog"
 )
 
 const (
@@ -29,6 +30,8 @@ const runtimeDir = "src/runtime"
 
 // cli is the command line. The word build may be left out.
 type cli struct {
+	Verbose bool `short:"v" help:"Log every step, and what the C compiler says."`
+
 	Build buildCmd `cmd:"" default:"withargs" help:"Compile a Zerg file into a program."`
 }
 
@@ -44,11 +47,20 @@ func main() {
 		parser.Errorf("%s", err)
 		os.Exit(exitRefused)
 	}
-	os.Exit(c.Build.run(os.Stderr))
+	os.Exit(c.Build.run(os.Stderr, newLogger(os.Stderr, c.Verbose)))
+}
+
+// newLogger logs the steps of zerg0 for the people who work on it. An error in a program is
+// not a log: it is printed as it is, in the format every Zerg compiler shares.
+func newLogger(w io.Writer, verbose bool) zerolog.Logger {
+	if !verbose {
+		return zerolog.Nop()
+	}
+	return zerolog.New(zerolog.ConsoleWriter{Out: w, NoColor: true, PartsExclude: []string{"time"}})
 }
 
 // run builds one program and returns the exit code of zerg0.
-func (b *buildCmd) run(stderr io.Writer) int {
+func (b *buildCmd) run(stderr io.Writer, log zerolog.Logger) int {
 	path, out := b.File, b.Out
 
 	src, err := os.ReadFile(path)
@@ -56,7 +68,8 @@ func (b *buildCmd) run(stderr io.Writer) int {
 		fmt.Fprintln(stderr, "runtime error:", err)
 		return exitRuntime
 	}
-	c, err := compile(string(src))
+	log.Debug().Str("file", path).Int("bytes", len(src)).Msg("read")
+	c, err := compile(string(src), log)
 	if err != nil {
 		line, col := position(string(src), err)
 		fmt.Fprintf(stderr, "%s:%d:%d: %s\n", path, line, col, err)
@@ -101,7 +114,9 @@ func (b *buildCmd) run(stderr io.Writer) int {
 		return exitRuntime
 	}
 	build := exec.Command(cc, "-std=c17", "-I", runtimeDir, "-o", program, cFile, runtimeDir+"/zerg.c")
-	if err := build.Run(); err != nil {
+	log.Debug().Strs("command", build.Args).Msg("run the C compiler")
+	if output, err := build.CombinedOutput(); err != nil {
+		log.Error().Err(err).Str("output", string(output)).Msg("the C compiler failed")
 		fmt.Fprintln(stderr, "internal error: the C compiler failed on generated code; please report this bug")
 		return exitInternal
 	}
@@ -109,6 +124,7 @@ func (b *buildCmd) run(stderr io.Writer) int {
 		fmt.Fprintf(stderr, "runtime error: %s: %s\n", out, why)
 		return exitRuntime
 	}
+	log.Debug().Str("file", out).Msg("built")
 	return 0
 }
 
@@ -170,13 +186,20 @@ func sameFile(a, b string) bool {
 }
 
 // compile turns the source of a program into C.
-func compile(src string) (string, error) {
+func compile(src string, log zerolog.Logger) (string, error) {
 	tokens := Lex(src)
+	log.Debug().Int("tokens", len(tokens)).Msg("lex")
 	program, err := Parse(tokens)
 	if err != nil {
 		return "", err
 	}
-	return Emit(program)
+	log.Debug().Int("functions", len(program)).Msg("parse")
+	c, err := Emit(program)
+	if err != nil {
+		return "", err
+	}
+	log.Debug().Int("bytes", len(c)).Msg("emit")
+	return c, nil
 }
 
 // position gives the line and column of an error, both counted from 1, in bytes.

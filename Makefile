@@ -1,7 +1,12 @@
 SUBDIR :=
 PREFIX ?= $(HOME)/.local
 
-.PHONY: all clean test grammar testdata run build install upgrade help $(SUBDIR)
+STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_leaks=0
+
+# The programs that zerg refuses as zerg0 does: the rest of compile-fail needs the checks of zerg0.
+ZERG_REFUSES := $(addprefix compile-fail/,shadow.zg param_twice.zg return_missing.zg return_loop.zg unreachable.zg)
+
+.PHONY: all clean test grammar testdata selfhost run build install upgrade help $(SUBDIR)
 
 all: $(SUBDIR) 		# default action
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -11,7 +16,7 @@ clean: $(SUBDIR)	# clean-up environment
 	@find . -name '*.sw[po]' -delete
 	@rm -rf bin
 
-test: grammar testdata		# run test
+test: grammar testdata selfhost	# run test
 
 grammar:			# prove that GRAMMAR has only one reading
 	go -C scripts/grammar test ./...
@@ -20,12 +25,22 @@ grammar:			# prove that GRAMMAR has only one reading
 testdata: build			# run the tests written in Zerg, if they are checked out
 	go -C scripts/testdata test .
 	go -C scripts/testdata build -o ../../bin/testdata .
-	PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_leaks=0 bin/testdata bin/zerg0 testdata
+	$(STRICT) bin/testdata bin/zerg0 testdata
+	@mkdir -p bin/strict
+	$(STRICT) bin/zerg src/compiler/zerg.zg -o bin/strict/zerg
+	$(STRICT) bin/testdata bin/strict/zerg testdata run run-fail $(ZERG_REFUSES)
+
+selfhost: build			# prove that zerg builds itself, and that the result does too
+	@mkdir -p bin/second bin/third
+	bin/zerg src/compiler/zerg.zg -o bin/second/zerg
+	bin/second/zerg src/compiler/zerg.zg -o bin/third/zerg
+	cmp bin/second/zerg bin/third/zerg
 
 run:				# run in the local environment
 
 build:				# build the binary/library
 	go -C src/bootstrap build -o ../../bin/zerg0 .
+	bin/zerg0 src/compiler/zerg.zg -o bin/zerg
 
 install:			# install zerg0 below PREFIX (~/.local), and the syntax for Vim and Neovim
 	scripts/install.sh "$(PREFIX)"

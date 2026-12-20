@@ -64,8 +64,9 @@ type parser struct {
 	depth  int
 }
 
-// maxDepth keeps a program that nests without end from using up the stack.
-const maxDepth = 1000
+// maxDepth keeps a program that nests without end from using up the stack. A level takes up to
+// two blocks of C, and clang refuses more than 256 blocks in each other.
+const maxDepth = 100
 
 // nest counts one level of nesting. Call what it returns when the level ends.
 func (p *parser) nest() func() {

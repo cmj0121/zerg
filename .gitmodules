@@ -1,0 +1,3 @@
+[submodule "zerg-testdata"]
+	path = testdata
+	url = git@github.com:cmj0121/zerg-testdata.git

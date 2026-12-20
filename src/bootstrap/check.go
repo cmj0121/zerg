@@ -4,6 +4,7 @@
 package main
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 )
@@ -21,6 +22,17 @@ type signature struct {
 	result string
 }
 
+// builtins are the functions of the runtime: only what Zerg cannot express.
+var builtins = map[string]signature{
+	"arg":       {params: []string{Int}, result: Str},
+	"read_file": {params: []string{Str}, result: Str},
+	"len":       {params: []string{Str}, result: Int},
+	"byte_at":   {params: []string{Str, Int}, result: Int},
+	"slice":     {params: []string{Str, Int, Int}, result: Str},
+	"cc":        {params: []string{Str, Str, Str}, result: Int},
+	"fail":      {params: []string{Str}},
+}
+
 type variable struct {
 	typ string
 	mut bool
@@ -28,7 +40,7 @@ type variable struct {
 
 // A checker panics with an *Error at the first thing that has no meaning.
 type checker struct {
-	functions map[string]signature
+	functions map[string]signature // the builtins too
 	scopes    []map[string]variable
 	result    string // of the function being checked
 }
@@ -36,7 +48,7 @@ type checker struct {
 // Check refuses a program that has no meaning, and sets the Type of every expression.
 func Check(program []*Function) (err error) {
 	defer refusal(&err)
-	c := &checker{functions: map[string]signature{}}
+	c := &checker{functions: maps.Clone(builtins)}
 	for _, f := range program {
 		c.signature(f)
 	}
@@ -55,6 +67,9 @@ func refuse(pos int, format string, args ...any) {
 
 func (c *checker) signature(f *Function) {
 	name := f.Name.Text
+	if _, ok := builtins[name]; ok {
+		refuse(f.Name.Pos, "%s is a builtin", name)
+	}
 	if _, ok := c.functions[name]; ok {
 		refuse(f.Name.Pos, "%s is already declared", name)
 	}

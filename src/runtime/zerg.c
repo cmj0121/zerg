@@ -3,9 +3,12 @@
 
 #include "zerg.h"
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static int64_t live; // strs that are not released
 
 // raise_error ends the program, until a program can handle an exception.
 static _Noreturn void raise_error(const char *why) {
@@ -26,6 +29,7 @@ static zg_str *make(int64_t len, char **data) {
 	*data = (char *)(s + 1);
 	(*data)[len] = 0;
 	*s = (zg_str){1, len, *data};
+	live++;
 	return s;
 }
 
@@ -35,6 +39,12 @@ void zg_start(int argc, char **argv) {
 }
 
 int zg_end(void) {
+#ifdef ZG_COUNT // only in the tests
+	if (live != 0) {
+		fprintf(stderr, "%" PRId64 " str never released\n", live);
+		return 4;
+	}
+#endif
 	return 0;
 }
 
@@ -47,6 +57,7 @@ zg_str *zg_keep(zg_str *s) {
 
 void zg_drop(zg_str *s) {
 	if (s->refs > 0 && --s->refs == 0) {
+		live--;
 		free(s);
 	}
 }

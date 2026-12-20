@@ -19,7 +19,7 @@ grammar:			# prove that GRAMMAR has only one reading
 testdata: build			# run the tests written in Zerg, if they are checked out
 	go -C scripts/testdata test .
 	go -C scripts/testdata build -o ../../bin/testdata .
-	bin/testdata bin/zerg0 testdata
+	PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_leaks=0 bin/testdata bin/zerg0 testdata
 
 run:				# run in the local environment
 

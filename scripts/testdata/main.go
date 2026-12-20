@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -35,15 +36,16 @@ const (
 const limit = 30 * time.Second
 
 func main() {
-	if len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: testdata <compiler> <folder>")
+	if len(os.Args) < 3 {
+		fmt.Fprintln(os.Stderr, "usage: testdata <compiler> <folder> [run | run-fail | compile-fail | <kind>/<name>.zg ...]")
 		os.Exit(2)
 	}
-	os.Exit(runAll(os.Stdout, os.Args[1], os.Args[2]))
+	os.Exit(runAll(os.Stdout, os.Args[1], os.Args[2], os.Args[3:]...))
 }
 
-// runAll runs every test in a folder and returns the exit code of the command.
-func runAll(w io.Writer, compiler, root string) int {
+// runAll runs the tests of some kinds, some tests by name, or all of them, and returns the exit
+// code of the command.
+func runAll(w io.Writer, compiler, root string, kinds ...string) int {
 	entries, err := os.ReadDir(root)
 	if err == nil && len(entries) == 0 {
 		fmt.Fprintf(w, "SKIP  the Zerg tests: %s is empty; get it with: git submodule update --init\n", root)
@@ -63,6 +65,21 @@ func runAll(w io.Writer, compiler, root string) int {
 	if err != nil {
 		fmt.Fprintln(w, err)
 		return 2
+	}
+	// A name that matches no test is a problem, so a wrong name does not drop a test unseen.
+	for _, kind := range kinds {
+		switch kind {
+		case runs, runFails, compileFail:
+		default:
+			if !slices.ContainsFunc(tests, func(test string) bool { return filepath.ToSlash(test) == kind }) {
+				problems = append(problems, kind+": is not a test")
+			}
+		}
+	}
+	if len(kinds) > 0 {
+		tests = slices.DeleteFunc(tests, func(test string) bool {
+			return !slices.Contains(kinds, filepath.Dir(test)) && !slices.Contains(kinds, filepath.ToSlash(test))
+		})
 	}
 	for _, problem := range problems {
 		fmt.Fprintln(w, "FAIL ", problem)

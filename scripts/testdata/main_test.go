@@ -71,6 +71,42 @@ func TestRunAll(t *testing.T) {
 	}
 }
 
+func TestRunAllKinds(t *testing.T) {
+	cc, root := filepath.Join(t.TempDir(), "cc"), t.TempDir()
+	write(t, cc, compiler)
+	write(t, filepath.Join(root, "run/a.zg"), "#!/bin/sh\n")
+	write(t, filepath.Join(root, "compile-fail/a.zg"), "#!/bin/sh\n")
+	for kind, want := range map[string]int{runs: 0, compileFail: 1, runFails: 1} {
+		var out strings.Builder
+		if code := runAll(&out, cc, root, kind); code != want {
+			t.Errorf("%s: exit %d, want %d:\n%s", kind, code, want, out.String())
+		}
+	}
+}
+
+func TestRunAllByName(t *testing.T) {
+	cc, root := filepath.Join(t.TempDir(), "cc"), t.TempDir()
+	write(t, cc, compiler)
+	write(t, filepath.Join(root, "run/a.zg"), "#!/bin/sh\n")
+	write(t, filepath.Join(root, "compile-fail/a.zg"), "#!/bin/sh\n")
+	write(t, filepath.Join(root, "compile-fail/b.zg"), "refuse")
+	write(t, filepath.Join(root, "compile-fail/b.err"), "1:1: no\n")
+	var out strings.Builder
+	if code := runAll(&out, cc, root, runs, "compile-fail/b.zg"); code != 0 || !strings.Contains(out.String(), "2 Zerg tests") {
+		t.Errorf("exit %d, want 0 and 2 tests:\n%s", code, out.String())
+	}
+}
+
+func TestRunAllByUnknownName(t *testing.T) {
+	cc, root := filepath.Join(t.TempDir(), "cc"), t.TempDir()
+	write(t, cc, compiler)
+	write(t, filepath.Join(root, "run/a.zg"), "#!/bin/sh\n")
+	var out strings.Builder
+	if code := runAll(&out, cc, root, "run/a.zg", "run/b.zg"); code != 1 || !strings.Contains(out.String(), "FAIL  run/b.zg: is not a test") {
+		t.Errorf("exit %d, want 1 and run/b.zg named:\n%s", code, out.String())
+	}
+}
+
 func TestRunAllWithoutFolder(t *testing.T) {
 	var out strings.Builder
 	if code := runAll(&out, "sh", filepath.Join(t.TempDir(), "none")); code != 2 {

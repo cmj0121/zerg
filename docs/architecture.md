@@ -43,7 +43,8 @@ There are no builtin functions, so a program cannot read or write anything yet.
 
 ## The call to the C compiler
 
-`zerg0` calls `cc`, found in `PATH`, and finds the runtime from the root of this repository.
+`zerg0` calls `cc`, found in `PATH`, and finds the runtime from the root of this repository. `make install`
+builds a `zerg0` that holds the path of its installed runtime, so it runs from any folder.
 
 | Exit code | Meaning                                            |
 | --------- | -------------------------------------------------- |

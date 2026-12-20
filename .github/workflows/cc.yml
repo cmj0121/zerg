@@ -1,0 +1,37 @@
+name: cc
+
+# zerg0 and zerg both call the cc they find first in PATH: each job puts the C compiler it
+# tests there, and builds zerg, and zerg itself, with it.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  cc:
+    name: ${{ matrix.os }} / ${{ matrix.cc }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, cc: gcc }
+          - { os: ubuntu-latest, cc: clang }
+          - { os: macos-latest, cc: clang }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/bootstrap/go.mod
+          cache: false
+      - name: cc is ${{ matrix.cc }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/cc"
+          ln -s "$(command -v ${{ matrix.cc }})" "$RUNNER_TEMP/cc/cc"
+          echo "$RUNNER_TEMP/cc" >> "$GITHUB_PATH"
+      - run: cc --version
+      - run: make build selfhost

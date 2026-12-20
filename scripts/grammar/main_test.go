@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 cmj
+
+package main
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// The check is only worth something if it finds a fault that is there, so every case breaks
+// GRAMMAR in one place.
+func TestCheckFindsFaults(t *testing.T) {
+	file, err := os.ReadFile("../../GRAMMAR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(file)
+	if problems := check(text); len(problems) > 0 {
+		t.Fatalf("GRAMMAR itself is broken: %v", problems)
+	}
+	for _, fault := range []struct{ name, old, new, want string }{
+		{"else without braces", "expr block ( 'else' block )?", "expr stmt ( 'else' stmt )?", "two readings"},
+		{"any expression as a statement", "| return_stmt\n", "| return_stmt | expr\n", "two readings"},
+		{"a sum that groups both ways", "primary_expr ( ( '+' | '-' ) primary_expr )*", "primary_expr | add_expr '+' add_expr", "two readings"},
+		{"a block after a name in an expression", "NAME call_args? |", "NAME call_args? | NAME block |", "two readings"},
+		{"a call without parentheses", "NAME call_args? |", "NAME ( call_args | primary_expr )? |", "two readings"},
+		{"a sum that recurses on the left", "primary_expr ( ( '+' | '-' ) primary_expr )*", "add_expr ( '+' | '-' ) primary_expr", "add_expr is left-recursive"},
+		{"a left recursion through other rules", "'(' expr ')'", "'(' expr ')' | expr '!'", "primary_expr is left-recursive"},
+		{"a rule that never ends", "type     ::= NAME", "type     ::= '[' type ']'", "type never ends"},
+		{"a rule that is not defined", "'for' expr block", "'for' range block", "not defined"},
+		{"a rule that is not used", "| for_stmt |", "|", "for_stmt is never used"},
+		{"a rule defined twice", "param    ::=", "params   ::=", "defined twice"},
+		{"a group that is not closed", "( 'else' block )?", "( 'else' block", "not closed"},
+		{"a name that starts like a number", "[A-Za-z_] [", "[0-9A-Za-z_] [", "INT and NAME can both start"},
+		{"an operator that starts like a comment", "( '+' |", "( '#' |", "can be read as COMMENT"},
+		{"a keyword that is not a name", "'mut'", "'mut!'", "can be read as NAME"},
+		{"a token that can be empty", "[ \\t] [ \\t]*", "[ \\t]*", "SPACE can be empty"},
+	} {
+		if !strings.Contains(text, fault.old) {
+			t.Errorf("%s: GRAMMAR has changed, so this fault must be written again", fault.name)
+			continue
+		}
+		problems := strings.Join(check(strings.Replace(text, fault.old, fault.new, 1)), "\n")
+		if !strings.Contains(problems, fault.want) {
+			t.Errorf("%s: wanted %q, got %q", fault.name, fault.want, problems)
+		}
+	}
+}

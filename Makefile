@@ -1,6 +1,6 @@
 SUBDIR :=
 
-.PHONY: all clean test run build upgrade help $(SUBDIR)
+.PHONY: all clean test grammar run build upgrade help $(SUBDIR)
 
 all: $(SUBDIR) 		# default action
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -9,7 +9,11 @@ all: $(SUBDIR) 		# default action
 clean: $(SUBDIR)	# clean-up environment
 	@find . -name '*.sw[po]' -delete
 
-test:				# run test
+test: grammar			# run test
+
+grammar:			# prove that GRAMMAR has only one reading
+	go -C scripts/grammar test ./...
+	go -C scripts/grammar run . ../../GRAMMAR
 
 run:				# run in the local environment
 

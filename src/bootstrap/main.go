@@ -194,10 +194,11 @@ func compile(src string, log zerolog.Logger) (string, error) {
 		return "", err
 	}
 	log.Debug().Int("functions", len(program)).Msg("parse")
-	c, err := Emit(program)
-	if err != nil {
+	if err := Check(program); err != nil {
 		return "", err
 	}
+	log.Debug().Msg("check")
+	c := Emit(program)
 	log.Debug().Int("bytes", len(c)).Msg("emit")
 	return c, nil
 }

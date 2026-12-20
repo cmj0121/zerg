@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The C compiler of the tests, for a PATH that starts with this folder. A program that breaks
+# a rule of C stops, and one that never releases a str says so.
+PATH=${PATH#*:}
+exec cc -DZG_COUNT -fsanitize=address,undefined -fno-sanitize-recover=all "$@"

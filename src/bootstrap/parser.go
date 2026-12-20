@@ -31,27 +31,31 @@ type Stmt struct {
 }
 
 // Expr is one expression. Token is its operator, or its only token; for a call it is the
-// name of the function.
+// name of the function. Check sets the Type.
 type Expr struct {
 	Call  bool
 	Token Token
 	Args  []*Expr
+	Type  string
 }
 
 // Parse reads the tokens of a whole program. Each method of the parser is the rule of
 // GRAMMAR with the same name, and the next token alone decides what it does.
 func Parse(tokens []Token) (program []*Function, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			refused, ok := r.(*Error)
-			if !ok {
-				panic(r)
-			}
-			program, err = nil, refused
-		}
-	}()
+	defer refusal(&err)
 	p := &parser{tokens: tokens}
 	return p.program(), nil
+}
+
+// refusal, when deferred, returns a panic with an *Error as err.
+func refusal(err *error) {
+	if r := recover(); r != nil {
+		refused, ok := r.(*Error)
+		if !ok {
+			panic(r)
+		}
+		*err = refused
+	}
 }
 
 // A parser panics with an *Error at the first token that does not fit.

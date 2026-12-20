@@ -1,6 +1,6 @@
 SUBDIR :=
 
-.PHONY: all clean test grammar run build upgrade help $(SUBDIR)
+.PHONY: all clean test grammar testdata run build upgrade help $(SUBDIR)
 
 all: $(SUBDIR) 		# default action
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -10,11 +10,16 @@ clean: $(SUBDIR)	# clean-up environment
 	@find . -name '*.sw[po]' -delete
 	@rm -rf bin
 
-test: grammar			# run test
+test: grammar testdata		# run test
 
 grammar:			# prove that GRAMMAR has only one reading
 	go -C scripts/grammar test ./...
 	go -C scripts/grammar run . ../../GRAMMAR
+
+testdata: build			# run the tests written in Zerg, if they are checked out
+	go -C scripts/testdata test .
+	go -C scripts/testdata build -o ../../bin/testdata .
+	bin/testdata bin/zerg0 testdata
 
 run:				# run in the local environment
 

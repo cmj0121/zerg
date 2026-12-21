@@ -135,7 +135,7 @@ fn str_end(src: str, pos: int) -> int {
 		if byte_at(src, end) == 92 {
 			end = end + 1
 			c := byte_at(src, end)
-			if c != 110 and c != 116 and c != 34 {
+			if c != 110 and c != 116 and c != 34 and c != 92 {
 				refuse(src, pos, "the string has an unknown escape")
 			}
 		}

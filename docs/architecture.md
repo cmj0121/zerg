@@ -51,14 +51,14 @@ words, as `file:line:col: message`. Line and column count from 1, in bytes, and 
 
 ### The lexer
 
-| Message                                                      | At       | When                               |
-| ------------------------------------------------------------ | -------- | ---------------------------------- |
-| `unexpected character <byte>`                                | the byte | a byte that starts no token        |
-| `a number cannot be followed by <byte>`                      | the byte | `[A-Za-z0-9_]` right after an INT  |
-| `the comment is not UTF-8`                                   | its `#`  | not UTF-8, up to `\n`, `\r` or EOF |
-| `the string does not end on its line`                        | its `"`  | `\n`, `\r` or EOF before its end   |
-| `the string has an unknown escape; only \n, \t and \" exist` | its `"`  | `\` then not `n`, `t`, `"`, or EOF |
-| `the string is not UTF-8`                                    | its `"`  | it ends, and is not UTF-8          |
+| Message                                                          | At       | When                                   |
+| ---------------------------------------------------------------- | -------- | -------------------------------------- |
+| `unexpected character <byte>`                                    | the byte | a byte that starts no token            |
+| `a number cannot be followed by <byte>`                          | the byte | `[A-Za-z0-9_]` right after an INT      |
+| `the comment is not UTF-8`                                       | its `#`  | not UTF-8, up to `\n`, `\r` or EOF     |
+| `the string does not end on its line`                            | its `"`  | `\n`, `\r` or EOF before its end       |
+| `the string has an unknown escape; only \n, \t, \" and \\ exist` | its `"`  | `\` then not `n`, `t`, `"`, `\` or EOF |
+| `the string is not UTF-8`                                        | its `"`  | it ends, and is not UTF-8              |
 
 - A byte starts no token when it is not a letter, a digit, `_`, a space, a tab, `\n`, `#`, `"` or the start of an
   operator. `\r` is such a byte, also where it ends a comment, and so is `!` before anything but `=`.

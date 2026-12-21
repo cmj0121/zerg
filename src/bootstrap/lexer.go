@@ -119,8 +119,8 @@ func lexStr(src string, pos int) (end int, problem string) {
 			return 0, "the string does not end on its line"
 		case '\\':
 			i++
-			if i == len(src) || !strings.ContainsRune(`nt"`, rune(src[i])) {
-				return 0, `the string has an unknown escape; only \n, \t and \" exist`
+			if i == len(src) || !strings.ContainsRune(`nt"\`, rune(src[i])) {
+				return 0, `the string has an unknown escape; only \n, \t, \" and \\ exist`
 			}
 		}
 	}

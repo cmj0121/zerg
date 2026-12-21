@@ -11,6 +11,34 @@ it to a C compiler (`cc`) for the native binary.
 hello.zg → lexer → parser → type check → C codegen → C17 → cc → ./hello
 ```
 
+## Getting started
+
+You need Go 1.27, `make`, and GCC or Clang as `cc` in `PATH`.
+
+```sh
+make build                          # bin/zerg0, the seed compiler, and bin/zerg, built by it
+bin/zerg0 hello.zg -o hello         # compile hello.zg into the program hello
+./hello
+```
+
+`zerg0` and `zerg` take the same command line, `[build] <file.zg> -o <out>`; `zerg0 -v` logs each step.
+`zerg0` checks every rule of the language. `zerg` checks the syntax, and of the meaning only shadowing, the paths
+that miss a `return`, and code after a `return`. Both replace an existing `out` only when it is a program already.
+See [docs/architecture.md](docs/architecture.md) for how they work, and
+[editors/vim](editors/vim/README.md) for the Vim syntax.
+
+| Command         | What it does                                                                            |
+| --------------- | --------------------------------------------------------------------------------------- |
+| `make build`    | build `bin/zerg0` and `bin/zerg`                                                        |
+| `make test`     | run `grammar`, `testdata` and `selfhost`                                                |
+| `make grammar`  | prove that [`GRAMMAR`](GRAMMAR) has only one reading                                    |
+| `make testdata` | run the tests written in Zerg; skipped when the `testdata` submodule is not checked out |
+| `make selfhost` | prove that `zerg` builds itself, byte for byte                                          |
+| `make install`  | install `zerg0` and its runtime below `PREFIX` (`~/.local`), and the Vim syntax         |
+
+The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and `make build selfhost`,
+with GCC and Clang.
+
 ## DDD (Dream-Driven Development)
 
 This project is based on the DDD (dream-driven development) methodology which means the project

@@ -1,0 +1,634 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 cmj
+
+# The first zerg: it compiles itself. It turns the forms of GRAMMAR into C, one by one, and
+# refuses a source that does not fit them. Of what a program means it checks only what would
+# break the C it writes: a name declared twice, and a function that can end without a return.
+# zerg0 checks the rest, such as the types.
+#
+# There is no list yet, so there is no list of tokens: a token is the position where it starts
+# in the source, and src always ends with a line end.
+
+fn main() {
+	out := arg(first_arg() + 2)
+	if source() == "" or arg(first_arg() + 1) != "-o" or out == "" or arg(first_arg() + 3) != "" {
+		fail("usage: zerg [build] <file.zg> -o <out>")
+	}
+	code := cc(program(read_file(source()) + "\n"), runtime_dir(), out)
+	if code == 127 {
+		fail("no C compiler: cc is not found")
+	}
+	if code != 0 {
+		fail(source() + ": the C compiler refused the program; zerg0 may say why")
+	}
+}
+
+# The word build may be left out.
+fn first_arg() -> int {
+	if arg(0) == "build" {
+		return 1
+	}
+	return 0
+}
+
+fn source() -> str {
+	return arg(first_arg())
+}
+
+# The folder of the runtime, from the root of the repository.
+fn runtime_dir() -> str {
+	return "src/runtime"
+}
+
+# ---- Errors ----
+
+fn refuse(src: str, pos: int, why: str) {
+	mut line := 1
+	mut start := 0
+	mut i := 0
+	for i < pos {
+		if byte_at(src, i) == 10 {
+			line = line + 1
+			start = i + 1
+		}
+		i = i + 1
+	}
+	fail(source() + ":" + digits(line) + ":" + digits(pos - start + 1) + ": " + why)
+}
+
+fn digits(n: int) -> str {
+	mut tens := 0
+	mut ones := n
+	for ones >= 10 {
+		ones = ones - 10
+		tens = tens + 1
+	}
+	digit := slice("0123456789", ones, ones + 1)
+	if tens == 0 {
+		return digit
+	}
+	return digits(tens) + digit
+}
+
+# ---- Tokens ----
+
+# Skips spaces and comments.
+fn skip(src: str, from: int) -> int {
+	mut pos := from
+	mut comment := false
+	for pos < len(src) and is_gap(byte_at(src, pos), comment) {
+		if byte_at(src, pos) == 35 {
+			comment = true
+		}
+		pos = pos + 1
+	}
+	return pos
+}
+
+fn is_gap(c: int, comment: bool) -> bool {
+	return c == 32 or c == 9 or c == 35 or comment and c != 10 and c != 13
+}
+
+# a-z, A-Z, 0-9 and _
+fn is_word(c: int) -> bool {
+	return c >= 97 and c <= 122 or c >= 65 and c <= 90 or is_digit(c) or c == 95
+}
+
+fn is_digit(c: int) -> bool {
+	return c >= 48 and c <= 57
+}
+
+# The position after a token. Empty lines belong to the line end before them.
+fn token_end(src: str, pos: int) -> int {
+	if pos == len(src) {
+		return pos
+	}
+	mut end := pos
+	c := byte_at(src, pos)
+	if c == 10 {
+		for end < len(src) and byte_at(src, end) == 10 {
+			end = skip(src, end + 1)
+		}
+		return end
+	}
+	if c == 34 {
+		return str_end(src, pos)
+	}
+	for is_word(byte_at(src, end)) {
+		end = end + 1
+	}
+	if end > pos {
+		return end
+	}
+	if has(" := -> == != <= >= ", slice(src, pos, pos + 2)) {
+		return pos + 2
+	}
+	if not has(" ( ) { } , : = < > + - ", slice(src, pos, pos + 1)) {
+		refuse(src, pos, "unexpected character")
+	}
+	return pos + 1
+}
+
+fn str_end(src: str, pos: int) -> int {
+	mut end := pos + 1
+	for byte_at(src, end) != 34 {
+		if byte_at(src, end) == 92 {
+			end = end + 1
+			c := byte_at(src, end)
+			if c != 110 and c != 116 and c != 34 {
+				refuse(src, pos, "the string has an unknown escape")
+			}
+		}
+		if byte_at(src, end) == 10 or byte_at(src, end) == 13 {
+			refuse(src, pos, "the string does not end on its line")
+		}
+		end = end + 1
+	}
+	return end + 1
+}
+
+# The text of a token; empty at the end of the file.
+fn text(src: str, pos: int) -> str {
+	if pos < len(src) and byte_at(src, pos) == 10 {
+		return "\n"
+	}
+	return slice(src, pos, token_end(src, pos))
+}
+
+fn next(src: str, pos: int) -> int {
+	return skip(src, token_end(src, pos))
+}
+
+# Returns pos, where the token must be.
+fn must(src: str, pos: int, token: str) -> int {
+	if text(src, pos) != token {
+		if token == "\n" {
+			refuse(src, pos, "expected the end of the line")
+		}
+		refuse(src, pos, "expected '" + token + "'")
+	}
+	return pos
+}
+
+# Takes one token, and returns the position of the next one.
+fn expect(src: str, pos: int, token: str) -> int {
+	return next(src, must(src, pos, token))
+}
+
+# Tells whether a list of words, each between spaces, has a word.
+fn has(list: str, word: str) -> bool {
+	return contains(list, " " + word + " ")
+}
+
+fn contains(whole: str, part: str) -> bool {
+	size := len(part)
+	mut i := 0
+	for i + size <= len(whole) {
+		if slice(whole, i, i + size) == part {
+			return true
+		}
+		i = i + 1
+	}
+	return false
+}
+
+fn name(src: str, pos: int) -> str {
+	return text(src, must_name(src, pos))
+}
+
+fn must_name(src: str, pos: int) -> int {
+	if is_name(text(src, pos)) {
+		return pos
+	}
+	refuse(src, pos, "expected a name")
+	return pos
+}
+
+fn is_name(word: str) -> bool {
+	if word == "" or has(" and else false fn for if mut not or return true ", word) {
+		return false
+	}
+	return is_word(byte_at(word, 0)) and not is_digit(byte_at(word, 0))
+}
+
+fn is_number(word: str) -> bool {
+	mut i := 0
+	for i < len(word) {
+		if not is_digit(byte_at(word, i)) {
+			return false
+		}
+		i = i + 1
+	}
+	return word == "0" or i > 0 and byte_at(word, 0) != 48
+}
+
+# ---- Places ----
+#
+# These look only at tokens outside of brackets.
+
+fn depth(token: str) -> int {
+	if token == "(" or token == "{" {
+		return 1
+	}
+	if token == ")" or token == "}" {
+		return 0 - 1
+	}
+	return 0
+}
+
+# The bracket that closes the one at from: ')' for '(', and '}' for '{'.
+fn close(src: str, from: int) -> int {
+	mut want := ")"
+	if text(src, from) == "{" {
+		want = "}"
+	}
+	mut pos := next(src, from)
+	for depth(text(src, pos)) != 0 - 1 {
+		if pos == len(src) {
+			refuse(src, from, "this bracket is never closed")
+		}
+		if depth(text(src, pos)) == 1 {
+			pos = close(src, pos)
+		}
+		pos = next(src, pos)
+	}
+	return must(src, pos, want)
+}
+
+# The first token from a list, or to when there is none.
+fn first(src: str, from: int, to: int, list: str) -> int {
+	mut pos := from
+	for pos < to {
+		token := text(src, pos)
+		if has(list, token) {
+			return pos
+		}
+		if depth(token) == 1 {
+			pos = close(src, pos)
+		}
+		pos = next(src, pos)
+	}
+	return to
+}
+
+# ---- Program ----
+
+fn program(src: str) -> str {
+	mut head := "#include \"zerg.h\"\n\n"
+	mut body := ""
+	mut pos := skip(src, 0)
+	if text(src, pos) == "\n" {
+		pos = next(src, pos)
+	}
+	for pos < len(src) {
+		head = head + signature(src, pos) + ";\n"
+		start := signature_end(src, pos)
+		free := free_params(src, pos)
+		ends := returns(src, start)
+		if not ends and text(src, next(src, close(src, params(src, pos)))) == "->" {
+			refuse(src, next(src, pos), name(src, next(src, pos)) + " can end without a return")
+		}
+		body = body + "\n" + signature(src, pos) + " " + block(src, start, "", free) + "\n"
+		pos = next(src, close(src, start))
+		pos = expect(src, pos, "\n")
+	}
+	return head + body + "\nint main(int argc, char **argv) {\n\tzg_start(argc, argv);\n\tf_main();\n\treturn zg_end();\n}\n"
+}
+
+# The position of '(' in the signature at pos.
+fn params(src: str, pos: int) -> int {
+	return must(src, next(src, must_name(src, expect(src, pos, "fn"))), "(")
+}
+
+fn signature(src: str, pos: int) -> str {
+	start := params(src, pos)
+	end := close(src, start)
+	mut list := ""
+	mut at := next(src, start)
+	for at < end {
+		kind := expect(src, next(src, at), ":")
+		list = list + c_type(src, kind) + "v_" + name(src, at)
+		at = next(src, kind)
+		if at < end {
+			at = must_name(src, expect(src, at, ","))
+			list = list + ", "
+		}
+	}
+	if list == "" {
+		list = "void"
+	}
+	mut result := "void "
+	if text(src, next(src, end)) == "->" {
+		result = c_type(src, next(src, next(src, end)))
+	}
+	return result + "f_" + name(src, next(src, pos)) + "(" + list + ")"
+}
+
+fn signature_end(src: str, pos: int) -> int {
+	end := next(src, close(src, params(src, pos)))
+	if text(src, end) == "->" {
+		return next(src, next(src, end))
+	}
+	return end
+}
+
+fn c_type(src: str, pos: int) -> str {
+	word := text(src, pos)
+	if word == "int" {
+		return "int64_t "
+	}
+	if word == "bool" {
+		return "bool "
+	}
+	if word != "str" {
+		refuse(src, pos, "expected a type")
+	}
+	return "zg_str *"
+}
+
+fn free_params(src: str, pos: int) -> str {
+	start := params(src, pos)
+	end := close(src, start)
+	mut free := ""
+	mut at := next(src, start)
+	for at < end {
+		free = declare(src, at, free, "")
+		at = next(src, first(src, at, end, " , "))
+	}
+	return free
+}
+
+fn free_name(word: str) -> str {
+	return "ZG_FREE(v_" + word + ");\n"
+}
+
+# Adds the name at pos to mine, what a block releases; live is what the blocks around it release.
+# A name is declared once in all of them, since a return releases them all: C would take the
+# inner name twice, for the outer one too.
+fn declare(src: str, pos: int, mine: str, live: str) -> str {
+	word := name(src, pos)
+	if contains(mine + live, free_name(word)) {
+		refuse(src, pos, word + " is already declared")
+	}
+	return free_name(word) + mine
+}
+
+# ---- Statements ----
+
+# A block releases its own variables at its end, and every variable before a return: live
+# releases those of the blocks around it. own releases what the block starts with.
+fn block(src: str, start: int, live: str, own: str) -> str {
+	end := close(src, start)
+	mut pos := expect(src, start, "{")
+	mut code := "{\n"
+	mut mine := own
+	if pos < end {
+		pos = expect(src, pos, "\n")
+	}
+	for pos < end {
+		code = code + stmt(src, pos, mine + live)
+		if text(src, pos) == "mut" {
+			mine = declare(src, next(src, pos), mine, live)
+		}
+		if text(src, next(src, pos)) == ":=" {
+			mine = declare(src, pos, mine, live)
+		}
+		pos = expect(src, stmt_end(src, pos), "\n")
+	}
+	return code + mine + "}\n"
+}
+
+# The block of an if or a for at pos.
+fn block_of(src: str, pos: int) -> int {
+	return must(src, first(src, next(src, pos), len(src), " { \n "), "{")
+}
+
+fn stmt_end(src: str, pos: int) -> int {
+	word := text(src, pos)
+	if word != "if" and word != "for" {
+		return first(src, pos, len(src), " \n ")
+	}
+	end := next(src, close(src, block_of(src, pos)))
+	if word == "if" and text(src, end) == "else" {
+		return next(src, close(src, must(src, next(src, end), "{")))
+	}
+	return end
+}
+
+# Tells whether every path through the block at start ends in a return, and refuses what comes
+# after one.
+fn returns(src: str, start: int) -> bool {
+	end := close(src, start)
+	mut pos := expect(src, start, "{")
+	if pos < end {
+		pos = expect(src, pos, "\n")
+	}
+	mut done := false
+	for pos < end {
+		if done {
+			refuse(src, pos, "this is never reached")
+		}
+		done = stmt_returns(src, pos)
+		pos = expect(src, stmt_end(src, pos), "\n")
+	}
+	return done
+}
+
+# A loop may run no time, so only a return, or an if whose two blocks return, ends a path.
+fn stmt_returns(src: str, pos: int) -> bool {
+	word := text(src, pos)
+	if word == "return" {
+		return true
+	}
+	if word != "if" and word != "for" {
+		return false
+	}
+	start := block_of(src, pos)
+	body := returns(src, start)
+	end := next(src, close(src, start))
+	if word == "if" and text(src, end) == "else" {
+		other := returns(src, must(src, next(src, end), "{"))
+		return body and other
+	}
+	return false
+}
+
+fn stmt(src: str, pos: int, live: str) -> str {
+	word := text(src, pos)
+	after := next(src, pos)
+	if word == "if" or word == "for" {
+		start := block_of(src, pos)
+		body := "(" + expr(src, after, start) + ") " + block(src, start, live, "")
+		if word == "for" {
+			return "while " + body
+		}
+		end := next(src, close(src, start))
+		if text(src, end) == "else" {
+			return "if " + body + "else " + block(src, next(src, end), live, "")
+		}
+		return "if " + body
+	}
+
+	end := stmt_end(src, pos)
+	if word == "return" {
+		return "{ __auto_type r = " + expr(src, after, end) + ";\n" + live + "return r; }\n"
+	}
+	if word == "mut" {
+		value := expect(src, next(src, after), ":=")
+		return "__auto_type v_" + name(src, after) + " = " + expr(src, value, end) + ";\n"
+	}
+	target := "v_" + name(src, pos)
+	if text(src, after) == ":=" {
+		return "__auto_type " + target + " = " + expr(src, next(src, after), end) + ";\n"
+	}
+	if text(src, after) == "=" {
+		value := expr(src, next(src, after), end)
+		return "{ __auto_type n = " + value + "; ZG_FREE(" + target + "); " + target + " = n; }\n"
+	}
+	if text(src, after) != "(" {
+		refuse(src, after, "expected ':=', '=' or '('")
+	}
+	return primary(src, pos, end) + ";\n"
+}
+
+# ---- Expressions ----
+#
+# Each function takes the tokens between from and to. A chain of operators is read once from
+# the left, and becomes C that is as deep as one step, however long the chain is.
+
+fn expr(src: str, from: int, to: int) -> str {
+	mut code := "("
+	mut pos := from
+	mut op := first(src, from, to, " or ")
+	for op < to {
+		code = code + and_expr(src, pos, op) + " || "
+		pos = next(src, op)
+		op = first(src, pos, to, " or ")
+	}
+	return code + and_expr(src, pos, to) + ")"
+}
+
+fn and_expr(src: str, from: int, to: int) -> str {
+	mut code := "("
+	mut pos := from
+	mut op := first(src, from, to, " and ")
+	for op < to {
+		code = code + not_expr(src, pos, op) + " && "
+		pos = next(src, op)
+		op = first(src, pos, to, " and ")
+	}
+	return code + not_expr(src, pos, to) + ")"
+}
+
+fn not_expr(src: str, from: int, to: int) -> str {
+	if from < to and text(src, from) == "not" {
+		return "(!" + not_expr(src, next(src, from), to) + ")"
+	}
+	return compare_expr(src, from, to)
+}
+
+fn compare_expr(src: str, from: int, to: int) -> str {
+	op := first(src, from, to, " == != < <= > >= ")
+	if op == to {
+		return add_expr(src, from, to)
+	}
+	sign := text(src, op)
+	left := add_expr(src, from, op)
+	right := add_expr(src, next(src, op), to)
+	if sign == "==" {
+		return "ZG_EQUAL(" + left + ", " + right + ")"
+	}
+	if sign == "!=" {
+		return "(!ZG_EQUAL(" + left + ", " + right + "))"
+	}
+	return "ZG_ORDER(" + left + ", " + sign + ", " + right + ")"
+}
+
+# The sum so far is kept in s, and each step adds to it.
+fn add_expr(src: str, from: int, to: int) -> str {
+	mut op := first(src, from, to, " + - ")
+	if op == to {
+		return primary(src, from, to)
+	}
+	mut code := "({ __auto_type s = " + primary(src, from, op) + "; "
+	for op < to {
+		pos := next(src, op)
+		end := first(src, pos, to, " + - ")
+		mut step := "ZG_MINUS"
+		if text(src, op) == "+" {
+			step = "ZG_PLUS"
+		}
+		code = code + "s = " + step + "(s, " + primary(src, pos, end) + "); "
+		op = end
+	}
+	return code + "s; })"
+}
+
+fn primary(src: str, from: int, to: int) -> str {
+	if from < to {
+		word := text(src, from)
+		after := next(src, from)
+		if word == "(" and next(src, close(src, from)) == to {
+			return expr(src, after, close(src, from))
+		}
+		if is_name(word) and after < to and text(src, after) == "(" and next(src, close(src, after)) == to {
+			return call(src, from, after)
+		}
+		if after == to {
+			if is_number(word) {
+				return "INT64_C(" + word + ")"
+			}
+			if word == "true" or word == "false" {
+				return word
+			}
+			if is_name(word) {
+				return "ZG_USE(v_" + word + ")"
+			}
+			if byte_at(word, 0) == 34 {
+				return "ZG_TEXT(" + c_text(word) + ")"
+			}
+		}
+	}
+	refuse(src, from, "expected a value")
+	return ""
+}
+
+# C reads "??/" and the like as one character, unless each '?' is in a string of its own.
+fn c_text(word: str) -> str {
+	mut code := ""
+	mut i := 0
+	for i < len(word) {
+		if byte_at(word, i) == 63 {
+			code = code + "\" \"?\" \""
+		} else {
+			code = code + slice(word, i, i + 1)
+		}
+		i = i + 1
+	}
+	return code
+}
+
+# Each argument goes to a variable first, named a, aa, aaa and so on, so they run from left to
+# right.
+fn call(src: str, from: int, start: int) -> str {
+	end := close(src, start)
+	mut code := "({ "
+	mut list := ""
+	mut variable := "a"
+	mut pos := next(src, start)
+	for pos < end {
+		stop := first(src, pos, end, " , ")
+		code = code + "__auto_type " + variable + " = " + expr(src, pos, stop) + "; "
+		list = list + variable
+		variable = variable + "a"
+		pos = stop
+		if stop < end {
+			pos = next(src, stop)
+			list = list + ", "
+			if pos == end {
+				refuse(src, pos, "expected a value")
+			}
+		}
+	}
+	return code + "f_" + name(src, from) + "(" + list + "); })"
+}

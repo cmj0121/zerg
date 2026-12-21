@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+# Copyright (c) 2026 cmj
+#
+# This file is licensed under CC-BY-SA-4.0; the full text is in LICENSES/CC-BY-SA-4.0.txt.
+# See LICENSE for the license of every other part of Zerg.
+
+# The grammar of Zerg. It holds only what the source of the compiler needs.
+#
+# Notation
+#
+#   name ::= ...   a rule; a lower-case name is syntax, an upper-case name is a token
+#   'x'            the text x; a word in quotes is a keyword, and is never a NAME
+#   [a-z]  [^x]    one character in, or not in, a set; \n, \r, \t and \\ are escapes
+#   a b   a | b    a then b; a or b
+#   a?    a*       none or one; none or more
+#   ( ... )        a group
+#
+# The syntax is LL(1): the next token alone decides which rule applies, so a program has
+# only one reading.
+
+# ---- Tokens ----
+#
+# The source is UTF-8. The longest token that matches is taken. SPACE and COMMENT separate
+# tokens and are then dropped. A letter, a digit or '_' cannot directly follow an INT.
+#
+# NEWLINE ends a statement. Line breaks with nothing but SPACE and COMMENT between them are
+# one NEWLINE, and a file that does not end with one is read as if it did. EOF is the end
+# of the file.
+
+NAME    ::= [A-Za-z_] [A-Za-z0-9_]*
+INT     ::= '0' | [1-9] [0-9]*
+STR     ::= '"' ( [^"\\\n\r] | '\' ( 'n' | 't' | '"' ) )* '"'
+NEWLINE ::= [\n]
+SPACE   ::= [ \t] [ \t]*
+COMMENT ::= '#' [^\n\r]*
+
+# ---- Program ----
+
+program  ::= NEWLINE? ( function NEWLINE )* EOF
+function ::= 'fn' NAME '(' params? ')' ( '->' type )? block
+params   ::= param ( ',' param )*
+param    ::= NAME ':' type
+type     ::= NAME
+block    ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
+
+# ---- Statements ----
+#
+# 'name_stmt' is a declaration, an assignment or a call. They share one rule because all
+# three start with a NAME.
+
+stmt        ::= mut_stmt | name_stmt | if_stmt | for_stmt | return_stmt
+mut_stmt    ::= 'mut' NAME ':=' expr
+name_stmt   ::= NAME ( ':=' expr | '=' expr | call_args )
+if_stmt     ::= 'if' expr block ( 'else' block )?
+for_stmt    ::= 'for' expr block
+return_stmt ::= 'return' expr
+
+# ---- Expressions ----
+#
+# From the loosest to the tightest. 'or', 'and', '+' and '-' group from the left, and a
+# comparison does not chain.
+
+expr         ::= or_expr
+or_expr      ::= and_expr ( 'or' and_expr )*
+and_expr     ::= not_expr ( 'and' not_expr )*
+not_expr     ::= 'not' not_expr | compare_expr
+compare_expr ::= add_expr ( ( '==' | '!=' | '<' | '<=' | '>' | '>=' ) add_expr )?
+add_expr     ::= primary_expr ( ( '+' | '-' ) primary_expr )*
+primary_expr ::= INT | STR | 'true' | 'false' | NAME call_args? | '(' expr ')'
+call_args    ::= '(' ( expr ( ',' expr )* )? ')'

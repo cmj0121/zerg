@@ -86,12 +86,12 @@ fn skip(src: str, from: int) -> int {
 }
 
 fn is_gap(c: int, comment: bool) -> bool {
-	return c == 32 or c == 9 or c == 35 or comment and c != 10 and c != 13
+	return c == 32 or c == 9 or c == 35 or (comment and c != 10 and c != 13)
 }
 
 # a-z, A-Z, 0-9 and _
 fn is_word(c: int) -> bool {
-	return c >= 97 and c <= 122 or c >= 65 and c <= 90 or is_digit(c) or c == 95
+	return (c >= 97 and c <= 122) or (c >= 65 and c <= 90) or is_digit(c) or c == 95
 }
 
 fn is_digit(c: int) -> bool {
@@ -219,7 +219,7 @@ fn is_number(word: str) -> bool {
 		}
 		i = i + 1
 	}
-	return word == "0" or i > 0 and byte_at(word, 0) != 48
+	return word == "0" or (i > 0 and byte_at(word, 0) != 48)
 }
 
 # ---- Places ----

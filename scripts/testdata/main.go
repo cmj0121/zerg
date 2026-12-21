@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 cmj
 
-// Command testdata runs the tests written in Zerg with one compiler. It sees only what a user
-// sees: exit codes and messages, so every compiler of Zerg can run the same tests.
+// Command testdata runs the tests written in Zerg with one compiler, or compares two compilers
+// on cuts of the programs that run. It sees only what a user sees: exit codes and messages, so
+// every compiler of Zerg can run the same tests.
 package main
 
 import (
@@ -15,8 +16,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -25,6 +30,7 @@ const (
 	runs        = "run"
 	runFails    = "run-fail"
 	compileFail = "compile-fail"
+	syntax      = "syntax" // the tests of compile-fail that a syntax refusal of the contract fails
 )
 
 const (
@@ -36,27 +42,40 @@ const (
 const limit = 30 * time.Second
 
 func main() {
-	if len(os.Args) < 3 {
-		fmt.Fprintln(os.Stderr, "usage: testdata <compiler> <folder> [run | run-fail | compile-fail | <kind>/<name>.zg ...]")
+	if len(os.Args) == 5 && os.Args[1] == "-diff" {
+		os.Exit(diffAll(os.Stdout, os.Args[2], os.Args[3], os.Args[4]))
+	}
+	if len(os.Args) < 3 || os.Args[1] == "-diff" {
+		fmt.Fprintln(os.Stderr, "usage: testdata <compiler> <folder> [run | run-fail | compile-fail | syntax | <kind>/<name>.zg ...]")
+		fmt.Fprintln(os.Stderr, "       testdata -diff <zerg0> <zerg> <folder>")
 		os.Exit(2)
 	}
 	os.Exit(runAll(os.Stdout, os.Args[1], os.Args[2], os.Args[3:]...))
 }
 
-// runAll runs the tests of some kinds, some tests by name, or all of them, and returns the exit
-// code of the command.
-func runAll(w io.Writer, compiler, root string, kinds ...string) int {
+// empty says whether the tests are not checked out, and says so.
+func empty(w io.Writer, root string) bool {
 	entries, err := os.ReadDir(root)
 	if err == nil && len(entries) == 0 {
 		fmt.Fprintf(w, "SKIP  the Zerg tests: %s is empty; get it with: git submodule update --init\n", root)
+		return true
+	}
+	return false
+}
+
+// runAll runs the tests of some kinds, some tests by name, or all of them, and returns the exit
+// code of the command.
+func runAll(w io.Writer, compiler, root string, kinds ...string) int {
+	if empty(w, root) {
 		return 0
 	}
-	if err != nil {
+	if _, err := os.ReadDir(root); err != nil {
 		fmt.Fprintln(w, err)
 		return 2
 	}
 	// A name without a folder is looked up in PATH, and a path is used as it is.
-	if compiler, err = exec.LookPath(compiler); err != nil {
+	compiler, err := exec.LookPath(compiler)
+	if err != nil {
 		fmt.Fprintln(w, err)
 		return 2
 	}
@@ -70,6 +89,10 @@ func runAll(w io.Writer, compiler, root string, kinds ...string) int {
 	for _, kind := range kinds {
 		switch kind {
 		case runs, runFails, compileFail:
+		case syntax:
+			if !slices.ContainsFunc(tests, func(test string) bool { return isSyntaxTest(root, test) }) {
+				problems = append(problems, syntax+": no test of compile-fail expects a message of the contract")
+			}
 		default:
 			if !slices.ContainsFunc(tests, func(test string) bool { return filepath.ToSlash(test) == kind }) {
 				problems = append(problems, kind+": is not a test")
@@ -78,7 +101,8 @@ func runAll(w io.Writer, compiler, root string, kinds ...string) int {
 	}
 	if len(kinds) > 0 {
 		tests = slices.DeleteFunc(tests, func(test string) bool {
-			return !slices.Contains(kinds, filepath.Dir(test)) && !slices.Contains(kinds, filepath.ToSlash(test))
+			return !slices.Contains(kinds, filepath.Dir(test)) && !slices.Contains(kinds, filepath.ToSlash(test)) &&
+				!(slices.Contains(kinds, syntax) && isSyntaxTest(root, test))
 		})
 	}
 	for _, problem := range problems {
@@ -208,4 +232,283 @@ func execute(name string, args ...string) (result, error) {
 		return result{}, fmt.Errorf("%s: %w; it says %q", filepath.Base(name), err, stderr.String())
 	}
 	return result{cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()}, nil
+}
+
+// The messages of the contract in docs/architecture.md, "The contract of every syntax refusal",
+// without the place before them.
+var (
+	syntaxMessage = regexp.MustCompile(`^(unexpected character '.+'|a number cannot be followed by '.+'` +
+		`|the comment is not UTF-8|the string does not end on its line` +
+		`|the string has an unknown escape; only \\n, \\t, \\" and \\\\ exist|the string is not UTF-8` +
+		`|nested more than 100 levels deep` +
+		`|expected (a function|the end of the line|a name|'[^']+'|':=', '=' or '\('|a statement or '}'|a value), found .+)$`)
+	typeMessage = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]* is not a type$`)
+	place       = regexp.MustCompile(`^[0-9]+:[0-9]+: `)
+)
+
+// message returns the message of a line that is `<path>:line:col: message`; path may be empty.
+func message(line, path string) (string, bool) {
+	if path != "" {
+		if !strings.HasPrefix(line, path+":") {
+			return "", false
+		}
+		line = line[len(path)+1:]
+	}
+	if loc := place.FindStringIndex(line); loc != nil {
+		return line[loc[1]:], true
+	}
+	return "", false
+}
+
+// isContract says whether a message is a lexer or parser message of the contract, or a type
+// that is not one.
+func isContract(msg string) bool {
+	return syntaxMessage.MatchString(msg) || typeMessage.MatchString(msg)
+}
+
+// isSyntaxTest says whether a test of compile-fail expects a message of the contract.
+func isSyntaxTest(root, test string) bool {
+	if filepath.Dir(test) != compileFail {
+		return false
+	}
+	want, err := os.ReadFile(filepath.Join(root, strings.TrimSuffix(test, ".zg")+".err"))
+	if err != nil {
+		return false
+	}
+	msg, ok := message(firstLine(string(want)), "")
+	return ok && isContract(msg)
+}
+
+func firstLine(text string) string {
+	line, _, _ := strings.Cut(text, "\n")
+	return line
+}
+
+// A cut is a source that the differential check gives both compilers.
+type cut struct {
+	what string // how it is made from the program, for a report
+	src  string
+}
+
+// span is the bytes of one token of zerg0.
+type span struct{ start, end int }
+
+// Longer operators come first, so the longest one is taken.
+var operators = []string{":=", "->", "==", "!=", "<=", ">=", "(", ")", "{", "}", ",", ":", "=", "<", ">", "+", "-"}
+
+// tokens returns the tokens of a program that zerg0 accepts, as zerg0 reads them. A NEWLINE is
+// its one '\n'; the NEWLINE and the EOF added at the end have no bytes, so they are left out.
+func tokens(src string) ([]span, error) {
+	var spans []span
+	newline := false // whether the last token is a NEWLINE
+	for pos := 0; pos < len(src); {
+		end, c := pos+1, src[pos]
+		switch {
+		case c == '\n':
+			if newline {
+				pos++
+				continue
+			}
+		case c == ' ' || c == '\t':
+			pos++
+			continue
+		case c == '#':
+			for end < len(src) && src[end] != '\n' && src[end] != '\r' {
+				end++
+			}
+			pos = end
+			continue
+		case c == '"':
+			for end < len(src) && src[end] != '"' && src[end] != '\n' {
+				if src[end] == '\\' {
+					end++
+				}
+				end++
+			}
+			if end >= len(src) || src[end] != '"' {
+				return nil, fmt.Errorf("the string at %d does not end", pos)
+			}
+			end++
+		case c == '_' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z':
+			for end < len(src) && (src[end] == '_' || '0' <= src[end] && src[end] <= '9' ||
+				'a' <= src[end] && src[end] <= 'z' || 'A' <= src[end] && src[end] <= 'Z') {
+				end++
+			}
+		default:
+			i := slices.IndexFunc(operators, func(op string) bool { return strings.HasPrefix(src[pos:], op) })
+			if i < 0 {
+				return nil, fmt.Errorf("the byte at %d starts no token", pos)
+			}
+			end = pos + len(operators[i])
+		}
+		newline = c == '\n'
+		spans = append(spans, span{pos, end})
+		pos = end
+	}
+	return spans, nil
+}
+
+// cuts returns the cuts of a program: the source up to every boundary, and the source with
+// one token removed. A boundary is 0, the end, the start and end of every token, and every
+// offset inside a string.
+func cuts(src string) ([]cut, error) {
+	spans, err := tokens(src)
+	if err != nil {
+		return nil, err
+	}
+	bounds := []int{0, len(src)}
+	for _, s := range spans {
+		bounds = append(bounds, s.start, s.end)
+		if src[s.start] == '"' {
+			for i := s.start + 1; i < s.end; i++ {
+				bounds = append(bounds, i)
+			}
+		}
+	}
+	slices.Sort(bounds)
+	var all []cut
+	for _, b := range slices.Compact(bounds) {
+		all = append(all, cut{fmt.Sprintf("the first %d bytes, up to %s", b, lineCol(src, b)), src[:b]})
+	}
+	for _, s := range spans {
+		all = append(all, cut{fmt.Sprintf("without %q at %s", src[s.start:s.end], lineCol(src, s.start)),
+			src[:s.start] + src[s.end:]})
+	}
+	return all, nil
+}
+
+// lineCol shows an offset as line:col, both from 1, in bytes.
+func lineCol(src string, pos int) string {
+	line := strings.Count(src[:pos], "\n") + 1
+	return fmt.Sprintf("%d:%d", line, pos-strings.LastIndex(src[:pos], "\n"))
+}
+
+// compare returns whether the first line of zerg0 on a cut at path is a message of the
+// contract, and what zerg does wrong after it. On such a cut zerg gives the same exit code and
+// first line; on any other, zerg gives no lexer or parser message. zerg0 refusing a program
+// without a place is a problem too, since the cut then proves nothing.
+func compare(path string, zerg0, zerg result) (contract bool, err error) {
+	first := firstLine(zerg0.stderr)
+	msg, ok := message(first, path)
+	if ok && isContract(msg) {
+		if zerg.code != zerg0.code || firstLine(zerg.stderr) != first {
+			return true, fmt.Errorf("zerg0 exits %d and says %q; zerg exits %d and says %q",
+				zerg0.code, first, zerg.code, firstLine(zerg.stderr))
+		}
+		return true, nil
+	}
+	if !ok && zerg0.code == exitRefused {
+		return false, fmt.Errorf("zerg0 exits %d and says %q, without a place in the cut", zerg0.code, first)
+	}
+	for line := range strings.Lines(zerg.stderr) {
+		if msg, ok := message(strings.TrimSuffix(line, "\n"), path); ok && syntaxMessage.MatchString(msg) {
+			return false, fmt.Errorf("zerg0 exits %d and says %q; zerg refuses the syntax: %q", zerg0.code, first, line)
+		}
+	}
+	return false, nil
+}
+
+// diffAll compiles every cut of every program of run with both compilers, and returns the
+// exit code of the command.
+func diffAll(w io.Writer, zerg0, zerg, root string) int {
+	if empty(w, root) {
+		return 0
+	}
+	var err error
+	for _, compiler := range []*string{&zerg0, &zerg} {
+		if *compiler, err = exec.LookPath(*compiler); err != nil {
+			fmt.Fprintln(w, err)
+			return 2
+		}
+	}
+	programs, err := filepath.Glob(filepath.Join(root, runs, "*.zg"))
+	if err != nil || len(programs) == 0 {
+		fmt.Fprintln(w, "FAIL  no program is found in", filepath.Join(root, runs))
+		return 1
+	}
+
+	type job struct {
+		program string
+		cut
+	}
+	var jobs []job
+	for _, program := range programs {
+		src, err := os.ReadFile(program)
+		if err != nil {
+			fmt.Fprintln(w, err)
+			return 2
+		}
+		all, err := cuts(string(src))
+		if err != nil {
+			fmt.Fprintf(w, "FAIL  %s: %v\n", program, err)
+			return 1
+		}
+		for _, c := range all {
+			jobs = append(jobs, job{program, c})
+		}
+	}
+
+	start := time.Now()
+	problems := make([]string, len(jobs))
+	var contracts atomic.Int64
+	var wg sync.WaitGroup
+	next := make(chan int)
+	for range runtime.NumCPU() {
+		wg.Go(func() {
+			for i := range next {
+				contract, err := diffOne(zerg0, zerg, filepath.Base(jobs[i].program), jobs[i].src)
+				if contract {
+					contracts.Add(1)
+				}
+				if err != nil {
+					rel, _ := filepath.Rel(root, jobs[i].program)
+					problems[i] = fmt.Sprintf("%s, %s: %v", filepath.ToSlash(rel), jobs[i].what, err)
+				}
+			}
+		})
+	}
+	for i := range jobs {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+
+	failed := 0
+	for _, problem := range problems {
+		if problem != "" {
+			failed++
+			fmt.Fprintln(w, "FAIL ", problem)
+		}
+	}
+	fmt.Fprintf(w, "%d cuts of %d programs with %s and %s in %s, %d refused by the contract, %d differ\n",
+		len(jobs), len(programs), zerg0, zerg, time.Since(start).Round(time.Second/10), contracts.Load(), failed)
+	if contracts.Load() == 0 {
+		fmt.Fprintln(w, "FAIL  zerg0 refuses no cut with a message of the contract, so nothing is compared")
+		return 1
+	}
+	if failed > 0 {
+		return 1
+	}
+	return 0
+}
+
+// diffOne compiles one cut, named name, with both compilers, one after the other, at the same
+// path and with the same -o. It returns what compare does.
+func diffOne(zerg0, zerg, name, src string) (bool, error) {
+	dir, err := os.MkdirTemp("", "zerg-diff-*")
+	if err != nil {
+		return false, err
+	}
+	defer os.RemoveAll(dir)
+	path, program := filepath.Join(dir, name), filepath.Join(dir, "program")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		return false, err
+	}
+	var got [2]result
+	for i, compiler := range []string{zerg0, zerg} {
+		if got[i], err = execute(compiler, "build", path, "-o", program); err != nil {
+			return false, err
+		}
+	}
+	return compare(path, got[0], got[1])
 }

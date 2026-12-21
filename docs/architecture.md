@@ -30,10 +30,11 @@ zerg.zg --zerg0--> zerg --zerg.zg--> second zerg --zerg.zg--> third zerg
 
 - It turns the forms of `GRAMMAR` into C one by one, without a tree. A token is a position in the source, because
   there is no list yet.
-- It checks the syntax, and of the meaning only what would break the C it writes: a name declared twice in the blocks
-  that a return releases, and a function that can end without a return or holds a statement after one. It does not
-  check other names, types, what may change, or that a comment and a string are UTF-8. A program with such a mistake
-  may be refused by `cc`, or be accepted; `zerg0` refuses it.
+- It refuses every program outside `GRAMMAR`, and a type that is not one, as `zerg0` does: see the contract below.
+  Of the meaning, it checks only what would break the C it writes: a name declared twice in the blocks that a return
+  releases, and a function that can end without a return or holds a statement after one. It does not check other
+  names, types or what may change. A program with such a mistake may be refused by `cc`, or be accepted; `zerg0`
+  refuses it.
 - It leaves the choice by type to the C compiler, with the `ZG_` macros of `zerg.h`. They use extensions of C that GCC
   and Clang have: `__auto_type` and statement expressions.
 
@@ -116,8 +117,8 @@ their order, and the contract promises only that a syntax error comes first.
 
 `zerg` reads the source three times: a recognizer, one function for each rule of `GRAMMAR` in `zerg0`'s order, then
 the types of the signatures, then the C generator. A token is its offset, and is lexed when a rule asks for it, so a
-bad token is refused only when it is reached. The bracket pass (`this bracket is never closed`) only runs on a source
-the recognizer accepted, so it never gives the first error.
+bad token is refused only when it is reached. The C generator has no reader of its own: it finds where a statement,
+a block or an expression ends with the `read_` functions, so no other pass can give the first error.
 
 ```text
 read_program(src: str)                                  # refuses the first syntax error, or returns
@@ -135,7 +136,7 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 ```
 
 - A token that starts right after a letter, a digit or `_` is the bad token of `a number cannot be followed by`.
-- The C generator finds where a statement, a block or an expression ends with the same `read_` functions, at depth 0.
+- The C generator calls the same `read_` functions at depth 0, on a source that `read_program` and `types` accepted.
 
 ### The differential check
 
@@ -148,6 +149,11 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 - When the first line `zerg0` writes on stderr is a message of this contract, `zerg` gives the same exit code and the
   same first line. Otherwise, `zerg` gives no message of the lexer or the parser; `is not a type` is allowed, since
   `zerg0` may refuse first with a signature check of #5.
+
+`make test` runs it with the `zerg` built under the sanitizers of `scripts/testdata/strict`, and runs that `zerg` on
+every test of `compile-fail` whose `.err` is a message of this contract: `bin/testdata <zerg> <testdata> syntax` picks
+them, so a new test of the syntax joins without a change to the `Makefile`. Both are skipped when the `testdata`
+submodule is not checked out.
 
 ## The C that zerg0 writes
 

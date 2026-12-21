@@ -6,6 +6,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -97,6 +98,36 @@ func TestRunAllByName(t *testing.T) {
 	}
 }
 
+func TestRunAllSyntax(t *testing.T) {
+	cc, root := filepath.Join(t.TempDir(), "cc"), t.TempDir()
+	write(t, cc, compiler)
+	write(t, filepath.Join(root, "run/a.zg"), "#!/bin/sh\n")
+	write(t, filepath.Join(root, "compile-fail/a.zg"), "refuse")
+	write(t, filepath.Join(root, "compile-fail/a.err"), "1:1: expected a value, found '}'\n")
+	write(t, filepath.Join(root, "compile-fail/b.zg"), "refuse")
+	write(t, filepath.Join(root, "compile-fail/b.err"), "1:1: list is not a type\n")
+	write(t, filepath.Join(root, "compile-fail/c.zg"), "#!/bin/sh\n")
+	write(t, filepath.Join(root, "compile-fail/c.err"), "1:1: expected int, found bool\n")
+	var out strings.Builder
+	runAll(&out, cc, root, syntax)
+	if says := out.String(); !strings.Contains(says, "compile-fail/a.zg") || !strings.Contains(says, "compile-fail/b.zg") ||
+		!strings.Contains(says, "2 Zerg tests") {
+		t.Errorf("want compile-fail/a.zg and b.zg only:\n%s", says)
+	}
+}
+
+func TestRunAllSyntaxWithoutTests(t *testing.T) {
+	cc, root := filepath.Join(t.TempDir(), "cc"), t.TempDir()
+	write(t, cc, compiler)
+	write(t, filepath.Join(root, "run/a.zg"), "#!/bin/sh\n")
+	write(t, filepath.Join(root, "compile-fail/c.zg"), "refuse")
+	write(t, filepath.Join(root, "compile-fail/c.err"), "1:1: no\n")
+	var out strings.Builder
+	if code := runAll(&out, cc, root, runs, syntax); code != 1 || !strings.Contains(out.String(), "FAIL  syntax: no test") {
+		t.Errorf("exit %d, want 1 and syntax named:\n%s", code, out.String())
+	}
+}
+
 func TestRunAllByUnknownName(t *testing.T) {
 	cc, root := filepath.Join(t.TempDir(), "cc"), t.TempDir()
 	write(t, cc, compiler)
@@ -120,6 +151,161 @@ func TestRunAllWithoutCompiler(t *testing.T) {
 	var out strings.Builder
 	if code := runAll(&out, filepath.Join(root, "none"), root); code != 2 {
 		t.Errorf("exit %d, want 2:\n%s", code, out.String())
+	}
+}
+
+func TestIsContract(t *testing.T) {
+	for msg, want := range map[string]bool{
+		"unexpected character '\\x07'":                                   true,
+		"a number cannot be followed by 'a'":                             true,
+		"the comment is not UTF-8":                                       true,
+		"the string does not end on its line":                            true,
+		`the string has an unknown escape; only \n, \t, \" and \\ exist`: true,
+		"the string is not UTF-8":                                        true,
+		"nested more than 100 levels deep":                               true,
+		"expected a function, found main":                                true,
+		"expected the end of the line, found 'fn'":                       true,
+		"expected ':=', '=' or '(', found '+'":                           true,
+		"expected a statement or '}', found the end of the file":         true,
+		"expected ')', found a string":                                   true,
+		"expected a value, found the end of the line":                    true,
+		"list is not a type":                                             true,
+		"expected int, found bool":                                       false,
+		"arguments of f: expected 1, found 2":                            false,
+		"a is not declared":                                              false,
+		"the number is too large for int":                                false,
+	} {
+		if got := isContract(msg); got != want {
+			t.Errorf("isContract(%q) = %v, want %v", msg, got, want)
+		}
+	}
+}
+
+func TestTokens(t *testing.T) {
+	src := "\n# c\nfn f(a: int) -> str {\n\n\treturn \"a\\\"b\" # c\n}"
+	spans, err := tokens(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range spans {
+		got = append(got, src[s.start:s.end])
+	}
+	want := []string{"\n", "fn", "f", "(", "a", ":", "int", ")", "->", "str", "{", "\n", "return", `"a\"b"`, "\n", "}"}
+	if !slices.Equal(got, want) {
+		t.Errorf("tokens = %q, want %q", got, want)
+	}
+	if _, err := tokens("fn $"); err == nil {
+		t.Error("tokens of a bad byte: no error")
+	}
+}
+
+func TestCuts(t *testing.T) {
+	src := "f(\"ab\")\n"
+	all, err := cuts(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range all {
+		got = append(got, c.src)
+	}
+	want := []string{
+		"", "f", "f(", "f(\"", "f(\"a", "f(\"ab", "f(\"ab\"", "f(\"ab\")", "f(\"ab\")\n",
+		"(\"ab\")\n", "f\"ab\")\n", "f()\n", "f(\"ab\"\n", "f(\"ab\")",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("cuts = %q, want %q", got, want)
+	}
+	if all[3].what != "the first 3 bytes, up to 1:4" || all[11].what != `without "\"ab\"" at 1:3` {
+		t.Errorf("cuts are named %q and %q", all[3].what, all[11].what)
+	}
+}
+
+func TestCompare(t *testing.T) {
+	const path = "/tmp/a.zg"
+	syntaxError := result{code: 1, stderr: path + ":1:4: expected a name, found '('\n"}
+	typeError := result{code: 1, stderr: path + ":1:9: list is not a type\n"}
+	for _, test := range []struct {
+		name         string
+		zerg0, zerg  result
+		contract, ok bool
+	}{
+		{"both accept", result{}, result{}, false, true},
+		{"the same syntax error", syntaxError, syntaxError, true, true},
+		{"the same type error", typeError, typeError, true, true},
+		{"another place", syntaxError, result{code: 1, stderr: path + ":1:5: expected a name, found '('\n"}, true, false},
+		{"another exit code", syntaxError, result{code: 3, stderr: syntaxError.stderr}, true, false},
+		{"zerg accepts", syntaxError, result{}, true, false},
+		{"only the first line counts", syntaxError, result{code: 1, stderr: syntaxError.stderr + "more\n"}, true, true},
+		{"a check of #5, zerg accepts", result{code: 1, stderr: path + ":2:7: a is not declared\n"}, result{}, false, true},
+		{"a check of #5, zerg finds a type", result{code: 1, stderr: path + ":1:1: the program has no main\n"},
+			typeError, false, true},
+		{"a check of #5, zerg finds syntax", result{code: 1, stderr: path + ":2:7: a is not declared\n"},
+			syntaxError, false, false},
+		{"zerg0 refuses without a place", result{code: 1, stderr: "no C compiler\n"}, result{}, false, false},
+		{"zerg0 fails on its C", result{code: 3, stderr: "internal error\n"}, result{}, false, true},
+		{"zerg0 accepts, zerg finds syntax", result{}, syntaxError, false, false},
+		{"zerg0 accepts, cc refuses zerg", result{},
+			result{code: 1, stderr: "<stdin>:1:1: error: expected a value, found x\n"}, false, true},
+	} {
+		contract, err := compare(path, test.zerg0, test.zerg)
+		if contract != test.contract || (err == nil) != test.ok {
+			t.Errorf("%s: compare = %v, %v; want %v and ok %v", test.name, contract, err, test.contract, test.ok)
+		}
+	}
+}
+
+// zerg0 stands in for zerg0 in the differential check: it refuses a program without "main",
+// and writes the program at -o.
+const zerg0 = `#!/bin/sh
+grep -q main "$2" || { echo "$2:1:1: expected a function, found x" >&2; exit 1; }
+cp "$2" "$4"
+`
+
+// sameOut is zerg0, but finds a syntax error in a program unless zerg0 wrote it at its -o.
+const sameOut = `#!/bin/sh
+grep -q main "$2" || { echo "$2:1:1: expected a function, found x" >&2; exit 1; }
+[ -e "$4" ] || { echo "$2:1:1: expected a name, found x" >&2; exit 1; }
+`
+
+func TestDiffAll(t *testing.T) {
+	const main = "fn main() {\n}\n"
+	bin := t.TempDir()
+	write(t, filepath.Join(bin, "zerg0"), zerg0)
+	write(t, filepath.Join(bin, "same"), zerg0)
+	write(t, filepath.Join(bin, "accepts"), "#!/bin/sh\n")
+	write(t, filepath.Join(bin, "sameOut"), sameOut)
+	for _, test := range []struct {
+		name, zerg0, zerg string
+		files             map[string]string
+		code              int
+		says              string
+	}{
+		{"nothing is checked out", "zerg0", "same", nil, 0, "SKIP"},
+		{"no program", "zerg0", "same", map[string]string{"README.md": ""}, 1, "no program"},
+		{"the same", "zerg0", "same", map[string]string{"run/a.zg": main}, 0,
+			"19 cuts of 1 programs with"},
+		{"the contract cuts", "zerg0", "same", map[string]string{"run/a.zg": main}, 0,
+			"4 refused by the contract, 0 differ"},
+		{"the same -o", "zerg0", "sameOut", map[string]string{"run/a.zg": main}, 0, "0 differ"},
+		{"no cut is refused", "accepts", "accepts", map[string]string{"run/a.zg": main}, 1,
+			"FAIL  zerg0 refuses no cut"},
+		{"zerg accepts", "zerg0", "accepts", map[string]string{"run/a.zg": main}, 1,
+			`FAIL  run/a.zg, the first 3 bytes, up to 1:4: zerg0 exits 1`},
+		{"no tokens", "zerg0", "same", map[string]string{"run/a.zg": "fn $"}, 1, "starts no token"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			for name, text := range test.files {
+				write(t, filepath.Join(root, name), text)
+			}
+			var out strings.Builder
+			code := diffAll(&out, filepath.Join(bin, test.zerg0), filepath.Join(bin, test.zerg), root)
+			if code != test.code || !strings.Contains(out.String(), test.says) {
+				t.Errorf("exit %d, want %d and %q in:\n%s", code, test.code, test.says, out.String())
+			}
+		})
 	}
 }
 

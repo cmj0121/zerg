@@ -30,12 +30,130 @@ zerg.zg --zerg0--> zerg --zerg.zg--> second zerg --zerg.zg--> third zerg
 
 - It turns the forms of `GRAMMAR` into C one by one, without a tree. A token is a position in the source, because
   there is no list yet.
-- It checks the syntax, and of the meaning only what would break the C it writes: a name declared twice in the blocks
-  that a return releases, and a function that can end without a return or holds a statement after one. It does not
-  check other names, types, what may change, or that a comment and a string are UTF-8. A program with such a mistake
-  may be refused by `cc`, or be accepted; `zerg0` refuses it.
+- It refuses every program outside `GRAMMAR`, and a type that is not one, as `zerg0` does: see the contract below.
+  Of the meaning, it checks only what would break the C it writes: a name declared twice in the blocks that a return
+  releases, and a function that can end without a return or holds a statement after one. It does not check other
+  names, types or what may change. A program with such a mistake may be refused by `cc`, or be accepted; `zerg0`
+  refuses it.
 - It leaves the choice by type to the C compiler, with the `ZG_` macros of `zerg.h`. They use extensions of C that GCC
   and Clang have: `__auto_type` and statement expressions.
+
+## The contract of every syntax refusal
+
+`zerg` refuses a program outside `GRAMMAR` as `zerg0` does: the same first error, at the same offset, in the same
+words, as `file:line:col: message`. Line and column count from 1, in bytes, and only `\n` starts a line.
+
+`zerg0` reads in this order:
+
+1. The lexer reads the source up to its first bad token, and stops there. A bad token is reported only when the parser
+   reaches it, so an error of the parser before it wins.
+2. The parser reads the tokens. It looks only at the next token, and refuses at the first one that does not fit.
+3. After the whole program parses, the checker reads every signature, in the order of the source.
+
+### The lexer
+
+| Message                                                          | At       | When                                   |
+| ---------------------------------------------------------------- | -------- | -------------------------------------- |
+| `unexpected character <byte>`                                    | the byte | a byte that starts no token            |
+| `a number cannot be followed by <byte>`                          | the byte | `[A-Za-z0-9_]` right after an INT      |
+| `the comment is not UTF-8`                                       | its `#`  | not UTF-8, up to `\n`, `\r` or EOF     |
+| `the string does not end on its line`                            | its `"`  | `\n`, `\r` or EOF before its end       |
+| `the string has an unknown escape; only \n, \t, \" and \\ exist` | its `"`  | `\` then not `n`, `t`, `"`, `\` or EOF |
+| `the string is not UTF-8`                                        | its `"`  | it ends, and is not UTF-8              |
+
+- A byte starts no token when it is not a letter, a digit, `_`, a space, a tab, `\n`, `#`, `"` or the start of an
+  operator. `\r` is such a byte, also where it ends a comment, and so is `!` before anything but `=`.
+- `0` is a whole INT, so `01` is refused at the `1`. The INT before the byte is a token, and the parser may refuse it
+  first.
+- A string is read from left to right and its first problem wins, so only a string that ends is checked for UTF-8.
+
+`<byte>` is the first byte of what is refused, between single quotes. `zerg0` shows a byte this way too, and no
+longer the rune of Go's `%q`:
+
+| Byte                                                     | Shown as                                        |
+| -------------------------------------------------------- | ----------------------------------------------- |
+| `'` (0x27)                                               | `'\''`                                          |
+| `\` (0x5c)                                               | `'\\'`                                          |
+| any other from 0x20 to 0x7e                              | itself, as `'$'`                                |
+| tab, `\n`, `\r` (0x09, 0x0a, 0x0d)                       | `'\t'`, `'\n'`, `'\r'`                          |
+| 0x00 to 0x08, 0x0b, 0x0c, 0x0e to 0x1f, and 0x7f to 0xff | `'\xNN'`, lower-case hex, as `'\x07'`, `'\xc3'` |
+
+### The parser
+
+Each refusal is `expected <wanted>, found <found>`, at the first byte of the found token. When that token is bad,
+its message of the lexer is given instead. `<found>` is the text of a NAME or an INT, `a string`, `the end of the
+line`, `the end of the file`, or a keyword or an operator in single quotes, as `'fn'` or `':='`.
+
+A NEWLINE is at the first `\n` of line breaks with only spaces and comments between them. A file that does not end
+with `\n` has one at its end, at the offset of the EOF.
+
+| `<wanted>`            | Rule                                    | Where                                            |
+| --------------------- | --------------------------------------- | ------------------------------------------------ |
+| `a function`          | `program`                               | after the functions, a token that is not the EOF |
+| `the end of the line` | `program`, `block`                      | after a function, or after a statement           |
+| `a name`              | `function`, `param`, `type`             | a function's name, a parameter after `,`, a type |
+| `'('`                 | `function`                              | after the name of a function                     |
+| `':'`                 | `param`                                 | after the name of a parameter                    |
+| `')'`                 | `function`, `primary_expr`, `call_args` | after parameters, `(` expr, or arguments         |
+| `'{'`                 | `block`                                 | after a signature, a condition, or `else`        |
+| `'}'`                 | `block`                                 | after `{` with no line break                     |
+| `':='`                | `mut_stmt`                              | after `mut` and a name                           |
+| `':=', '=' or '('`    | `name_stmt`                             | after the name that starts a statement           |
+| `a statement or '}'`  | `stmt`                                  | at the start of a line in a block                |
+| `a value`             | `primary_expr`                          | where an operand starts                          |
+
+`nested more than 100 levels deep` keeps the stack of both compilers small. A level is a block, an expression (the
+value of a statement, a condition, an argument, or one in parentheses), or one `not`. Each function starts at 0, and
+the 101st level is refused as it is entered, before its first token is read: at the first token of the expression,
+or at the `not`. A block is never the one refused: a function's body is at level 1, and any other block follows a
+condition at its own level, which is refused first. The depth error wins over any other error at its token, a bad
+token too.
+
+`<name> is not a type` points at the type: a parameter's, then the result's, function by function. Only `int`,
+`bool` and `str` are types. Other checks of a signature run before and after it in `zerg0`; issue #5 decides
+their order, and the contract promises only that a syntax error comes first.
+
+### How zerg finds the first error
+
+`zerg` reads the source three times: a recognizer, one function for each rule of `GRAMMAR` in `zerg0`'s order, then
+the types of the signatures, then the C generator. A token is its offset, and is lexed when a rule asks for it, so a
+bad token is refused only when it is reached. The C generator has no reader of its own: it finds where a statement,
+a block or an expression ends with the `read_` functions, so no other pass can give the first error.
+
+```text
+read_program(src: str)                                  # refuses the first syntax error, or returns
+read_function(src: str, pos: int) -> int                # pos: the first token; returns the token after the rule
+read_param(src: str, pos: int) -> int
+read_block(src: str, pos: int, depth: int) -> int       # depth: the levels outside the rule
+read_stmt(src: str, pos: int, depth: int) -> int
+read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and, read_not, read_compare,
+read_call_args(src: str, pos: int, depth: int) -> int   #   read_add and read_primary, with the same arguments
+types(src: str)                                         # refuses the first <name> is not a type
+kind(src: str, pos: int) -> str     # NAME, INT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
+next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
+nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token
+expected(src: str, pos: int, wanted: str)               # refuses expected <wanted>, found <found>
+```
+
+- A token that starts right after a letter, a digit or `_` is the bad token of `a number cannot be followed by`.
+- The C generator calls the same `read_` functions at depth 0, on a source that `read_program` and `types` accepted.
+
+### The differential check
+
+`bin/testdata -diff <zerg0> <zerg> <testdata>` cuts every `run/*.zg` and compiles each cut with both.
+
+- A boundary is an offset where a token of `zerg0` starts or ends, and every offset inside a string; 0 and the end
+  of the file are boundaries. A NEWLINE is its one `\n`; the NEWLINE and the EOF added at the end have no bytes.
+- A cut is the source up to a boundary, or the source with the bytes of one token removed.
+- Both compilers get the cut at the same path, and an `-o` in a temporary folder.
+- When the first line `zerg0` writes on stderr is a message of this contract, `zerg` gives the same exit code and the
+  same first line. Otherwise, `zerg` gives no message of the lexer or the parser; `is not a type` is allowed, since
+  `zerg0` may refuse first with a signature check of #5.
+
+`make test` runs it with the `zerg` built under the sanitizers of `scripts/testdata/strict`, and runs that `zerg` on
+every test of `compile-fail` whose `.err` is a message of this contract: `bin/testdata <zerg> <testdata> syntax` picks
+them, so a new test of the syntax joins without a change to the `Makefile`. Both are skipped when the `testdata`
+submodule is not checked out.
 
 ## The C that zerg0 writes
 

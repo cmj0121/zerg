@@ -22,15 +22,16 @@ bin/zerg0 hello.zg -o hello         # compile hello.zg into the program hello
 ```
 
 `zerg0` and `zerg` take the same command line, `[build] <file.zg> -o <out>`; `zerg0 -v` logs each step.
-`zerg0` checks every rule of the language. `zerg` checks the syntax, and of the meaning only shadowing, the paths
-that miss a `return`, and code after a `return`. Both replace an existing `out` only when it is a program already.
+`zerg0` checks every rule of the language. `zerg` refuses a syntax error as `zerg0` does, with the same first error
+and message, and of the meaning checks only shadowing, the paths that miss a `return`, and code after a `return`.
+Both replace an existing `out` only when it is a program already.
 See [docs/architecture.md](docs/architecture.md) for how they work, and
 [editors/vim](editors/vim/README.md) for the Vim syntax.
 
 | Command         | What it does                                                                            |
 | --------------- | --------------------------------------------------------------------------------------- |
 | `make build`    | build `bin/zerg0` and `bin/zerg`                                                        |
-| `make test`     | run `grammar`, `testdata` and `selfhost`                                                |
+| `make test`     | run `grammar`, `testdata`, `selfhost` and the Go tests of `zerg0`                       |
 | `make grammar`  | prove that [`GRAMMAR`](GRAMMAR) has only one reading                                    |
 | `make testdata` | run the tests written in Zerg; skipped when the `testdata` submodule is not checked out |
 | `make selfhost` | prove that `zerg` builds itself, byte for byte                                          |

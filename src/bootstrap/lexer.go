@@ -79,7 +79,7 @@ func Lex(src string) []Token {
 			}
 			tokens = append(tokens, Token{"INT", src[pos:end], pos})
 			if end < len(src) && isWord(src[end]) {
-				return bad(end, "a number cannot be followed by %q", src[end])
+				return bad(end, "a number cannot be followed by %s", quoteByte(src[end]))
 			}
 		case isWord(c):
 			for end < len(src) && isWord(src[end]) {
@@ -93,8 +93,7 @@ func Lex(src string) []Token {
 		default:
 			op := operatorAt(src[pos:])
 			if op == "" {
-				r, _ := utf8.DecodeRuneInString(src[pos:])
-				return bad(pos, "unexpected character %q", r)
+				return bad(pos, "unexpected character %s", quoteByte(c))
 			}
 			end = pos + len(op)
 			tokens = append(tokens, Token{op, op, pos})
@@ -119,12 +118,30 @@ func lexStr(src string, pos int) (end int, problem string) {
 			return 0, "the string does not end on its line"
 		case '\\':
 			i++
-			if i == len(src) || !strings.ContainsRune(`nt"`, rune(src[i])) {
-				return 0, `the string has an unknown escape; only \n, \t and \" exist`
+			if i == len(src) || !strings.ContainsRune(`nt"\`, rune(src[i])) {
+				return 0, `the string has an unknown escape; only \n, \t, \" and \\ exist`
 			}
 		}
 	}
 	return 0, "the string does not end on its line"
+}
+
+// quoteByte shows one byte between single quotes: printable ASCII as itself, and every
+// other byte as an escape, so that a compiler that knows only bytes can say the same.
+func quoteByte(c byte) string {
+	switch {
+	case c == '\'' || c == '\\':
+		return `'\` + string(c) + `'`
+	case c == '\t':
+		return `'\t'`
+	case c == '\n':
+		return `'\n'`
+	case c == '\r':
+		return `'\r'`
+	case 0x20 <= c && c <= 0x7e:
+		return "'" + string(c) + "'"
+	}
+	return fmt.Sprintf(`'\x%02x'`, c)
 }
 
 func operatorAt(src string) string {

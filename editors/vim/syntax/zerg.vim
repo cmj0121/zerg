@@ -41,10 +41,10 @@ syntax match zergArrow "->" skipwhite nextgroup=zergType
 syntax match zergNumberError "\<\d\w*"
 syntax match zergNumber "\<\%(0\|[1-9]\d*\)\>"
 
-" A string ends on its line, and knows only the escapes \n, \t and \".
+" A string ends on its line, and knows only the escapes \n, \t, \" and \\.
 syntax region zergString start=+"+ end=+"+ end=+$+ contains=zergEscapeError,zergEscape,@Spell
 syntax match zergEscapeError "\\." contained
-syntax match zergEscape "\\[nt\"]" contained
+syntax match zergEscape "\\[nt\"\\]" contained
 
 " ---- Comments ----
 

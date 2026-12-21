@@ -11,14 +11,15 @@ SPDX-FileCopyrightText: 2026 cmj
 
 Zerg 有兩個編譯器，兩者都把 Zerg 轉成 C，再呼叫 `cc`：
 
-- `src/bootstrap` 中的 `zerg0` 是種子，以 Go 寫成。它的存在是為了建出第一個 `zerg`。
+- `src/bootstrap` 中的 `zerg0` 是種子，以 Go 寫成。它的存在是為了建出 `zerg1`，即 `zerg.zg` 的第一次建置。
 - `src/compiler` 中的 `zerg` 以 Zerg 寫成，並能編譯自己。
 
 ```text
-zerg.zg --zerg0--> zerg --zerg.zg--> second zerg --zerg.zg--> third zerg
+zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 ```
 
-`make selfhost` 證明了這一點：第二個與第三個 `zerg` 是同一個檔案，逐位元組相同。
+`make build` 讓 `zerg0` 從 `zerg.zg` 建出 `zerg1`，再由 `zerg1` 建出 `zerg`。`make selfhost` 證明 `zerg` 能編譯自己：
+`zerg` 重新建置 `zerg.zg` 得到同一個檔案，逐位元組相同。
 
 ## zerg0 的各個階段
 

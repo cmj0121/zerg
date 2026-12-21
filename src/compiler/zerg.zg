@@ -72,21 +72,24 @@ fn digits(n: int) -> str {
 
 # ---- Tokens ----
 
-# Skips spaces and comments.
+# Skips spaces and comments. A comment ends before a line end, '\r' or the end of the file.
 fn skip(src: str, from: int) -> int {
 	mut pos := from
-	mut comment := false
-	for pos < len(src) and is_gap(byte_at(src, pos), comment) {
+	for pos < len(src) and (byte_at(src, pos) == 32 or byte_at(src, pos) == 9 or byte_at(src, pos) == 35) {
 		if byte_at(src, pos) == 35 {
-			comment = true
+			mut end := pos
+			for end < len(src) and byte_at(src, end) != 10 and byte_at(src, end) != 13 {
+				end = end + 1
+			}
+			if not is_utf8(src, pos, end) {
+				refuse(src, pos, "the comment is not UTF-8")
+			}
+			pos = end
+		} else {
+			pos = pos + 1
 		}
-		pos = pos + 1
 	}
 	return pos
-}
-
-fn is_gap(c: int, comment: bool) -> bool {
-	return c == 32 or c == 9 or c == 35 or (comment and c != 10 and c != 13)
 }
 
 # a-z, A-Z, 0-9 and _
@@ -114,17 +117,28 @@ fn token_end(src: str, pos: int) -> int {
 	if c == 34 {
 		return str_end(src, pos)
 	}
-	for is_word(byte_at(src, end)) {
-		end = end + 1
+	# Only a number ends right before a letter, a digit or '_'.
+	if is_word(c) and pos > 0 and is_word(byte_at(src, pos - 1)) {
+		refuse(src, pos, "a number cannot be followed by " + quote(src, pos))
 	}
-	if end > pos {
+	if is_digit(c) {
+		end = end + 1
+		for c != 48 and is_digit(byte_at(src, end)) {
+			end = end + 1
+		}
+		return end
+	}
+	if is_word(c) {
+		for is_word(byte_at(src, end)) {
+			end = end + 1
+		}
 		return end
 	}
 	if has(" := -> == != <= >= ", slice(src, pos, pos + 2)) {
 		return pos + 2
 	}
 	if not has(" ( ) { } , : = < > + - ", slice(src, pos, pos + 1)) {
-		refuse(src, pos, "unexpected character")
+		refuse(src, pos, "unexpected character " + quote(src, pos))
 	}
 	return pos + 1
 }
@@ -136,7 +150,7 @@ fn str_end(src: str, pos: int) -> int {
 			end = end + 1
 			c := byte_at(src, end)
 			if c != 110 and c != 116 and c != 34 and c != 92 {
-				refuse(src, pos, "the string has an unknown escape")
+				refuse(src, pos, "the string has an unknown escape; only \\n, \\t, \\\" and \\\\ exist")
 			}
 		}
 		if byte_at(src, end) == 10 or byte_at(src, end) == 13 {
@@ -144,7 +158,99 @@ fn str_end(src: str, pos: int) -> int {
 		}
 		end = end + 1
 	}
+	if not is_utf8(src, pos, end) {
+		refuse(src, pos, "the string is not UTF-8")
+	}
 	return end + 1
+}
+
+# The byte at pos between single quotes, as zerg0 shows it: printable ASCII as itself, and
+# any other byte as an escape.
+fn quote(src: str, pos: int) -> str {
+	c := byte_at(src, pos)
+	if c == 39 or c == 92 {
+		return "'\\" + slice(src, pos, pos + 1) + "'"
+	}
+	if c >= 32 and c <= 126 {
+		return "'" + slice(src, pos, pos + 1) + "'"
+	}
+	if c == 9 {
+		return "'\\t'"
+	}
+	if c == 10 {
+		return "'\\n'"
+	}
+	if c == 13 {
+		return "'\\r'"
+	}
+	mut high := 0
+	mut low := c
+	for low >= 16 {
+		low = low - 16
+		high = high + 1
+	}
+	hex := "0123456789abcdef"
+	return "'\\x" + slice(hex, high, high + 1) + slice(hex, low, low + 1) + "'"
+}
+
+# Tells whether the bytes from from up to to are UTF-8, as Go's utf8.ValidString does.
+fn is_utf8(src: str, from: int, to: int) -> bool {
+	mut pos := from
+	for pos < to {
+		pos = rune_end(src, pos, to)
+		if pos < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+# The position after the rune at pos, or -1 when it is not UTF-8.
+fn rune_end(src: str, pos: int, to: int) -> int {
+	c := byte_at(src, pos)
+	if c < 128 {
+		return pos + 1
+	}
+	mut more := 0
+	if c >= 194 and c <= 223 {
+		more = 1
+	}
+	if c >= 224 and c <= 239 {
+		more = 2
+	}
+	if c >= 240 and c <= 244 {
+		more = 3
+	}
+	if more == 0 or pos + more >= to {
+		return 0 - 1
+	}
+	# The second byte is narrower after E0, ED, F0 and F4: no overlong form, no surrogate,
+	# nothing above U+10FFFF.
+	mut low := 128
+	mut high := 191
+	if c == 224 {
+		low = 160
+	}
+	if c == 237 {
+		high = 159
+	}
+	if c == 240 {
+		low = 144
+	}
+	if c == 244 {
+		high = 143
+	}
+	mut i := 1
+	for i <= more {
+		b := byte_at(src, pos + i)
+		if b < low or b > high {
+			return 0 - 1
+		}
+		low = 128
+		high = 191
+		i = i + 1
+	}
+	return pos + more + 1
 }
 
 # The text of a token; empty at the end of the file.

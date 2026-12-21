@@ -877,19 +877,42 @@ fn primary(src: str, pos: int) -> str {
 	return "ZG_USE(v_" + word + ")"
 }
 
-# C reads "??/" and the like as one character, unless each '?' is in a string of its own.
+# C reads "??/" and the like as one character, unless each '?' is in a string of its own, and
+# other compilers may not read every byte, so any byte that is not printable ASCII is an octal
+# escape.
 fn c_text(word: str) -> str {
 	mut code := ""
 	mut i := 0
 	for i < len(word) {
-		if byte_at(word, i) == 63 {
+		c := byte_at(word, i)
+		if c == 63 {
 			code = code + "\" \"?\" \""
 		} else {
-			code = code + slice(word, i, i + 1)
+			if c < 32 or c > 126 {
+				code = code + octal(c)
+			} else {
+				code = code + slice(word, i, i + 1)
+			}
 		}
 		i = i + 1
 	}
 	return code
+}
+
+fn octal(c: int) -> str {
+	mut high := 0
+	mut low := c
+	for low >= 64 {
+		low = low - 64
+		high = high + 1
+	}
+	mut middle := 0
+	for low >= 8 {
+		low = low - 8
+		middle = middle + 1
+	}
+	eight := "01234567"
+	return "\\" + slice(eight, high, high + 1) + slice(eight, middle, middle + 1) + slice(eight, low, low + 1)
 }
 
 # Each argument goes to a variable first, named a, aa, aaa and so on, so they run from left to

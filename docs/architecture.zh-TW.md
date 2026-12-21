@@ -1,0 +1,202 @@
+---
+SPDX-License-Identifier: CC-BY-SA-4.0
+SPDX-FileCopyrightText: 2026 cmj
+---
+
+# 從 Zerg 到執行檔
+
+[English](architecture.md) | 繁體中文
+
+本文譯自 [architecture.md](architecture.md)；兩者不一致時，以英文版為準。
+
+Zerg 有兩個編譯器，兩者都把 Zerg 轉成 C，再呼叫 `cc`：
+
+- `src/bootstrap` 中的 `zerg0` 是種子，以 Go 寫成。它的存在是為了建出第一個 `zerg`。
+- `src/compiler` 中的 `zerg` 以 Zerg 寫成，並能編譯自己。
+
+```text
+zerg.zg --zerg0--> zerg --zerg.zg--> second zerg --zerg.zg--> third zerg
+```
+
+`make selfhost` 證明了這一點：第二個與第三個 `zerg` 是同一個檔案，逐位元組相同。
+
+## zerg0 的各個階段
+
+| 階段  | 檔案        | 從 → 到                                          |
+| ----- | ----------- | ------------------------------------------------ |
+| Lex   | `lexer.go`  | 原始碼 → [`GRAMMAR`](../GRAMMAR) 的 token        |
+| Parse | `parser.go` | token → 一棵樹；`GRAMMAR` 的每條規則各有一個方法 |
+| Check | `check.go`  | 樹 → 帶有型別的同一棵樹，或是拒絕它的理由        |
+| Emit  | `emit.go`   | 樹 → 一個 C 檔                                   |
+| Build | `main.go`   | C 檔與 runtime → 執行檔，使用 `cc -std=c17`      |
+
+## 第一個 zerg
+
+`zerg` 是個陽春版：它能做到自身原始碼所需的事，僅此而已。
+
+- 它不建樹，逐一把 `GRAMMAR` 的語法形式轉成 C。token 是原始碼中的一個位置，因為還沒有 list。
+- 它拒絕 `GRAMMAR` 之外的所有程式，以及不是型別的型別，方式與 `zerg0` 相同：見下方的約定。
+  語意方面，它只檢查會讓它寫出的 C 壞掉的情況：在某個 return 會釋放的區塊中重複宣告的名稱，
+  以及可能沒有 return 就結束、或在 return 之後還有述句的函式。它不檢查其他名稱、型別或可變性。
+  有這類錯誤的程式可能被 `cc` 拒絕，也可能被接受；`zerg0` 則會拒絕它。
+- 它把依型別的選擇交給 C 編譯器，透過 `zerg.h` 的 `ZG_` 巨集。這些巨集用到 GCC 與 Clang 都有的 C 擴充：
+  `__auto_type` 與 statement expression。
+
+## 所有語法拒絕的約定
+
+`zerg` 拒絕 `GRAMMAR` 之外的程式的方式與 `zerg0` 相同：相同的第一個錯誤、相同的位移、相同的文字，
+格式為 `file:line:col: message`。行與欄從 1 起算，以位元組計，且只有 `\n` 會開始新的一行。
+
+`zerg0` 依此順序讀取：
+
+1. lexer 讀取原始碼直到第一個壞 token，並停在那裡。壞 token 只在 parser 讀到它時才回報，
+   因此在它之前的 parser 錯誤優先。
+2. parser 讀取 token。它只看下一個 token，並在第一個不符合的 token 處拒絕。
+3. 整個程式剖析完成後，checker 依原始碼順序讀取每個 signature。
+
+### lexer
+
+| 訊息                                                             | 位置     | 時機                                   |
+| ---------------------------------------------------------------- | -------- | -------------------------------------- |
+| `unexpected character <byte>`                                    | 該位元組 | 不開始任何 token 的位元組              |
+| `a number cannot be followed by <byte>`                          | 該位元組 | 緊接在 INT 之後的 `[A-Za-z0-9_]`       |
+| `the comment is not UTF-8`                                       | 它的 `#` | 到 `\n`、`\r` 或 EOF 為止不是 UTF-8    |
+| `the string does not end on its line`                            | 它的 `"` | 結束前遇到 `\n`、`\r` 或 EOF           |
+| `the string has an unknown escape; only \n, \t, \" and \\ exist` | 它的 `"` | `\` 之後不是 `n`、`t`、`"`、`\` 或 EOF |
+| `the string is not UTF-8`                                        | 它的 `"` | 字串有結束，但不是 UTF-8               |
+
+- 不是字母、數字、`_`、空格、tab、`\n`、`#`、`"` 或運算子開頭的位元組，不開始任何 token。
+  `\r` 就是這種位元組，即使它出現在註解的結尾也一樣；`!` 後面接的不是 `=` 時也是。
+- `0` 是一個完整的 INT，所以 `01` 會在 `1` 處被拒絕。該位元組之前的 INT 是一個 token，parser 可能先拒絕它。
+- 字串由左到右讀取，第一個問題優先，所以只有有結束的字串才會檢查 UTF-8。
+
+`<byte>` 是被拒絕內容的第一個位元組，以單引號括住。`zerg0` 也以這種方式顯示位元組，不再使用 Go `%q` 的 rune：
+
+| 位元組                                                    | 顯示為                                        |
+| --------------------------------------------------------- | --------------------------------------------- |
+| `'`（0x27）                                               | `'\''`                                        |
+| `\`（0x5c）                                               | `'\\'`                                        |
+| 0x20 到 0x7e 之間的其他位元組                             | 它本身，如 `'$'`                              |
+| tab、`\n`、`\r`（0x09、0x0a、0x0d）                       | `'\t'`、`'\n'`、`'\r'`                        |
+| 0x00 到 0x08、0x0b、0x0c、0x0e 到 0x1f，以及 0x7f 到 0xff | `'\xNN'`，小寫十六進位，如 `'\x07'`、`'\xc3'` |
+
+### parser
+
+每個拒絕都是 `expected <wanted>, found <found>`，位於找到的 token 的第一個位元組。該 token 是壞 token 時，
+改為給出它的 lexer 訊息。`<found>` 是 NAME 或 INT 的文字、`a string`、`the end of the line`、`the end of the file`，
+或以單引號括住的關鍵字或運算子，如 `'fn'` 或 `':='`。
+
+NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格與註解。檔案不以 `\n` 結尾時，結尾會有一個 NEWLINE，
+位於 EOF 的位移。
+
+| `<wanted>`            | 規則                                    | 位置                             |
+| --------------------- | --------------------------------------- | -------------------------------- |
+| `a function`          | `program`                               | 函式之後，不是 EOF 的 token      |
+| `the end of the line` | `program`、`block`                      | 函式之後，或述句之後             |
+| `a name`              | `function`、`param`、`type`             | 函式的名稱、`,` 之後的參數、型別 |
+| `'('`                 | `function`                              | 函式名稱之後                     |
+| `':'`                 | `param`                                 | 參數名稱之後                     |
+| `')'`                 | `function`、`primary_expr`、`call_args` | 參數、`(` expr 或引數之後        |
+| `'{'`                 | `block`                                 | signature、條件或 `else` 之後    |
+| `'}'`                 | `block`                                 | `{` 之後沒有換行                 |
+| `':='`                | `mut_stmt`                              | `mut` 與名稱之後                 |
+| `':=', '=' or '('`    | `name_stmt`                             | 開始述句的名稱之後               |
+| `a statement or '}'`  | `stmt`                                  | 區塊中一行的開頭                 |
+| `a value`             | `primary_expr`                          | 運算元開始的位置                 |
+
+`nested more than 100 levels deep` 讓兩個編譯器的 stack 保持很小。一層是一個區塊、一個運算式
+（述句的值、條件、引數，或括號中的運算式），或一個 `not`。每個函式從 0 開始，第 101 層在進入時、
+讀取其第一個 token 之前就被拒絕：位於運算式的第一個 token，或位於 `not`。被拒絕的永遠不會是區塊：
+函式本體位於第 1 層，其他區塊都跟在同一層的條件之後，而條件會先被拒絕。深度錯誤優先於該 token 上的
+任何其他錯誤，壞 token 也一樣。
+
+`<name> is not a type` 指向該型別：逐一函式，先參數的型別，再結果的型別。只有 `int`、`bool` 與 `str` 是型別。
+`zerg0` 中 signature 的其他檢查在它之前與之後執行；它們的順序由 issue #5 決定，約定只保證語法錯誤最先。
+
+### zerg 如何找到第一個錯誤
+
+`zerg` 讀取原始碼三次：先是 recognizer，依 `zerg0` 的順序為 `GRAMMAR` 的每條規則各寫一個函式；
+接著是 signature 的型別；最後是 C 產生器。token 就是它的位移，在規則需要時才做 lex，因此壞 token
+只在被讀到時才會被拒絕。C 產生器沒有自己的讀取器：它以 `read_` 函式找出述句、區塊或運算式在哪裡結束，
+所以其他階段都不可能給出第一個錯誤。
+
+```text
+read_program(src: str)                                  # refuses the first syntax error, or returns
+read_function(src: str, pos: int) -> int                # pos: the first token; returns the token after the rule
+read_param(src: str, pos: int) -> int
+read_block(src: str, pos: int, depth: int) -> int       # depth: the levels outside the rule
+read_stmt(src: str, pos: int, depth: int) -> int
+read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and, read_not, read_compare,
+read_call_args(src: str, pos: int, depth: int) -> int   #   read_add and read_primary, with the same arguments
+types(src: str)                                         # refuses the first <name> is not a type
+kind(src: str, pos: int) -> str     # NAME, INT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
+next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
+nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token
+expected(src: str, pos: int, wanted: str)               # refuses expected <wanted>, found <found>
+```
+
+- 緊接在字母、數字或 `_` 之後開始的 token，就是 `a number cannot be followed by` 的壞 token。
+- C 產生器以深度 0 呼叫同樣的 `read_` 函式，處理的是 `read_program` 與 `types` 已接受的原始碼。
+
+### 差異檢查
+
+`bin/testdata -diff <zerg0> <zerg> <testdata>` 切割每個 `run/*.zg`，並以兩者編譯每個切割結果。
+
+- 邊界是 `zerg0` 的某個 token 開始或結束的位移，以及字串內的每個位移；0 與檔案結尾也是邊界。
+  NEWLINE 就是它那一個 `\n`；結尾補上的 NEWLINE 與 EOF 沒有位元組。
+- 切割結果是到某個邊界為止的原始碼，或移除某一個 token 的位元組後的原始碼。
+- 兩個編譯器在同一個路徑取得切割結果，`-o` 則指向暫存資料夾。
+- 當 `zerg0` 寫到 stderr 的第一行是本約定的訊息時，`zerg` 給出相同的結束碼與相同的第一行。
+  否則，`zerg` 不給出 lexer 或 parser 的訊息；`is not a type` 則允許，因為 `zerg0` 可能先以 #5 的
+  signature 檢查拒絕。
+
+`make test` 以在 `scripts/testdata/strict` 的 sanitizer 下建出的 `zerg` 執行它，並以該 `zerg` 執行
+`compile-fail` 中每個 `.err` 為本約定訊息的測試：由 `bin/testdata <zerg> <testdata> syntax` 挑出，
+因此新的語法測試無需修改 `Makefile` 就會加入。未取得 `testdata` submodule 時兩者都會略過。
+
+## zerg0 寫出的 C
+
+- 一個程式就是一個 C 檔，並 include `zerg.h`。函式 `f` 變成 `f_f`，變數 `v` 變成 `v_v`，
+  因此 Zerg 的名稱不會撞上 C 或 runtime 的名稱。
+- 運算式的每一步都放進自己的 C 變數。C 不規定引數的求值順序；Zerg 由左到右執行。
+- `and` 與 `or` 變成 `if`，所以右側只在需要時才執行。
+- C 的 `main` 依序呼叫 `zg_start`、程式的 `main` 與 `zg_end`。
+
+## runtime
+
+`src/runtime` 包含 `str`、有檢查的 `int` 與 builtin。它會編譯進每個執行檔。
+
+- `int` 是有號 64 位元整數。溢位會引發 runtime exception。
+- `str` 是一串永不改變的位元組，帶有擁有者計數。字面值永遠不會被釋放。
+- 所有權只有一條規則：產生 `str` 的每一步擁有它，使用它的那一步則接手它。變數在取得另一個值時、
+  所在區塊結束時，以及 `return` 之前釋放它的 `str`。
+- runtime exception 會在 stderr 說明原因並以 2 結束。程式目前還無法處理它。
+
+builtin 是 `zerg` 的原始碼需要、而 Zerg 無法表達的功能：
+
+| Builtin                                        | 作用                                                      |
+| ---------------------------------------------- | --------------------------------------------------------- |
+| `arg(i: int) -> str`                           | 程式的一個引數，從 0 起算；數量不足時為空                 |
+| `read_file(path: str) -> str`                  | 整個檔案                                                  |
+| `len(s: str) -> int`                           | 位元組數                                                  |
+| `byte_at(s: str, i: int) -> int`               | 一個位元組                                                |
+| `slice(s: str, from: int, to: int) -> str`     | 從 `from` 到 `to`（不含 `to`）的位元組                    |
+| `cc(code: str, runtime: str, out: str) -> int` | 以 runtime 編譯 C；回傳 `cc` 的結束碼，沒有 `cc` 時為 127 |
+| `fail(why: str)`                               | 在 stderr 說明原因並以 1 結束                             |
+
+## 呼叫 C 編譯器
+
+兩者都呼叫在 `PATH` 中找到的 `cc`，並從本 repository 的根目錄找到 runtime。`make install`
+會建出一個記住其已安裝 runtime 路徑的 `zerg0`，因此它可以在任何資料夾執行。
+
+兩者都在 `out` 旁的資料夾中建出程式，只在 `cc` 成功時才把它移到 `out`，因此失敗的建置會讓 `out` 保持原樣。
+兩者只在 `out` 已經是程式時才取代它，絕不取代在 `cc` 執行期間出現在 `out`、或取代那裡程式的檔案。
+`zerg0` 也拒絕本身就是其原始碼的 `out`，`zerg` 則拒絕含有零位元組的路徑。
+
+| 結束碼 | 意義                                 |
+| ------ | ------------------------------------ |
+| 1      | 程式或命令列被拒絕，或沒有 `cc`      |
+| 2      | 無法讀取或寫入檔案                   |
+| 3      | `cc` 拒絕 `zerg0` 產生的 C；這是 bug |
+
+被拒絕的程式絕不會留下可執行檔。

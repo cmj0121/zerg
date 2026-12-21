@@ -33,17 +33,17 @@ testdata: build			# run the tests written in Zerg, if they are checked out
 	$(STRICT) bin/testdata bin/strict/zerg testdata run run-fail syntax $(ZERG_REFUSES)
 	$(STRICT) bin/testdata -diff bin/zerg0 bin/strict/zerg testdata
 
-selfhost: build			# prove that zerg builds itself, and that the result does too
-	@mkdir -p bin/second bin/third
-	bin/zerg src/compiler/zerg.zg -o bin/second/zerg
-	bin/second/zerg src/compiler/zerg.zg -o bin/third/zerg
-	cmp bin/second/zerg bin/third/zerg
+selfhost: build			# prove that zerg builds itself into the same binary
+	@mkdir -p bin/self
+	bin/zerg src/compiler/zerg.zg -o bin/self/zerg
+	cmp bin/zerg bin/self/zerg
 
 run:				# run in the local environment
 
-build:				# build the binary/library
+build:				# build zerg0, then zerg1 from zerg0, then zerg from zerg1
 	go -C src/bootstrap build -o ../../bin/zerg0 .
-	bin/zerg0 src/compiler/zerg.zg -o bin/zerg
+	bin/zerg0 src/compiler/zerg.zg -o bin/zerg1
+	bin/zerg1 src/compiler/zerg.zg -o bin/zerg
 
 install:			# install zerg0 below PREFIX (~/.local), and the syntax for Vim and Neovim
 	scripts/install.sh "$(PREFIX)"

@@ -1,7 +1,11 @@
-<!-- SPDX-License-Identifier: CC-BY-SA-4.0 -->
-<!-- Copyright (c) 2026 cmj -->
+---
+SPDX-License-Identifier: CC-BY-SA-4.0
+SPDX-FileCopyrightText: 2026 cmj
+---
 
 # From Zerg to a binary
+
+English | [繁體中文](architecture.zh-TW.md)
 
 Zerg has two compilers, and both turn Zerg into C and call `cc`:
 

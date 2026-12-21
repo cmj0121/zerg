@@ -1,18 +1,24 @@
-<!-- SPDX-License-Identifier: CC-BY-SA-4.0 -->
-<!-- Copyright (c) 2026 cmj -->
+---
+SPDX-License-Identifier: CC-BY-SA-4.0
+SPDX-FileCopyrightText: 2026 cmj
+---
 
 # From Zerg to a binary
 
+English | [繁體中文](architecture.zh-TW.md)
+
 Zerg has two compilers, and both turn Zerg into C and call `cc`:
 
-- `zerg0` in `src/bootstrap` is the seed, written in Go. It exists to build the first `zerg`.
+- `zerg0` in `src/bootstrap` is the seed, written in Go. It exists to build `zerg1`, the
+  first build of `zerg.zg`.
 - `zerg` in `src/compiler` is written in Zerg, and compiles itself.
 
 ```text
-zerg.zg --zerg0--> zerg --zerg.zg--> second zerg --zerg.zg--> third zerg
+zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 ```
 
-`make selfhost` proves it: the second and the third `zerg` are the same file, byte for byte.
+`make build` has `zerg0` build `zerg1` from `zerg.zg`, then `zerg1` build `zerg`. `make selfhost` proves that `zerg`
+compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 
 ## The stages of zerg0
 

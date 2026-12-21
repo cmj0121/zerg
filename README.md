@@ -16,7 +16,7 @@ hello.zg → lexer → parser → type check → C codegen → C17 → cc → ./
 You need Go 1.27, `make`, and GCC or Clang as `cc` in `PATH`.
 
 ```sh
-make build                          # bin/zerg0, the seed compiler, and bin/zerg, built by it
+make build                          # bin/zerg0, the seed compiler; bin/zerg1, built by it; bin/zerg, built by bin/zerg1
 bin/zerg0 hello.zg -o hello         # compile hello.zg into the program hello
 ./hello
 ```
@@ -30,7 +30,7 @@ See [docs/architecture.md](docs/architecture.md) for how they work, and
 
 | Command         | What it does                                                                            |
 | --------------- | --------------------------------------------------------------------------------------- |
-| `make build`    | build `bin/zerg0` and `bin/zerg`                                                        |
+| `make build`    | build `bin/zerg0`, then `bin/zerg1` with it, then `bin/zerg` with `bin/zerg1`           |
 | `make test`     | run `grammar`, `testdata`, `selfhost` and the Go tests of `zerg0`                       |
 | `make grammar`  | prove that [`GRAMMAR`](GRAMMAR) has only one reading                                    |
 | `make testdata` | run the tests written in Zerg; skipped when the `testdata` submodule is not checked out |

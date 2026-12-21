@@ -21,14 +21,15 @@ bin/zerg0 hello.zg -o hello         # 把 hello.zg 編譯成程式 hello
 ```
 
 `zerg0` 與 `zerg` 的命令列相同：`[build] <file.zg> -o <out>`；`zerg0 -v` 會記錄每個步驟。
-`zerg0` 檢查語言的所有規則；`zerg` 只檢查語法，語意上只檢查遮蔽（shadowing）、缺少 `return` 的路徑，以及 `return` 之後的程式碼。
+`zerg0` 檢查語言的所有規則；`zerg` 拒絕語法錯誤的方式與 `zerg0` 相同，第一個錯誤與訊息都一樣，
+語意上只檢查遮蔽（shadowing）、缺少 `return` 的路徑，以及 `return` 之後的程式碼。
 兩者都只在既有的 `out` 已經是程式時才會取代它。運作方式見 [docs/architecture.md](docs/architecture.md)，
 Vim 語法見 [editors/vim](editors/vim/README.md)。
 
 | 指令            | 作用                                                                     |
 | --------------- | ------------------------------------------------------------------------ |
 | `make build`    | 建出 `bin/zerg0` 與 `bin/zerg`                                           |
-| `make test`     | 執行 `grammar`、`testdata` 與 `selfhost`                                 |
+| `make test`     | 執行 `grammar`、`testdata`、`selfhost` 與 `zerg0` 的 Go 測試             |
 | `make grammar`  | 證明 [`GRAMMAR`](GRAMMAR) 只有一種讀法                                   |
 | `make testdata` | 執行以 Zerg 寫成的測試；未取得 `testdata` submodule 時略過               |
 | `make selfhost` | 證明 `zerg` 能編譯自己，且結果逐位元組相同                               |

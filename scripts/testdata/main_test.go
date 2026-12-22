@@ -107,7 +107,7 @@ func TestRunAllContract(t *testing.T) {
 	write(t, filepath.Join(root, "compile-fail/b.zg"), "refuse")
 	write(t, filepath.Join(root, "compile-fail/b.err"), "1:1: list is not a type\n")
 	write(t, filepath.Join(root, "compile-fail/c.zg"), "#!/bin/sh\n")
-	write(t, filepath.Join(root, "compile-fail/c.err"), "1:1: expected int, found bool\n")
+	write(t, filepath.Join(root, "compile-fail/c.err"), "1:1: a is not mut\n")
 	var out strings.Builder
 	runAll(&out, cc, root, contract)
 	if says := out.String(); !strings.Contains(says, "compile-fail/a.zg") || !strings.Contains(says, "compile-fail/b.zg") ||
@@ -170,8 +170,10 @@ func TestIsContract(t *testing.T) {
 		"expected ')', found a string":                                   true,
 		"expected a value, found the end of the line":                    true,
 		"list is not a type":                                             true,
-		"expected int, found bool":                                       false,
-		"arguments of f: expected 1, found 2":                            false,
+		"expected int, found bool":                                       true,
+		"+ cannot take int and str":                                      true,
+		"<= cannot take bool and bool":                                   true,
+		"arguments of f: expected 1, found 2":                            true,
 		"the program has no main":                                        true,
 		"main takes no parameters":                                       true,
 		"main returns nothing":                                           true,
@@ -184,13 +186,30 @@ func TestIsContract(t *testing.T) {
 		"f can end without a return":                                     true,
 		"this is never reached":                                          true,
 		"a is not mut":                                                   false,
-		"f returns nothing":                                              false,
+		"f returns nothing":                                              true,
 		"this function returns nothing":                                  false,
 		"the result of f is not used":                                    false,
-		"the number is too large for int":                                false,
+		"the number is too large for int":                                true,
 	} {
-		if got := isContract(msg); got != want {
+		if got := (refusal{1, 1, msg}).isContract("a"); got != want {
 			t.Errorf("isContract(%q) = %v, want %v", msg, got, want)
+		}
+	}
+}
+
+func TestIsContractOfReturn(t *testing.T) {
+	const src = "fn f() -> int {\n\treturn ((true) or g(1))\n}"
+	for _, test := range []struct {
+		refusal
+		want bool
+	}{
+		{refusal{2, 11, "expected int, found bool"}, false},
+		{refusal{2, 11, "the number is too large for int"}, true},
+		{refusal{2, 22, "expected bool, found int"}, true},
+		{refusal{9, 1, "expected bool, found int"}, true},
+	} {
+		if got := test.isContract(src); got != test.want {
+			t.Errorf("%v: isContract = %v, want %v", test.refusal, got, test.want)
 		}
 	}
 }
@@ -240,7 +259,9 @@ func TestCompare(t *testing.T) {
 	const path = "/tmp/a.zg"
 	syntaxError := result{code: 1, stderr: path + ":1:4: expected a name, found '('\n"}
 	nameError := result{code: 1, stderr: path + ":2:7: a is not declared\n"}
-	valueError := result{code: 1, stderr: path + ":2:9: + cannot take int and str\n"}
+	typeError := result{code: 1, stderr: path + ":2:9: + cannot take int and str\n"}
+	returnError := result{code: 1, stderr: path + ":2:9: expected int, found bool\n"}
+	otherError := result{code: 1, stderr: path + ":2:2: a is not mut\n"}
 	for _, test := range []struct {
 		name         string
 		zerg0, zerg  result
@@ -254,9 +275,12 @@ func TestCompare(t *testing.T) {
 		{"zerg accepts", syntaxError, result{}, true, false},
 		{"only the first line counts", syntaxError, result{code: 1, stderr: syntaxError.stderr + "more\n"}, true, true},
 		{"a name error, zerg accepts", nameError, result{}, true, false},
-		{"another check, zerg accepts", valueError, result{}, false, true},
-		{"another check, zerg finds a name", valueError, nameError, false, true},
-		{"another check, zerg finds syntax", valueError, syntaxError, false, false},
+		{"a type error, zerg accepts", typeError, result{}, true, false},
+		{"the type of a return, zerg accepts", returnError, result{}, false, true},
+		{"zerg0 accepts, zerg refuses a return", result{}, returnError, false, false},
+		{"another check, zerg accepts", otherError, result{}, false, true},
+		{"another check, zerg finds a name", otherError, nameError, false, true},
+		{"another check, zerg finds syntax", otherError, syntaxError, false, false},
 		{"zerg0 refuses without a place", result{code: 1, stderr: "no C compiler\n"}, result{}, false, false},
 		{"zerg0 fails on its C", result{code: 3, stderr: "internal error\n"}, result{}, false, true},
 		{"zerg0 accepts, zerg finds syntax", result{}, syntaxError, false, false},
@@ -264,7 +288,7 @@ func TestCompare(t *testing.T) {
 		{"zerg0 accepts, cc refuses zerg", result{},
 			result{code: 1, stderr: "<stdin>:1:1: error: expected a value, found x\n"}, false, true},
 	} {
-		contract, err := compare(path, test.zerg0, test.zerg)
+		contract, err := compare(path, "fn f() -> int {\n\treturn true\n}\n", test.zerg0, test.zerg)
 		if contract != test.contract || (err == nil) != test.ok {
 			t.Errorf("%s: compare = %v, %v; want %v and ok %v", test.name, contract, err, test.contract, test.ok)
 		}

@@ -36,18 +36,18 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 
 - It turns the forms of `GRAMMAR` into C one by one, without a tree. A token is a position in the source, because
   there is no list yet.
-- It refuses every program outside `GRAMMAR`, and every error in the names, the signatures and the paths to a
-  `return`, as `zerg0` does: see the contract below. It does not check the types of values, the arguments of a call,
-  what may change, or a result that is not used. A program with such a mistake may be refused by `cc`, or be accepted;
-  `zerg0` refuses it.
+- It refuses every program outside `GRAMMAR`, and every error in the names, the signatures, the paths to a `return`
+  and the types of expressions and calls, as `zerg0` does: see the contract below. It does not check what may change,
+  the value of a `return` against the result of its function, or a result that is not used. A program with such a
+  mistake may be refused by `cc`, or be accepted; `zerg0` refuses it.
 - It leaves the choice by type to the C compiler, with the `ZG_` macros of `zerg.h`. They use extensions of C that GCC
   and Clang have: `__auto_type` and statement expressions.
 
 ## The contract of every refusal
 
-`zerg` refuses a program outside `GRAMMAR`, or with an error in its names, signatures or paths, as `zerg0` does: the
-same first error, at the same offset, in the same words, as `file:line:col: message`. Line and column count from
-1, in bytes, and only `\n` starts a line.
+`zerg` refuses a program outside `GRAMMAR`, or with an error in its names, signatures, paths or types, as `zerg0`
+does: the same first error, at the same offset, in the same words, as `file:line:col: message`. Line and column count
+from 1, in bytes, and only `\n` starts a line.
 
 `zerg0` reads in this order:
 
@@ -146,16 +146,37 @@ its parameters first:
 - A variable ends with its block, and its name may then be declared again.
 - Only a `return`, or an `if` whose two blocks return, ends a path: a loop may run no time.
 
-The other checks of `zerg0` run between these. While `zerg` lacks them, a program whose first error is one of them may
+### The types
+
+These checks run between those of the names, as the source is read. `<type>` is `int`, `bool` or `str`:
+
+| Message                                                | At                  | When                                |
+| ------------------------------------------------------ | ------------------- | ----------------------------------- |
+| `expected <type>, found <type>`                        | the expression      | not the type its place needs        |
+| `<operator> cannot take <type> and <type>`             | the operator        | sides differ, or a type not taken   |
+| `arguments of <name>: expected <count>, found <count>` | the function's name | not one argument for each parameter |
+| `<name> returns nothing`                               | the function's name | a call without a result, as a value |
+| `the number is too large for int`                      | the number          | above 9223372036854775807           |
+
+- A condition, and each side of `and`, `or` and `not`, needs a `bool`; an argument needs the type of its parameter; the
+  value of an assignment needs the type of its variable.
+- `+` takes `int` or `str`, `-` and the order `<`, `<=`, `>`, `>=` take `int`, and `==` and `!=` take every type.
+- The place of an expression is its first token after any `(`, so `(1) + 2` is at the `1`.
+- `and` and `or` check each side before they read the next one; any other operator checks both sides after both are
+  read. A call checks its name, then the number of its arguments, then each argument from left to right.
+- An assignment checks its variable, then the value, then the type. A condition comes before its block.
+
+The other checks of `zerg0` run between these: a variable that is not `mut`, the value of a `return` against the result
+of its function, and a result that is not used. While `zerg` lacks them, a program whose first error is one of them may
 get a later error from `zerg`.
 
 ### How zerg finds the first error
 
 `zerg` reads the source three times: a recognizer, one function for each rule of `GRAMMAR` in `zerg0`'s order, then
-the checks of the names, the signatures and the paths, then the C generator. A token is its offset, and is lexed when a
-rule asks for it, so a bad token is refused only when it is reached. The checks and the C generator have no reader of
-their own: they find where a statement, a block or an expression ends with the `read_` functions, so a syntax error
-comes only from the recognizer. The C generator refuses nothing.
+the checks of the names, the signatures, the paths and the types, then the C generator. A token is its offset, and is
+lexed when a rule asks for it, so a bad token is refused only when it is reached. The checks and the C generator have no
+reader of their own: they find where a statement, a block or an expression ends with the `read_` functions, so a syntax
+error comes only from the recognizer. The C generator refuses nothing.
 
 ```text
 read_program(src: str)                                  # refuses the first syntax error, or returns
@@ -165,7 +186,8 @@ read_block(src: str, pos: int, depth: int) -> int       # depth: the levels outs
 read_stmt(src: str, pos: int, depth: int) -> int
 read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and, read_not, read_compare,
 read_call_args(src: str, pos: int, depth: int) -> int   #   read_add and read_primary, with the same arguments
-check(src: str)                                         # refuses the first error of a name, a signature or a path
+check(src: str)                                         # refuses the first name, signature, path or type error
+expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns int, bool or str
 kind(src: str, pos: int) -> str     # NAME, INT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
 nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token
@@ -174,8 +196,11 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 
 - A token that starts right after a letter, a digit or `_` is the bad token of `a number cannot be followed by`.
 - The checks and the C generator call the same `read_` functions at depth 0, on a source that `read_program` accepted.
-- The names declared so far are one `str`, as `:main:f:`: no name holds a `:`, so there is no need for a list. A block
-  gets the variables around it as a value, so its own end with it.
+- The names declared so far are one `str`, each with its type after a `=`: `:f:=int(str,):` is `fn f(a: str) -> int`,
+  and `:a:=str:` is a variable. No name holds a `:` or a `=`, so there is no need for a list. A block gets the variables
+  around it as a value, so its own end with it.
+- `expr_type`, with one function for each level of an expression, works the type out from the source and keeps
+  nothing. On an accepted source it refuses nothing, so the C generator can ask it for a type later.
 
 ### The differential check
 
@@ -187,8 +212,10 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 - Both compilers get the cut at the same path, and an `-o` in a temporary folder.
 - When the first line `zerg0` writes on stderr is a message of this contract, `zerg` gives the same exit code and the
   same first line. When `zerg0` accepts the cut, `zerg` gives no message of this contract. Otherwise, `zerg` gives no
-  message of the lexer or the parser; a message of a name, a signature or a path is allowed, since `zerg0` may refuse
-  first with a check that `zerg` lacks.
+  message of the lexer or the parser; any other message is allowed, since `zerg0` may refuse first with a check that
+  `zerg` lacks.
+- `expected <type>, found <type>` at the start of the value of a `return` is not taken as a message of this contract:
+  it is most often the check of the result, which `zerg` lacks, and its words are the same.
 
 `make test` runs it with the `zerg` built under the sanitizers of `scripts/testdata/strict`, and runs that `zerg` on
 every test of `compile-fail` whose `.err` is a message of this contract: `bin/testdata <zerg> <testdata> contract` picks

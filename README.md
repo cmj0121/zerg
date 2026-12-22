@@ -22,9 +22,10 @@ bin/zerg0 hello.zg -o hello         # compile hello.zg into the program hello
 ```
 
 `zerg0` and `zerg` take the same command line, `[build] <file.zg> -o <out>`; `zerg0 -v` logs each step.
-`zerg0` checks every rule of the language. `zerg` refuses an error in the syntax, the names, the signatures or the
-paths to a `return` as `zerg0` does, with the same first error and message. It does not check the types of values, or
-what may change. Both replace an existing `out` only when it is a program already.
+`zerg0` checks every rule of the language. `zerg` refuses an error in the syntax, the names, the signatures, the paths
+to a `return`, or the types of expressions and calls as `zerg0` does, with the same first error and message. It does not
+check what may change, the type of a `return`, or a result that is not used.
+Both replace an existing `out` only when it is a program already.
 See [docs/architecture.md](docs/architecture.md) for how they work, and
 [editors/vim](editors/vim/README.md) for the Vim syntax.
 

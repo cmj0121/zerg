@@ -114,4 +114,7 @@ What C leaves open is never left to it:
   reports, such as `__auto_type` in GCC.
 - It refuses what the runtime uses and the tables above do not list.
 
-It cannot see rule 5: that is for the review of a change.
+`make programs` also builds the tests with these flags, runs them, and holds the output and the exit code of each to one
+record, so every compiler gives the same. CI runs both with GCC and Clang, on Linux and macOS.
+
+Neither can see rule 5: that is for the review of a change.

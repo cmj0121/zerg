@@ -384,9 +384,8 @@ func (g *grammar) unused() []string {
 	return out
 }
 
-// tokenClashes lists the ways one text could be read as two tokens. When no character can
-// start two token rules, or a token rule and an operator, the longest match is always one
-// token. A keyword is the exception: it must be a NAME, and GRAMMAR says the keyword wins.
+// tokenClashes lists the ways one text could be read as two tokens. When no text is two
+// tokens, and no token can start as an operator does, the longest match is always one token. A keyword is the exception: it must be a NAME, and GRAMMAR says the keyword wins.
 func (g *grammar) tokenClashes() []string {
 	var names, out []string
 	for name := range g.tokens {
@@ -398,13 +397,8 @@ func (g *grammar) tokenClashes() []string {
 			out = append(out, a+" can be empty")
 		}
 		for _, b := range names[i+1:] {
-			// Two sets of ranges overlap only if one holds the first character of a range
-			// of the other.
-			for _, r := range append(g.firstOfRanges(a), g.firstOfRanges(b)...) {
-				if g.starts(a, r) && g.starts(b, r) {
-					out = append(out, fmt.Sprintf("%s and %s can both start with %q", a, b, r))
-					break
-				}
+			if text, ok := g.shared(a, b); ok {
+				out = append(out, fmt.Sprintf("%s and %s can both be %q", a, b, text))
 			}
 		}
 	}
@@ -434,7 +428,8 @@ func (g *grammar) tokenClashes() []string {
 
 // starts tells whether a token can start with a character.
 func (g *grammar) starts(token string, r rune) bool {
-	for _, inst := range g.startOf(token) {
+	steps, _ := g.stepsFrom(token, uint32(g.programs[token].Start))
+	for _, inst := range steps {
 		if inst.MatchRune(r) {
 			return true
 		}
@@ -442,25 +437,57 @@ func (g *grammar) starts(token string, r rune) bool {
 	return false
 }
 
-// firstOfRanges gives the first character of every range a token can start with.
-func (g *grammar) firstOfRanges(token string) []rune {
+// shared gives a shortest text that is a whole token of both rules, if there is one. It reads
+// both at once, and tries every pair of places in them.
+func (g *grammar) shared(a, b string) (text string, ok bool) {
+	type place struct{ a, b uint32 }
+	type step struct {
+		place
+		text string
+	}
+	todo := []step{{place{uint32(g.programs[a].Start), uint32(g.programs[b].Start)}, ""}}
+	seen := map[place]bool{todo[0].place: true}
+	for len(todo) > 0 {
+		at := todo[0]
+		todo = todo[1:]
+		stepsA, endA := g.stepsFrom(a, at.a)
+		stepsB, endB := g.stepsFrom(b, at.b)
+		if endA && endB {
+			return at.text, true
+		}
+		for _, instA := range stepsA {
+			for _, instB := range stepsB {
+				// Two sets of ranges overlap only if one holds the first character of a range
+				// of the other.
+				for _, r := range append(firstOfRanges(instA), firstOfRanges(instB)...) {
+					next := place{instA.Out, instB.Out}
+					if instA.MatchRune(r) && instB.MatchRune(r) && !seen[next] {
+						seen[next] = true
+						todo = append(todo, step{next, at.text + string(r)})
+					}
+				}
+			}
+		}
+	}
+	return "", false
+}
+
+// firstOfRanges gives the first character of every range a step can read.
+func firstOfRanges(inst *syntax.Inst) []rune {
+	if inst.Op == syntax.InstRuneAny || inst.Op == syntax.InstRuneAnyNotNL {
+		return []rune{0}
+	}
 	var out []rune
-	for _, inst := range g.startOf(token) {
-		if inst.Op == syntax.InstRuneAny || inst.Op == syntax.InstRuneAnyNotNL {
-			out = append(out, 0)
-			continue
-		}
-		for i := 0; i < len(inst.Rune); i += 2 {
-			out = append(out, inst.Rune[i])
-		}
+	for i := 0; i < len(inst.Rune); i += 2 {
+		out = append(out, inst.Rune[i])
 	}
 	return out
 }
 
-// startOf gives the steps of a token that can read its first character.
-func (g *grammar) startOf(token string) []*syntax.Inst {
+// stepsFrom gives the steps of a token that can read the next character at a place in it, and
+// tells whether the token can end there.
+func (g *grammar) stepsFrom(token string, start uint32) (out []*syntax.Inst, end bool) {
 	prog := g.programs[token]
-	var out []*syntax.Inst
 	seen := map[uint32]bool{}
 	var visit func(pc uint32)
 	visit = func(pc uint32) {
@@ -476,8 +503,10 @@ func (g *grammar) startOf(token string) []*syntax.Inst {
 			visit(inst.Out)
 		case syntax.InstRune, syntax.InstRune1, syntax.InstRuneAny, syntax.InstRuneAnyNotNL:
 			out = append(out, inst)
+		case syntax.InstMatch:
+			end = true
 		}
 	}
-	visit(uint32(prog.Start))
-	return out
+	visit(start)
+	return out, end
 }

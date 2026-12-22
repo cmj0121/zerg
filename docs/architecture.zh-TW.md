@@ -239,8 +239,7 @@ builtin 是 `zerg` 的原始碼需要、而 Zerg 無法表達的功能：
 
 兩者都呼叫在 `PATH` 中找到的 `cc`。
 
-`zerg0` 從本 repository 的根目錄找到 runtime。`make install` 會建出一個記住其已安裝 runtime 路徑的 `zerg0`，
-因此它可以在任何資料夾執行。
+`zerg0` 從本 repository 的根目錄找到 runtime，因此只能在那裡執行，`make install` 也不安裝它。
 
 `zerg` 可以在任何資料夾執行。它不記住任何路徑，因此每次建出的 `zerg` 都相同：它從執行中的 `zerg` 所在的資料夾
 （解開連結之後）先找 `../lib/zerg`，也就是 `make install` 放置 runtime 的位置，再找 `../src/runtime`。

@@ -2,23 +2,23 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 cmj
 
-# Installs zerg0 and the runtime below a prefix, and the syntax of Zerg for the editors that are
-# found. It runs from the root of the repository.
+# Installs zerg and its runtime below a prefix, and the syntax of Zerg for the editors that are
+# found. It runs from the root of the repository, after make build.
 set -eu
 
 mkdir -p "$1/bin" "$1/lib/zerg"
 prefix=$(cd "$1" && pwd)
-case $prefix in
-*\'*)
-	echo "cannot install to a path with a quote: $prefix" >&2
-	exit 1
-	;;
-esac
 
-# The installed zerg0 holds the path of its runtime, so it runs from any folder.
-cp src/runtime/zerg.h src/runtime/zerg.c "$prefix/lib/zerg/"
-go -C src/bootstrap build -ldflags "-X 'main.runtimeDir=$prefix/lib/zerg'" -o "$prefix/bin/zerg0" .
-echo "installed $prefix/bin/zerg0"
+# zerg finds its runtime from its own folder. install(1) replaces a file, where cp writes into
+# it: into a zerg that runs, or through a link.
+install -m 644 src/runtime/zerg.h src/runtime/zerg.c "$prefix/lib/zerg/"
+install -m 755 bin/zerg "$prefix/bin/zerg"
+echo "installed $prefix/bin/zerg"
+
+# An earlier make install put zerg0 there. It may be in use, so the user removes it.
+if [ -e "$prefix/bin/zerg0" ]; then
+	echo "$prefix/bin/zerg0 is from an earlier install and is not updated: use zerg, and remove zerg0"
+fi
 
 # syntax <editor> <folder of its packages>
 syntax() {

@@ -2,9 +2,8 @@
 # Copyright (c) 2026 cmj
 
 # The first zerg: it compiles itself. It refuses the first syntax error of a source as zerg0
-# does, and then turns the forms of GRAMMAR into C, one by one. Of what a program means it
-# checks only that each type is one, and what would break the C it writes: a name declared
-# twice, and a function that can end without a return. zerg0 checks the rest.
+# does, then the first error of its names, signatures and paths, and then turns the forms of
+# GRAMMAR into C, one by one. zerg0 checks the rest: the types of values, and what may change.
 #
 # There is no list yet, so there is no list of tokens: a token is the position where it starts
 # in the source, and src always ends with a line end.
@@ -533,24 +532,68 @@ fn read_call_args(src: str, pos: int, depth: int) -> int {
 	return take(src, at, ")")
 }
 
-# Refuses the first type that is not one, a parameter's then the result's, function by function.
-fn types(src: str) {
+# ---- Names ----
+#
+# The checks run in the order of zerg0: every signature, then main, then each function from its
+# first token to its last. The names declared so far are one str, as ":main:f:", since no name
+# holds a ':'. A block gets the names around it as a value, so its own names end with it.
+
+# Refuses the first name, signature or path that has no meaning.
+fn check(src: str) {
+	mut functions := builtins()
 	mut pos := first_function(src)
 	for pos < len(src) {
-		mut at := next(src, params(src, pos))
-		for text(src, at) != ")" {
-			check_type(src, next(src, next(src, at)))
-			at = read_param(src, at)
-			if text(src, at) == "," {
-				at = next(src, at)
-			}
-		}
-		at = next(src, at)
-		if text(src, at) == "->" {
-			check_type(src, next(src, at))
-		}
+		functions = check_signature(src, pos, functions)
 		pos = next(src, read_function(src, pos))
 	}
+	if not has(functions, "main") {
+		refuse(src, 0, "the program has no main")
+	}
+	pos = first_function(src)
+	for pos < len(src) {
+		check_function(src, pos, functions)
+		pos = next(src, read_function(src, pos))
+	}
+}
+
+# The functions of the runtime.
+fn builtins() -> str {
+	return ":arg:read_file:len:byte_at:slice:cc:fail:"
+}
+
+fn has(names: str, word: str) -> bool {
+	return contains(names, ":" + word + ":")
+}
+
+# Returns functions with the one at pos.
+fn check_signature(src: str, pos: int, functions: str) -> str {
+	name := next(src, pos)
+	word := text(src, name)
+	if has(builtins(), word) {
+		refuse(src, name, word + " is a builtin")
+	}
+	if has(functions, word) {
+		refuse(src, name, word + " is already declared")
+	}
+	first := next(src, params(src, pos))
+	end := params_end(src, pos)
+	mut at := first
+	for at < end {
+		check_type(src, next(src, next(src, at)))
+		at = next_param(src, at)
+	}
+	arrow := next(src, end)
+	result := next(src, arrow)
+	if text(src, arrow) == "->" {
+		check_type(src, result)
+	}
+	if word == "main" and first < end {
+		refuse(src, first, "main takes no parameters")
+	}
+	if word == "main" and text(src, arrow) == "->" {
+		refuse(src, result, "main returns nothing")
+	}
+	return functions + word + ":"
 }
 
 fn check_type(src: str, pos: int) {
@@ -560,26 +603,124 @@ fn check_type(src: str, pos: int) {
 	}
 }
 
+fn check_function(src: str, pos: int, functions: str) {
+	end := params_end(src, pos)
+	mut variables := ":"
+	mut at := next(src, params(src, pos))
+	for at < end {
+		variables = declare(src, at, functions, variables)
+		at = next_param(src, at)
+	}
+	done := check_block(src, signature_end(src, pos), functions, variables)
+	if not done and text(src, next(src, end)) == "->" {
+		name := next(src, pos)
+		refuse(src, name, text(src, name) + " can end without a return")
+	}
+}
+
+# Returns variables with the name at pos. A name is declared once in all the blocks around it.
+fn declare(src: str, pos: int, functions: str, variables: str) -> str {
+	word := text(src, pos)
+	if has(functions, word) {
+		refuse(src, pos, word + " is already a function")
+	}
+	if has(variables, word) {
+		refuse(src, pos, word + " is already declared")
+	}
+	return variables + word + ":"
+}
+
+# Tells whether every path through the block at start ends in a return; around holds the
+# variables of the blocks around it.
+fn check_block(src: str, start: int, functions: str, around: str) -> bool {
+	mut variables := around
+	mut done := false
+	mut pos := first_stmt(src, start)
+	for text(src, pos) != "}" {
+		if done {
+			refuse(src, pos, "this is never reached")
+		}
+		word := text(src, pos)
+		end := read_stmt(src, pos, 0)
+		if word == "if" or word == "for" {
+			done = check_branches(src, pos, functions, variables)
+		} else {
+			done = word == "return"
+			mut name := pos
+			if word == "mut" {
+				name = next(src, pos)
+			}
+			after := next(src, name)
+			if text(src, after) == ":=" {
+				check_names(src, next(src, after), end, functions, variables)
+				variables = declare(src, name, functions, variables)
+			} else {
+				check_names(src, pos, end, functions, variables)
+			}
+		}
+		pos = next(src, end)
+	}
+	return done
+}
+
+# Checks the if or the for at pos. A loop may run no time, so only an if whose two blocks
+# return ends every path.
+fn check_branches(src: str, pos: int, functions: str, variables: str) -> bool {
+	start := block_of(src, pos)
+	check_names(src, next(src, pos), start, functions, variables)
+	body := check_block(src, start, functions, variables)
+	end := read_block(src, start, 0)
+	if text(src, pos) == "if" and text(src, end) == "else" {
+		other := check_block(src, next(src, end), functions, variables)
+		return body and other
+	}
+	return false
+}
+
+# Checks every name from pos up to end, all of them used and none declared. zerg0 looks them up
+# from left to right too, so no expression needs to be taken apart.
+fn check_names(src: str, pos: int, end: int, functions: str, variables: str) {
+	mut at := pos
+	for at < end {
+		after := next(src, at)
+		if kind(src, at) == "NAME" {
+			check_name(src, at, text(src, after) == "(", functions, variables)
+		}
+		at = after
+	}
+}
+
+fn check_name(src: str, pos: int, called: bool, functions: str, variables: str) {
+	word := text(src, pos)
+	if has(functions, word) {
+		if not called {
+			refuse(src, pos, word + " is a function, not a value")
+		}
+	} else {
+		if not has(variables, word) {
+			refuse(src, pos, word + " is not declared")
+		}
+		if called {
+			refuse(src, pos, word + " is not a function")
+		}
+	}
+}
+
 # ---- Program ----
 #
-# The C is made only from a source that read_program accepts, and the read_ functions find
-# where each part of it ends.
+# The C is made only from a source that read_program and check accept, and the read_ functions
+# find where each part of it ends.
 
 fn program(src: str) -> str {
 	read_program(src)
-	types(src)
+	check(src)
 	mut head := "#include \"zerg.h\"\n\n"
 	mut body := ""
 	mut pos := first_function(src)
 	for pos < len(src) {
 		head = head + signature(src, pos) + ";\n"
 		start := signature_end(src, pos)
-		free := free_params(src, pos)
-		ends := returns(src, start)
-		if not ends and text(src, next(src, params_end(src, pos))) == "->" {
-			refuse(src, next(src, pos), text(src, next(src, pos)) + " can end without a return")
-		}
-		body = body + "\n" + signature(src, pos) + " " + block(src, start, "", free) + "\n"
+		body = body + "\n" + signature(src, pos) + " " + block(src, start, "", free_params(src, pos)) + "\n"
 		pos = next(src, read_block(src, start, 0))
 	}
 	return head + body + "\nint main(int argc, char **argv) {\n\tzg_start(argc, argv);\n\tf_main();\n\treturn zg_end();\n}\n"
@@ -611,15 +752,23 @@ fn params_end(src: str, pos: int) -> int {
 	return at
 }
 
+# The parameter after the one at pos, or ')'.
+fn next_param(src: str, pos: int) -> int {
+	end := read_param(src, pos)
+	if text(src, end) == "," {
+		return next(src, end)
+	}
+	return end
+}
+
 fn signature(src: str, pos: int) -> str {
 	end := params_end(src, pos)
 	mut list := ""
 	mut at := next(src, params(src, pos))
 	for at < end {
 		list = list + c_type(src, next(src, next(src, at))) + "v_" + text(src, at)
-		at = read_param(src, at)
+		at = next_param(src, at)
 		if at < end {
-			at = next(src, at)
 			list = list + ", "
 		}
 	}
@@ -658,28 +807,15 @@ fn free_params(src: str, pos: int) -> str {
 	mut free := ""
 	mut at := next(src, params(src, pos))
 	for at < end {
-		free = declare(src, at, free, "")
-		at = read_param(src, at)
-		if at < end {
-			at = next(src, at)
-		}
+		free = free_name(src, at) + free
+		at = next_param(src, at)
 	}
 	return free
 }
 
-fn free_name(word: str) -> str {
-	return "ZG_FREE(v_" + word + ");\n"
-}
-
-# Adds the name at pos to mine, what a block releases; live is what the blocks around it release.
-# A name is declared once in all of them, since a return releases them all: C would take the
-# inner name twice, for the outer one too.
-fn declare(src: str, pos: int, mine: str, live: str) -> str {
-	word := text(src, pos)
-	if contains(mine + live, free_name(word)) {
-		refuse(src, pos, word + " is already declared")
-	}
-	return free_name(word) + mine
+# The C that releases the variable at pos.
+fn free_name(src: str, pos: int) -> str {
+	return "ZG_FREE(v_" + text(src, pos) + ");\n"
 }
 
 # ---- Statements ----
@@ -693,10 +829,10 @@ fn block(src: str, start: int, live: str, own: str) -> str {
 	for text(src, pos) != "}" {
 		code = code + stmt(src, pos, mine + live)
 		if text(src, pos) == "mut" {
-			mine = declare(src, next(src, pos), mine, live)
+			mine = free_name(src, next(src, pos)) + mine
 		}
 		if text(src, next(src, pos)) == ":=" {
-			mine = declare(src, pos, mine, live)
+			mine = free_name(src, pos) + mine
 		}
 		pos = next(src, read_stmt(src, pos, 0))
 	}
@@ -715,40 +851,6 @@ fn first_stmt(src: str, start: int) -> int {
 # The block of an if or a for at pos.
 fn block_of(src: str, pos: int) -> int {
 	return read_expr(src, next(src, pos), 0)
-}
-
-# Tells whether every path through the block at start ends in a return, and refuses what comes
-# after one.
-fn returns(src: str, start: int) -> bool {
-	mut pos := first_stmt(src, start)
-	mut done := false
-	for text(src, pos) != "}" {
-		if done {
-			refuse(src, pos, "this is never reached")
-		}
-		done = stmt_returns(src, pos)
-		pos = next(src, read_stmt(src, pos, 0))
-	}
-	return done
-}
-
-# A loop may run no time, so only a return, or an if whose two blocks return, ends a path.
-fn stmt_returns(src: str, pos: int) -> bool {
-	word := text(src, pos)
-	if word == "return" {
-		return true
-	}
-	if word != "if" and word != "for" {
-		return false
-	}
-	start := block_of(src, pos)
-	body := returns(src, start)
-	end := read_block(src, start, 0)
-	if word == "if" and text(src, end) == "else" {
-		other := returns(src, next(src, end))
-		return body and other
-	}
-	return false
 }
 
 fn stmt(src: str, pos: int, live: str) -> str {

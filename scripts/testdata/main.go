@@ -32,6 +32,9 @@ const (
 	compileFail = "compile-fail"
 )
 
+// entrance is the file to build of a test that is a folder.
+const entrance = "main.zg"
+
 // records is the folder with the answers for the cuts of each program in runs.
 const records = "cuts"
 
@@ -53,7 +56,7 @@ func main() {
 	case len(args) >= 4 && args[0] == "-same":
 		os.Exit(sameAll(os.Stdout, args[1], args[2], args[3:]))
 	case len(args) < 2 || strings.HasPrefix(args[0], "-"):
-		fmt.Fprintln(os.Stderr, "usage: testdata <compiler> <folder> [run | run-fail | compile-fail | <kind>/<name>.zg ...]")
+		fmt.Fprintln(os.Stderr, "usage: testdata <compiler> <folder> [run | run-fail | compile-fail | <kind>/<name>.zg | <kind>/<name> ...]")
 		fmt.Fprintln(os.Stderr, "       testdata -cuts <compiler> <folder>")
 		fmt.Fprintln(os.Stderr, "       testdata -record <compiler> <folder>")
 		fmt.Fprintln(os.Stderr, "       testdata -same <zerg1> <zerg> <folder>...")
@@ -96,12 +99,8 @@ func runAll(w io.Writer, compiler, root string, kinds ...string) int {
 	}
 	// A name that matches no test is a problem, so a wrong name does not drop a test unseen.
 	for _, kind := range kinds {
-		switch kind {
-		case runs, runFails, compileFail:
-		default:
-			if !slices.ContainsFunc(tests, func(test string) bool { return filepath.ToSlash(test) == kind }) {
-				problems = append(problems, kind+": is not a test")
-			}
+		if !isKind(kind) && !slices.ContainsFunc(tests, func(test string) bool { return filepath.ToSlash(test) == kind }) {
+			problems = append(problems, kind+": is not a test")
 		}
 	}
 	if len(kinds) > 0 {
@@ -132,27 +131,59 @@ func runAll(w io.Writer, compiler, root string, kinds ...string) int {
 	return 0
 }
 
-// find returns the tests below root, and the files that look like a test but would never run.
+// isKind says whether a folder below the root holds tests.
+func isKind(folder string) bool {
+	return folder == runs || folder == runFails || folder == compileFail
+}
+
+// inFolderTest says whether a path below the root is inside a test that is a folder, and returns
+// the rest of the path from that folder on.
+func inFolderTest(name string) (rest string, ok bool) {
+	parts := strings.SplitN(filepath.ToSlash(name), "/", 3)
+	if len(parts) < 3 || !isKind(parts[0]) {
+		return "", false
+	}
+	return parts[2], true
+}
+
+// find returns the tests below root, and what looks like a test but would never run. A test is a
+// .zg file in the folder of its kind, or a folder there with a main.zg.
 func find(root string) (tests, problems []string, err error) {
 	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
+		if err != nil {
 			return err
 		}
 		name, err := filepath.Rel(root, path)
 		if err != nil {
 			return err
 		}
-		switch filepath.Ext(name) {
-		case ".zg":
-			switch filepath.Dir(name) {
-			case runs, runFails, compileFail:
+		inKind := isKind(filepath.Dir(name))
+		_, inFolder := inFolderTest(name)
+		switch {
+		case entry.IsDir():
+			if !inKind {
+				return nil
+			}
+			if isFile(path + ".zg") {
+				problems = append(problems, name+": has the same name as "+name+".zg")
+			}
+			if !isFile(filepath.Join(path, entrance)) {
+				problems = append(problems, name+": has no "+entrance)
+				return nil
+			}
+			tests = append(tests, name)
+		case filepath.Ext(name) == ".zg":
+			if inKind {
 				tests = append(tests, name)
-			default:
+			} else if !inFolder {
 				problems = append(problems, name+": is not in a folder of tests")
 			}
-		case ".err":
-			if _, err := os.Stat(strings.TrimSuffix(path, ".err") + ".zg"); err != nil {
-				problems = append(problems, name+": has no .zg file")
+		case filepath.Ext(name) == ".err":
+			test := strings.TrimSuffix(path, ".err")
+			if inFolder {
+				problems = append(problems, name+": is inside a test, not beside it")
+			} else if !isFile(test+".zg") && !(inKind && isDir(test)) {
+				problems = append(problems, name+": has no .zg file or folder")
 			}
 		}
 		return nil
@@ -160,10 +191,26 @@ func find(root string) (tests, problems []string, err error) {
 	return tests, problems, err
 }
 
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
 // runOne runs one test, and returns what differs from its outcome.
 func runOne(compiler, root, test string) error {
-	source, kind := filepath.Join(root, test), filepath.Dir(test)
-	want, err := os.ReadFile(strings.TrimSuffix(source, ".zg") + ".err")
+	path, kind := filepath.Join(root, test), filepath.Dir(test)
+	// The reason of a refusal starts with the name of the file. Of a test that is one file it is
+	// known, so only a test that is a folder says which of its files is wrong.
+	source, place := path, path+":"
+	if filepath.Ext(test) != ".zg" {
+		source, place = filepath.Join(path, entrance), path+string(filepath.Separator)
+	}
+	want, err := os.ReadFile(strings.TrimSuffix(path, ".zg") + ".err")
 	if err != nil && !(kind == runs && errors.Is(err, fs.ErrNotExist)) {
 		return err
 	}
@@ -179,8 +226,7 @@ func runOne(compiler, root, test string) error {
 		return err
 	}
 	if kind == compileFail {
-		// The reason starts with the name of the file, which is not part of the test.
-		if err := got.differs("the compiler", exitRefused, source+":"+string(want)); err != nil {
+		if err := got.differs("the compiler", exitRefused, place+string(want)); err != nil {
 			return err
 		}
 		if _, err := os.Lstat(program); err == nil {

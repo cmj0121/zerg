@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -59,6 +60,28 @@ func TestCompile(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(t, test.name, compile(cc, source, filepath.Join(dir, "a.o")), test.says)
+	}
+}
+
+func TestAccepted(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{
+		"run/a.zg", "run/b/main.zg", "run/b/other.zg", "run/b/c/main.zg", "run-fail/d/main.zg", "compile-fail/e.zg",
+	} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var want []string
+	for _, name := range []string{"run/a.zg", "run/b/main.zg", "run-fail/d/main.zg"} {
+		want = append(want, filepath.Join(root, name))
+	}
+	if got, err := accepted(root); err != nil || !slices.Equal(got, want) {
+		t.Errorf("accepted = %q, %v; want %q", got, err, want)
 	}
 }
 

@@ -99,7 +99,8 @@ func report(w io.Writer, what string, problem error) bool {
 	return false
 }
 
-// accepted returns the tests whose programs compile; none when the tests are not checked out.
+// accepted returns the sources of the tests whose programs compile; none when the tests are not
+// checked out. A test is a file, or a folder with a main.zg.
 func accepted(root string) ([]string, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil || len(entries) == 0 {
@@ -107,9 +108,13 @@ func accepted(root string) ([]string, error) {
 	}
 	var tests []string
 	for _, kind := range []string{"run", "run-fail"} {
-		found, err := filepath.Glob(filepath.Join(root, kind, "*.zg"))
-		if err != nil {
-			return nil, err
+		var found []string
+		for _, pattern := range []string{"*.zg", "*/main.zg"} {
+			sources, err := filepath.Glob(filepath.Join(root, kind, pattern))
+			if err != nil {
+				return nil, err
+			}
+			found = append(found, sources...)
 		}
 		if len(found) == 0 {
 			return nil, fmt.Errorf("no test is found in %s", filepath.Join(root, kind))

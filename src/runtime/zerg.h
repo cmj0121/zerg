@@ -31,6 +31,10 @@ void zg_drop(zg_str *s);    // one owner less
 
 int64_t zg_add(int64_t a, int64_t b);
 int64_t zg_sub(int64_t a, int64_t b);
+int64_t zg_mul(int64_t a, int64_t b);
+int64_t zg_div(int64_t a, int64_t b); // rounds so that zg_mod is never negative
+int64_t zg_mod(int64_t a, int64_t b);
+int64_t zg_pow(int64_t a, int64_t b);
 zg_str *zg_join(zg_str *a, zg_str *b);
 bool zg_same(zg_str *a, zg_str *b);
 

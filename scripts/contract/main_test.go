@@ -19,6 +19,7 @@ func TestCheckNames(t *testing.T) {
 		{"what zerg0 writes", "#line 3 \"a.zg\"\nint64_t t1 = INT64_C(1);\n", ""},
 		{"a function of a module", "int64_t t1 = m1a1b_f();\n", ""},
 		{"a name without a size", "mab_f();\n", "mab_f"},
+		{"the arithmetic", "int64_t t3 = zg_pow(zg_mul(t1, t2), zg_mod(t1, zg_div(t1, t2)));", ""},
 		{"a character", `static const char d1[] = {'x', '\'', 'y', 0};`, ""},
 		{"a header", "#include <stdio.h>\n", "<stdio.h>"},
 		{"a function of C", `int main(void) { puts(""); }`, "puts"},

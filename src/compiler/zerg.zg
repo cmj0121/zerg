@@ -238,19 +238,35 @@ fn token_end(src: str, pos: int) -> int {
 	}
 	size := operator_size(src, pos)
 	if size == 0 {
-		refuse(src, pos, "unexpected character " + quote(src, pos))
+		refuse_operator(src, pos)
 	}
 	return pos + size
+}
+
+# Refuses the character at pos, which starts no token. For a logic operator of other languages,
+# it says what Zerg writes instead.
+fn refuse_operator(src: str, pos: int) {
+	two := slice(src, pos, pos + 2)
+	if two == "&&" {
+		refuse(src, pos, "unexpected '&&'; use 'and'")
+	}
+	if two == "||" {
+		refuse(src, pos, "unexpected '||'; use 'or'")
+	}
+	if byte_at(src, pos) == 33 {
+		refuse(src, pos, "unexpected '!'; use 'not'")
+	}
+	refuse(src, pos, "unexpected character " + quote(src, pos))
 }
 
 # The size of the operator at pos, the longest one first, or 0 when there is none.
 fn operator_size(src: str, pos: int) -> int {
 	c := byte_at(src, pos)
 	after := byte_at(src, pos + 1)
-	if (after == 61 and (c == 58 or c == 61 or c == 33 or c == 60 or c == 62)) or (c == 45 and after == 62) {
+	if (after == 61 and (c == 58 or c == 61 or c == 33 or c == 60 or c == 62)) or (c == 45 and after == 62) or (after == c and (c == 42 or c == 47)) {
 		return 2
 	}
-	if c == 40 or c == 41 or c == 123 or c == 125 or c == 44 or c == 58 or c == 61 or c == 60 or c == 62 or c == 43 or c == 45 or c == 46 {
+	if c == 40 or c == 41 or c == 123 or c == 125 or c == 44 or c == 58 or c == 61 or c == 60 or c == 62 or c == 43 or c == 45 or c == 42 or c == 37 or c == 46 {
 		return 1
 	}
 	return 0
@@ -438,6 +454,10 @@ fn is_sign(word: str) -> bool {
 	return word == "+" or word == "-"
 }
 
+fn is_factor(word: str) -> bool {
+	return word == "*" or word == "//" or word == "%"
+}
+
 fn describe(k: str) -> str {
 	if k == "NAME" {
 		return "a name"
@@ -613,9 +633,34 @@ fn read_compare(src: str, pos: int, depth: int) -> int {
 }
 
 fn read_add(src: str, pos: int, depth: int) -> int {
-	mut at := read_primary(src, pos, depth)
+	mut at := read_mul(src, pos, depth)
 	for is_sign(kind(src, at)) {
-		at = read_primary(src, next(src, at), depth)
+		at = read_mul(src, next(src, at), depth)
+	}
+	return at
+}
+
+fn read_mul(src: str, pos: int, depth: int) -> int {
+	mut at := read_unary(src, pos, depth)
+	for is_factor(kind(src, at)) {
+		at = read_unary(src, next(src, at), depth)
+	}
+	return at
+}
+
+fn read_unary(src: str, pos: int, depth: int) -> int {
+	if kind(src, pos) == "-" {
+		inner := nest(src, pos, depth)
+		return read_unary(src, next(src, pos), inner)
+	}
+	return read_power(src, pos, depth)
+}
+
+fn read_power(src: str, pos: int, depth: int) -> int {
+	at := read_primary(src, pos, depth)
+	if kind(src, at) == "**" {
+		inner := nest(src, at, depth)
+		return read_unary(src, next(src, at), inner)
 	}
 	return at
 }
@@ -1159,17 +1204,46 @@ fn compare_type(src: str, pos: int, functions: str, variables: str) -> str {
 
 # Each step of a sum gives the type of its left side.
 fn add_type(src: str, pos: int, functions: str, variables: str) -> str {
-	typ := primary_type(src, pos, functions, variables)
-	mut op := read_primary(src, pos, 0)
+	typ := mul_type(src, pos, functions, variables)
+	mut op := read_mul(src, pos, 0)
 	for is_sign(text(src, op)) {
 		at := next(src, op)
-		right := primary_type(src, at, functions, variables)
+		right := mul_type(src, at, functions, variables)
 		if text(src, op) == "+" {
 			same(src, op, typ, right, ":int:str:")
 		} else {
 			same(src, op, typ, right, ":int:")
 		}
-		op = read_primary(src, at, 0)
+		op = read_mul(src, at, 0)
+	}
+	return typ
+}
+
+fn mul_type(src: str, pos: int, functions: str, variables: str) -> str {
+	typ := unary_type(src, pos, functions, variables)
+	mut op := read_unary(src, pos, 0)
+	for is_factor(text(src, op)) {
+		at := next(src, op)
+		same(src, op, typ, unary_type(src, at, functions, variables), ":int:")
+		op = read_unary(src, at, 0)
+	}
+	return typ
+}
+
+fn unary_type(src: str, pos: int, functions: str, variables: str) -> str {
+	if text(src, pos) == "-" {
+		at := next(src, pos)
+		want(src, at, unary_type(src, at, functions, variables), "int")
+		return "int"
+	}
+	return power_type(src, pos, functions, variables)
+}
+
+fn power_type(src: str, pos: int, functions: str, variables: str) -> str {
+	typ := primary_type(src, pos, functions, variables)
+	op := read_primary(src, pos, 0)
+	if text(src, op) == "**" {
+		same(src, op, typ, unary_type(src, next(src, op), functions, variables), ":int:")
 	}
 	return typ
 }
@@ -1642,21 +1716,61 @@ fn compare_expr(src: str, pos: int, functions: str, variables: str) -> str {
 }
 
 fn add_expr(src: str, pos: int, functions: str, variables: str) -> str {
-	mut left := primary(src, pos, functions, variables)
-	mut op := read_primary(src, pos, 0)
+	mut left := mul_expr(src, pos, functions, variables)
+	mut op := read_mul(src, pos, 0)
 	for is_sign(text(src, op)) {
 		at := next(src, op)
-		right := primary(src, at, functions, variables)
+		right := mul_expr(src, at, functions, variables)
 		typ := step_type(left)
-		mut run := "zg_add("
+		mut run := "zg_add"
 		if text(src, op) == "-" {
-			run = "zg_sub("
+			run = "zg_sub"
 		}
 		if typ == "str" {
-			run = "zg_join("
+			run = "zg_join"
 		}
-		left = step(typ, op, step_code(left) + step_code(right), run + step_name(left) + ", " + step_name(right) + ")")
-		op = read_primary(src, at, 0)
+		left = binary(typ, op, run, left, right)
+		op = read_mul(src, at, 0)
+	}
+	return left
+}
+
+# The step of the operator at op, which run, a function of the runtime, does.
+fn binary(typ: str, op: int, run: str, left: str, right: str) -> str {
+	return step(typ, op, step_code(left) + step_code(right), run + "(" + step_name(left) + ", " + step_name(right) + ")")
+}
+
+fn mul_expr(src: str, pos: int, functions: str, variables: str) -> str {
+	mut left := unary_expr(src, pos, functions, variables)
+	mut op := read_unary(src, pos, 0)
+	for is_factor(text(src, op)) {
+		at := next(src, op)
+		mut run := "zg_mul"
+		if text(src, op) == "//" {
+			run = "zg_div"
+		}
+		if text(src, op) == "%" {
+			run = "zg_mod"
+		}
+		left = binary("int", op, run, left, unary_expr(src, at, functions, variables))
+		op = read_unary(src, at, 0)
+	}
+	return left
+}
+
+fn unary_expr(src: str, pos: int, functions: str, variables: str) -> str {
+	if text(src, pos) == "-" {
+		value := unary_expr(src, next(src, pos), functions, variables)
+		return step("int", pos, step_code(value), "zg_sub(INT64_C(0), " + step_name(value) + ")")
+	}
+	return power_expr(src, pos, functions, variables)
+}
+
+fn power_expr(src: str, pos: int, functions: str, variables: str) -> str {
+	left := primary(src, pos, functions, variables)
+	op := read_primary(src, pos, 0)
+	if text(src, op) == "**" {
+		return binary("int", op, "zg_pow", left, unary_expr(src, next(src, op), functions, variables))
 	}
 	return left
 }

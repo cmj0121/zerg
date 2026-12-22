@@ -34,10 +34,12 @@ See [docs/architecture.md](docs/architecture.md) for how they work, and
 | Command         | What it does                                                                            |
 | --------------- | --------------------------------------------------------------------------------------- |
 | `make build`    | build `bin/zerg0`, then `bin/zerg1` with it, then `bin/zerg` with `bin/zerg1`           |
-| `make test`     | run `lint`, `grammar`, `testdata`, `selfhost`, `anywhere` and the Go tests of `zerg0`   |
+| `make test`     | run `lint`, `grammar`, `testdata`, `same`, `selfhost` and `anywhere`                    |
 | `make lint`     | run the `pre-commit` hooks on all files, and `go vet`                                   |
 | `make grammar`  | prove that [`GRAMMAR`](GRAMMAR) has only one reading                                    |
 | `make testdata` | run the tests written in Zerg; skipped when the `testdata` submodule is not checked out |
+| `make record`   | write down what `zerg` says about every cut of the tests that run                       |
+| `make same`     | prove that `zerg1` and `zerg` do the same, and write the same C                         |
 | `make selfhost` | prove that `zerg` builds itself, byte for byte                                          |
 | `make anywhere` | prove that `zerg` finds its runtime from any folder                                     |
 | `make install`  | install `zerg` and its runtime below `PREFIX` (`~/.local`), and the Vim syntax          |

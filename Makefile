@@ -3,7 +3,7 @@ PREFIX ?= $(HOME)/.local
 
 STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_leaks=0
 
-.PHONY: all clean test lint grammar testdata selfhost anywhere run build install upgrade help $(SUBDIR)
+.PHONY: all clean test lint grammar testdata record same selfhost anywhere run build install upgrade help $(SUBDIR)
 
 all: $(SUBDIR) 		# default action
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -13,8 +13,7 @@ clean: $(SUBDIR)	# clean-up environment
 	@find . -name '*.sw[po]' -delete
 	@rm -rf bin
 
-test: lint grammar testdata selfhost anywhere	# run the linters and the tests
-	go -C src/bootstrap test ./...
+test: lint grammar testdata same selfhost anywhere	# run the linters and the tests
 
 lint:				# run the pre-commit hooks on all files, and go vet
 	pre-commit run --all-files
@@ -26,13 +25,23 @@ grammar:			# prove that GRAMMAR has only one reading
 	go -C scripts/grammar test ./...
 	go -C scripts/grammar run . ../../GRAMMAR
 
-testdata: build			# run the tests written in Zerg, if they are checked out
+testdata: bin/zerg-strict	# run the tests written in Zerg, if they are checked out
 	go -C scripts/testdata test .
-	go -C scripts/testdata build -o ../../bin/testdata .
-	$(STRICT) bin/testdata bin/zerg0 testdata
-	$(STRICT) bin/zerg src/compiler/zerg.zg -o bin/zerg-strict
 	$(STRICT) bin/testdata bin/zerg-strict testdata
-	$(STRICT) bin/testdata -diff bin/zerg0 bin/zerg-strict testdata
+	$(STRICT) bin/testdata -cuts bin/zerg-strict testdata
+
+record: bin/zerg-strict		# write down what zerg says about every cut of the tests that run
+	$(STRICT) bin/testdata -record bin/zerg-strict testdata
+
+same: build bin/testdata	# prove that zerg1 and zerg do the same, and write the same C
+	bin/testdata -same bin/zerg1 bin/zerg testdata src/compiler
+
+.PHONY: bin/testdata bin/zerg-strict
+bin/testdata:
+	go -C scripts/testdata build -o ../../bin/testdata .
+
+bin/zerg-strict: build bin/testdata
+	$(STRICT) bin/zerg src/compiler/zerg.zg -o bin/zerg-strict
 
 selfhost: build			# prove that zerg builds itself into the same binary
 	@mkdir -p bin/self

@@ -165,84 +165,117 @@ func TestCuts(t *testing.T) {
 	}
 }
 
-func TestCompare(t *testing.T) {
+func TestAnswer(t *testing.T) {
 	const path = "/tmp/a.zg"
-	refusal := result{code: 1, stderr: path + ":1:4: expected a name, found '('\n"}
 	for _, test := range []struct {
-		name        string
-		zerg0, zerg result
-		refused, ok bool
+		name string
+		got  result
+		want string // empty when it is no answer
 	}{
-		{"both accept", result{}, result{}, false, true},
-		{"the same refusal", refusal, refusal, true, true},
-		{"only the first line counts", refusal, result{code: 1, stderr: refusal.stderr + "more\n"}, true, true},
-		{"another place", refusal, result{code: 1, stderr: path + ":1:5: expected a name, found '('\n"}, true, false},
-		{"another message", refusal, result{code: 1, stderr: path + ":1:4: a is not mut\n"}, true, false},
-		{"another exit code", refusal, result{code: 3, stderr: refusal.stderr}, true, false},
-		{"zerg accepts", refusal, result{}, true, false},
-		{"zerg0 accepts, zerg refuses", result{}, refusal, false, false},
-		{"zerg0 accepts, zerg fails on its C", result{}, result{code: 1, stderr: "<stdin>:1:1: error: no\n"}, false, false},
-		{"zerg0 accepts, zerg speaks", result{}, result{stderr: "<stdin>:1:1: warning: no\n"}, false, false},
-		{"both fail without a place", result{code: 1, stderr: "no C compiler\n"}, result{code: 1, stderr: "no C compiler\n"}, true, false},
-		{"zerg0 fails on its C", result{code: 3, stderr: "internal error\n"}, result{}, true, false},
+		{"accepts", result{}, "ok"},
+		{"refuses", result{code: 1, stderr: path + ":1:4: expected a name, found '('\n"}, "1:4: expected a name, found '('"},
+		{"says more", result{code: 1, stderr: path + ":1:4: no\nmore\n"}, ""},
+		{"refuses with another exit code", result{code: 3, stderr: path + ":1:4: no\n"}, ""},
+		{"refuses on stdout", result{code: 1, stdout: "no\n", stderr: path + ":1:4: no\n"}, ""},
+		{"refuses without a place", result{code: 1, stderr: "no C compiler\n"}, ""},
+		{"writes wrong C", result{code: 1, stderr: "<stdin>:1:1: error: no\n"}, ""},
+		{"accepts and speaks", result{stderr: "<stdin>:1:1: warning: no\n"}, ""},
 	} {
-		refused, err := compare(path, test.zerg0, test.zerg)
-		if refused != test.refused || (err == nil) != test.ok {
-			t.Errorf("%s: compare = %v, %v; want %v and ok %v", test.name, refused, err, test.refused, test.ok)
+		got, err := answer(path, test.got)
+		if got != test.want || (err != nil) != (test.want == "") {
+			t.Errorf("%s: answer = %q, %v; want %q", test.name, got, err, test.want)
 		}
 	}
 }
 
-// zerg0 stands in for zerg0 in the differential check: it refuses a program without "main",
-// and writes the program at -o.
-const zerg0 = `#!/bin/sh
-grep -q main "$2" || { echo "$2:1:1: expected a function, found x" >&2; exit 1; }
-cp "$2" "$4"
-`
+// The compilers of the cuts: each refuses a program without "main".
+const (
+	cutter   = "#!/bin/sh\ngrep -q main \"$2\" || { echo \"$2:1:1: expected a function\" >&2; exit 1; }\n"
+	reworded = "#!/bin/sh\ngrep -q main \"$2\" || { echo \"$2:1:1: no function\" >&2; exit 1; }\n"
+	crashes  = "#!/bin/sh\ngrep -q main \"$2\" || { echo \"internal error\" >&2; exit 3; }\n"
+)
 
-// sameOut is zerg0, but finds a syntax error in a program unless zerg0 wrote it at its -o.
-const sameOut = `#!/bin/sh
-grep -q main "$2" || { echo "$2:1:1: expected a function, found x" >&2; exit 1; }
-[ -e "$4" ] || { echo "$2:1:1: expected a name, found x" >&2; exit 1; }
-`
-
-func TestDiffAll(t *testing.T) {
+func TestCutAll(t *testing.T) {
 	const main = "fn main() {\n}\n"
 	bin := t.TempDir()
-	write(t, filepath.Join(bin, "zerg0"), zerg0)
-	write(t, filepath.Join(bin, "same"), zerg0)
+	write(t, filepath.Join(bin, "cutter"), cutter)
 	write(t, filepath.Join(bin, "accepts"), "#!/bin/sh\n")
-	write(t, filepath.Join(bin, "sameOut"), sameOut)
+	write(t, filepath.Join(bin, "reworded"), reworded)
+	write(t, filepath.Join(bin, "crashes"), crashes)
 	for _, test := range []struct {
-		name, zerg0, zerg string
-		files             map[string]string
-		code              int
-		says              string
+		name, compiler string
+		change         map[string]string // files written after the record; an empty one is removed
+		code           int
+		says           string
 	}{
-		{"nothing is checked out", "zerg0", "same", nil, 0, "SKIP"},
-		{"no program", "zerg0", "same", map[string]string{"README.md": ""}, 1, "no program"},
-		{"the same", "zerg0", "same", map[string]string{"run/a.zg": main}, 0,
-			"19 cuts of 1 programs with"},
-		{"the refused cuts", "zerg0", "same", map[string]string{"run/a.zg": main}, 0,
-			"4 refused, 0 differ"},
-		{"the same -o", "zerg0", "sameOut", map[string]string{"run/a.zg": main}, 0, "0 differ"},
-		{"no cut is refused", "accepts", "accepts", map[string]string{"run/a.zg": main}, 1,
-			"FAIL  zerg0 refuses no cut"},
-		{"zerg accepts", "zerg0", "accepts", map[string]string{"run/a.zg": main}, 1,
-			`FAIL  run/a.zg, the first 3 bytes, up to 1:4: zerg0 exits 1`},
-		{"no tokens", "zerg0", "same", map[string]string{"run/a.zg": "fn $"}, 1, "starts no token"},
+		{"the same", "cutter", nil, 0, "19 cuts of 1 programs with"},
+		{"accepts a cut", "accepts", nil, 1,
+			"FAIL  run/a.zg, the first 3 bytes, up to 1:4 => ok, not 1:1: expected a function\n"},
+		{"says it in other words", "reworded", nil, 1, "4 failed"},
+		{"crashes", "crashes", nil, 1, "the compiler exits 3"},
+		{"no record", "cutter", map[string]string{"cuts/a.txt": ""}, 1, "FAIL  run/a.zg: has no record"},
+		{"a new program", "cutter", map[string]string{"run/b.zg": main}, 1, "FAIL  run/b.zg: has no record"},
+		{"a changed program", "cutter", map[string]string{"run/a.zg": main + "# c\n"}, 1, "the record is of other cuts"},
+		{"a broken record", "cutter", map[string]string{"cuts/a.txt": "\n"}, 1, "the record is of other cuts"},
+		{"a record without a program", "cutter", map[string]string{"cuts/b.txt": "x"}, 1, "FAIL  cuts/b.txt: is not"},
+		{"no program", "cutter", map[string]string{"run/a.zg": ""}, 1, "no program is found"},
+		{"no tokens", "cutter", map[string]string{"run/a.zg": "fn $"}, 1, "starts no token"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
-			for name, text := range test.files {
-				write(t, filepath.Join(root, name), text)
-			}
+			write(t, filepath.Join(root, "run/a.zg"), main)
 			var out strings.Builder
-			code := diffAll(&out, filepath.Join(bin, test.zerg0), filepath.Join(bin, test.zerg), root)
+			if code := cutAll(&out, filepath.Join(bin, "cutter"), root, true); code != 0 {
+				t.Fatalf("record: exit %d:\n%s", code, out.String())
+			}
+			for name, text := range test.change {
+				path := filepath.Join(root, name)
+				if text != "" {
+					write(t, path, text)
+				} else if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out.Reset()
+			code := cutAll(&out, filepath.Join(bin, test.compiler), root, false)
 			if code != test.code || !strings.Contains(out.String(), test.says) {
 				t.Errorf("exit %d, want %d and %q in:\n%s", code, test.code, test.says, out.String())
 			}
 		})
+	}
+}
+
+func TestCutAllNothingCheckedOut(t *testing.T) {
+	var out strings.Builder
+	if code := cutAll(&out, "sh", t.TempDir(), false); code != 0 || !strings.Contains(out.String(), "SKIP") {
+		t.Errorf("exit %d, want 0 and SKIP:\n%s", code, out.String())
+	}
+}
+
+func TestRecord(t *testing.T) {
+	bin, root := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(bin, "cutter"), cutter)
+	write(t, filepath.Join(bin, "crashes"), crashes)
+	write(t, filepath.Join(root, "run/a.zg"), "main")
+	write(t, filepath.Join(root, "cuts/gone.txt"), "x")
+	var out strings.Builder
+	if code := cutAll(&out, filepath.Join(bin, "crashes"), root, true); code != 1 {
+		t.Errorf("a crash: exit %d, want 1:\n%s", code, out.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "cuts/gone.txt")); err != nil {
+		t.Errorf("a crash changes the records: %v", err)
+	}
+	if code := cutAll(&out, filepath.Join(bin, "cutter"), root, true); code != 0 {
+		t.Errorf("exit %d, want 0:\n%s", code, out.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "cuts/gone.txt")); err == nil {
+		t.Error("the record of a program that is gone is left")
+	}
+	const want = "the first 0 bytes, up to 1:1 => 1:1: expected a function\n" +
+		"the first 4 bytes, up to 1:5 => ok\n" +
+		"without \"main\" at 1:1 => 1:1: expected a function\n"
+	if got, err := os.ReadFile(filepath.Join(root, "cuts/a.txt")); err != nil || string(got) != want {
+		t.Errorf("the record is %q, %v; want %q", got, err, want)
 	}
 }
 

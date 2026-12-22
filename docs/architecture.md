@@ -37,8 +37,7 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 - It turns the forms of `GRAMMAR` into C one by one, without a tree. A token is a position in the source, because
   there is no list yet.
 - It refuses every program that `zerg0` refuses, in the same way: see the contract below.
-- It leaves the choice by type to the C compiler, with the `ZG_` macros of `zerg.h`. They use extensions of C that GCC
-  and Clang have: `__auto_type` and statement expressions.
+- Its C is C17 without extensions, as the [C contract](c-contract.md) says.
 
 ## The contract of every refusal
 
@@ -183,7 +182,7 @@ read_block(src: str, pos: int, depth: int) -> int       # depth: the levels outs
 read_stmt(src: str, pos: int, depth: int) -> int
 read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and, read_not, read_compare,
 read_call_args(src: str, pos: int, depth: int) -> int   #   read_add and read_primary, with the same arguments
-check(src: str)                                         # refuses the first error of the checks, or returns
+check(src: str) -> str                                  # refuses the first error of the checks, or returns the functions
 expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns int, bool or str
 kind(src: str, pos: int) -> str     # NAME, INT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
@@ -198,7 +197,7 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
   of the function they are in. No name holds a `:` or a `=`, and no name is a keyword, so there is no need for a list. A
   block gets the variables around it as a value, so its own end with it.
 - `expr_type`, with one function for each level of an expression, works the type out from the source and keeps
-  nothing. On an accepted source it refuses nothing, so the C generator can ask it for a type later.
+  nothing. The C generator does not ask it: each step it writes carries its type, so no expression is typed twice.
 
 ### The differential check
 
@@ -213,12 +212,14 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 `make test` runs it with the `zerg` built under the sanitizers of `scripts/testdata/strict`, and runs both `zerg0` and
 that `zerg` on every test. All of it is skipped when the `testdata` submodule is not checked out.
 
-## The C that zerg0 writes
+## The C that both write
+
+The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract.md).
 
 - A program is one C file, which includes `zerg.h`. A function `f` becomes `f_f`, and a variable `v` becomes `v_v`,
   so no name of Zerg meets a name of C or of the runtime.
-- Each step of an expression goes to a C variable of its own. C leaves the order of arguments open; Zerg runs them
-  from left to right.
+- Each step of an expression goes to a C variable of its own, with its type. In `zerg` it is named after the offset of
+  its token, so no counter is needed. C leaves the order of arguments open; Zerg runs them from left to right.
 - `and` and `or` become an `if`, so the right side runs only when it is needed.
 - The C `main` calls `zg_start`, the `main` of the program, and `zg_end`.
 
@@ -253,8 +254,9 @@ installed runtime, so it runs from any folder.
 
 `zerg` runs from any folder. It holds no path of its own, so every build of it is the same: it looks for the runtime
 in `../lib/zerg`, where `make install` puts it, and then in `../src/runtime`, both from the folder of the `zerg`
-that runs, after links. It never looks in the current folder, where anyone may have put a runtime. Without a runtime
-`zerg` says so, and does not call `cc`.
+that runs, after links. POSIX cannot tell which program runs, so it follows the name `zerg` was started by, and looks a
+name without a `/` up in `PATH`. It never looks in the current folder, where anyone may have put a runtime. Without a
+runtime `zerg` says so, and does not call `cc`.
 
 Both build the program in a folder beside `out`, and move it to `out` only when `cc` succeeds, so a build
 that fails leaves `out` as it was. Both replace an `out` only when it is a program already, and never a file that

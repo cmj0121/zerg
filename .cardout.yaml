@@ -1,0 +1,28 @@
+version: 1
+git:
+  default_branch: main
+  # A commit names its card as a related issue: Refs: CO-<REPO-HASH>-<ID>
+  trailer: Refs
+verify:
+  # A new worktree has no testdata, and make test then skips the tests written in Zerg.
+  - git submodule update --init
+  - make test
+blocked:
+  max_retries: 3
+  on_missing_ac: true
+# A passed card waits for a person to merge its pull request: about four days before it is blocked.
+merge_check:
+  interval: 1h
+  limit: 100
+agents:
+  parallel: 3
+  auto_merge: false # open the pull request, and never merge it
+  auto_queued_by: any
+  language: zh-TW
+  # The steps of wisdom:smith, which itself stops for approval and makes its own branch.
+  skills:
+    - wisdom:architecture
+    - wisdom:code
+    - wisdom:test
+    - wisdom:review
+    - wisdom:commit

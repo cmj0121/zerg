@@ -60,21 +60,7 @@ fn refuse(src: str, pos: int, why: str) {
 		}
 		i = i + 1
 	}
-	fail(source() + ":" + digits(line) + ":" + digits(pos - start + 1) + ": " + why)
-}
-
-fn digits(n: int) -> str {
-	mut tens := 0
-	mut ones := n
-	for ones >= 10 {
-		ones = ones - 10
-		tens = tens + 1
-	}
-	digit := slice("0123456789", ones, ones + 1)
-	if tens == 0 {
-		return digit
-	}
-	return digits(tens) + digit
+	fail(source() + ":" + str(line) + ":" + str(pos - start + 1) + ": " + why)
 }
 
 # ---- Tokens ----
@@ -246,21 +232,21 @@ fn char_value(word: str) -> str {
 		if escaped == 116 {
 			return "9"
 		}
-		return digits(escaped)
+		return str(escaped)
 	}
 	if c < 128 {
-		return digits(c)
+		return str(c)
 	}
-	mut value := digits(c - 192)
+	mut value := str(c - 192)
 	if c >= 224 {
-		value = digits(c - 224)
+		value = str(c - 224)
 	}
 	if c >= 240 {
-		value = digits(c - 240)
+		value = str(c - 240)
 	}
 	at = at + 1
 	for byte_at(word, at) != 39 {
-		value = "(" + value + ") * 64 + " + digits(byte_at(word, at) - 128)
+		value = "(" + value + ") * 64 + " + str(byte_at(word, at) - 128)
 		at = at + 1
 	}
 	return value
@@ -1094,7 +1080,7 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 fn check_count(src: str, pos: int, wanted: int) {
 	found := count_args(src, next(src, pos))
 	if found != wanted {
-		refuse(src, pos, "arguments of " + text(src, pos) + ": expected " + digits(wanted) + ", found " + digits(found))
+		refuse(src, pos, "arguments of " + text(src, pos) + ": expected " + str(wanted) + ", found " + str(found))
 	}
 }
 
@@ -1457,7 +1443,7 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 
 # The step at pos, after the C in code. Without a type it only runs value.
 fn step(typ: str, pos: int, code: str, value: str) -> str {
-	name := "t" + digits(pos)
+	name := "t" + str(pos)
 	if typ == "" {
 		return ":" + name + ":" + code + value + ";\n"
 	}
@@ -1551,7 +1537,7 @@ fn and_expr(src: str, pos: int, functions: str, variables: str) -> str {
 # The step of the 'and' or the 'or' at op. The right side runs only when the left one does not
 # decide: sign is "!" when false leaves it open.
 fn decide(op: int, left: str, sign: str, right: str) -> str {
-	name := "t" + digits(op)
+	name := "t" + str(op)
 	return step("bool", op, step_code(left), step_name(left)) + "if (" + sign + name + ") {\n" + step_code(right) + name + " = " + step_name(right) + ";\n}\n"
 }
 
@@ -1667,7 +1653,7 @@ fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 		return step("number", pos, "", "UINT64_C(" + word + ")")
 	}
 	if c == 34 {
-		return step("str", pos, literal(word, digits(pos)), "&l" + digits(pos))
+		return step("str", pos, literal(word, str(pos)), "&l" + str(pos))
 	}
 	if c == 39 {
 		return step("rune", pos, "", char_value(word))

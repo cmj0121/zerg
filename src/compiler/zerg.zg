@@ -5,14 +5,15 @@
 # first error of its meaning, and then turns the forms of GRAMMAR into C, one by one.
 #
 # There is no list yet, so there is no list of tokens: a token is the position where it starts
-# in the source, and src always ends with a line end.
+# in the source, and src always ends with a line end. It starts with the module it is, before a
+# ':', so every position knows its file: "a/b:" for a/b.zg, and ":" for the file zerg is given.
 
 fn main() {
 	out := arg(first_arg() + 2)
 	if source() == "" or arg(first_arg() + 1) != "-o" or out == "" or arg(first_arg() + 3) != "" {
 		fail("usage: zerg [build] <file.zg> -o <out>")
 	}
-	code := build(program(read_file(source()) + "\n"), out)
+	code := build(program(), out)
 	if code < 0 {
 		fail("no runtime: zerg looks for zerg.c and zerg.h in ../lib/zerg and ../src/runtime, from its own folder")
 	}
@@ -51,8 +52,8 @@ fn build(code: str, out: str) -> int {
 
 fn refuse(src: str, pos: int, why: str) {
 	mut line := 1
-	mut start := 0
-	mut i := 0
+	mut start := len(module(src)) + 1
+	mut i := start
 	for i < pos {
 		if byte_at(src, i) == 10 {
 			line = line + 1
@@ -60,7 +61,7 @@ fn refuse(src: str, pos: int, why: str) {
 		}
 		i = i + 1
 	}
-	fail(source() + ":" + digits(line) + ":" + digits(pos - start + 1) + ": " + why)
+	fail(file(src) + ":" + digits(line) + ":" + digits(pos - start + 1) + ": " + why)
 }
 
 fn digits(n: int) -> str {
@@ -75,6 +76,90 @@ fn digits(n: int) -> str {
 		return digit
 	}
 	return digits(tens) + digit
+}
+
+# ---- Files ----
+#
+# The files of a program are one str, each after its size: "7:a/b:..." There is one of each, and it
+# comes after the files it imports.
+
+# Reads the syntax and the imports of src, then those of each file it imports, and returns files
+# with all of them. loading holds the files that wait for this one, from the first to src itself,
+# as "//main.zg//a/b.zg//": no path has an empty part.
+fn load(src: str, files: str, loading: str) -> str {
+	read_program(src)
+	check_imports(src, loading)
+	mut all := files
+	mut pos := first_token(src)
+	for text(src, pos) == "import" {
+		path := import_path(src, pos)
+		if not is_loaded(all, path) {
+			all = load(path + ":" + read_file(folder() + path + ".zg") + "\n", all, loading + path + ".zg//")
+		}
+		pos = next(src, read_import(src, pos))
+	}
+	return all + sized(src)
+}
+
+fn is_loaded(files: str, path: str) -> bool {
+	mut at := 0
+	for at < len(files) {
+		src := file_at(files, at)
+		if module(src) == path {
+			return true
+		}
+		at = at + len(sized(src))
+	}
+	return false
+}
+
+fn sized(src: str) -> str {
+	return digits(len(src)) + ":" + src
+}
+
+# The file whose size is at pos.
+fn file_at(files: str, pos: int) -> str {
+	mut size := 0
+	mut at := pos
+	for byte_at(files, at) != 58 {
+		five := size + size + size + size + size
+		size = five + five + byte_at(files, at) - 48
+		at = at + 1
+	}
+	return slice(files, at + 1, at + 1 + size)
+}
+
+# The path of the module that src is, or "" for the file zerg is given.
+fn module(src: str) -> str {
+	return up_to(src, 0, 58)
+}
+
+# The name of the file of src, from the current folder.
+fn file(src: str) -> str {
+	path := module(src)
+	if path == "" {
+		return source()
+	}
+	return folder() + path + ".zg"
+}
+
+# The folder of the file zerg is given, with its '/', or "" for the current one. Every path of a
+# module starts there.
+fn folder() -> str {
+	mut end := len(source())
+	for end > 0 and byte_at(source(), end - 1) != 47 {
+		end = end - 1
+	}
+	return slice(source(), 0, end)
+}
+
+# The bytes of whole from pos up to the byte c, or up to the end.
+fn up_to(whole: str, pos: int, c: int) -> str {
+	mut end := pos
+	for end < len(whole) and byte_at(whole, end) != c {
+		end = end + 1
+	}
+	return slice(whole, pos, end)
 }
 
 # ---- Tokens ----
@@ -165,7 +250,7 @@ fn operator_size(src: str, pos: int) -> int {
 	if (after == 61 and (c == 58 or c == 61 or c == 33 or c == 60 or c == 62)) or (c == 45 and after == 62) {
 		return 2
 	}
-	if c == 40 or c == 41 or c == 123 or c == 125 or c == 44 or c == 58 or c == 61 or c == 60 or c == 62 or c == 43 or c == 45 {
+	if c == 40 or c == 41 or c == 123 or c == 125 or c == 44 or c == 58 or c == 61 or c == 60 or c == 62 or c == 43 or c == 45 or c == 46 {
 		return 1
 	}
 	return 0
@@ -337,11 +422,16 @@ fn kind(src: str, pos: int) -> str {
 }
 
 fn is_keyword(word: str) -> bool {
-	return word == "and" or word == "else" or word == "false" or word == "fn" or word == "for" or word == "if" or word == "mut" or word == "not" or word == "or" or word == "return" or word == "true"
+	return word == "and" or word == "as" or word == "else" or word == "false" or word == "fn" or word == "for" or word == "if" or word == "import" or word == "mut" or word == "not" or word == "or" or word == "pub" or word == "return" or word == "true"
 }
 
 fn is_compare(word: str) -> bool {
 	return word == "==" or word == "!=" or word == "<" or word == "<=" or word == ">" or word == ">="
+}
+
+# Tells whether a name before word is called.
+fn is_call(word: str) -> bool {
+	return word == "(" or word == "."
 }
 
 fn is_sign(word: str) -> bool {
@@ -395,20 +485,38 @@ fn nest(src: str, pos: int, depth: int) -> int {
 }
 
 fn read_program(src: str) {
-	mut pos := skip(src, 0)
+	mut pos := skip(src, len(module(src)) + 1)
 	if kind(src, pos) == "NEWLINE" {
 		pos = next(src, pos)
 	}
-	for kind(src, pos) == "fn" {
+	for kind(src, pos) == "import" {
+		pos = take(src, read_import(src, pos), "NEWLINE")
+	}
+	for kind(src, pos) == "fn" or kind(src, pos) == "pub" {
 		pos = take(src, read_function(src, pos), "NEWLINE")
+	}
+	if kind(src, pos) == "import" {
+		refuse(src, pos, "an import comes before every function")
 	}
 	if kind(src, pos) != "EOF" {
 		expected(src, pos, "a function")
 	}
 }
 
+fn read_import(src: str, pos: int) -> int {
+	at := take(src, take(src, pos, "import"), "STR")
+	if kind(src, at) == "as" {
+		return take(src, next(src, at), "NAME")
+	}
+	return at
+}
+
 fn read_function(src: str, pos: int) -> int {
-	mut at := take(src, take(src, take(src, pos, "fn"), "NAME"), "(")
+	mut at := pos
+	if kind(src, at) == "pub" {
+		at = next(src, at)
+	}
+	at = take(src, take(src, take(src, at, "fn"), "NAME"), "(")
 	if kind(src, at) == "NAME" {
 		at = read_param(src, at)
 		for kind(src, at) == "," {
@@ -449,10 +557,10 @@ fn read_stmt(src: str, pos: int, depth: int) -> int {
 		if after == ":=" or after == "=" {
 			return read_expr(src, next(src, at), depth)
 		}
-		if after == "(" {
-			return read_call_args(src, at, depth)
+		if is_call(after) {
+			return read_call(src, at, depth)
 		}
-		expected(src, at, "':=', '=' or '('")
+		expected(src, at, "':=', '=', '.' or '('")
 	}
 	if k == "if" or k == "for" {
 		end := read_block(src, read_expr(src, next(src, pos), depth), depth)
@@ -519,8 +627,8 @@ fn read_primary(src: str, pos: int, depth: int) -> int {
 	}
 	if k == "NAME" {
 		at := next(src, pos)
-		if kind(src, at) == "(" {
-			return read_call_args(src, at, depth)
+		if is_call(kind(src, at)) {
+			return read_call(src, at, depth)
 		}
 		return at
 	}
@@ -529,6 +637,14 @@ fn read_primary(src: str, pos: int, depth: int) -> int {
 	}
 	expected(src, pos, "a value")
 	return pos
+}
+
+# The rest of a call, after its first name.
+fn read_call(src: str, pos: int, depth: int) -> int {
+	if kind(src, pos) == "." {
+		return read_call_args(src, take(src, next(src, pos), "NAME"), depth)
+	}
+	return read_call_args(src, pos, depth)
 }
 
 fn read_call_args(src: str, pos: int, depth: int) -> int {
@@ -542,6 +658,130 @@ fn read_call_args(src: str, pos: int, depth: int) -> int {
 	return take(src, at, ")")
 }
 
+# ---- Imports ----
+
+# Refuses the first import of src that is wrong. loading is as in load.
+fn check_imports(src: str, loading: str) {
+	mut names := ":"
+	mut pos := first_token(src)
+	for text(src, pos) == "import" {
+		check_import(src, pos, names, loading)
+		names = names + import_entry(src, pos)
+		pos = next(src, read_import(src, pos))
+	}
+}
+
+# names holds the imports before the one at pos.
+fn check_import(src: str, pos: int, names: str, loading: str) {
+	at := next(src, pos)
+	check_path(src, at)
+	path := import_path(src, pos)
+	if not file_exists(folder(), path + ".zg") {
+		refuse(src, at, "there is no file " + path + ".zg, in this exact case")
+	}
+	if after_part(loading, "//" + path + ".zg//") >= 0 {
+		refuse(src, at, "the imports form a cycle: " + cycle(loading, path + ".zg"))
+	}
+	if after_part(names, ":=" + path + ":") >= 0 {
+		refuse(src, at, path + ".zg is already imported")
+	}
+	name := import_name(src, pos)
+	word := import_word(src, pos)
+	if has(builtins(), word) {
+		refuse(src, name, word + " is a builtin; name the module with as")
+	}
+	if is_type(word) {
+		refuse(src, name, word + " is a type; name the module with as")
+	}
+	if has(names, "import " + word) {
+		refuse(src, name, word + " is already a module; name this one with as")
+	}
+}
+
+# Refuses the string at pos unless it is the path of a module of this package. Only the text of a
+# path tells where the module is from.
+fn check_path(src: str, pos: int) {
+	path := slice(text(src, pos), 1, len(text(src, pos)) - 1)
+	first := up_to(path, 0, 47)
+	if up_to(path, 0, 58) != "pkg" or path == "pkg" {
+		if first == "." or first == ".." {
+			refuse(src, pos, "a path is never relative; a file of this package is \"pkg:\" and its path from the folder of the main file")
+		}
+		if up_to(first, 0, 46) != first {
+			refuse(src, pos, "a module of a remote repository is not supported yet")
+		}
+		refuse(src, pos, "the standard library has no such module; a file of this package starts with \"pkg:\"")
+	}
+	mut at := 4
+	for at <= len(path) {
+		part := up_to(path, at, 47)
+		if is_keyword(part) {
+			refuse(src, pos, part + " is a keyword, not a name")
+		}
+		if not is_name(part) {
+			refuse(src, pos, "a path of this package is names with '/' between them, without .zg, as \"pkg:a/b\"")
+		}
+		at = at + len(part) + 1
+	}
+}
+
+fn is_name(word: str) -> bool {
+	mut i := 0
+	for i < len(word) {
+		if not is_word(byte_at(word, i)) {
+			return false
+		}
+		i = i + 1
+	}
+	return word != "" and not is_digit(byte_at(word, 0))
+}
+
+# The files from the one that is loading already back to it, as "a.zg -> b.zg -> a.zg".
+fn cycle(loading: str, again: str) -> str {
+	mut list := ""
+	mut rest := slice(loading, after_part(loading, "//" + again + "//"), len(loading))
+	for rest != "" {
+		end := after_part(rest, "//")
+		list = list + slice(rest, 0, end - 2) + " -> "
+		rest = slice(rest, end, len(rest))
+	}
+	return again + " -> " + list + again
+}
+
+# The path in the import at pos: "a/b" of "pkg:a/b".
+fn import_path(src: str, pos: int) -> str {
+	path := text(src, next(src, pos))
+	return slice(path, 5, len(path) - 1)
+}
+
+# The token that names the module of the import at pos: the name after as, or the path.
+fn import_name(src: str, pos: int) -> int {
+	at := next(src, pos)
+	if text(src, next(src, at)) == "as" {
+		return next(src, next(src, at))
+	}
+	return at
+}
+
+# The name of the module of the import at pos.
+fn import_word(src: str, pos: int) -> str {
+	name := import_name(src, pos)
+	if name != next(src, pos) {
+		return text(src, name)
+	}
+	path := import_path(src, pos)
+	mut start := 0
+	for start + len(up_to(path, start, 47)) < len(path) {
+		start = start + len(up_to(path, start, 47)) + 1
+	}
+	return slice(path, start, len(path))
+}
+
+# The import at pos, among the names below.
+fn import_entry(src: str, pos: int) -> str {
+	return "import " + import_word(src, pos) + ":=" + import_path(src, pos) + ":"
+}
+
 # ---- Names ----
 #
 # The checks run in this order: every signature, then main, then each function from its
@@ -550,17 +790,26 @@ fn read_call_args(src: str, pos: int, depth: int) -> int {
 # one that may change. ":return:=int:" among the variables is the result of the function they are
 # in: no variable has the name of a keyword. No name holds a ':' or a '='. A block gets the names
 # around it as a value, so its own names end with it.
+#
+# Among the functions, ":import b:=a/b:" is the module b of this file, whose path is a/b,
+# ":a/b.f:=int(str,):" is a function that a/b.zg makes public, and ":private a/b.g:" is one it
+# keeps. A name with a space, a '/' or a '.' in it is no name of Zerg, so none of them hides one.
 
-# Refuses the first thing that has no meaning, and returns the functions.
-fn check(src: str) -> str {
-	mut functions := builtins()
-	mut pos := first_function(src)
+# Refuses the first thing in a file that has no meaning, and returns the functions it can call.
+# known holds the builtins and the functions of the files before it.
+fn check(src: str, known: str) -> str {
+	mut functions := known
+	mut pos := first_token(src)
+	for text(src, pos) == "import" {
+		functions = functions + import_entry(src, pos)
+		pos = next(src, read_import(src, pos))
+	}
 	for pos < len(src) {
 		functions = check_signature(src, pos, functions)
 		pos = next(src, read_function(src, pos))
 	}
-	if not has(functions, "main") {
-		refuse(src, 0, "the program has no main")
+	if module(src) == "" and not has(functions, "main") {
+		refuse(src, 1, "the program has no main")
 	}
 	pos = first_function(src)
 	for pos < len(src) {
@@ -568,6 +817,23 @@ fn check(src: str) -> str {
 		pos = next(src, read_function(src, pos))
 	}
 	return functions
+}
+
+# The functions of src, as other files know them.
+fn exports(src: str, functions: str) -> str {
+	mut names := ""
+	mut pos := first_function(src)
+	for pos < len(src) {
+		word := text(src, name_of(src, pos))
+		path := module(src) + "." + word
+		if text(src, pos) == "pub" {
+			names = names + path + ":=" + type_of(functions, word) + "(" + param_types(functions, word) + ":"
+		} else {
+			names = names + "private " + path + ":"
+		}
+		pos = next(src, read_function(src, pos))
+	}
+	return names
 }
 
 # The functions of the runtime.
@@ -604,10 +870,13 @@ fn param_types(functions: str, word: str) -> str {
 
 # Returns functions with the one at pos.
 fn check_signature(src: str, pos: int, functions: str) -> str {
-	name := next(src, pos)
+	name := name_of(src, pos)
 	word := text(src, name)
 	if has(builtins(), word) {
 		refuse(src, name, word + " is a builtin")
+	}
+	if has(functions, "import " + word) {
+		refuse(src, name, word + " is already a module")
 	}
 	if has(functions, word) {
 		refuse(src, name, word + " is already declared")
@@ -629,6 +898,9 @@ fn check_signature(src: str, pos: int, functions: str) -> str {
 		check_type(src, result)
 		returned = text(src, result)
 	}
+	if word == "main" and text(src, pos) == "pub" {
+		refuse(src, pos, "main cannot be pub")
+	}
 	if word == "main" and first < end {
 		refuse(src, first, "main takes no parameters")
 	}
@@ -640,14 +912,18 @@ fn check_signature(src: str, pos: int, functions: str) -> str {
 
 fn check_type(src: str, pos: int) {
 	word := text(src, pos)
-	if word != "int" and word != "bool" and word != "str" {
+	if not is_type(word) {
 		refuse(src, pos, word + " is not a type")
 	}
 }
 
+fn is_type(word: str) -> bool {
+	return word == "int" or word == "bool" or word == "str"
+}
+
 fn check_function(src: str, pos: int, functions: str) {
 	end := params_end(src, pos)
-	name := next(src, pos)
+	name := name_of(src, pos)
 	result := type_of(functions, text(src, name))
 	mut variables := ":return:=" + result + ":"
 	mut at := next(src, params(src, pos))
@@ -667,6 +943,9 @@ fn declare(src: str, pos: int, typ: str, functions: str, variables: str) -> str 
 	word := text(src, pos)
 	if has(functions, word) {
 		refuse(src, pos, word + " is already a function")
+	}
+	if has(functions, "import " + word) {
+		refuse(src, pos, word + " is already a module")
 	}
 	if has(variables, word) {
 		refuse(src, pos, word + " is already declared")
@@ -742,7 +1021,7 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 		return variables
 	}
 	if call_type(src, pos, functions, variables) != "" {
-		refuse(src, pos, "the result of " + word + " is not used")
+		refuse(src, called_name(src, pos), "the result of " + shown(src, pos) + " is not used")
 	}
 	return variables
 }
@@ -754,6 +1033,9 @@ fn check_name(src: str, pos: int, called: bool, functions: str, variables: str) 
 			refuse(src, pos, word + " is a function, not a value")
 		}
 	} else {
+		if has(functions, "import " + word) {
+			refuse(src, pos, word + " is a module; only its functions can be used")
+		}
 		if not has(variables, word) {
 			refuse(src, pos, word + " is not declared")
 		}
@@ -761,6 +1043,59 @@ fn check_name(src: str, pos: int, called: bool, functions: str, variables: str) 
 			refuse(src, pos, word + " is not a function")
 		}
 	}
+}
+
+# Refuses the function of the call at pos, unless this file can call it.
+fn check_called(src: str, pos: int, functions: str, variables: str) {
+	name := called_name(src, pos)
+	if name == pos {
+		check_name(src, pos, true, functions, variables)
+	} else {
+		if not has(functions, "import " + text(src, pos)) {
+			refuse(src, pos, text(src, pos) + " is not an imported module")
+		}
+		path := path_of(functions, text(src, pos))
+		if has(functions, "private " + path + "." + text(src, name)) {
+			if text(src, name) == "main" {
+				refuse(src, name, "main cannot be called from another file")
+			}
+			refuse(src, name, shown(src, pos) + " is private; write pub before its fn in " + path + ".zg")
+		}
+		if not has(functions, path + "." + text(src, name)) {
+			refuse(src, name, path + ".zg has no function " + text(src, name))
+		}
+	}
+}
+
+# The path of an imported module.
+fn path_of(functions: str, word: str) -> str {
+	return up_to(functions, after_part(functions, ":import " + word + ":="), 58)
+}
+
+# The name of the function in the call at pos: the f of f() and of b.f().
+fn called_name(src: str, pos: int) -> int {
+	if text(src, next(src, pos)) == "." {
+		return next(src, next(src, pos))
+	}
+	return pos
+}
+
+# The function in the call at pos as the source names it, but without spaces: f or b.f
+fn shown(src: str, pos: int) -> str {
+	name := called_name(src, pos)
+	if name == pos {
+		return text(src, pos)
+	}
+	return text(src, pos) + "." + text(src, name)
+}
+
+# The function in the call at pos as functions names it: f or a/b.f
+fn known_as(src: str, pos: int, functions: str) -> str {
+	name := called_name(src, pos)
+	if name == pos {
+		return text(src, pos)
+	}
+	return path_of(functions, text(src, pos)) + "." + text(src, name)
 }
 
 # ---- Types ----
@@ -857,10 +1192,10 @@ fn primary_type(src: str, pos: int, functions: str, variables: str) -> str {
 	if word == "true" or word == "false" {
 		return "bool"
 	}
-	if text(src, next(src, pos)) == "(" {
+	if is_call(text(src, next(src, pos))) {
 		typ := call_type(src, pos, functions, variables)
 		if typ == "" {
-			refuse(src, pos, word + " returns nothing")
+			refuse(src, called_name(src, pos), shown(src, pos) + " returns nothing")
 		}
 		return typ
 	}
@@ -870,8 +1205,8 @@ fn primary_type(src: str, pos: int, functions: str, variables: str) -> str {
 
 # Checks the call at pos, and returns the type of its result, or "" when it has none.
 fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
-	check_name(src, pos, true, functions, variables)
-	word := text(src, pos)
+	check_called(src, pos, functions, variables)
+	word := known_as(src, pos, functions)
 	types := param_types(functions, word)
 	mut wanted := 0
 	mut i := 0
@@ -881,10 +1216,11 @@ fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 		i = i + 1
 	}
-	start := next(src, pos)
+	name := called_name(src, pos)
+	start := next(src, name)
 	found := count_args(src, start)
 	if found != wanted {
-		refuse(src, pos, "arguments of " + word + ": expected " + digits(wanted) + ", found " + digits(found))
+		refuse(src, name, "arguments of " + shown(src, pos) + ": expected " + digits(wanted) + ", found " + digits(found))
 	}
 	mut at := next(src, start)
 	i = 0
@@ -952,32 +1288,57 @@ fn fits_int(word: str) -> bool {
 # The C is made only from a source that read_program and check accept, and the read_ functions
 # find where each part of it ends. It keeps the rules of docs/c-contract.md.
 
-fn program(src: str) -> str {
-	read_program(src)
-	functions := check(src)
+fn program() -> str {
+	name := slice(source(), len(folder()), len(source()))
+	files := load(":" + read_file(source()) + "\n", "", "//" + name + "//")
+	mut known := builtins()
 	mut head := "#include \"zerg.h\"\n\n"
 	mut body := ""
-	mut pos := first_function(src)
-	for pos < len(src) {
-		head = head + signature(src, pos) + ";\n"
-		body = body + "\n" + function(src, pos, functions)
-		pos = next(src, read_function(src, pos))
+	mut at := 0
+	for at < len(files) {
+		src := file_at(files, at)
+		functions := check(src, known)
+		mut pos := first_function(src)
+		for pos < len(src) {
+			head = head + signature(src, pos) + ";\n"
+			body = body + "\n" + function(src, pos, functions)
+			pos = next(src, read_function(src, pos))
+		}
+		known = known + exports(src, functions)
+		at = at + len(sized(src))
 	}
 	return head + body + "\nint main(int argc, char **argv) {\n\tzg_start(argc, argv);\n\tf_main();\n\treturn zg_end();\n}\n"
 }
 
-# The first token of the first function, or the end of the file.
-fn first_function(src: str) -> int {
-	pos := skip(src, 0)
+# The first token that is not a line end.
+fn first_token(src: str) -> int {
+	pos := skip(src, len(module(src)) + 1)
 	if text(src, pos) == "\n" {
 		return next(src, pos)
 	}
 	return pos
 }
 
+# The first token of the first function, or the end of the file.
+fn first_function(src: str) -> int {
+	mut pos := first_token(src)
+	for text(src, pos) == "import" {
+		pos = next(src, read_import(src, pos))
+	}
+	return pos
+}
+
+# The name in the signature at pos.
+fn name_of(src: str, pos: int) -> int {
+	if text(src, pos) == "pub" {
+		return next(src, next(src, pos))
+	}
+	return next(src, pos)
+}
+
 # The position of '(' in the signature at pos.
 fn params(src: str, pos: int) -> int {
-	return next(src, next(src, pos))
+	return next(src, name_of(src, pos))
 }
 
 # The position of ')' in the signature at pos.
@@ -1024,7 +1385,36 @@ fn signature(src: str, pos: int) -> str {
 	if text(src, next(src, end)) == "->" {
 		result = c_type(text(src, next(src, next(src, end))))
 	}
-	return result + "f_" + text(src, next(src, pos)) + "(" + list + ")"
+	return result + c_name(module(src), text(src, name_of(src, pos))) + "(" + list + ")"
+}
+
+# The C name of a function: f_f in the file zerg is given, and m1a1b_f in a/b.zg. Each part of the
+# path comes after its size, so no two functions get one name.
+fn c_name(path: str, word: str) -> str {
+	if path == "" {
+		return "f_" + word
+	}
+	mut code := "m"
+	mut at := 0
+	for at < len(path) {
+		part := up_to(path, at, 47)
+		code = code + digits(len(part)) + part
+		at = at + len(part) + 1
+	}
+	return code + "_" + word
+}
+
+# The C name of the function in the call at pos.
+fn c_called(src: str, pos: int, functions: str) -> str {
+	name := called_name(src, pos)
+	word := text(src, name)
+	if name != pos {
+		return c_name(path_of(functions, text(src, pos)), word)
+	}
+	if has(builtins(), word) {
+		return "f_" + word
+	}
+	return c_name(module(src), word)
 }
 
 # The position of the '{' of the body in the signature at pos.
@@ -1286,7 +1676,7 @@ fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 	if word == "true" or word == "false" {
 		return step("bool", pos, "", word)
 	}
-	if text(src, next(src, pos)) == "(" {
+	if is_call(text(src, next(src, pos))) {
 		return call(src, pos, functions, variables)
 	}
 	typ := type_of(variables, word)
@@ -1299,7 +1689,7 @@ fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 fn call(src: str, pos: int, functions: str, variables: str) -> str {
 	mut code := ""
 	mut list := ""
-	mut at := next(src, next(src, pos))
+	mut at := next(src, next(src, called_name(src, pos)))
 	for text(src, at) != ")" {
 		value := expr(src, at, functions, variables)
 		code = code + step_code(value)
@@ -1310,8 +1700,7 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 			at = next(src, at)
 		}
 	}
-	word := text(src, pos)
-	return step(type_of(functions, word), pos, code, "f_" + word + "(" + list + ")")
+	return step(type_of(functions, known_as(src, pos, functions)), pos, code, c_called(src, pos, functions) + "(" + list + ")")
 }
 
 # Declares the literal l<id>. A C compiler need not take a string of more than 4095 bytes, so a

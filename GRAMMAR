@@ -4,7 +4,8 @@
 # This file is licensed under CC-BY-SA-4.0; the full text is in LICENSES/CC-BY-SA-4.0.txt.
 # See LICENSE for the license of every other part of Zerg.
 
-# The grammar of Zerg. It holds only what the source of the compiler needs.
+# The grammar of Zerg. It holds only what the source of the compiler needs, and 'import', which
+# lets that source become several files.
 #
 # Notation
 #
@@ -35,13 +36,17 @@ SPACE   ::= [ \t] [ \t]*
 COMMENT ::= '#' [^\n\r]*
 
 # ---- Program ----
+#
+# Every 'import' comes before the first function. A name with a '.' is only for the call of a
+# function of an imported file.
 
-program  ::= NEWLINE? ( function NEWLINE )* EOF
-function ::= 'fn' NAME '(' params? ')' ( '->' type )? block
-params   ::= param ( ',' param )*
-param    ::= NAME ':' type
-type     ::= NAME
-block    ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
+program     ::= NEWLINE? ( import_stmt NEWLINE )* ( function NEWLINE )* EOF
+import_stmt ::= 'import' STR ( 'as' NAME )?
+function    ::= 'pub'? 'fn' NAME '(' params? ')' ( '->' type )? block
+params      ::= param ( ',' param )*
+param       ::= NAME ':' type
+type        ::= NAME
+block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 
 # ---- Statements ----
 #
@@ -50,7 +55,7 @@ block    ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 
 stmt        ::= mut_stmt | name_stmt | if_stmt | for_stmt | return_stmt
 mut_stmt    ::= 'mut' NAME ':=' expr
-name_stmt   ::= NAME ( ':=' expr | '=' expr | call_args )
+name_stmt   ::= NAME ( ':=' expr | '=' expr | call )
 if_stmt     ::= 'if' expr block ( 'else' block )?
 for_stmt    ::= 'for' expr block
 return_stmt ::= 'return' expr
@@ -66,5 +71,6 @@ and_expr     ::= not_expr ( 'and' not_expr )*
 not_expr     ::= 'not' not_expr | compare_expr
 compare_expr ::= add_expr ( ( '==' | '!=' | '<' | '<=' | '>' | '>=' ) add_expr )?
 add_expr     ::= primary_expr ( ( '+' | '-' ) primary_expr )*
-primary_expr ::= INT | STR | 'true' | 'false' | NAME call_args? | '(' expr ')'
+primary_expr ::= INT | STR | 'true' | 'false' | NAME call? | '(' expr ')'
+call         ::= ( '.' NAME )? call_args
 call_args    ::= '(' ( expr ( ',' expr )* )? ')'

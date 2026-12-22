@@ -65,8 +65,13 @@ C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `zerg.zg` �
 1. lexer 讀取原始碼直到第一個壞 token，並停在那裡。壞 token 只在 parser 讀到它時才回報，
    因此在它之前的 parser 錯誤優先。
 2. parser 讀取 token。它只看下一個 token，並在第一個不符合的 token 處拒絕。
-3. 整個程式剖析完成後，checker 依原始碼順序讀取每個 signature，接著尋找 `main`，
-   然後從第一個 token 到最後一個，逐一讀取每個函式。
+3. 一個檔案整份剖析完成後，依原始碼順序檢查它的 import。接著依同樣的順序，讓它引入的每個檔案經過 1 到 3，
+   已經檢查過的檔案除外。
+4. 程式的所有檔案都完成後，checker 再逐一檢查它們，每個檔案都排在它引入的檔案之後。在每個檔案中，它依原始碼順序讀取
+   每個 signature，在主檔案中接著尋找 `main`，然後從第一個 token 到最後一個，逐一讀取每個函式。
+
+主檔案是交給 `zerg` 的那個檔案，它的 `file` 就是輸入的路徑。模組的 `file` 是輸入的主檔案資料夾加上模組的路徑：
+執行 `zerg src/main.zg` 時是 `src/a/b.zg:3:5`。
 
 ### lexer
 
@@ -103,20 +108,25 @@ C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `zerg.zg` �
 NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格與註解。檔案不以 `\n` 結尾時，結尾會有一個 NEWLINE，
 位於 EOF 的位移。
 
-| `<wanted>`            | 規則                                    | 位置                             |
-| --------------------- | --------------------------------------- | -------------------------------- |
-| `a function`          | `program`                               | 函式之後，不是 EOF 的 token      |
-| `the end of the line` | `program`、`block`                      | 函式之後，或述句之後             |
-| `a name`              | `function`、`param`、`type`             | 函式的名稱、`,` 之後的參數、型別 |
-| `'('`                 | `function`                              | 函式名稱之後                     |
-| `':'`                 | `param`                                 | 參數名稱之後                     |
-| `')'`                 | `function`、`primary_expr`、`call_args` | 參數、`(` expr 或引數之後        |
-| `'{'`                 | `block`                                 | signature、條件或 `else` 之後    |
-| `'}'`                 | `block`                                 | `{` 之後沒有換行                 |
-| `':='`                | `mut_stmt`                              | `mut` 與名稱之後                 |
-| `':=', '=' or '('`    | `name_stmt`                             | 開始述句的名稱之後               |
-| `a statement or '}'`  | `stmt`                                  | 區塊中一行的開頭                 |
-| `a value`             | `primary_expr`                          | 運算元開始的位置                 |
+| `<wanted>`              | 規則                                    | 位置                             |
+| ----------------------- | --------------------------------------- | -------------------------------- |
+| `a function`            | `program`                               | 函式之後，不是 EOF 的 token      |
+| `'fn'`                  | `function`                              | `pub` 之後                       |
+| `the end of the line`   | `program`、`block`                      | import、函式或述句之後           |
+| `a string`              | `import_stmt`                           | `import` 之後                    |
+| `a name`                | `import_stmt`、`call`                   | `as` 之後，或呼叫的 `.` 之後     |
+| `a name`                | `function`、`param`、`type`             | 函式的名稱、`,` 之後的參數、型別 |
+| `'('`                   | `function`、`call`                      | 函式名稱之後                     |
+| `':'`                   | `param`                                 | 參數名稱之後                     |
+| `')'`                   | `function`、`primary_expr`、`call_args` | 參數、`(` expr 或引數之後        |
+| `'{'`                   | `block`                                 | signature、條件或 `else` 之後    |
+| `'}'`                   | `block`                                 | `{` 之後沒有換行                 |
+| `':='`                  | `mut_stmt`                              | `mut` 與名稱之後                 |
+| `':=', '=', '.' or '('` | `name_stmt`                             | 開始述句的名稱之後               |
+| `a statement or '}'`    | `stmt`                                  | 區塊中一行的開頭                 |
+| `a value`               | `primary_expr`                          | 運算元開始的位置                 |
+
+`an import comes before every function` 位於函式之後的 `import`。
 
 `nested more than 100 levels deep` 讓 `zerg` 與 C 編譯器的 stack 保持很小。一層是一個區塊、一個運算式
 （述句的值、條件、引數，或括號中的運算式），或一個 `not`。每個函式從 0 開始，第 101 層在進入時、
@@ -124,30 +134,74 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 函式本體位於第 1 層，其他區塊都跟在同一層的條件之後，而條件會先被拒絕。深度錯誤優先於該 token 上的
 任何其他錯誤，壞 token 也一樣。
 
+### import
+
+模組的來源只由路徑的文字決定，與磁碟上有什麼無關：
+
+| 路徑                       | 來源                                   |
+| -------------------------- | -------------------------------------- |
+| 以 `pkg:` 開頭             | 目前的 package：主檔案資料夾之下的檔案 |
+| 不是上者，且第一段含有 `.` | 遠端 repo，`zerg` 目前還無法讀取       |
+| 其他                       | 標準函式庫，目前還沒有任何模組         |
+
+`import "pkg:a/b"` 的模組名稱是 `b`，`import "pkg:a/b" as c` 的是 `c`。每個 import 依此順序檢查：
+
+| 訊息                                                   | 位置   | 時機                                       |
+| ------------------------------------------------------ | ------ | ------------------------------------------ |
+| `a path is never relative; ...`                        | 該路徑 | 第一段是 `.` 或 `..`                       |
+| `a module of a remote repository is not supported yet` | 該路徑 | 見上方                                     |
+| `the standard library has no such module; ...`         | 該路徑 | 見上方                                     |
+| `<part> is a keyword, not a name`                      | 該路徑 | `pkg:` 之後的某一段是關鍵字                |
+| `a path of this package is names with ...`             | 該路徑 | 某一段不是 NAME，包括空的一段              |
+| `there is no file <file>, in this exact case`          | 該路徑 | 不是檔案，或大小寫與磁碟上的不同           |
+| `the imports form a cycle: <file> -> ... -> <file>`    | 該路徑 | 該檔案正在等待這個檔案，或就是這個檔案     |
+| `<file> is already imported`                           | 該路徑 | 之前的 import 已有這個路徑，不論 `as` 為何 |
+| `<name> is a builtin; name the module with as`         | 該名稱 | 模組會與 builtin 同名                      |
+| `<name> is a type; name the module with as`            | 該名稱 | 模組會叫做 `int`、`bool` 或 `str`          |
+| `<name> is already a module; name this one with as`    | 該名稱 | 之前的 import 已有這個名稱                 |
+
+- `<file>` 是從主檔案的資料夾算起的路徑，例如 `a/b.zg`。名稱是 `as` 之後的那一個，沒有 `as` 時是該路徑。
+- `file_exists` 會讀取每一層資料夾中的名稱，因此大小寫錯誤在 macOS 與 Linux 都會被拒絕。主檔案的路徑怎麼輸入都沒有影響。
+- 被引入的檔案不需要 `main`；它可以有，但不會執行。
+- 只有寫了 import 的檔案能使用該模組：import 不會傳遞。
+
 ### 名稱、signature 與路徑
 
-任何位置的語法錯誤都優先於以下的所有錯誤。每個 signature 依此順序檢查，檢查完一個才換下一個：
+任何位置的語法錯誤與錯誤的 import 都優先於以下的所有錯誤。每個 signature 依此順序檢查，檢查完一個才換下一個：
 
 | 訊息                         | 位置       | 時機                                  |
 | ---------------------------- | ---------- | ------------------------------------- |
 | `<name> is a builtin`        | 函式的名稱 | 它是某個 builtin 的名稱               |
+| `<name> is already a module` | 函式的名稱 | 該檔案的某個 import 已有這個名稱      |
 | `<name> is already declared` | 函式的名稱 | 在它之前的函式已有這個名稱            |
 | `<name> is not a type`       | 該型別     | 不是 `int`、`bool` 或 `str`；結果最後 |
+| `main cannot be pub`         | 該 `pub`   | 任何檔案中的 `pub fn main`            |
 | `main takes no parameters`   | 第一個參數 | `main` 有參數                         |
 | `main returns nothing`       | 該型別     | `main` 有結果                         |
 
-所有 signature 之後，`the program has no main` 位於 1:1。接著依原始碼順序檢查每個函式，先檢查參數：
+主檔案的所有 signature 之後，`the program has no main` 位於 1:1。接著依原始碼順序檢查每個函式，先檢查參數：
 
 | 訊息                                | 位置       | 時機                                  |
 | ----------------------------------- | ---------- | ------------------------------------- |
 | `<name> is already a function`      | 宣告的名稱 | 某個函式或 builtin 已有這個名稱       |
+| `<name> is already a module`        | 宣告的名稱 | 該檔案的某個 import 已有這個名稱      |
 | `<name> is already declared`        | 宣告的名稱 | 本區塊或外層區塊的變數已有這個名稱    |
 | `<name> is not declared`            | 使用的名稱 | 沒有任何函式或變數有這個名稱          |
 | `<name> is a function, not a value` | 使用的名稱 | 函式之後沒有 `(`，或是指派給函式      |
+| `<name> is a module; ...`           | 使用的名稱 | 模組之後沒有 `.`                      |
 | `<name> is not a function`          | 使用的名稱 | 變數之後有 `(`                        |
 | `<name> is not mut`                 | 使用的名稱 | 指派給參數，或宣告時沒有 `mut` 的變數 |
 | `this is never reached`             | 該述句     | 它之前的述句在每條路徑上都會 return   |
 | `<name> can end without a return`   | 函式的名稱 | 它有結果，且有一條路徑沒有 `return`   |
+
+呼叫 `b.f()` 依此順序檢查。與其函式有關的錯誤，包括下方的，位置都在 `f`：
+
+| 訊息                                                | 位置   | 時機                         |
+| --------------------------------------------------- | ------ | ---------------------------- |
+| `b is not an imported module`                       | 該 `b` | 該檔案沒有這個名稱的 import  |
+| `main cannot be called from another file`           | 該 `f` | `f` 是 `main`，且該檔案有它  |
+| `b.f is private; write pub before its fn in <file>` | 該 `f` | 該函式沒有 `pub`             |
+| `<file> has no function f`                          | 該 `f` | 沒有這個函式，或它是 builtin |
 
 - 宣告的值先於它宣告的名稱，因此 `a := a` 在第二個 `a` 處被拒絕。
 - 變數隨它的區塊結束，之後可以再次宣告同一個名稱。
@@ -178,20 +232,23 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 
 ### zerg 如何找到第一個錯誤
 
-`zerg` 讀取原始碼三次：先是 recognizer，為 `GRAMMAR` 的每條規則各寫一個函式；
+`zerg` 讀取每個檔案三次：先是 recognizer，為 `GRAMMAR` 的每條規則各寫一個函式；
 接著是上方各表的檢查；最後是 C 產生器。token 就是它的位移，在規則需要時才做 lex，因此壞 token
 只在被讀到時才會被拒絕。檢查與 C 產生器沒有自己的讀取器：它們以 `read_` 函式找出述句、區塊或運算式在哪裡結束，
 所以語法錯誤只會來自 recognizer。C 產生器不拒絕任何程式。
 
 ```text
+load(src: str, files: str, loading: str) -> str         # reads src and what it imports; returns files with them
 read_program(src: str)                                  # refuses the first syntax error, or returns
-read_function(src: str, pos: int) -> int                # pos: the first token; returns the token after the rule
+read_import(src: str, pos: int) -> int                  # pos: the first token; returns the token after the rule
+read_function(src: str, pos: int) -> int
 read_param(src: str, pos: int) -> int
 read_block(src: str, pos: int, depth: int) -> int       # depth: the levels outside the rule
 read_stmt(src: str, pos: int, depth: int) -> int
 read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and, read_not, read_compare,
-read_call_args(src: str, pos: int, depth: int) -> int   #   read_add and read_primary, with the same arguments
-check(src: str) -> str                                  # refuses the first error of the checks, or returns the functions
+read_call(src: str, pos: int, depth: int) -> int        #   read_add and read_primary, with the same arguments
+read_call_args(src: str, pos: int, depth: int) -> int
+check(src: str, known: str) -> str                      # refuses the first error of the checks, or returns the functions
 expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns int, bool or str
 kind(src: str, pos: int) -> str     # NAME, INT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
@@ -199,11 +256,17 @@ nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the dept
 expected(src: str, pos: int, wanted: str)               # refuses expected <wanted>, found <found>
 ```
 
+- 每個 `src` 都以模組的路徑與 `:` 開頭，例如 `a/b:`；主檔案只有 `:`。因此只憑一個位置，訊息就知道是哪個檔案，
+  不必為每個函式多加一個引數。
+- `load` 讓每個檔案各出現一次，全部放在一個 `str` 中，每個都寫在自己的大小之後，並排在它引入的檔案之後。
+  `loading` 是正在等待 `src` 的檔案，循環由此找出。
 - 緊接在字母、數字或 `_` 之後開始的 token，就是 `a number cannot be followed by` 的壞 token。
 - 檢查與 C 產生器以深度 0 呼叫同樣的 `read_` 函式，處理的是 `read_program` 已接受的原始碼。
 - 目前已宣告的名稱是一個 `str`，每個名稱在 `=` 之後帶有型別：`:f:=int(str,):` 是 `fn f(a: str) -> int`，
   `:a:=str:` 是變數，`:a:=str mut:` 是可以改變的變數。變數之中的 `:return:=int:` 是所在函式的結果。
   名稱不含 `:` 或 `=`，也不會是關鍵字，因此不需要 list。區塊以值的形式取得外層的變數，所以它自己的變數會隨它結束。
+- 每個檔案有自己的函式。其中 `:import b:=a/b:` 是模組 `b`，`:a/b.f:=int(str,):` 是 `a/b.zg` 的 `pub` 函式，
+  `:private a/b.g:` 則是沒有 `pub` 的。Zerg 的名稱不含空格、`/` 或 `.`。
 - `expr_type` 為運算式的每一層各有一個函式，從原始碼求出型別，不保存任何東西。C 產生器不詢問它：
   產生器寫出的每一步都帶著型別，因此沒有運算式會求兩次型別。
 
@@ -249,6 +312,8 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 
 - 一個程式就是一個 C 檔，並 include `zerg.h`。函式 `f` 變成 `f_f`，變數 `v` 變成 `v_v`，
   因此 Zerg 的名稱不會撞上 C 或 runtime 的名稱。
+- 模組 `a/b` 的函式 `f` 變成 `m1a1b_f`：`m`、路徑的每一段並在前面寫上它的大小、`_` 與名稱。每一段都不以數字開頭，
+  因此兩個函式不會得到同一個名稱。這個名稱不取決於其他東西，包括寫 import 的檔案與它的 `as`。
 - 運算式的每一步都放進自己的 C 變數，並帶有型別。在 `zerg` 中，變數以 token 的位移命名，因此不需要計數器。
   C 不規定引數的求值順序；Zerg 由左到右執行。
 - `and` 與 `or` 變成 `if`，所以右側只在需要時才執行。

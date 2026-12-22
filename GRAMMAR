@@ -26,10 +26,14 @@
 # NEWLINE ends a statement. Line breaks with nothing but SPACE and COMMENT between them are
 # one NEWLINE, and a file that does not end with one is read as if it did. EOF is the end
 # of the file.
+#
+# A RUNE is one character. A BYTE is one too, and holds only ASCII.
 
 NAME    ::= [A-Za-z_] [A-Za-z0-9_]*
 INT     ::= '0' | [1-9] [0-9]*
 STR     ::= '"' ( [^"\\\n\r] | '\' ( 'n' | 't' | '"' | '\' ) )* '"'
+RUNE    ::= ['] ( [^'\\\n\r] | '\' [nt'\\] ) [']
+BYTE    ::= 'b' ['] ( [^'\\\n\r] | '\' [nt'\\] ) [']
 NEWLINE ::= [\n]
 SPACE   ::= [ \t] [ \t]*
 COMMENT ::= '#' [^\n\r]*
@@ -70,5 +74,5 @@ add_expr     ::= mul_expr ( ( '+' | '-' ) mul_expr )*
 mul_expr     ::= unary_expr ( ( '*' | '//' | '%' ) unary_expr )*
 unary_expr   ::= '-' unary_expr | power_expr
 power_expr   ::= primary_expr ( '**' unary_expr )?
-primary_expr ::= INT | STR | 'true' | 'false' | NAME call_args? | '(' expr ')'
+primary_expr ::= INT | STR | RUNE | BYTE | 'true' | 'false' | NAME call_args? | '(' expr ')'
 call_args    ::= '(' ( expr ( ',' expr )* )? ')'

@@ -34,6 +34,7 @@ func TestCheckFindsFaults(t *testing.T) {
 		{"a rule defined twice", "param    ::=", "params   ::=", "defined twice"},
 		{"a group that is not closed", "( 'else' block )?", "( 'else' block", "not closed"},
 		{"a name that starts like a number", "[A-Za-z_] [", "[0-9A-Za-z_] [", `INT and NAME can both be "0"`},
+		{"a byte that is a name too", "BYTE    ::= 'b' [']", "BYTE    ::= 'b' | 'b' [']", `BYTE and NAME can both be "b"`},
 		{"an operator that starts like a comment", "( '+' |", "( '#' |", "can be read as COMMENT"},
 		{"a keyword that is not a name", "'mut'", "'mut!'", "can be read as NAME"},
 		{"a token that can be empty", "[ \\t] [ \\t]*", "[ \\t]*", "SPACE can be empty"},

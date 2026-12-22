@@ -74,6 +74,7 @@ only `\n` starts a line. Which error is the first follows from this order:
 | Message                                                          | At       | When                                   |
 | ---------------------------------------------------------------- | -------- | -------------------------------------- |
 | `unexpected character <byte>`                                    | the byte | a byte that starts no token            |
+| `unexpected '<operator>'; use '<keyword>'`                       | it       | `&&`, `\|\|`, or `!` not before `=`    |
 | `a number cannot be followed by <byte>`                          | the byte | `[A-Za-z0-9_]` right after an INT      |
 | `the comment is not UTF-8`                                       | its `#`  | not UTF-8, up to `\n`, `\r` or EOF     |
 | `the string does not end on its line`                            | its `"`  | `\n`, `\r` or EOF before its end       |
@@ -81,7 +82,9 @@ only `\n` starts a line. Which error is the first follows from this order:
 | `the string is not UTF-8`                                        | its `"`  | it ends, and is not UTF-8              |
 
 - A byte starts no token when it is not a letter, a digit, `_`, a space, a tab, `\n`, `#`, `"` or the start of an
-  operator. `\r` is such a byte, also where it ends a comment, and so is `!` before anything but `=`.
+  operator. `\r` is such a byte, also where it ends a comment.
+- `&&`, `||` and `!` start no token either, but the message names what Zerg writes instead: `and`, `or` and `not`. `!=`
+  is an operator, and a single `&` or `|` is an unexpected character.
 - `0` is a whole INT, so `01` is refused at the `1`. The INT before the byte is a token, and the parser may refuse it
   first.
 - A string is read from left to right and its first problem wins, so only a string that ends is checked for UTF-8.

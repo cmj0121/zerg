@@ -23,10 +23,10 @@ func TestCheckFindsFaults(t *testing.T) {
 	for _, fault := range []struct{ name, old, new, want string }{
 		{"else without braces", "expr block ( 'else' block )?", "expr stmt ( 'else' stmt )?", "two readings"},
 		{"any expression as a statement", "| return_stmt\n", "| return_stmt | expr\n", "two readings"},
-		{"a sum that groups both ways", "primary_expr ( ( '+' | '-' ) primary_expr )*", "primary_expr | add_expr '+' add_expr", "two readings"},
+		{"a sum that groups both ways", "mul_expr ( ( '+' | '-' ) mul_expr )*", "mul_expr | add_expr '+' add_expr", "two readings"},
 		{"a block after a name in an expression", "NAME call_args? |", "NAME call_args? | NAME block |", "two readings"},
 		{"a call without parentheses", "NAME call_args? |", "NAME ( call_args | primary_expr )? |", "two readings"},
-		{"a sum that recurses on the left", "primary_expr ( ( '+' | '-' ) primary_expr )*", "add_expr ( '+' | '-' ) primary_expr", "add_expr is left-recursive"},
+		{"a sum that recurses on the left", "mul_expr ( ( '+' | '-' ) mul_expr )*", "add_expr ( '+' | '-' ) mul_expr", "add_expr is left-recursive"},
 		{"a left recursion through other rules", "'(' expr ')'", "'(' expr ')' | expr '!'", "primary_expr is left-recursive"},
 		{"a rule that never ends", "type     ::= NAME", "type     ::= '[' type ']'", "type never ends"},
 		{"a rule that is not defined", "'for' expr block", "'for' range block", "not defined"},

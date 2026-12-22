@@ -7,7 +7,7 @@ STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_le
 # by their .err: the rest of compile-fail needs the checks of zerg0 (#5).
 ZERG_REFUSES := $(addprefix compile-fail/,shadow.zg param_twice.zg return_missing.zg return_loop.zg unreachable.zg)
 
-.PHONY: all clean test lint grammar testdata selfhost run build install upgrade help $(SUBDIR)
+.PHONY: all clean test lint grammar testdata selfhost anywhere run build install upgrade help $(SUBDIR)
 
 all: $(SUBDIR) 		# default action
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -17,7 +17,7 @@ clean: $(SUBDIR)	# clean-up environment
 	@find . -name '*.sw[po]' -delete
 	@rm -rf bin
 
-test: lint grammar testdata selfhost	# run the linters and the tests
+test: lint grammar testdata selfhost anywhere	# run the linters and the tests
 	go -C src/bootstrap test ./...
 
 lint:				# run the pre-commit hooks on all files, and go vet
@@ -42,6 +42,9 @@ selfhost: build			# prove that zerg builds itself into the same binary
 	@mkdir -p bin/self
 	bin/zerg src/compiler/zerg.zg -o bin/self/zerg
 	cmp bin/zerg bin/self/zerg
+
+anywhere: build			# prove that zerg finds its runtime from any folder
+	scripts/anywhere.sh
 
 run:				# run in the local environment
 

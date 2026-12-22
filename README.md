@@ -31,15 +31,16 @@ See [docs/architecture.md](docs/architecture.md) for how they work, and
 | Command         | What it does                                                                            |
 | --------------- | --------------------------------------------------------------------------------------- |
 | `make build`    | build `bin/zerg0`, then `bin/zerg1` with it, then `bin/zerg` with `bin/zerg1`           |
-| `make test`     | run `lint`, `grammar`, `testdata`, `selfhost` and the Go tests of `zerg0`               |
+| `make test`     | run `lint`, `grammar`, `testdata`, `selfhost`, `anywhere` and the Go tests of `zerg0`   |
 | `make lint`     | run the `pre-commit` hooks on all files, and `go vet`                                   |
 | `make grammar`  | prove that [`GRAMMAR`](GRAMMAR) has only one reading                                    |
 | `make testdata` | run the tests written in Zerg; skipped when the `testdata` submodule is not checked out |
 | `make selfhost` | prove that `zerg` builds itself, byte for byte                                          |
+| `make anywhere` | prove that `zerg` finds its runtime from any folder                                     |
 | `make install`  | install `zerg0` and its runtime below `PREFIX` (`~/.local`), and the Vim syntax         |
 
-The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and `make build selfhost`,
-with GCC and Clang.
+The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
+`make build selfhost anywhere`, with GCC and Clang.
 
 ## DDD (Dream-Driven Development)
 

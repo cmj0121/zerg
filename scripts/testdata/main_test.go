@@ -98,7 +98,7 @@ func TestRunAllByName(t *testing.T) {
 	}
 }
 
-func TestRunAllSyntax(t *testing.T) {
+func TestRunAllContract(t *testing.T) {
 	cc, root := filepath.Join(t.TempDir(), "cc"), t.TempDir()
 	write(t, cc, compiler)
 	write(t, filepath.Join(root, "run/a.zg"), "#!/bin/sh\n")
@@ -109,22 +109,22 @@ func TestRunAllSyntax(t *testing.T) {
 	write(t, filepath.Join(root, "compile-fail/c.zg"), "#!/bin/sh\n")
 	write(t, filepath.Join(root, "compile-fail/c.err"), "1:1: expected int, found bool\n")
 	var out strings.Builder
-	runAll(&out, cc, root, syntax)
+	runAll(&out, cc, root, contract)
 	if says := out.String(); !strings.Contains(says, "compile-fail/a.zg") || !strings.Contains(says, "compile-fail/b.zg") ||
 		!strings.Contains(says, "2 Zerg tests") {
 		t.Errorf("want compile-fail/a.zg and b.zg only:\n%s", says)
 	}
 }
 
-func TestRunAllSyntaxWithoutTests(t *testing.T) {
+func TestRunAllContractWithoutTests(t *testing.T) {
 	cc, root := filepath.Join(t.TempDir(), "cc"), t.TempDir()
 	write(t, cc, compiler)
 	write(t, filepath.Join(root, "run/a.zg"), "#!/bin/sh\n")
 	write(t, filepath.Join(root, "compile-fail/c.zg"), "refuse")
 	write(t, filepath.Join(root, "compile-fail/c.err"), "1:1: no\n")
 	var out strings.Builder
-	if code := runAll(&out, cc, root, runs, syntax); code != 1 || !strings.Contains(out.String(), "FAIL  syntax: no test") {
-		t.Errorf("exit %d, want 1 and syntax named:\n%s", code, out.String())
+	if code := runAll(&out, cc, root, runs, contract); code != 1 || !strings.Contains(out.String(), "FAIL  contract: no test") {
+		t.Errorf("exit %d, want 1 and contract named:\n%s", code, out.String())
 	}
 }
 
@@ -172,7 +172,21 @@ func TestIsContract(t *testing.T) {
 		"list is not a type":                                             true,
 		"expected int, found bool":                                       false,
 		"arguments of f: expected 1, found 2":                            false,
-		"a is not declared":                                              false,
+		"the program has no main":                                        true,
+		"main takes no parameters":                                       true,
+		"main returns nothing":                                           true,
+		"len is a builtin":                                               true,
+		"f is already declared":                                          true,
+		"len is already a function":                                      true,
+		"f is a function, not a value":                                   true,
+		"a is not declared":                                              true,
+		"a is not a function":                                            true,
+		"f can end without a return":                                     true,
+		"this is never reached":                                          true,
+		"a is not mut":                                                   false,
+		"f returns nothing":                                              false,
+		"this function returns nothing":                                  false,
+		"the result of f is not used":                                    false,
 		"the number is too large for int":                                false,
 	} {
 		if got := isContract(msg); got != want {
@@ -225,7 +239,8 @@ func TestCuts(t *testing.T) {
 func TestCompare(t *testing.T) {
 	const path = "/tmp/a.zg"
 	syntaxError := result{code: 1, stderr: path + ":1:4: expected a name, found '('\n"}
-	typeError := result{code: 1, stderr: path + ":1:9: list is not a type\n"}
+	nameError := result{code: 1, stderr: path + ":2:7: a is not declared\n"}
+	valueError := result{code: 1, stderr: path + ":2:9: + cannot take int and str\n"}
 	for _, test := range []struct {
 		name         string
 		zerg0, zerg  result
@@ -233,19 +248,19 @@ func TestCompare(t *testing.T) {
 	}{
 		{"both accept", result{}, result{}, false, true},
 		{"the same syntax error", syntaxError, syntaxError, true, true},
-		{"the same type error", typeError, typeError, true, true},
+		{"the same name error", nameError, nameError, true, true},
 		{"another place", syntaxError, result{code: 1, stderr: path + ":1:5: expected a name, found '('\n"}, true, false},
 		{"another exit code", syntaxError, result{code: 3, stderr: syntaxError.stderr}, true, false},
 		{"zerg accepts", syntaxError, result{}, true, false},
 		{"only the first line counts", syntaxError, result{code: 1, stderr: syntaxError.stderr + "more\n"}, true, true},
-		{"a check of #5, zerg accepts", result{code: 1, stderr: path + ":2:7: a is not declared\n"}, result{}, false, true},
-		{"a check of #5, zerg finds a type", result{code: 1, stderr: path + ":1:1: the program has no main\n"},
-			typeError, false, true},
-		{"a check of #5, zerg finds syntax", result{code: 1, stderr: path + ":2:7: a is not declared\n"},
-			syntaxError, false, false},
+		{"a name error, zerg accepts", nameError, result{}, true, false},
+		{"another check, zerg accepts", valueError, result{}, false, true},
+		{"another check, zerg finds a name", valueError, nameError, false, true},
+		{"another check, zerg finds syntax", valueError, syntaxError, false, false},
 		{"zerg0 refuses without a place", result{code: 1, stderr: "no C compiler\n"}, result{}, false, false},
 		{"zerg0 fails on its C", result{code: 3, stderr: "internal error\n"}, result{}, false, true},
 		{"zerg0 accepts, zerg finds syntax", result{}, syntaxError, false, false},
+		{"zerg0 accepts, zerg finds a name", result{}, nameError, false, false},
 		{"zerg0 accepts, cc refuses zerg", result{},
 			result{code: 1, stderr: "<stdin>:1:1: error: expected a value, found x\n"}, false, true},
 	} {

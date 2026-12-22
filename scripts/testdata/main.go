@@ -30,7 +30,7 @@ const (
 	runs        = "run"
 	runFails    = "run-fail"
 	compileFail = "compile-fail"
-	syntax      = "syntax" // the tests of compile-fail that a syntax refusal of the contract fails
+	contract    = "contract" // the tests of compile-fail that expect a message of the contract
 )
 
 const (
@@ -46,7 +46,7 @@ func main() {
 		os.Exit(diffAll(os.Stdout, os.Args[2], os.Args[3], os.Args[4]))
 	}
 	if len(os.Args) < 3 || os.Args[1] == "-diff" {
-		fmt.Fprintln(os.Stderr, "usage: testdata <compiler> <folder> [run | run-fail | compile-fail | syntax | <kind>/<name>.zg ...]")
+		fmt.Fprintln(os.Stderr, "usage: testdata <compiler> <folder> [run | run-fail | compile-fail | contract | <kind>/<name>.zg ...]")
 		fmt.Fprintln(os.Stderr, "       testdata -diff <zerg0> <zerg> <folder>")
 		os.Exit(2)
 	}
@@ -89,9 +89,9 @@ func runAll(w io.Writer, compiler, root string, kinds ...string) int {
 	for _, kind := range kinds {
 		switch kind {
 		case runs, runFails, compileFail:
-		case syntax:
-			if !slices.ContainsFunc(tests, func(test string) bool { return isSyntaxTest(root, test) }) {
-				problems = append(problems, syntax+": no test of compile-fail expects a message of the contract")
+		case contract:
+			if !slices.ContainsFunc(tests, func(test string) bool { return isContractTest(root, test) }) {
+				problems = append(problems, contract+": no test of compile-fail expects a message of the contract")
 			}
 		default:
 			if !slices.ContainsFunc(tests, func(test string) bool { return filepath.ToSlash(test) == kind }) {
@@ -102,7 +102,7 @@ func runAll(w io.Writer, compiler, root string, kinds ...string) int {
 	if len(kinds) > 0 {
 		tests = slices.DeleteFunc(tests, func(test string) bool {
 			return !slices.Contains(kinds, filepath.Dir(test)) && !slices.Contains(kinds, filepath.ToSlash(test)) &&
-				!(slices.Contains(kinds, syntax) && isSyntaxTest(root, test))
+				!(slices.Contains(kinds, contract) && isContractTest(root, test))
 		})
 	}
 	for _, problem := range problems {
@@ -234,16 +234,19 @@ func execute(name string, args ...string) (result, error) {
 	return result{cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()}, nil
 }
 
-// The messages of the contract in docs/architecture.md, "The contract of every syntax refusal",
-// without the place before them.
+// The messages of the contract in docs/architecture.md, "The contract of every refusal", without
+// the place before them.
 var (
 	syntaxMessage = regexp.MustCompile(`^(unexpected character '.+'|a number cannot be followed by '.+'` +
 		`|the comment is not UTF-8|the string does not end on its line` +
 		`|the string has an unknown escape; only \\n, \\t, \\" and \\\\ exist|the string is not UTF-8` +
 		`|nested more than 100 levels deep` +
 		`|expected (a function|the end of the line|a name|'[^']+'|':=', '=' or '\('|a statement or '}'|a value), found .+)$`)
-	typeMessage = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]* is not a type$`)
-	place       = regexp.MustCompile(`^[0-9]+:[0-9]+: `)
+	nameMessage = regexp.MustCompile(`^(the program has no main|main takes no parameters|main returns nothing` +
+		`|this is never reached` +
+		`|[A-Za-z_][A-Za-z0-9_]* (is not a type|is a builtin|is already declared|is already a function` +
+		`|is a function, not a value|is not declared|is not a function|can end without a return))$`)
+	place = regexp.MustCompile(`^[0-9]+:[0-9]+: `)
 )
 
 // message returns the message of a line that is `<path>:line:col: message`; path may be empty.
@@ -260,14 +263,14 @@ func message(line, path string) (string, bool) {
 	return "", false
 }
 
-// isContract says whether a message is a lexer or parser message of the contract, or a type
-// that is not one.
+// isContract says whether a message is one of the contract: of the lexer, of the parser, or of
+// the names, the signatures and the paths.
 func isContract(msg string) bool {
-	return syntaxMessage.MatchString(msg) || typeMessage.MatchString(msg)
+	return syntaxMessage.MatchString(msg) || nameMessage.MatchString(msg)
 }
 
-// isSyntaxTest says whether a test of compile-fail expects a message of the contract.
-func isSyntaxTest(root, test string) bool {
+// isContractTest says whether a test of compile-fail expects a message of the contract.
+func isContractTest(root, test string) bool {
 	if filepath.Dir(test) != compileFail {
 		return false
 	}
@@ -385,9 +388,10 @@ func lineCol(src string, pos int) string {
 
 // compare returns whether the first line of zerg0 on a cut at path is a message of the
 // contract, and what zerg does wrong after it. On such a cut zerg gives the same exit code and
-// first line; on any other, zerg gives no lexer or parser message. zerg0 refusing a program
-// without a place is a problem too, since the cut then proves nothing.
-func compare(path string, zerg0, zerg result) (contract bool, err error) {
+// first line. On any other, zerg gives no lexer or parser message, and no message of the contract
+// at all when zerg0 accepts the cut. zerg0 refusing a program without a place is a problem too,
+// since the cut then proves nothing.
+func compare(path string, zerg0, zerg result) (inContract bool, err error) {
 	first := firstLine(zerg0.stderr)
 	msg, ok := message(first, path)
 	if ok && isContract(msg) {
@@ -401,8 +405,9 @@ func compare(path string, zerg0, zerg result) (contract bool, err error) {
 		return false, fmt.Errorf("zerg0 exits %d and says %q, without a place in the cut", zerg0.code, first)
 	}
 	for line := range strings.Lines(zerg.stderr) {
-		if msg, ok := message(strings.TrimSuffix(line, "\n"), path); ok && syntaxMessage.MatchString(msg) {
-			return false, fmt.Errorf("zerg0 exits %d and says %q; zerg refuses the syntax: %q", zerg0.code, first, line)
+		msg, ok := message(strings.TrimSuffix(line, "\n"), path)
+		if ok && (syntaxMessage.MatchString(msg) || zerg0.code == 0 && isContract(msg)) {
+			return false, fmt.Errorf("zerg0 exits %d and says %q; zerg refuses the program: %q", zerg0.code, first, line)
 		}
 	}
 	return false, nil
@@ -456,8 +461,8 @@ func diffAll(w io.Writer, zerg0, zerg, root string) int {
 	for range runtime.NumCPU() {
 		wg.Go(func() {
 			for i := range next {
-				contract, err := diffOne(zerg0, zerg, filepath.Base(jobs[i].program), jobs[i].src)
-				if contract {
+				inContract, err := diffOne(zerg0, zerg, filepath.Base(jobs[i].program), jobs[i].src)
+				if inContract {
 					contracts.Add(1)
 				}
 				if err != nil {

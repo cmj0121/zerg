@@ -52,8 +52,9 @@ selfhost: build			# prove that zerg builds itself into the same binary
 anywhere: build			# prove that zerg finds its runtime from any folder
 	scripts/anywhere.sh
 
+# The cache of go does not watch the scripts that this test runs, so it is off.
 contract: build			# prove that generated C and the runtime keep docs/c-contract.md
-	go -C scripts/contract test ./...
+	go -C scripts/contract test -count=1 ./...
 	go -C scripts/contract build -o ../../bin/contract .
 	bin/contract
 

@@ -62,6 +62,57 @@ func TestCompile(t *testing.T) {
 	}
 }
 
+func TestWithCC(t *testing.T) {
+	const clang, gnu = "echo '#define __clang__ 1'", "echo '#define __GNUC__ 16'"
+	for _, test := range []struct {
+		name  string
+		files map[string]string
+		args  []string
+		code  int
+		says  string
+	}{
+		{"gcc", map[string]string{"gcc": gnu, "gcc-15": gnu}, []string{"gcc", "readlink"}, 0, "/gcc\n"},
+		{"gcc is Clang", map[string]string{"gcc": clang, "gcc-9": gnu, "gcc-15": gnu}, []string{"gcc", "readlink"}, 0, "/gcc-15\n"},
+		{"only Clang", map[string]string{"gcc": clang}, []string{"gcc", "readlink"}, 2, "no gcc in PATH"},
+		{"clang", map[string]string{"clang": clang}, []string{"clang", "readlink"}, 0, "/clang\n"},
+		{"no such compiler", nil, []string{"none", "readlink"}, 2, "no none in PATH"},
+		{"a command that fails", map[string]string{"clang": clang}, []string{"clang", "sh", "-c", "exit 7"}, 7, ""},
+		{"no command", nil, []string{"gcc"}, 2, "usage"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Only these tools are in PATH, so no compiler of this machine is found.
+			dir := t.TempDir()
+			for _, tool := range []string{"sh", "cat", "cut", "grep", "head", "ln", "mktemp", "rm", "sort", "tail"} {
+				path, err := exec.LookPath(tool)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(path, filepath.Join(dir, tool)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for name, text := range test.files {
+				fake(t, dir, name, text)
+			}
+			fake(t, dir, "readlink", `/usr/bin/readlink "$(command -v cc)"`)
+			cmd := exec.Command("../with-cc.sh", test.args...)
+			cmd.Env = append(os.Environ(), "PATH="+dir)
+			said, _ := cmd.CombinedOutput()
+			if code := cmd.ProcessState.ExitCode(); code != test.code || !strings.Contains(string(said), test.says) {
+				t.Errorf("exit %d, want %d and %q in:\n%s", code, test.code, test.says, said)
+			}
+		})
+	}
+}
+
+// fake writes a shell script that stands in for a command.
+func fake(t *testing.T, dir, name, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+text+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // check wants no error when says is empty, or else one that says it.
 func check(t *testing.T, name string, err error, says string) {
 	t.Helper()

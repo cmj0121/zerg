@@ -62,6 +62,22 @@ func TestCompile(t *testing.T) {
 	}
 }
 
+// The cc of make programs has flags of its own to keep.
+func TestProgramsFlags(t *testing.T) {
+	shim, err := filepath.Abs("../testdata/contract")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	fake(t, dir, "cc", `echo "$*"`)
+	cmd := exec.Command(filepath.Join(shim, "cc"), "a.c")
+	cmd.Env = append(os.Environ(), "PATH="+shim+":"+dir+":"+os.Getenv("PATH"))
+	said, err := cmd.CombinedOutput()
+	if want := strings.Join(flags, " ") + " a.c\n"; err != nil || string(said) != want {
+		t.Errorf("cc gets %q, %v; want %q", said, err, want)
+	}
+}
+
 func TestWithCC(t *testing.T) {
 	const clang, gnu = "echo '#define __clang__ 1'", "echo '#define __GNUC__ 16'"
 	for _, test := range []struct {

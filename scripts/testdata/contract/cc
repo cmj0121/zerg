@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The C compiler of make programs, for a PATH that starts with this folder: the cc in the rest of
+# PATH, with the flags of docs/c-contract.md.
+PATH=${PATH#*:}
+exec cc -std=c17 -Wall -Wextra -pedantic -Werror "$@"

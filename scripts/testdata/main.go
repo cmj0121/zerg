@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -246,27 +247,54 @@ var (
 		`|this is never reached` +
 		`|[A-Za-z_][A-Za-z0-9_]* (is not a type|is a builtin|is already declared|is already a function` +
 		`|is a function, not a value|is not declared|is not a function|can end without a return))$`)
-	place = regexp.MustCompile(`^[0-9]+:[0-9]+: `)
+	typeMessage = regexp.MustCompile(`^(expected (int|bool|str), found (int|bool|str)` +
+		`|(\+|-|==|!=|<|<=|>|>=) cannot take (int|bool|str) and (int|bool|str)` +
+		`|[A-Za-z_][A-Za-z0-9_]* returns nothing|the number is too large for int` +
+		`|arguments of [A-Za-z_][A-Za-z0-9_]*: expected [0-9]+, found [0-9]+)$`)
+	place = regexp.MustCompile(`^([0-9]+):([0-9]+): `)
+	// Before the first token of the value of a return. zerg0 drops parentheses.
+	beforeReturned = regexp.MustCompile(`^[ \t]*return[ \t(]*$`)
 )
 
-// message returns the message of a line that is `<path>:line:col: message`; path may be empty.
-func message(line, path string) (string, bool) {
-	if path != "" {
-		if !strings.HasPrefix(line, path+":") {
-			return "", false
-		}
-		line = line[len(path)+1:]
-	}
-	if loc := place.FindStringIndex(line); loc != nil {
-		return line[loc[1]:], true
-	}
-	return "", false
+// A refusal is a line that is `<path>:line:col: message`.
+type refusal struct {
+	line, col int
+	msg       string
 }
 
-// isContract says whether a message is one of the contract: of the lexer, of the parser, or of
-// the names, the signatures and the paths.
-func isContract(msg string) bool {
-	return syntaxMessage.MatchString(msg) || nameMessage.MatchString(msg)
+// parseRefusal reads a refusal; path may be empty.
+func parseRefusal(text, path string) (refusal, bool) {
+	if path != "" {
+		if !strings.HasPrefix(text, path+":") {
+			return refusal{}, false
+		}
+		text = text[len(path)+1:]
+	}
+	m := place.FindStringSubmatch(text)
+	if m == nil {
+		return refusal{}, false
+	}
+	line, lineErr := strconv.Atoi(m[1])
+	col, colErr := strconv.Atoi(m[2])
+	return refusal{line, col, text[len(m[0]):]}, lineErr == nil && colErr == nil
+}
+
+// isContract says whether a refusal of src is one of the contract: of the lexer, of the parser,
+// or of the names, the signatures, the paths and the types.
+func (r refusal) isContract(src string) bool {
+	return syntaxMessage.MatchString(r.msg) || nameMessage.MatchString(r.msg) ||
+		typeMessage.MatchString(r.msg) && !r.isReturned(src)
+}
+
+// isReturned says whether a refusal may be about the type of a return, which zerg does not check
+// yet. The message is the one of any other value, so only the place tells.
+func (r refusal) isReturned(src string) bool {
+	lines := strings.Split(src, "\n")
+	if !strings.HasPrefix(r.msg, "expected ") || r.line < 1 || r.line > len(lines) {
+		return false
+	}
+	line := lines[r.line-1]
+	return r.col >= 1 && r.col <= len(line) && beforeReturned.MatchString(line[:r.col-1])
 }
 
 // isContractTest says whether a test of compile-fail expects a message of the contract.
@@ -274,12 +302,13 @@ func isContractTest(root, test string) bool {
 	if filepath.Dir(test) != compileFail {
 		return false
 	}
-	want, err := os.ReadFile(filepath.Join(root, strings.TrimSuffix(test, ".zg")+".err"))
-	if err != nil {
+	src, srcErr := os.ReadFile(filepath.Join(root, test))
+	want, wantErr := os.ReadFile(filepath.Join(root, strings.TrimSuffix(test, ".zg")+".err"))
+	if srcErr != nil || wantErr != nil {
 		return false
 	}
-	msg, ok := message(firstLine(string(want)), "")
-	return ok && isContract(msg)
+	r, ok := parseRefusal(firstLine(string(want)), "")
+	return ok && r.isContract(string(src))
 }
 
 func firstLine(text string) string {
@@ -386,15 +415,15 @@ func lineCol(src string, pos int) string {
 	return fmt.Sprintf("%d:%d", line, pos-strings.LastIndex(src[:pos], "\n"))
 }
 
-// compare returns whether the first line of zerg0 on a cut at path is a message of the
+// compare returns whether the first line of zerg0 on the cut src at path is a message of the
 // contract, and what zerg does wrong after it. On such a cut zerg gives the same exit code and
 // first line. On any other, zerg gives no lexer or parser message, and no message of the contract
 // at all when zerg0 accepts the cut. zerg0 refusing a program without a place is a problem too,
 // since the cut then proves nothing.
-func compare(path string, zerg0, zerg result) (inContract bool, err error) {
+func compare(path, src string, zerg0, zerg result) (inContract bool, err error) {
 	first := firstLine(zerg0.stderr)
-	msg, ok := message(first, path)
-	if ok && isContract(msg) {
+	r, ok := parseRefusal(first, path)
+	if ok && r.isContract(src) {
 		if zerg.code != zerg0.code || firstLine(zerg.stderr) != first {
 			return true, fmt.Errorf("zerg0 exits %d and says %q; zerg exits %d and says %q",
 				zerg0.code, first, zerg.code, firstLine(zerg.stderr))
@@ -405,8 +434,8 @@ func compare(path string, zerg0, zerg result) (inContract bool, err error) {
 		return false, fmt.Errorf("zerg0 exits %d and says %q, without a place in the cut", zerg0.code, first)
 	}
 	for line := range strings.Lines(zerg.stderr) {
-		msg, ok := message(strings.TrimSuffix(line, "\n"), path)
-		if ok && (syntaxMessage.MatchString(msg) || zerg0.code == 0 && isContract(msg)) {
+		r, ok := parseRefusal(strings.TrimSuffix(line, "\n"), path)
+		if ok && (syntaxMessage.MatchString(r.msg) || zerg0.code == 0 && (r.isContract(src) || r.isReturned(src))) {
 			return false, fmt.Errorf("zerg0 exits %d and says %q; zerg refuses the program: %q", zerg0.code, first, line)
 		}
 	}
@@ -515,5 +544,5 @@ func diffOne(zerg0, zerg, name, src string) (bool, error) {
 			return false, err
 		}
 	}
-	return compare(path, got[0], got[1])
+	return compare(path, src, got[0], got[1])
 }

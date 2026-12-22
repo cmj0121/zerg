@@ -250,23 +250,30 @@ The builtins are what the source of `zerg` needs and Zerg cannot express:
 | `len(s: str) -> int`                           | the number of bytes                                                |
 | `byte_at(s: str, i: int) -> int`               | one byte                                                           |
 | `slice(s: str, from: int, to: int) -> str`     | the bytes from `from` up to, but not including, `to`               |
-| `cc(code: str, runtime: str, out: str) -> int` | compiles C with the runtime; the exit code of `cc`, 127 without it |
+| `cc(code: str, runtime: str, out: str) -> int` | compiles C: the code of `cc`, 127 with no `cc`, -1 with no runtime |
 | `fail(why: str)`                               | says why on stderr and exits 1                                     |
 
 ## The call to the C compiler
 
-Both call `cc`, found in `PATH`, and find the runtime from the root of this repository. `make install`
-builds a `zerg0` that holds the path of its installed runtime, so it runs from any folder.
+Both call `cc`, found in `PATH`.
+
+`zerg0` finds the runtime from the root of this repository. `make install` builds a `zerg0` that holds the path of its
+installed runtime, so it runs from any folder.
+
+`zerg` runs from any folder. It holds no path of its own, so every build of it is the same: it looks for the runtime
+in `../lib/zerg`, where `make install` puts it, and then in `../src/runtime`, both from the folder of the `zerg`
+that runs, after links. It never looks in the current folder, where anyone may have put a runtime. Without a runtime
+`zerg` says so, and does not call `cc`.
 
 Both build the program in a folder beside `out`, and move it to `out` only when `cc` succeeds, so a build
 that fails leaves `out` as it was. Both replace an `out` only when it is a program already, and never a file that
 appears at `out`, or takes the place of the program there, while `cc` runs. `zerg0` also refuses an `out` that is its
 own source, and `zerg` a path with a zero byte in it.
 
-| Exit code | Meaning                                            |
-| --------- | -------------------------------------------------- |
-| 1         | the program or command line is refused, or no `cc` |
-| 2         | a file cannot be read or written                   |
-| 3         | `cc` refuses the C of `zerg0`; this is a bug       |
+| Exit code | Meaning                                                       |
+| --------- | ------------------------------------------------------------- |
+| 1         | the program or command line is refused, or no `cc` or runtime |
+| 2         | a file cannot be read or written                              |
+| 3         | `cc` refuses the C of `zerg0`; this is a bug                  |
 
 A refused program never leaves an executable.

@@ -230,29 +230,35 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 
 builtin 是 `zerg` 的原始碼需要、而 Zerg 無法表達的功能：
 
-| Builtin                                        | 作用                                                      |
-| ---------------------------------------------- | --------------------------------------------------------- |
-| `arg(i: int) -> str`                           | 程式的一個引數，從 0 起算；數量不足時為空                 |
-| `read_file(path: str) -> str`                  | 整個檔案                                                  |
-| `len(s: str) -> int`                           | 位元組數                                                  |
-| `byte_at(s: str, i: int) -> int`               | 一個位元組                                                |
-| `slice(s: str, from: int, to: int) -> str`     | 從 `from` 到 `to`（不含 `to`）的位元組                    |
-| `cc(code: str, runtime: str, out: str) -> int` | 以 runtime 編譯 C；回傳 `cc` 的結束碼，沒有 `cc` 時為 127 |
-| `fail(why: str)`                               | 在 stderr 說明原因並以 1 結束                             |
+| Builtin                                        | 作用                                                             |
+| ---------------------------------------------- | ---------------------------------------------------------------- |
+| `arg(i: int) -> str`                           | 程式的一個引數，從 0 起算；數量不足時為空                        |
+| `read_file(path: str) -> str`                  | 整個檔案                                                         |
+| `len(s: str) -> int`                           | 位元組數                                                         |
+| `byte_at(s: str, i: int) -> int`               | 一個位元組                                                       |
+| `slice(s: str, from: int, to: int) -> str`     | 從 `from` 到 `to`（不含 `to`）的位元組                           |
+| `cc(code: str, runtime: str, out: str) -> int` | 編譯 C；回傳 `cc` 的結束碼，沒有 `cc` 為 127，沒有 runtime 為 -1 |
+| `fail(why: str)`                               | 在 stderr 說明原因並以 1 結束                                    |
 
 ## 呼叫 C 編譯器
 
-兩者都呼叫在 `PATH` 中找到的 `cc`，並從本 repository 的根目錄找到 runtime。`make install`
-會建出一個記住其已安裝 runtime 路徑的 `zerg0`，因此它可以在任何資料夾執行。
+兩者都呼叫在 `PATH` 中找到的 `cc`。
+
+`zerg0` 從本 repository 的根目錄找到 runtime。`make install` 會建出一個記住其已安裝 runtime 路徑的 `zerg0`，
+因此它可以在任何資料夾執行。
+
+`zerg` 可以在任何資料夾執行。它不記住任何路徑，因此每次建出的 `zerg` 都相同：它從執行中的 `zerg` 所在的資料夾
+（解開連結之後）先找 `../lib/zerg`，也就是 `make install` 放置 runtime 的位置，再找 `../src/runtime`。
+它絕不在目前資料夾尋找，因為任何人都可能在那裡放一份 runtime。找不到 runtime 時，`zerg` 會說明，且不呼叫 `cc`。
 
 兩者都在 `out` 旁的資料夾中建出程式，只在 `cc` 成功時才把它移到 `out`，因此失敗的建置會讓 `out` 保持原樣。
 兩者只在 `out` 已經是程式時才取代它，絕不取代在 `cc` 執行期間出現在 `out`、或取代那裡程式的檔案。
 `zerg0` 也拒絕本身就是其原始碼的 `out`，`zerg` 則拒絕含有零位元組的路徑。
 
-| 結束碼 | 意義                                 |
-| ------ | ------------------------------------ |
-| 1      | 程式或命令列被拒絕，或沒有 `cc`      |
-| 2      | 無法讀取或寫入檔案                   |
-| 3      | `cc` 拒絕 `zerg0` 產生的 C；這是 bug |
+| 結束碼 | 意義                                       |
+| ------ | ------------------------------------------ |
+| 1      | 程式或命令列被拒絕，或沒有 `cc` 或 runtime |
+| 2      | 無法讀取或寫入檔案                         |
+| 3      | `cc` 拒絕 `zerg0` 產生的 C；這是 bug       |
 
 被拒絕的程式絕不會留下可執行檔。

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 cmj
 
-// Command testdata runs the tests written in Zerg with one compiler, or compares two compilers
-// on cuts of the programs that run. It sees only what a user sees: exit codes and messages, so
-// every compiler of Zerg can run the same tests.
+// Command testdata runs the tests written in Zerg with one compiler, holds the compiler to the
+// recorded answers for cuts of the programs that run, or compares two compilers. The tests and
+// the cuts see only what a user sees: exit codes and messages, so every compiler of Zerg can run
+// them.
 package main
 
 import (
@@ -21,7 +22,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -32,6 +32,9 @@ const (
 	compileFail = "compile-fail"
 )
 
+// records is the folder with the answers for the cuts of each program in runs.
+const records = "cuts"
+
 const (
 	exitRefused = 1 // of a compiler that refuses a program
 	exitRaised  = 2 // of a program that raises a runtime exception
@@ -41,15 +44,22 @@ const (
 const limit = 30 * time.Second
 
 func main() {
-	if len(os.Args) == 5 && os.Args[1] == "-diff" {
-		os.Exit(diffAll(os.Stdout, os.Args[2], os.Args[3], os.Args[4]))
-	}
-	if len(os.Args) < 3 || os.Args[1] == "-diff" {
+	args := os.Args[1:]
+	switch {
+	case len(args) == 3 && args[0] == "-cuts":
+		os.Exit(cutAll(os.Stdout, args[1], args[2], false))
+	case len(args) == 3 && args[0] == "-record":
+		os.Exit(cutAll(os.Stdout, args[1], args[2], true))
+	case len(args) >= 4 && args[0] == "-same":
+		os.Exit(sameAll(os.Stdout, args[1], args[2], args[3:]))
+	case len(args) < 2 || strings.HasPrefix(args[0], "-"):
 		fmt.Fprintln(os.Stderr, "usage: testdata <compiler> <folder> [run | run-fail | compile-fail | <kind>/<name>.zg ...]")
-		fmt.Fprintln(os.Stderr, "       testdata -diff <zerg0> <zerg> <folder>")
+		fmt.Fprintln(os.Stderr, "       testdata -cuts <compiler> <folder>")
+		fmt.Fprintln(os.Stderr, "       testdata -record <compiler> <folder>")
+		fmt.Fprintln(os.Stderr, "       testdata -same <zerg1> <zerg> <folder>...")
 		os.Exit(2)
 	}
-	os.Exit(runAll(os.Stdout, os.Args[1], os.Args[2], os.Args[3:]...))
+	os.Exit(runAll(os.Stdout, args[0], args[1], args[2:]...))
 }
 
 // empty says whether the tests are not checked out, and says so.
@@ -211,11 +221,17 @@ func (r result) differs(who string, code int, stderr string) error {
 
 // execute runs a command to its end. Only a command that gives no exit code is an error.
 func execute(name string, args ...string) (result, error) {
+	return executeWith(nil, name, args...)
+}
+
+// executeWith is execute with more variables in the environment.
+func executeWith(env []string, name string, args ...string) (result, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.Env = append(os.Environ(), env...)
 	cmd.WaitDelay = time.Second
 	err := cmd.Run()
 	if ctx.Err() != nil {
@@ -228,24 +244,19 @@ func execute(name string, args ...string) (result, error) {
 	return result{cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()}, nil
 }
 
-func firstLine(text string) string {
-	line, _, _ := strings.Cut(text, "\n")
-	return line
-}
-
-// A cut is a source that the differential check gives both compilers.
+// A cut is a source made from a program that runs, to see what a compiler says about it.
 type cut struct {
 	what string // how it is made from the program, for a report
 	src  string
 }
 
-// span is the bytes of one token of zerg0.
+// span is the bytes of one token.
 type span struct{ start, end int }
 
 // Longer operators come first, so the longest one is taken.
 var operators = []string{":=", "->", "==", "!=", "<=", ">=", "(", ")", "{", "}", ",", ":", "=", "<", ">", "+", "-"}
 
-// tokens returns the tokens of a program that zerg0 accepts, as zerg0 reads them. A NEWLINE is
+// tokens returns the tokens of a program that compiles, as a compiler reads them. A NEWLINE is
 // its one '\n'; the NEWLINE and the EOF added at the end have no bytes, so they are left out.
 func tokens(src string) ([]span, error) {
 	var spans []span
@@ -332,36 +343,73 @@ func lineCol(src string, pos int) string {
 	return fmt.Sprintf("%d:%d", line, pos-strings.LastIndex(src[:pos], "\n"))
 }
 
-// place starts a refusal of a program, after its path: `:line:col: `.
-var place = regexp.MustCompile(`^:[0-9]+:[0-9]+: `)
+// refusal is what a compiler says when it refuses a program, after the path.
+var refusal = regexp.MustCompile(`^:([0-9]+:[0-9]+: [^\n]+)\n$`)
 
-// compare returns whether zerg0 refuses the cut at path, and what zerg does differently: both
-// give the same exit code and the same first line. zerg0 failing without a place in the cut is a
-// problem too, since the cut then proves nothing.
-func compare(path string, zerg0, zerg result) (refused bool, err error) {
-	first, says := firstLine(zerg0.stderr), firstLine(zerg.stderr)
-	refused = zerg0.code != 0
-	if text, ok := strings.CutPrefix(first, path); refused && (!ok || !place.MatchString(text)) {
-		return refused, fmt.Errorf("zerg0 exits %d and says %q, without a place in the cut", zerg0.code, first)
+// accepted is the answer for a cut that compiles.
+const accepted = "ok"
+
+// answer returns what the compiler says about the cut at path: accepted, or the place and the
+// reason. Anything else is no answer, such as C that cc refuses.
+func answer(path string, got result) (string, error) {
+	if got == (result{}) {
+		return accepted, nil
 	}
-	if zerg.code != zerg0.code || says != first {
-		return refused, fmt.Errorf("zerg0 exits %d and says %q; zerg exits %d and says %q", zerg0.code, first, zerg.code, says)
+	if text, ok := strings.CutPrefix(got.stderr, path); ok && got.code == exitRefused && got.stdout == "" {
+		if match := refusal.FindStringSubmatch(text); match != nil {
+			return match[1], nil
+		}
 	}
-	return refused, nil
+	return "", fmt.Errorf("the compiler exits %d, says %q and writes %q, which neither accepts nor refuses it",
+		got.code, got.stderr, got.stdout)
 }
 
-// diffAll compiles every cut of every program of run with both compilers, and returns the
-// exit code of the command.
-func diffAll(w io.Writer, zerg0, zerg, root string) int {
+// cutOne compiles one cut, named name, and returns the answer.
+func cutOne(compiler, name, src string) (string, error) {
+	dir, err := os.MkdirTemp("", "zerg-cut-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		return "", err
+	}
+	got, err := execute(compiler, "build", path, "-o", filepath.Join(dir, "program"))
+	if err != nil {
+		return "", err
+	}
+	return answer(path, got)
+}
+
+// inParallel calls do for 0 up to n, on every CPU, and returns when all of them are done.
+func inParallel(n int, do func(i int)) {
+	var wg sync.WaitGroup
+	next := make(chan int)
+	for range runtime.NumCPU() {
+		wg.Go(func() {
+			for i := range next {
+				do(i)
+			}
+		})
+	}
+	for i := range n {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+}
+
+// cutAll compiles every cut of every program of run, and returns the exit code of the command.
+// The answers are compared with the records, or written there when record is set.
+func cutAll(w io.Writer, compiler, root string, record bool) int {
 	if empty(w, root) {
 		return 0
 	}
-	var err error
-	for _, compiler := range []*string{&zerg0, &zerg} {
-		if *compiler, err = exec.LookPath(*compiler); err != nil {
-			fmt.Fprintln(w, err)
-			return 2
-		}
+	compiler, err := exec.LookPath(compiler)
+	if err != nil {
+		fmt.Fprintln(w, err)
+		return 2
 	}
 	programs, err := filepath.Glob(filepath.Join(root, runs, "*.zg"))
 	if err != nil || len(programs) == 0 {
@@ -370,11 +418,13 @@ func diffAll(w io.Writer, zerg0, zerg, root string) int {
 	}
 
 	type job struct {
-		program string
+		program int
 		cut
+		answer string
+		err    error
 	}
 	var jobs []job
-	for _, program := range programs {
+	for i, program := range programs {
 		src, err := os.ReadFile(program)
 		if err != nil {
 			fmt.Fprintln(w, err)
@@ -386,71 +436,110 @@ func diffAll(w io.Writer, zerg0, zerg, root string) int {
 			return 1
 		}
 		for _, c := range all {
-			jobs = append(jobs, job{program, c})
+			jobs = append(jobs, job{program: i, cut: c})
 		}
 	}
 
 	start := time.Now()
-	problems := make([]string, len(jobs))
-	var refusals atomic.Int64
-	var wg sync.WaitGroup
-	next := make(chan int)
-	for range runtime.NumCPU() {
-		wg.Go(func() {
-			for i := range next {
-				refused, err := diffOne(zerg0, zerg, filepath.Base(jobs[i].program), jobs[i].src)
-				if refused {
-					refusals.Add(1)
-				}
-				if err != nil {
-					rel, _ := filepath.Rel(root, jobs[i].program)
-					problems[i] = fmt.Sprintf("%s, %s: %v", filepath.ToSlash(rel), jobs[i].what, err)
-				}
-			}
-		})
-	}
-	for i := range jobs {
-		next <- i
-	}
-	close(next)
-	wg.Wait()
+	inParallel(len(jobs), func(i int) {
+		j := &jobs[i]
+		j.answer, j.err = cutOne(compiler, filepath.Base(programs[j.program]), j.src)
+	})
 
 	failed := 0
-	for _, problem := range problems {
-		if problem != "" {
-			failed++
-			fmt.Fprintln(w, "FAIL ", problem)
+	fail := func(format string, args ...any) {
+		failed++
+		fmt.Fprintf(w, "FAIL  "+format+"\n", args...)
+	}
+	got := make([][]string, len(programs)) // the lines of the record of each program
+	for _, j := range jobs {
+		if j.err != nil {
+			fail("%s/%s, %s: %v", runs, filepath.Base(programs[j.program]), j.what, j.err)
+		}
+		got[j.program] = append(got[j.program], j.what+" => "+j.answer)
+	}
+	if failed == 0 {
+		if record {
+			err = writeRecords(root, programs, got)
+		} else {
+			err = compareRecords(root, programs, got, fail)
+		}
+		if err != nil {
+			fmt.Fprintln(w, err)
+			return 2
 		}
 	}
-	fmt.Fprintf(w, "%d cuts of %d programs with %s and %s in %s, %d refused, %d differ\n",
-		len(jobs), len(programs), zerg0, zerg, time.Since(start).Round(time.Second/10), refusals.Load(), failed)
-	if refusals.Load() == 0 {
-		fmt.Fprintln(w, "FAIL  zerg0 refuses no cut, so no message is compared")
-		return 1
-	}
+	fmt.Fprintf(w, "%d cuts of %d programs with %s in %s, %d failed\n",
+		len(jobs), len(programs), compiler, time.Since(start).Round(time.Second/10), failed)
 	if failed > 0 {
 		return 1
 	}
 	return 0
 }
 
-// diffOne compiles one cut, named name, with both compilers, one after the other, at the same
-// path and with the same -o. It returns what compare does.
-func diffOne(zerg0, zerg, name, src string) (bool, error) {
-	dir, err := os.MkdirTemp("", "zerg-diff-*")
-	if err != nil {
-		return false, err
+// recordOf is the record of a program: a line for each cut, with how it is made and the answer.
+func recordOf(root, program string) string {
+	return filepath.Join(root, records, strings.TrimSuffix(filepath.Base(program), ".zg")+".txt")
+}
+
+// writeRecords replaces all the records, so none is left of a program that is gone.
+func writeRecords(root string, programs []string, got [][]string) error {
+	if err := os.RemoveAll(filepath.Join(root, records)); err != nil {
+		return err
 	}
-	defer os.RemoveAll(dir)
-	path, program := filepath.Join(dir, name), filepath.Join(dir, "program")
-	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-		return false, err
+	if err := os.Mkdir(filepath.Join(root, records), 0o755); err != nil {
+		return err
 	}
-	var got [2]result
-	for i, compiler := range []string{zerg0, zerg} {
-		if got[i], err = execute(compiler, "build", path, "-o", program); err != nil {
-			return false, err
+	for i, program := range programs {
+		if err := os.WriteFile(recordOf(root, program), []byte(strings.Join(got[i], "\n")+"\n"), 0o644); err != nil {
+			return err
 		}
 	}
-	return compare(path, got[0], got[1])
+	return nil
+}
+
+// compareRecords fails every answer that is not the recorded one, every program without a
+// record of its cuts, and every record without a program.
+func compareRecords(root string, programs []string, got [][]string, fail func(string, ...any)) error {
+	left, err := filepath.Glob(filepath.Join(root, records, "*"))
+	if err != nil {
+		return err
+	}
+	for i, program := range programs {
+		path, name := recordOf(root, program), runs+"/"+filepath.Base(program)
+		left = slices.DeleteFunc(left, func(record string) bool { return record == path })
+		text, err := os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			fail("%s: has no record of its cuts; write it with: make record", name)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		want := strings.Split(strings.TrimSuffix(string(text), "\n"), "\n")
+		if !slices.EqualFunc(got[i], want, func(a, b string) bool { return whatOf(a) == whatOf(b) }) {
+			fail("%s: the record is of other cuts; write it again with: make record", name)
+			continue
+		}
+		for n, line := range got[i] {
+			if line != want[n] {
+				fail("%s, %s, not %s", name, line, want[n][len(whatOf(want[n])):])
+			}
+		}
+	}
+	for _, record := range left {
+		fail("%s/%s: is not the record of a program", records, filepath.Base(record))
+	}
+	return nil
+}
+
+// whatOf returns how the cut of a line of a record is made, with the arrow after it, or nothing
+// for a line without one. A token may hold an arrow too, and an answer does not.
+func whatOf(line string) string {
+	const arrow = " => "
+	i := strings.LastIndex(line, arrow)
+	if i < 0 {
+		return ""
+	}
+	return line[:i+len(arrow)]
 }

@@ -199,18 +199,31 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 - `expr_type`, with one function for each level of an expression, works the type out from the source and keeps
   nothing. The C generator does not ask it: each step it writes carries its type, so no expression is typed twice.
 
-### The differential check
+### The cuts
 
-`bin/testdata -diff <zerg0> <zerg> <testdata>` cuts every `run/*.zg` and compiles each cut with both.
+`bin/testdata -cuts <zerg> <testdata>` cuts every `run/*.zg`, compiles each cut, and compares the answer with the one
+in `cuts/<name>.txt` of the tests.
 
-- A boundary is an offset where a token of `zerg0` starts or ends, and every offset inside a string; 0 and the end
-  of the file are boundaries. A NEWLINE is its one `\n`; the NEWLINE and the EOF added at the end have no bytes.
+- A boundary is an offset where a token starts or ends, and every offset inside a string; 0 and the end of the file are
+  boundaries. A NEWLINE is its one `\n`; the NEWLINE and the EOF added at the end have no bytes.
 - A cut is the source up to a boundary, or the source with the bytes of one token removed.
-- Both compilers get the cut at the same path, and an `-o` in a temporary folder.
-- Both give the same exit code, and the same first line on stderr.
+- An answer is `ok`, or the place and the reason of the refusal. Anything else, such as C that `cc` refuses, fails.
 
-`make test` runs it with the `zerg` built under the sanitizers of `scripts/testdata/strict`, and runs both `zerg0` and
-that `zerg` on every test. All of it is skipped when the `testdata` submodule is not checked out.
+A record has one line for each cut: how the cut is made, and the answer. After a change of a `run/*.zg`, or of a
+message, `make record` writes the records again; read their diff as you read the change of a test.
+
+`make testdata` runs the tests and the cuts with the `zerg` built under the sanitizers of `scripts/testdata/strict`. Both
+are skipped when the `testdata` submodule is not checked out. No test asks `zerg0` for an answer: it only has to
+compile `zerg.zg`.
+
+### zerg1 and zerg do the same
+
+`bin/testdata -same <zerg1> <zerg> <folder>...` builds every `.zg` below the folders with both compilers. Both give the
+same exit code and output, hand `cc` the same C, and build programs that do the same. The C is taken on its way: a `cc`
+that comes first in `PATH` keeps its standard input, and calls the real one.
+
+`make same` runs it on the tests and on `src/compiler`. A difference means that the C of `zerg0` and the C of `zerg` do
+not do the same with one source.
 
 ## The C that both write
 

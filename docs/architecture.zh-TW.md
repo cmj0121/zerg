@@ -191,18 +191,27 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 - `expr_type` 為運算式的每一層各有一個函式，從原始碼求出型別，不保存任何東西。C 產生器不詢問它：
   產生器寫出的每一步都帶著型別，因此沒有運算式會求兩次型別。
 
-### 差異檢查
+### 切割檢查
 
-`bin/testdata -diff <zerg0> <zerg> <testdata>` 切割每個 `run/*.zg`，並以兩者編譯每個切割結果。
+`bin/testdata -cuts <zerg> <testdata>` 切割每個 `run/*.zg`，編譯每個切割結果，並與測試中 `cuts/<name>.txt` 的答案比對。
 
-- 邊界是 `zerg0` 的某個 token 開始或結束的位移，以及字串內的每個位移；0 與檔案結尾也是邊界。
+- 邊界是某個 token 開始或結束的位移，以及字串內的每個位移；0 與檔案結尾也是邊界。
   NEWLINE 就是它那一個 `\n`；結尾補上的 NEWLINE 與 EOF 沒有位元組。
 - 切割結果是到某個邊界為止的原始碼，或移除某一個 token 的位元組後的原始碼。
-- 兩個編譯器在同一個路徑取得切割結果，`-o` 則指向暫存資料夾。
-- 兩者給出相同的結束碼，以及 stderr 上相同的第一行。
+- 答案是 `ok`，或拒絕的位置與原因。其他結果都算失敗，例如 `cc` 拒絕產生的 C。
 
-`make test` 以在 `scripts/testdata/strict` 的 sanitizer 下建出的 `zerg` 執行它，並以 `zerg0` 與該 `zerg`
-各執行全部測試。未取得 `testdata` submodule 時全部略過。
+紀錄中每個切割結果占一行：它如何產生，以及答案。改動 `run/*.zg` 或錯誤訊息之後，以 `make record` 重寫紀錄；
+請像審查測試的改動一樣閱讀紀錄的差異。
+
+`make testdata` 以在 `scripts/testdata/strict` 的 sanitizer 下建出的 `zerg` 執行測試與切割檢查。
+未取得 `testdata` submodule 時兩者都略過。沒有任何測試向 `zerg0` 詢問答案：它只需要能編譯 `zerg.zg`。
+
+### zerg1 與 zerg 的行為相同
+
+`bin/testdata -same <zerg1> <zerg> <folder>...` 以兩個編譯器建置各資料夾下的每個 `.zg`。兩者給出相同的結束碼與輸出、
+交給 `cc` 相同的 C，建出的程式行為也相同。C 是在途中取得的：`PATH` 最前面的 `cc` 保留它的標準輸入，再呼叫真正的 `cc`。
+
+`make same` 對測試與 `src/compiler` 執行它。出現差異，表示同一份原始碼由 `zerg0` 產生的 C 與由 `zerg` 產生的 C 行為不同。
 
 ## 兩者寫出的 C
 

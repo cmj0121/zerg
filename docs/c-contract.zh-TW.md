@@ -1,0 +1,115 @@
+---
+SPDX-License-Identifier: CC-BY-SA-4.0
+SPDX-FileCopyrightText: 2026 cmj
+---
+
+# C 契約
+
+[English](c-contract.md) | 繁體中文
+
+本文譯自 [c-contract.md](c-contract.md)；兩者不一致時，以英文版為準。
+
+`zerg` 寫出的 C，以及與它連結的 runtime，都遵循同一份契約，因此 POSIX 系統上的任何 C17 編譯器都能建置它們。
+`make contract` 是 `make test` 的一部分，以 `PATH` 中的 `cc` 檢查這份契約。
+
+## 規則
+
+1. **語言是 ISO C17**，不使用編譯器的擴充。
+2. **函式庫是 ISO C17 與下方列出的 POSIX 函式**，除此之外不使用平台的任何東西。
+3. **沒有警告。** C 能通過 `-std=c17 -Wall -Wextra -pedantic -Werror`。
+4. **名稱不會相撞。** 程式的名稱絕不會撞上 C 的關鍵字，也不會撞上 C 函式庫或 runtime 的名稱。
+5. **implementation-defined 的行為不會改變程式做的事**，下方列出的除外。
+
+## 涵蓋範圍
+
+| C                                          | 是否涵蓋                                              |
+| ------------------------------------------ | ----------------------------------------------------- |
+| runtime，即 `src/runtime`                  | 是，所有規則                                          |
+| `zerg` 為它接受的程式寫出的 C              | 是，所有規則                                          |
+| `zerg0` 為 `src/compiler/zerg.zg` 寫出的 C | 是，所有規則：每個 C 編譯器都從這份 C 開始建出 `zerg` |
+| `zerg0` 為其他程式寫出的 C                 | 否：`zerg0` 的存在只為了建出 `zerg`                   |
+| 程式交給 builtin `cc` 的 C                 | 否：那是程式自己的 C                                  |
+
+有一種警告針對的是程式，而不是它的 C：函式在每條路徑上都呼叫自己時，Clang 會警告（`-Winfinite-recursion`）。
+`zerg` 接受這種函式，它的 C 也保留這個呼叫。
+
+## 名稱
+
+| 在 C 中                | 代表                                                    |
+| ---------------------- | ------------------------------------------------------- |
+| `f_<name>`             | Zerg 的函式，或 builtin                                 |
+| `v_<name>`             | Zerg 的變數                                             |
+| `t<n>`                 | 運算式的一步；在 `zerg` 中，`<n>` 是它的 token 的位移   |
+| `l<n>`、`s<n>`、`d<n>` | `zerg` 的字面值、`zerg0` 的字面值，以及長字面值的位元組 |
+| `zg_<name>`            | runtime                                                 |
+| `ZG_<NAME>`            | runtime 的巨集                                          |
+| `main`、`argc`、`argv` | 程式的起點                                              |
+
+前綴一定存在，所以程式的函式 `printf` 是 `f_printf`，變數 `while` 是 `v_while`。沒有名稱以 `_` 開頭。
+`zerg0` 還會寫出 `#line`，讓 C 編譯器的錯誤指向 `zerg.zg` 的那一行。
+產生的 C 只 include `zerg.h`，而 `zerg.h` 只 include `<stdbool.h>` 與 `<stdint.h>`。
+
+## runtime 可以使用的東西
+
+`make contract` 會讀取這些表格。不在表中的函式會被拒絕，不在表中的 header，以及以 `__` 或 `_` 加大寫字母開頭的名稱也是。
+
+| ISO C 的 header | 使用的項目                                                              |
+| --------------- | ----------------------------------------------------------------------- |
+| `<errno.h>`     | `errno`                                                                 |
+| `<inttypes.h>`  | `PRId64`                                                                |
+| `<signal.h>`    | `signal`                                                                |
+| `<stdbool.h>`   | `bool`、`true`、`false`                                                 |
+| `<stdint.h>`    | `int64_t`、`uint64_t` 與它們的上下限、`SIZE_MAX`、`INT64_C`             |
+| `<stdio.h>`     | `fclose`、`ferror`、`fflush`、`fopen`、`fprintf`、`fread`、`fwrite`     |
+| `<stdio.h>`     | `rename`、`rewind`、`tmpfile`                                           |
+| `<stdlib.h>`    | `exit`、`free`、`getenv`、`malloc`、`realloc`                           |
+| `<string.h>`    | `memchr`、`memcmp`、`memcpy`、`strchr`、`strerror`、`strlen`、`strrchr` |
+
+| POSIX 的 header | 使用的項目                                                    | 用途           |
+| --------------- | ------------------------------------------------------------- | -------------- |
+| `<unistd.h>`    | `fork`、`execv`、`_exit`、`dup2`、`STDIN_FILENO`              | 執行 `cc`      |
+| `<sys/wait.h>`  | `waitpid`、`WIFEXITED`、`WEXITSTATUS`                         | 它的結束碼     |
+| `<signal.h>`    | `SIGCHLD`                                                     | 它的結束碼     |
+| `<stdio.h>`     | `fileno`                                                      | `cc` 的 stdin  |
+| `<unistd.h>`    | `access`、`R_OK`、`X_OK`、`link`、`rmdir`、`unlink`           | 尋找與放置檔案 |
+| `<sys/stat.h>`  | `stat`、`lstat`、`S_ISREG`                                    | 判斷檔案是什麼 |
+| `<stdlib.h>`    | `mkdtemp`、`realpath`                                         | 新資料夾、路徑 |
+| `<sys/types.h>` | `pid_t`                                                       | process 的型別 |
+| `<errno.h>`     | `EEXIST`、`EINTR`、`ENOENT`、`ENOTSUP`、`EOPNOTSUPP`、`EPERM` | 呼叫失敗的原因 |
+
+`run()` 還不存在。它會需要 `fork`、`waitpid` 與 `execvp`，到時再把 `execvp` 加進這裡。
+
+| 其他名稱           | 原因                                                          |
+| ------------------ | ------------------------------------------------------------- |
+| `_Noreturn`        | C17 的關鍵字                                                  |
+| `_XOPEN_SOURCE`    | 向 header 要求 POSIX.1-2008                                   |
+| `_DARWIN_C_SOURCE` | 向 macOS 的 header 要求被它隱藏的 `mkdtemp`；其他系統會忽略它 |
+
+新的函式要同時寫進本文件的兩種語言，並與呼叫它的程式碼放在同一個變更中。
+
+## C 仍然依賴的行為
+
+POSIX 保證位元組是 8 位元，也保證有 `int64_t`，且它是二補數。其餘屬於 implementation-defined：
+
+- **名稱的每個字元都有意義。** C17 只保證檔案內 63 個字元、檔案之間 31 個字元。
+- **程式可能超過 C17 保證的大小。** 它保證 127 層巢狀區塊、一個區塊 511 個名稱，以及 4095 個 external 名稱。
+  超過 4095 位元組的字串會寫成字元陣列，因為 `-pedantic` 拒絕更長的字面值。
+- **系統錯誤的文字**來自 `strerror`，因此各系統不同。
+
+C 沒有規定的事，絕不交給 C 決定：
+
+- **順序。** 運算式的每一步都是獨立的述句，因此由左到右執行。
+- `int` 的**溢位**在發生之前就會檢查。
+- **`char` 可能有號。** 位元組以 `unsigned char` 讀取；不是可列印 ASCII 時，寫成八進位跳脫。
+- **沒有終點的迴圈**是 `for (;;)`，C 不得把它當成會結束的迴圈。
+
+## 檢查
+
+`make contract` 執行 `scripts/contract`。它不需要固定的位置或 port，也只讀取本 repository。
+
+- 它編譯 runtime、`zerg0` 與 `zerg` 為 `zerg.zg` 寫出的 C，以及 `zerg` 為 `testdata/run` 與 `testdata/run-fail`
+  中每個測試寫出的 C，全都使用規則 3 的 flags。沒有 submodule 時略過這些測試。
+- 它拒絕產生的 C 中不在[名稱](#名稱)裡的任何名稱，因此也能找出沒有 flag 會回報的擴充，例如 GCC 的 `__auto_type`。
+- 它拒絕 runtime 使用了、但上方表格沒有列出的東西。
+
+它看不出規則 5：那要靠變更的 review。

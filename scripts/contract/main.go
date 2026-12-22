@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 cmj
+
+// Command contract checks that the runtime, and the C from the compilers of Zerg, keep the rules
+// of docs/c-contract.md. It runs from the root of the repository, after make build.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+)
+
+const (
+	runtimeDir = "src/runtime"
+	compiler   = "src/compiler/zerg.zg"
+)
+
+// flags are what the C has to pass, without an error or a warning.
+var flags = []string{"-std=c17", "-Wall", "-Wextra", "-pedantic", "-Werror"}
+
+// docs hold the tables of what the runtime may use, one in each language.
+var docs = []string{"docs/c-contract.md", "docs/c-contract.zh-TW.md"}
+
+func main() {
+	os.Exit(run(os.Stdout))
+}
+
+// run checks everything, and returns the exit code of the command.
+func run(w io.Writer) int {
+	cc, err := exec.LookPath("cc")
+	if err != nil {
+		fmt.Fprintln(w, err)
+		return 2
+	}
+	dir, err := os.MkdirTemp("", "zerg-contract-*")
+	if err != nil {
+		fmt.Fprintln(w, err)
+		return 2
+	}
+	defer os.RemoveAll(dir)
+	if err := os.WriteFile(filepath.Join(dir, "cc"), []byte(keeper), 0o755); err != nil {
+		fmt.Fprintln(w, err)
+		return 2
+	}
+	tests, err := accepted("testdata")
+	if err != nil {
+		fmt.Fprintln(w, err)
+		return 2
+	}
+	if len(tests) == 0 {
+		fmt.Fprintln(w, "SKIP  the Zerg tests: get them with: git submodule update --init")
+	}
+
+	type job struct{ zerg, source string }
+	// zerg0 is only there to build zerg, so only that C of it is in the contract.
+	jobs := []job{{"bin/zerg0", compiler}, {"bin/zerg", compiler}}
+	for _, test := range tests {
+		jobs = append(jobs, job{"bin/zerg", test})
+	}
+	problems := make([]error, len(jobs))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, runtime.NumCPU())
+	for i, j := range jobs {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			problems[i] = checkProgram(cc, dir, j.zerg, j.source, filepath.Join(dir, fmt.Sprint(i)))
+		})
+	}
+	wg.Wait()
+
+	failed := report(w, runtimeDir, checkRuntime(cc, dir))
+	for i, j := range jobs {
+		failed = report(w, "the C of "+j.zerg+" for "+j.source, problems[i]) || failed
+	}
+	if failed {
+		return 1
+	}
+	return 0
+}
+
+// report writes one line for what was checked, and tells whether it failed.
+func report(w io.Writer, what string, problem error) bool {
+	if problem != nil {
+		fmt.Fprintf(w, "FAIL  %s: %v\n", what, problem)
+		return true
+	}
+	fmt.Fprintln(w, "ok   ", what)
+	return false
+}
+
+// accepted returns the tests whose programs compile; none when the tests are not checked out.
+func accepted(root string) ([]string, error) {
+	entries, err := os.ReadDir(root)
+	if err != nil || len(entries) == 0 {
+		return nil, err
+	}
+	var tests []string
+	for _, kind := range []string{"run", "run-fail"} {
+		found, err := filepath.Glob(filepath.Join(root, kind, "*.zg"))
+		if err != nil {
+			return nil, err
+		}
+		if len(found) == 0 {
+			return nil, fmt.Errorf("no test is found in %s", filepath.Join(root, kind))
+		}
+		tests = append(tests, found...)
+	}
+	return tests, nil
+}
+
+// keeper takes the place of cc for a compiler of Zerg: it keeps the C, from a file as zerg0 gives
+// it or from stdin as zerg does, and builds nothing.
+const keeper = `#!/bin/sh
+for arg; do
+	case $arg in
+	*/main.c) exec cp "$arg" "$CONTRACT_OUT" ;;
+	esac
+done
+exec cat >"$CONTRACT_OUT"
+`
+
+// checkProgram checks the C that a compiler writes for a source; out starts the names of the
+// files it makes.
+func checkProgram(cc, dir, zerg, source, out string) error {
+	cmd := exec.Command(zerg, source, "-o", out+".program")
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "CONTRACT_OUT="+out+".c")
+	said, _ := cmd.CombinedOutput() // it always fails, since the cc of dir builds nothing
+	c, err := os.ReadFile(out + ".c")
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("the compiler writes no C; it says %q", said)
+	}
+	if err != nil {
+		return err
+	}
+	return errors.Join(compile(cc, out+".c", out+".o"), checkNames(string(c)))
+}
+
+func checkRuntime(cc, dir string) error {
+	source := filepath.Join(runtimeDir, "zerg.c")
+	c, err := os.ReadFile(source)
+	if err != nil {
+		return err
+	}
+	header, err := os.ReadFile(filepath.Join(runtimeDir, "zerg.h"))
+	if err != nil {
+		return err
+	}
+	problems := []error{compile(cc, source, filepath.Join(dir, "runtime.o"))}
+	for _, doc := range docs {
+		text, err := os.ReadFile(doc)
+		if err != nil {
+			return err
+		}
+		if err := checkUses(string(c)+string(header), listed(string(text))); err != nil {
+			problems = append(problems, fmt.Errorf("%s: %w", doc, err))
+		}
+	}
+	return errors.Join(problems...)
+}
+
+// compile compiles one C file under the flags of the contract.
+func compile(cc, source, object string) error {
+	args := append(slices.Clone(flags), "-I", runtimeDir, "-c", source, "-o", object)
+	said, err := exec.Command(cc, args...).CombinedOutput()
+	if err != nil || len(said) > 0 {
+		return fmt.Errorf("cc %s: %v\n%s", strings.Join(flags, " "), err, said)
+	}
+	return nil
+}
+
+var (
+	// What is not code: a comment, a string or a character. Whichever starts first wins.
+	noCode  = regexp.MustCompile(`(?s)//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'`)
+	include = regexp.MustCompile(`(?m)^[ \t]*#[ \t]*include[ \t]*(\S+)`)
+	name    = regexp.MustCompile(`\b[A-Za-z_]\w*`)
+	called  = regexp.MustCompile(`\b([A-Za-z_]\w*)\s*\(`)
+	static  = regexp.MustCompile(`(?m)^static [^=;(]*?(\w+)\(`)
+	row     = regexp.MustCompile(`(?m)^\|.*$`)
+	quoted  = regexp.MustCompile("`([^`]+)`")
+	own     = regexp.MustCompile(`^(zg_|f_|ZG_)`)
+	hidden  = regexp.MustCompile(`^_[_A-Z]`)
+	made    = regexp.MustCompile(`^([fv]_\w+|[tlds][0-9]+|zg_(start|end|str|keep|drop|add|sub|join|same))$`)
+)
+
+// keywords are the words of C and its types in generated C.
+var keywords = strings.Fields("bool break char const else false for if int int64_t return sizeof static true void")
+
+// checkNames refuses a name in generated C that could meet one of C or of its library.
+func checkNames(c string) error {
+	for _, found := range include.FindAllStringSubmatch(c, -1) {
+		if found[1] != `"zerg.h"` {
+			return fmt.Errorf("it includes %s, not only \"zerg.h\"", found[1])
+		}
+	}
+	allowed := append(strings.Fields("include line INT64_C ZG_LITERAL main argc argv"), keywords...)
+	var bad []string
+	for _, word := range name.FindAllString(noCode.ReplaceAllString(c, " "), -1) {
+		if !made.MatchString(word) && !slices.Contains(allowed, word) {
+			bad = append(bad, word)
+		}
+	}
+	return refuse("a name that is not in the contract", bad)
+}
+
+// checkUses refuses a header, a function or a reserved name in the runtime that is not listed.
+func checkUses(c string, listed []string) error {
+	var bad []string
+	for _, found := range include.FindAllStringSubmatch(c, -1) {
+		if header := found[1]; header != `"zerg.h"` && !slices.Contains(listed, header) {
+			bad = append(bad, header)
+		}
+	}
+	c = noCode.ReplaceAllString(c, " ")
+	known := append(strings.Fields("while switch"), keywords...)
+	for _, found := range static.FindAllStringSubmatch(c, -1) {
+		known = append(known, found[1])
+	}
+	for _, found := range called.FindAllStringSubmatch(c, -1) {
+		if word := found[1]; !own.MatchString(word) && !slices.Contains(known, word) && !slices.Contains(listed, word) {
+			bad = append(bad, word)
+		}
+	}
+	for _, word := range name.FindAllString(c, -1) {
+		if hidden.MatchString(word) && !slices.Contains(listed, word) {
+			bad = append(bad, word)
+		}
+	}
+	return refuse("what the contract does not list", bad)
+}
+
+func refuse(why string, bad []string) error {
+	if len(bad) == 0 {
+		return nil
+	}
+	slices.Sort(bad)
+	return fmt.Errorf("%s: %s", why, strings.Join(slices.Compact(bad), ", "))
+}
+
+// listed returns what is between backquotes in the tables of a document.
+func listed(doc string) []string {
+	var all []string
+	for _, line := range row.FindAllString(doc, -1) {
+		for _, found := range quoted.FindAllStringSubmatch(line, -1) {
+			all = append(all, found[1])
+		}
+	}
+	return all
+}

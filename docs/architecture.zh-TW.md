@@ -53,8 +53,7 @@ C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `zerg.zg` �
 
 - 它不建樹，逐一把 `GRAMMAR` 的語法形式轉成 C。token 是原始碼中的一個位置，因為還沒有 list。
 - 它拒絕所有有錯誤的程式：見下方的約定。
-- 它把依型別的選擇交給 C 編譯器，透過 `zerg.h` 的 `ZG_` 巨集。這些巨集用到 GCC 與 Clang 都有的 C 擴充：
-  `__auto_type` 與 statement expression。
+- 它的 C 是沒有擴充的 C17，如 [C 契約](c-contract.zh-TW.md)所述。
 
 ## 所有拒絕的約定
 
@@ -190,7 +189,7 @@ read_block(src: str, pos: int, depth: int) -> int       # depth: the levels outs
 read_stmt(src: str, pos: int, depth: int) -> int
 read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and, read_not, read_compare,
 read_call_args(src: str, pos: int, depth: int) -> int   #   read_add and read_primary, with the same arguments
-check(src: str)                                         # refuses the first error of the checks, or returns
+check(src: str) -> str                                  # refuses the first error of the checks, or returns the functions
 expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns int, bool or str
 kind(src: str, pos: int) -> str     # NAME, INT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
@@ -203,8 +202,8 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 - 目前已宣告的名稱是一個 `str`，每個名稱在 `=` 之後帶有型別：`:f:=int(str,):` 是 `fn f(a: str) -> int`，
   `:a:=str:` 是變數，`:a:=str mut:` 是可以改變的變數。變數之中的 `:return:=int:` 是所在函式的結果。
   名稱不含 `:` 或 `=`，也不會是關鍵字，因此不需要 list。區塊以值的形式取得外層的變數，所以它自己的變數會隨它結束。
-- `expr_type` 為運算式的每一層各有一個函式，從原始碼求出型別，不保存任何東西。對已接受的原始碼它不拒絕任何程式，
-  因此 C 產生器之後可以向它詢問型別。
+- `expr_type` 為運算式的每一層各有一個函式，從原始碼求出型別，不保存任何東西。C 產生器不詢問它：
+  產生器寫出的每一步都帶著型別，因此沒有運算式會求兩次型別。
 
 ### 切割檢查
 
@@ -228,11 +227,14 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 
 `make same` 對測試與 `src/compiler` 執行它。出現差異，表示同一份原始碼由 `zerg0` 產生的 C 與由 `zerg` 產生的 C 行為不同。
 
-## zerg0 寫出的 C
+## 兩者寫出的 C
+
+`zerg` 的 C，以及 `zerg0` 為 `zerg.zg` 寫出的 C，都遵循 [C 契約](c-contract.zh-TW.md)。
 
 - 一個程式就是一個 C 檔，並 include `zerg.h`。函式 `f` 變成 `f_f`，變數 `v` 變成 `v_v`，
   因此 Zerg 的名稱不會撞上 C 或 runtime 的名稱。
-- 運算式的每一步都放進自己的 C 變數。C 不規定引數的求值順序；Zerg 由左到右執行。
+- 運算式的每一步都放進自己的 C 變數，並帶有型別。在 `zerg` 中，變數以 token 的位移命名，因此不需要計數器。
+  C 不規定引數的求值順序；Zerg 由左到右執行。
 - `and` 與 `or` 變成 `if`，所以右側只在需要時才執行。
 - C 的 `main` 依序呼叫 `zg_start`、程式的 `main` 與 `zg_end`。
 
@@ -266,6 +268,7 @@ builtin 是 `zerg` 的原始碼需要、而 Zerg 無法表達的功能：
 
 `zerg` 可以在任何資料夾執行。它不記住任何路徑，因此每次建出的 `zerg` 都相同：它從執行中的 `zerg` 所在的資料夾
 （解開連結之後）先找 `../lib/zerg`，也就是 `make install` 放置 runtime 的位置，再找 `../src/runtime`。
+POSIX 無法得知執行中的是哪個程式，所以它依照啟動 `zerg` 時所用的名稱，沒有 `/` 的名稱則在 `PATH` 中尋找。
 它絕不在目前資料夾尋找，因為任何人都可能在那裡放一份 runtime。找不到 runtime 時，`zerg` 會說明，且不呼叫 `cc`。
 
 `zerg` 在 `out` 旁的資料夾中建出程式，只在 `cc` 成功時才把它移到 `out`，因此失敗的建置會讓 `out` 保持原樣。

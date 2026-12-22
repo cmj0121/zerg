@@ -1,0 +1,117 @@
+---
+SPDX-License-Identifier: CC-BY-SA-4.0
+SPDX-FileCopyrightText: 2026 cmj
+---
+
+# The C contract
+
+English | [繁體中文](c-contract.zh-TW.md)
+
+The C that `zerg` writes, and the runtime it is linked with, keep one contract, so any C17 compiler on a POSIX system
+can build them. `make contract`, a part of `make test`, checks it with the `cc` in `PATH`.
+
+## The rules
+
+1. **The language is ISO C17**, without extensions of a compiler.
+2. **The library is ISO C17 and the POSIX functions listed below**, and nothing else of the platform.
+3. **No warning.** The C passes `-std=c17 -Wall -Wextra -pedantic -Werror`.
+4. **No name meets another.** A name of a program never meets a keyword of C, or a name of its library or of the runtime.
+5. **No implementation-defined behaviour changes what a program does**, except for what is listed below.
+
+## What it covers
+
+| C                                              | Covered                                                  |
+| ---------------------------------------------- | -------------------------------------------------------- |
+| The runtime, `src/runtime`                     | yes, every rule                                          |
+| What `zerg` writes for a program it accepts    | yes, every rule                                          |
+| What `zerg0` writes for `src/compiler/zerg.zg` | yes, every rule: each compiler builds `zerg` from this C |
+| What `zerg0` writes for any other program      | no: `zerg0` is only there to build `zerg`                |
+| The C that a program gives to the builtin `cc` | no: it is the program's own                              |
+
+One warning is about the program and not its C: Clang warns about a function that calls itself on every path
+(`-Winfinite-recursion`). `zerg` accepts such a function, and its C keeps the call.
+
+## The names
+
+| In the C               | What it is                                                                 |
+| ---------------------- | -------------------------------------------------------------------------- |
+| `f_<name>`             | a function of Zerg, or a builtin                                           |
+| `v_<name>`             | a variable of Zerg                                                         |
+| `t<n>`                 | a step of an expression; in `zerg`, `<n>` is the offset of its token       |
+| `l<n>`, `s<n>`, `d<n>` | a literal of `zerg`, a literal of `zerg0`, and the bytes of a long literal |
+| `zg_<name>`            | the runtime                                                                |
+| `ZG_<NAME>`            | a macro of the runtime                                                     |
+| `main`, `argc`, `argv` | the start of the program                                                   |
+
+The prefix is always there, so the function `printf` of a program is `f_printf`, and its variable `while` is
+`v_while`. No name starts with `_`. `zerg0` also writes `#line`, so an error of the C compiler names the line of
+`zerg.zg`. Generated C includes only `zerg.h`, which includes only `<stdbool.h>` and `<stdint.h>`.
+
+## What the runtime may use
+
+`make contract` reads these tables. A function that is not in them is refused, and so is a header or a name that starts
+with `__` or with `_` and a capital.
+
+| Header of ISO C | What is used                                                            |
+| --------------- | ----------------------------------------------------------------------- |
+| `<errno.h>`     | `errno`                                                                 |
+| `<inttypes.h>`  | `PRId64`                                                                |
+| `<signal.h>`    | `signal`                                                                |
+| `<stdbool.h>`   | `bool`, `true`, `false`                                                 |
+| `<stdint.h>`    | `int64_t`, `uint64_t` and their limits, `SIZE_MAX`, `INT64_C`           |
+| `<stdio.h>`     | `fclose`, `ferror`, `fflush`, `fopen`, `fprintf`, `fread`, `fwrite`     |
+| `<stdio.h>`     | `rename`, `rewind`, `tmpfile`                                           |
+| `<stdlib.h>`    | `exit`, `free`, `getenv`, `malloc`, `realloc`                           |
+| `<string.h>`    | `memchr`, `memcmp`, `memcpy`, `strchr`, `strerror`, `strlen`, `strrchr` |
+
+| Header of POSIX | What is used                                                  | For                        |
+| --------------- | ------------------------------------------------------------- | -------------------------- |
+| `<unistd.h>`    | `fork`, `execv`, `_exit`, `dup2`, `STDIN_FILENO`              | to run `cc`                |
+| `<sys/wait.h>`  | `waitpid`, `WIFEXITED`, `WEXITSTATUS`                         | its exit code              |
+| `<signal.h>`    | `SIGCHLD`                                                     | its exit code              |
+| `<stdio.h>`     | `fileno`                                                      | the stdin of `cc`          |
+| `<unistd.h>`    | `access`, `R_OK`, `X_OK`, `link`, `rmdir`, `unlink`           | to find and to place files |
+| `<sys/stat.h>`  | `stat`, `lstat`, `S_ISREG`                                    | to tell what a file is     |
+| `<stdlib.h>`    | `mkdtemp`, `realpath`                                         | a new folder, a path       |
+| `<sys/types.h>` | `pid_t`                                                       | the type of a process      |
+| `<errno.h>`     | `EEXIST`, `EINTR`, `ENOENT`, `ENOTSUP`, `EOPNOTSUPP`, `EPERM` | why a call failed          |
+
+`run()` does not exist yet. It will need `fork`, `waitpid` and `execvp`, and adds `execvp` here when it comes.
+
+| Other name         | Why                                                                        |
+| ------------------ | -------------------------------------------------------------------------- |
+| `_Noreturn`        | a keyword of C17                                                           |
+| `_XOPEN_SOURCE`    | asks the headers for POSIX.1-2008                                          |
+| `_DARWIN_C_SOURCE` | asks the headers of macOS for `mkdtemp`, which they hide; others ignore it |
+
+A new function goes into both languages of this document, in the same change as the code that calls it.
+
+## What the C still relies on
+
+POSIX promises a byte of 8 bits and `int64_t`, which is two's complement. The rest is implementation-defined:
+
+- **All characters of a name count.** C17 promises 63 inside a file, and 31 between files.
+- **A program may be larger than C17 promises.** It promises 127 nested blocks, 511 names in a block and 4095
+  external names. A string of more than 4095 bytes is written as an array of characters, since `-pedantic` refuses a
+  longer literal.
+- **The text of an error of the system** comes from `strerror`, so it differs between systems.
+
+What C leaves open is never left to it:
+
+- **Order.** Each step of an expression is a statement of its own, so the steps run from left to right.
+- **Overflow** of an `int` is checked before it happens.
+- **A `char` may be signed.** A byte is read as an `unsigned char`, and written as an octal escape when it is not
+  printable ASCII.
+- **A loop without an end** is `for (;;)`, which C may not take for one that ends.
+
+## The check
+
+`make contract` runs `scripts/contract`. It needs no fixed place or port, and reads only the repository.
+
+- It compiles the runtime, the C of `zerg0` and `zerg` for `zerg.zg`, and the C of `zerg` for every test in
+  `testdata/run` and `testdata/run-fail`, each under the flags of rule 3. Without the submodule it skips the tests.
+- It refuses any name in generated C that is not in [The names](#the-names), so it also finds an extension that no flag
+  reports, such as `__auto_type` in GCC.
+- It refuses what the runtime uses and the tables above do not list.
+
+It cannot see rule 5: that is for the review of a change.

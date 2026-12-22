@@ -55,6 +55,10 @@ installs
 builds "an installed zerg" "$prefix/bin/zerg"
 PATH="$dir/$prefix/bin:$PATH"
 builds "an installed zerg, found in PATH" zerg
+(
+	PATH="a prefix/bin:$PATH"
+	builds "a zerg in a relative folder of PATH" zerg
+)
 
 # Over an earlier install: zerg0 stays, and a link at zerg is replaced, not written through.
 echo old >"$prefix/bin/zerg0"

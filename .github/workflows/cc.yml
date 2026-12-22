@@ -36,4 +36,4 @@ jobs:
           ln -s "$(command -v ${{ matrix.cc }})" "$RUNNER_TEMP/cc/cc"
           echo "$RUNNER_TEMP/cc" >> "$GITHUB_PATH"
       - run: cc --version
-      - run: make build selfhost anywhere
+      - run: make build selfhost anywhere contract

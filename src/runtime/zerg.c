@@ -16,9 +16,6 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#endif
 
 static int arg_count;
 static char **arg_values;
@@ -151,18 +148,6 @@ bool zg_same(zg_str *a, zg_str *b) {
 	return same;
 }
 
-int64_t zg_number(int64_t n) {
-	return n;
-}
-
-void zg_nothing(int64_t n) {
-	(void)n;
-}
-
-bool zg_equal_int(int64_t a, int64_t b) {
-	return a == b;
-}
-
 zg_str *f_arg(int64_t i) {
 	// The first one of C is the name of the program.
 	if (i < 0 || i >= (int64_t)arg_count - 1) {
@@ -244,38 +229,43 @@ static const char *put(const char *build, const char *target, const struct stat 
 	return rename(build, target) == 0 ? NULL : strerror(errno);
 }
 
-// find_cc gives the path of cc in PATH, or NULL. Only a folder that starts with "/" is looked
-// in: an empty one or "." means the current folder, where anyone may have put a cc.
-static zg_str *find_cc(void) {
+// find_in_path gives the path of a program in PATH, or NULL. Without relative, only a folder that
+// starts with "/" is looked in: an empty one or "." means the current folder, where anyone may
+// have put a program.
+static zg_str *find_in_path(const char *name, bool relative) {
 	const char *at = getenv("PATH");
-	while (at && *at) {
+	while (at) {
 		const char *end = strchr(at, ':');
 		size_t len = end ? (size_t)(end - at) : strlen(at);
-		if (at[0] == '/') {
-			zg_str *cc = zg_join(copy(at, len), copy("/cc", 3));
+		if (relative || at[0] == '/') {
+			zg_str *folder = len > 0 ? copy(at, len) : copy(".", 1);
+			zg_str *path = zg_join(zg_join(folder, copy("/", 1)), copy(name, strlen(name)));
 			struct stat st;
-			if (stat(cc->data, &st) == 0 && S_ISREG(st.st_mode) && access(cc->data, X_OK) == 0) {
-				return cc;
+			if (stat(path->data, &st) == 0 && S_ISREG(st.st_mode) && access(path->data, X_OK) == 0) {
+				return path;
 			}
-			zg_drop(cc);
+			zg_drop(path);
 		}
 		at = end ? end + 1 : NULL;
 	}
 	return NULL;
 }
 
-// program_path gives the path of the running program, without links, or NULL.
+// program_path gives the path of the running program, without links, or NULL. POSIX has no call
+// for it, so it follows the name the program was started by, as whoever started it did: a name
+// without a "/" is the first one in PATH.
 static char *program_path(void) {
-#ifdef __APPLE__
-	uint32_t size = 0;
-	_NSGetExecutablePath(NULL, &size); // only gives the size
-	char *path = malloc(size);
-	char *real = path && _NSGetExecutablePath(path, &size) == 0 ? realpath(path, NULL) : NULL;
-	free(path);
-	return real;
-#else
-	return realpath("/proc/self/exe", NULL);
-#endif
+	const char *name = arg_count > 0 ? arg_values[0] : "";
+	if (strchr(name, '/')) {
+		return realpath(name, NULL);
+	}
+	zg_str *found = *name ? find_in_path(name, true) : NULL;
+	if (!found) {
+		return NULL;
+	}
+	char *path = realpath(found->data, NULL);
+	zg_drop(found);
+	return path;
 }
 
 // find_runtime gives the folder of the runtime, or NULL when a file of it is not there. A path
@@ -346,7 +336,7 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	// Whoever starts the program may ignore SIGCHLD, and then no exit code arrives.
 	signal(SIGCHLD, SIG_DFL);
 	// Without a cc the code is 127, as a shell gives.
-	zg_str *cc = find_cc();
+	zg_str *cc = find_in_path("cc", false);
 	pid_t pid = cc ? fork() : 0;
 	if (cc && pid == 0) {
 		dup2(fileno(in), STDIN_FILENO);

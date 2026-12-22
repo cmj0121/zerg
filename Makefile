@@ -7,7 +7,7 @@ STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_le
 # by their .err: the rest of compile-fail needs the checks of zerg0 (#5).
 ZERG_REFUSES := $(addprefix compile-fail/,shadow.zg param_twice.zg return_missing.zg return_loop.zg unreachable.zg)
 
-.PHONY: all clean test grammar testdata selfhost run build install upgrade help $(SUBDIR)
+.PHONY: all clean test lint grammar testdata selfhost run build install upgrade help $(SUBDIR)
 
 all: $(SUBDIR) 		# default action
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -17,8 +17,14 @@ clean: $(SUBDIR)	# clean-up environment
 	@find . -name '*.sw[po]' -delete
 	@rm -rf bin
 
-test: grammar testdata selfhost	# run test
+test: lint grammar testdata selfhost	# run the linters and the tests
 	go -C src/bootstrap test ./...
+
+lint:				# run the pre-commit hooks on all files, and go vet
+	pre-commit run --all-files
+	go -C src/bootstrap vet ./...
+	go -C scripts/grammar vet ./...
+	go -C scripts/testdata vet ./...
 
 grammar:			# prove that GRAMMAR has only one reading
 	go -C scripts/grammar test ./...

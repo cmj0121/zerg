@@ -203,7 +203,7 @@ func checkNames(c string) error {
 			return fmt.Errorf("it includes %s, not only \"zerg.h\"", found[1])
 		}
 	}
-	allowed := append(strings.Fields("include INT64_C ZG_LITERAL main argc argv"), keywords...)
+	allowed := append(strings.Fields("include line INT64_C ZG_LITERAL main argc argv"), keywords...)
 	var bad []string
 	for _, word := range name.FindAllString(noCode.ReplaceAllString(c, " "), -1) {
 		if !made.MatchString(word) && !slices.Contains(allowed, word) {

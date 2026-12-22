@@ -46,6 +46,7 @@ SPDX-FileCopyrightText: 2026 cmj
 | `main`、`argc`、`argv` | 程式的起點                                              |
 
 前綴一定存在，所以程式的函式 `printf` 是 `f_printf`，變數 `while` 是 `v_while`。沒有名稱以 `_` 開頭。
+`zerg0` 還會寫出 `#line`，讓 C 編譯器的錯誤指向 `zerg.zg` 的那一行。
 產生的 C 只 include `zerg.h`，而 `zerg.h` 只 include `<stdbool.h>` 與 `<stdint.h>`。
 
 ## runtime 可以使用的東西

@@ -17,13 +17,18 @@ You need Go 1.27, `make`, and GCC or Clang as `cc` in `PATH`.
 
 ```sh
 make build                          # bin/zerg0, the seed compiler; bin/zerg1, built by it; bin/zerg, built by bin/zerg1
-bin/zerg0 hello.zg -o hello         # compile hello.zg into the program hello
+bin/zerg hello.zg -o hello          # compile hello.zg into the program hello
 ./hello
 ```
 
-`zerg0` and `zerg` take the same command line, `[build] <file.zg> -o <out>`; `zerg0 -v` logs each step.
-Both check every rule of the language, and refuse a program with the same first error and message.
-Both replace an existing `out` only when it is a program already.
+`make install` builds `zerg` and installs it as `~/.local/bin/zerg`; `make install PREFIX=<folder>` installs it
+elsewhere. With that `bin` in `PATH`, `zerg hello.zg -o hello` works in any folder. `zerg0` is not installed: it runs
+only from the root of this repository. A `zerg0` of an earlier install stays, and you may remove it.
+
+The command line is `zerg [build] <file.zg> -o <out>`. `zerg` checks every rule of the language, and replaces an
+existing `out` only when it is a program already. `zerg0` only builds `zerg1`: it checks nothing, knows only the forms
+that `src/compiler` uses, and `zerg0 -v` logs each step. When `src/compiler` has a mistake, `make build` fails and ends
+with the message of a `zerg1` that names it.
 See [docs/architecture.md](docs/architecture.md) for how they work, [docs/c-contract.md](docs/c-contract.md) for the C
 they write, and [editors/vim](editors/vim/README.md) for the Vim syntax.
 
@@ -39,7 +44,7 @@ they write, and [editors/vim](editors/vim/README.md) for the Vim syntax.
 | `make selfhost` | prove that `zerg` builds itself, byte for byte                                   |
 | `make anywhere` | prove that `zerg` finds its runtime from any folder                              |
 | `make contract` | prove that generated C and the runtime keep the [C contract](docs/c-contract.md) |
-| `make install`  | install `zerg0` and its runtime below `PREFIX` (`~/.local`), and the Vim syntax  |
+| `make install`  | install `zerg` and its runtime below `PREFIX` (`~/.local`), and the Vim syntax   |
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
 `make build selfhost anywhere contract`, with GCC and Clang.

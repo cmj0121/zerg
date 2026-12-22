@@ -16,13 +16,18 @@ hello.zg → lexer → parser → type check → C codegen → C17 → cc → ./
 
 ```sh
 make build                          # bin/zerg0（種子編譯器）、由它建出的 bin/zerg1，以及由 bin/zerg1 建出的 bin/zerg
-bin/zerg0 hello.zg -o hello         # 把 hello.zg 編譯成程式 hello
+bin/zerg hello.zg -o hello          # 把 hello.zg 編譯成程式 hello
 ./hello
 ```
 
-`zerg0` 與 `zerg` 的命令列相同：`[build] <file.zg> -o <out>`；`zerg0 -v` 會記錄每個步驟。
-兩者都檢查語言的所有規則，並以相同的第一個錯誤與訊息拒絕程式。
-兩者都只在既有的 `out` 已經是程式時才會取代它。運作方式見 [docs/architecture.zh-TW.md](docs/architecture.zh-TW.md)，
+`make install` 會建出 `zerg` 並安裝為 `~/.local/bin/zerg`；`make install PREFIX=<folder>` 則安裝到別處。
+把該 `bin` 加入 `PATH` 後，在任何資料夾都能執行 `zerg hello.zg -o hello`。`zerg0` 不會被安裝：它只能在本 repository
+的根目錄執行。先前安裝的 `zerg0` 會保留，可以自行移除。
+
+命令列是 `zerg [build] <file.zg> -o <out>`。`zerg` 檢查語言的所有規則，並只在既有的 `out` 已經是程式時才會取代它。
+`zerg0` 只負責建出 `zerg1`：它不做任何檢查，只認得 `src/compiler` 用到的語法形式；`zerg0 -v` 會記錄每個步驟。
+`src/compiler` 有錯誤時，`make build` 會失敗，並在最後顯示由 `zerg1` 指出該錯誤的訊息。
+運作方式見 [docs/architecture.zh-TW.md](docs/architecture.zh-TW.md)，
 它們寫出的 C 見 [docs/c-contract.zh-TW.md](docs/c-contract.zh-TW.md)，Vim 語法見 [editors/vim](editors/vim/README.md)。
 
 | 指令            | 作用                                                                             |
@@ -37,7 +42,7 @@ bin/zerg0 hello.zg -o hello         # 把 hello.zg 編譯成程式 hello
 | `make selfhost` | 證明 `zerg` 能編譯自己，且結果逐位元組相同                                       |
 | `make anywhere` | 證明 `zerg` 在任何資料夾都找得到 runtime                                         |
 | `make contract` | 證明產生的 C 與 runtime 都遵循 [C 契約](docs/c-contract.zh-TW.md)                |
-| `make install`  | 把 `zerg0` 與其 runtime 安裝到 `PREFIX`（`~/.local`）下，並安裝 Vim 語法         |
+| `make install`  | 把 `zerg` 與其 runtime 安裝到 `PREFIX`（`~/.local`）下，並安裝 Vim 語法          |
 
 `testdata` 中的測試是私有 submodule，所以 GitHub CI 只以 GCC 與 Clang 執行 `make grammar` 與
 `make build selfhost anywhere contract`。

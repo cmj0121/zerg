@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 cmj
 
-# Proves that zerg finds its runtime from any folder, and says so when there is none. It runs
-# from the root of the repository, after make build.
+# Proves that zerg finds its runtime from any folder, also when scripts/install.sh installed it,
+# and says so when there is none. It runs from the root of the repository, after make build.
 set -eu
 
 root=$(pwd -P)
@@ -42,24 +42,42 @@ builds "the zerg of the repository" "$root/bin/zerg"
 ln -s "$root/bin/zerg" link
 builds "a link to zerg" ./link
 
-mkdir -p "a prefix/bin" "a prefix/lib/zerg"
-cp "$root/bin/zerg" "a prefix/bin/"
-cp "$root/src/runtime/zerg.c" "$root/src/runtime/zerg.h" "a prefix/lib/zerg/"
-builds "an installed zerg" "a prefix/bin/zerg"
-PATH="$dir/a prefix/bin:$PATH"
+# installs: the editors get their syntax in a home of the test, not in the one of the user.
+installs() {
+	mkdir -p home
+	(cd "$root" && HOME="$dir/home" XDG_DATA_HOME="$dir/home/share" scripts/install.sh "$dir/$prefix") >said ||
+		fail "scripts/install.sh exits $?"
+	cmp "$root/bin/zerg" "$prefix/bin/zerg" || fail "scripts/install.sh installs another zerg"
+}
+
+prefix="a user's prefix"
+installs
+builds "an installed zerg" "$prefix/bin/zerg"
+PATH="$dir/$prefix/bin:$PATH"
 builds "an installed zerg, found in PATH" zerg
 (
 	PATH="a prefix/bin:$PATH"
 	builds "a zerg in a relative folder of PATH" zerg
 )
 
-rm "a prefix/lib/zerg/zerg.h"
-refuses "a runtime without zerg.h" "a prefix/bin/zerg"
-rm -r "a prefix/lib"
-refuses "no runtime" "a prefix/bin/zerg"
+# Over an earlier install: zerg0 stays, and a link at zerg is replaced, not written through.
+echo old >"$prefix/bin/zerg0"
+echo old >linked
+ln -sf "$dir/linked" "$prefix/bin/zerg"
+echo old >"$prefix/lib/zerg/zerg.c"
+installs
+[ "$(cat "$prefix/bin/zerg0" linked)" = "old
+old" ] || fail "scripts/install.sh changes a file that is not its own"
+grep -q "zerg0 is from an earlier install" said || fail "scripts/install.sh does not tell of the old zerg0"
+builds "a zerg installed over an earlier one" "$prefix/bin/zerg"
+
+rm "$prefix/lib/zerg/zerg.h"
+refuses "a runtime without zerg.h" "$prefix/bin/zerg"
+rm -r "$prefix/lib"
+refuses "no runtime" "$prefix/bin/zerg"
 
 # A runtime in the current folder may be from anyone.
 mkdir -p src lib
 cp -R "$root/src/runtime" src/runtime
 cp -R "$root/src/runtime" lib/zerg
-refuses "a runtime only in the current folder" "a prefix/bin/zerg"
+refuses "a runtime only in the current folder" "$prefix/bin/zerg"

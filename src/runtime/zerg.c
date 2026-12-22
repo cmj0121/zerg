@@ -177,6 +177,121 @@ int64_t zg_pow(int64_t a, int64_t b) {
 	}
 }
 
+static _Noreturn void raise_overflow(uint64_t max) {
+	raise_error(max == UINT8_MAX ? "byte overflow" : max == UINT32_MAX ? "rune overflow" : "uint overflow");
+}
+
+uint64_t zg_add_unsigned(uint64_t max, uint64_t a, uint64_t b) {
+	if (a > max - b) {
+		raise_overflow(max);
+	}
+	return a + b;
+}
+
+uint64_t zg_sub_unsigned(uint64_t max, uint64_t a, uint64_t b) {
+	if (a < b) {
+		raise_overflow(max);
+	}
+	return a - b;
+}
+
+uint64_t zg_mul_unsigned(uint64_t max, uint64_t a, uint64_t b) {
+	if (b != 0 && a > max / b) {
+		raise_overflow(max);
+	}
+	return a * b;
+}
+
+// No quotient and no remainder is larger than a, so max is not needed.
+uint64_t zg_div_unsigned(uint64_t max, uint64_t a, uint64_t b) {
+	(void)max;
+	if (b == 0) {
+		raise_error("division by zero");
+	}
+	return a / b;
+}
+
+uint64_t zg_mod_unsigned(uint64_t max, uint64_t a, uint64_t b) {
+	(void)max;
+	if (b == 0) {
+		raise_error("division by zero");
+	}
+	return a % b;
+}
+
+uint64_t zg_pow_unsigned(uint64_t max, uint64_t a, uint64_t b) {
+	uint64_t result = 1;
+	for (;;) {
+		if (b % 2 == 1) {
+			result = zg_mul_unsigned(max, result, a);
+		}
+		b /= 2;
+		if (b == 0) {
+			return result;
+		}
+		a = zg_mul_unsigned(max, a, a); // as in zg_pow
+	}
+}
+
+int64_t zg_unsigned_to_int(uint64_t n) {
+	if (n > INT64_MAX) {
+		raise_error("int overflow");
+	}
+	return (int64_t)n;
+}
+
+uint64_t zg_int_to_unsigned(uint64_t max, int64_t n) {
+	if (n < 0) {
+		raise_overflow(max);
+	}
+	return zg_unsigned_to_unsigned(max, (uint64_t)n);
+}
+
+uint64_t zg_unsigned_to_unsigned(uint64_t max, uint64_t n) {
+	if (n > max) {
+		raise_overflow(max);
+	}
+	return n;
+}
+
+// The largest number has 20 digits, and the longest one with a sign has 19.
+static zg_str *decimal(uint64_t n, bool minus) {
+	char text[20];
+	size_t at = sizeof text;
+	do {
+		text[--at] = (char)('0' + n % 10);
+		n /= 10;
+	} while (n > 0);
+	if (minus) {
+		text[--at] = '-';
+	}
+	return copy(text + at, sizeof text - at);
+}
+
+zg_str *zg_int_to_str(int64_t n) {
+	return n < 0 ? decimal(0 - (uint64_t)n, true) : decimal((uint64_t)n, false);
+}
+
+zg_str *zg_unsigned_to_str(uint64_t n) {
+	return decimal(n, false);
+}
+
+zg_str *zg_rune_to_str(uint32_t c) {
+	if (c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) {
+		raise_error("invalid rune");
+	}
+	// Each byte after the first holds 6 bits, and the first one says how many follow.
+	size_t more = c < 0x80 ? 0 : c < 0x800 ? 1 : c < 0x10000 ? 2 : 3;
+	static const unsigned char lead[] = {0, 0xC0, 0xE0, 0xF0};
+	unsigned char bytes[4];
+	for (size_t i = more; i > 0; i--) {
+		bytes[i] = (unsigned char)(0x80 | (c & 0x3F));
+		c >>= 6;
+	}
+	bytes[0] = (unsigned char)(lead[more] | c);
+	return copy((const char *)bytes, more + 1);
+}
+
 zg_str *zg_join(zg_str *a, zg_str *b) {
 	if (b->len > INT64_MAX - a->len) {
 		raise_error("str too long");

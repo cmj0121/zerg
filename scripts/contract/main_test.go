@@ -17,6 +17,8 @@ func TestCheckNames(t *testing.T) {
 			"int64_t t12 = INT64_C(1);\nreturn t12;\n}\n", ""},
 		{"what zerg0 writes", "#line 3 \"a.zg\"\nint64_t t1 = INT64_C(1);\n", ""},
 		{"the arithmetic", "int64_t t3 = zg_pow(zg_mul(t1, t2), zg_mod(t1, zg_div(t1, t2)));", ""},
+		{"the unsigned types", "uint8_t t3 = zg_add_unsigned(UINT8_MAX, t1, t2);\nuint32_t t4 = UINT64_C(5);\n" +
+			"uint64_t t5 = zg_int_to_unsigned(UINT64_MAX, t1);\nzg_str *t6 = zg_rune_to_str(t4);", ""},
 		{"a character", `static const char d1[] = {'x', '\'', 'y', 0};`, ""},
 		{"a header", "#include <stdio.h>\n", "<stdio.h>"},
 		{"a function of C", `int main(void) { puts(""); }`, "puts"},

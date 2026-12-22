@@ -35,6 +35,24 @@ int64_t zg_mul(int64_t a, int64_t b);
 int64_t zg_div(int64_t a, int64_t b); // rounds so that zg_mod is never negative
 int64_t zg_mod(int64_t a, int64_t b);
 int64_t zg_pow(int64_t a, int64_t b);
+
+// The same for a uint, a byte or a rune: max is the largest value of the type, and tells which
+// one it is.
+uint64_t zg_add_unsigned(uint64_t max, uint64_t a, uint64_t b);
+uint64_t zg_sub_unsigned(uint64_t max, uint64_t a, uint64_t b);
+uint64_t zg_mul_unsigned(uint64_t max, uint64_t a, uint64_t b);
+uint64_t zg_div_unsigned(uint64_t max, uint64_t a, uint64_t b);
+uint64_t zg_mod_unsigned(uint64_t max, uint64_t a, uint64_t b);
+uint64_t zg_pow_unsigned(uint64_t max, uint64_t a, uint64_t b);
+
+// The conversions. A value that the new type cannot hold is an overflow of that type.
+int64_t zg_unsigned_to_int(uint64_t n);
+uint64_t zg_int_to_unsigned(uint64_t max, int64_t n);
+uint64_t zg_unsigned_to_unsigned(uint64_t max, uint64_t n);
+zg_str *zg_int_to_str(int64_t n); // in decimal
+zg_str *zg_unsigned_to_str(uint64_t n);
+zg_str *zg_rune_to_str(uint32_t c); // the character itself, in UTF-8
+
 zg_str *zg_join(zg_str *a, zg_str *b);
 bool zg_same(zg_str *a, zg_str *b);
 

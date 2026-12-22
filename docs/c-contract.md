@@ -52,17 +52,17 @@ The prefix is always there, so the function `printf` of a program is `f_printf`,
 `make contract` reads these tables. A function that is not in them is refused, and so is a header or a name that starts
 with `__` or with `_` and a capital.
 
-| Header of ISO C | What is used                                                            |
-| --------------- | ----------------------------------------------------------------------- |
-| `<errno.h>`     | `errno`                                                                 |
-| `<inttypes.h>`  | `PRId64`                                                                |
-| `<signal.h>`    | `signal`                                                                |
-| `<stdbool.h>`   | `bool`, `true`, `false`                                                 |
-| `<stdint.h>`    | `int64_t`, `uint64_t` and their limits, `SIZE_MAX`, `INT64_C`           |
-| `<stdio.h>`     | `fclose`, `ferror`, `fflush`, `fopen`, `fprintf`, `fread`, `fwrite`     |
-| `<stdio.h>`     | `rename`, `rewind`, `tmpfile`                                           |
-| `<stdlib.h>`    | `exit`, `free`, `getenv`, `malloc`, `realloc`                           |
-| `<string.h>`    | `memchr`, `memcmp`, `memcpy`, `strchr`, `strerror`, `strlen`, `strrchr` |
+| Header of ISO C | What is used                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------ |
+| `<errno.h>`     | `errno`                                                                                          |
+| `<inttypes.h>`  | `PRId64`                                                                                         |
+| `<signal.h>`    | `signal`                                                                                         |
+| `<stdbool.h>`   | `bool`, `true`, `false`                                                                          |
+| `<stdint.h>`    | `int64_t`, `uint64_t`, `uint32_t`, `uint8_t` and their limits, `SIZE_MAX`, `INT64_C`, `UINT64_C` |
+| `<stdio.h>`     | `fclose`, `ferror`, `fflush`, `fopen`, `fprintf`, `fread`, `fwrite`                              |
+| `<stdio.h>`     | `rename`, `rewind`, `tmpfile`                                                                    |
+| `<stdlib.h>`    | `exit`, `free`, `getenv`, `malloc`, `realloc`                                                    |
+| `<string.h>`    | `memchr`, `memcmp`, `memcpy`, `strchr`, `strerror`, `strlen`, `strrchr`                          |
 
 | Header of POSIX | What is used                                                  | For                          |
 | --------------- | ------------------------------------------------------------- | ---------------------------- |
@@ -100,7 +100,8 @@ POSIX promises a byte of 8 bits and `int64_t`, which is two's complement. The re
 What C leaves open is never left to it:
 
 - **Order.** Each step of an expression is a statement of its own, so the steps run from left to right.
-- **Overflow** of an `int` is checked before it happens.
+- **Overflow** of an integer is checked before it happens. The unsigned types are computed in 64 bits, so C never turns
+  a `uint8_t` into an `int` in the middle of a sum.
 - **A `char` may be signed.** A byte is read as an `unsigned char`, and written as an octal escape when it is not
   printable ASCII.
 - **A loop without an end** is `for (;;)`, which C may not take for one that ends.

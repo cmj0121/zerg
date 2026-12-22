@@ -53,17 +53,17 @@ SPDX-FileCopyrightText: 2026 cmj
 
 `make contract` 會讀取這些表格。不在表中的函式會被拒絕，不在表中的 header，以及以 `__` 或 `_` 加大寫字母開頭的名稱也是。
 
-| ISO C 的 header | 使用的項目                                                              |
-| --------------- | ----------------------------------------------------------------------- |
-| `<errno.h>`     | `errno`                                                                 |
-| `<inttypes.h>`  | `PRId64`                                                                |
-| `<signal.h>`    | `signal`                                                                |
-| `<stdbool.h>`   | `bool`、`true`、`false`                                                 |
-| `<stdint.h>`    | `int64_t`、`uint64_t` 與它們的上下限、`SIZE_MAX`、`INT64_C`             |
-| `<stdio.h>`     | `fclose`、`ferror`、`fflush`、`fopen`、`fprintf`、`fread`、`fwrite`     |
-| `<stdio.h>`     | `rename`、`rewind`、`tmpfile`                                           |
-| `<stdlib.h>`    | `exit`、`free`、`getenv`、`malloc`、`realloc`                           |
-| `<string.h>`    | `memchr`、`memcmp`、`memcpy`、`strchr`、`strerror`、`strlen`、`strrchr` |
+| ISO C 的 header | 使用的項目                                                                                     |
+| --------------- | ---------------------------------------------------------------------------------------------- |
+| `<errno.h>`     | `errno`                                                                                        |
+| `<inttypes.h>`  | `PRId64`                                                                                       |
+| `<signal.h>`    | `signal`                                                                                       |
+| `<stdbool.h>`   | `bool`、`true`、`false`                                                                        |
+| `<stdint.h>`    | `int64_t`、`uint64_t`、`uint32_t`、`uint8_t` 與它們的上下限、`SIZE_MAX`、`INT64_C`、`UINT64_C` |
+| `<stdio.h>`     | `fclose`、`ferror`、`fflush`、`fopen`、`fprintf`、`fread`、`fwrite`                            |
+| `<stdio.h>`     | `rename`、`rewind`、`tmpfile`                                                                  |
+| `<stdlib.h>`    | `exit`、`free`、`getenv`、`malloc`、`realloc`                                                  |
+| `<string.h>`    | `memchr`、`memcmp`、`memcpy`、`strchr`、`strerror`、`strlen`、`strrchr`                        |
 
 | POSIX 的 header | 使用的項目                                                    | 用途                 |
 | --------------- | ------------------------------------------------------------- | -------------------- |
@@ -100,7 +100,7 @@ POSIX 保證位元組是 8 位元，也保證有 `int64_t`，且它是二補數�
 C 沒有規定的事，絕不交給 C 決定：
 
 - **順序。** 運算式的每一步都是獨立的述句，因此由左到右執行。
-- `int` 的**溢位**在發生之前就會檢查。
+- 整數的**溢位**在發生之前就會檢查。無號型別以 64 位元計算，因此 C 不會在運算途中把 `uint8_t` 變成 `int`。
 - **`char` 可能有號。** 位元組以 `unsigned char` 讀取；不是可列印 ASCII 時，寫成八進位跳脫。
 - **沒有終點的迴圈**是 `for (;;)`，C 不得把它當成會結束的迴圈。
 

@@ -31,7 +31,7 @@ syntax match zergType "\<\%(int\|bool\|str\)\>" contained
 
 " ---- Operators ----
 
-syntax match zergOperator "[-+<>=]\|[=!<>:]="
+syntax match zergOperator "[-+*%<>=]\|//\|[=!<>:]="
 syntax match zergColon ":=\@!" skipwhite nextgroup=zergType
 syntax match zergArrow "->" skipwhite nextgroup=zergType
 

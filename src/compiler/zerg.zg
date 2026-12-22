@@ -543,8 +543,8 @@ fn read_call_args(src: str, pos: int, depth: int) -> int {
 # in: no variable has the name of a keyword. No name holds a ':' or a '='. A block gets the names
 # around it as a value, so its own names end with it.
 
-# Refuses the first thing that has no meaning.
-fn check(src: str) {
+# Refuses the first thing that has no meaning, and returns the functions.
+fn check(src: str) -> str {
 	mut functions := builtins()
 	mut pos := first_function(src)
 	for pos < len(src) {
@@ -559,6 +559,7 @@ fn check(src: str) {
 		check_function(src, pos, functions)
 		pos = next(src, read_function(src, pos))
 	}
+	return functions
 }
 
 # The functions of the runtime.
@@ -941,19 +942,18 @@ fn fits_int(word: str) -> bool {
 # ---- Program ----
 #
 # The C is made only from a source that read_program and check accept, and the read_ functions
-# find where each part of it ends.
+# find where each part of it ends. It keeps the rules of docs/c-contract.md.
 
 fn program(src: str) -> str {
 	read_program(src)
-	check(src)
+	functions := check(src)
 	mut head := "#include \"zerg.h\"\n\n"
 	mut body := ""
 	mut pos := first_function(src)
 	for pos < len(src) {
 		head = head + signature(src, pos) + ";\n"
-		start := signature_end(src, pos)
-		body = body + "\n" + signature(src, pos) + " " + block(src, start, "", free_params(src, pos)) + "\n"
-		pos = next(src, read_block(src, start, 0))
+		body = body + "\n" + function(src, pos, functions)
+		pos = next(src, read_function(src, pos))
 	}
 	return head + body + "\nint main(int argc, char **argv) {\n\tzg_start(argc, argv);\n\tf_main();\n\treturn zg_end();\n}\n"
 }
@@ -993,12 +993,17 @@ fn next_param(src: str, pos: int) -> int {
 	return end
 }
 
+# The type of the parameter at pos.
+fn param_type(src: str, pos: int) -> str {
+	return text(src, next(src, next(src, pos)))
+}
+
 fn signature(src: str, pos: int) -> str {
 	end := params_end(src, pos)
 	mut list := ""
 	mut at := next(src, params(src, pos))
 	for at < end {
-		list = list + c_type(src, next(src, next(src, at))) + "v_" + text(src, at)
+		list = list + c_type(param_type(src, at)) + "v_" + text(src, at)
 		at = next_param(src, at)
 		if at < end {
 			list = list + ", "
@@ -1009,7 +1014,7 @@ fn signature(src: str, pos: int) -> str {
 	}
 	mut result := "void "
 	if text(src, next(src, end)) == "->" {
-		result = c_type(src, next(src, next(src, end)))
+		result = c_type(text(src, next(src, next(src, end))))
 	}
 	return result + "f_" + text(src, next(src, pos)) + "(" + list + ")"
 }
@@ -1023,50 +1028,74 @@ fn signature_end(src: str, pos: int) -> int {
 	return end
 }
 
-fn c_type(src: str, pos: int) -> str {
-	word := text(src, pos)
-	if word == "int" {
+fn c_type(typ: str) -> str {
+	if typ == "int" {
 		return "int64_t "
 	}
-	if word == "bool" {
+	if typ == "bool" {
 		return "bool "
 	}
 	return "zg_str *"
 }
 
-fn free_params(src: str, pos: int) -> str {
+fn function(src: str, pos: int, functions: str) -> str {
 	end := params_end(src, pos)
-	mut free := ""
+	mut code := signature(src, pos) + " {\n"
+	mut variables := ":"
+	mut own := ""
 	mut at := next(src, params(src, pos))
 	for at < end {
-		free = free_name(src, at) + free
+		word := text(src, at)
+		typ := param_type(src, at)
+		code = code + unused(word)
+		variables = variables + word + ":=" + typ + ":"
+		own = release(word, typ) + own
 		at = next_param(src, at)
 	}
-	return free
+	return code + block(src, signature_end(src, pos), functions, variables, "", own)
 }
 
-# The C that releases the variable at pos.
-fn free_name(src: str, pos: int) -> str {
-	return "ZG_FREE(v_" + text(src, pos) + ");\n"
+# C must not warn about a variable that is never used.
+fn unused(word: str) -> str {
+	return "(void)v_" + word + ";\n"
+}
+
+# The C that releases a variable: only a str has owners.
+fn release(word: str, typ: str) -> str {
+	if typ == "str" {
+		return "zg_drop(v_" + word + ");\n"
+	}
+	return ""
 }
 
 # ---- Statements ----
 
-# A block releases its own variables at its end, and every variable before a return: live
-# releases those of the blocks around it. own releases what the block starts with.
-fn block(src: str, start: int, live: str, own: str) -> str {
+# The C of a block after its '{'. A block releases its own variables at its end, and every
+# variable before a return: live releases those of the blocks around it. own releases what the
+# block starts with, and around holds the names, with their types, as in Names above.
+fn block(src: str, start: int, functions: str, around: str, live: str, own: str) -> str {
 	mut pos := first_stmt(src, start)
-	mut code := "{\n"
+	mut code := ""
+	mut variables := around
 	mut mine := own
+	mut returned := false
 	for text(src, pos) != "}" {
-		code = code + stmt(src, pos, mine + live)
-		if text(src, pos) == "mut" {
-			mine = free_name(src, next(src, pos)) + mine
+		name := declared(src, pos)
+		if name < 0 {
+			code = code + stmt(src, pos, functions, variables, mine + live)
+		} else {
+			value := expr(src, next(src, next(src, name)), functions, variables)
+			word := text(src, name)
+			typ := step_type(value)
+			code = code + step_code(value) + c_type(typ) + "v_" + word + " = " + step_name(value) + ";\n" + unused(word)
+			variables = variables + word + ":=" + typ + ":"
+			mine = release(word, typ) + mine
 		}
-		if text(src, next(src, pos)) == ":=" {
-			mine = free_name(src, pos) + mine
-		}
+		returned = text(src, pos) == "return"
 		pos = next(src, read_stmt(src, pos, 0))
+	}
+	if returned {
+		return code + "}\n"
 	}
 	return code + mine + "}\n"
 }
@@ -1080,153 +1109,238 @@ fn first_stmt(src: str, start: int) -> int {
 	return pos
 }
 
+# The name that the statement at pos declares, or -1.
+fn declared(src: str, pos: int) -> int {
+	after := next(src, pos)
+	if text(src, pos) == "mut" {
+		return after
+	}
+	if text(src, after) == ":=" {
+		return pos
+	}
+	return 0 - 1
+}
+
 # The block of an if or a for at pos.
 fn block_of(src: str, pos: int) -> int {
 	return read_expr(src, next(src, pos), 0)
 }
 
-fn stmt(src: str, pos: int, live: str) -> str {
+# A statement that declares nothing. C may take a loop with a condition for one that ends, so a
+# loop has none, and leaves with a break.
+fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 	word := text(src, pos)
 	after := next(src, pos)
 	if word == "if" or word == "for" {
 		start := block_of(src, pos)
-		body := "(" + expr(src, after) + ") " + block(src, start, live, "")
+		value := expr(src, after, functions, variables)
+		body := block(src, start, functions, variables, live, "")
 		if word == "for" {
-			return "while " + body
+			return "for (;;) {\n" + step_code(value) + "if (!" + step_name(value) + ") {\nbreak;\n}\n" + body
 		}
+		code := step_code(value) + "if (" + step_name(value) + ") {\n" + body
 		end := read_block(src, start, 0)
 		if text(src, end) == "else" {
-			return "if " + body + "else " + block(src, next(src, end), live, "")
+			return code + "else {\n" + block(src, next(src, end), functions, variables, live, "")
 		}
-		return "if " + body
+		return code
 	}
 	if word == "return" {
-		return "{ __auto_type r = " + expr(src, after) + ";\n" + live + "return r; }\n"
-	}
-	if word == "mut" {
-		return "__auto_type v_" + text(src, after) + " = " + expr(src, next(src, next(src, after))) + ";\n"
-	}
-	target := "v_" + word
-	if text(src, after) == ":=" {
-		return "__auto_type " + target + " = " + expr(src, next(src, after)) + ";\n"
+		value := expr(src, after, functions, variables)
+		return step_code(value) + live + "return " + step_name(value) + ";\n"
 	}
 	if text(src, after) == "=" {
-		value := expr(src, next(src, after))
-		return "{ __auto_type n = " + value + "; ZG_FREE(" + target + "); " + target + " = n; }\n"
+		value := expr(src, next(src, after), functions, variables)
+		return step_code(value) + release(word, step_type(value)) + "v_" + word + " = " + step_name(value) + ";\n"
 	}
-	return primary(src, pos) + ";\n"
+	return step_code(call(src, pos, functions, variables))
 }
 
 # ---- Expressions ----
 #
-# Each function takes the expression that starts at pos. A chain of operators is read once
-# from the left, and becomes C that is as deep as one step, however long the chain is.
+# Every step of an expression goes to a C variable of its own, so the steps run from left to
+# right, and each has a type that C is told. The variable of the step at the token pos is t<pos>,
+# so no two steps share one. A step that gives a str owns it, and the step that uses it takes it
+# over.
+#
+# Each function takes the expression that starts at pos, and returns its last step: the type,
+# the C variable and all the C up to it, as "int:t12:<C>". A chain of operators becomes C that is
+# as deep as one step, however long the chain is.
 
-fn expr(src: str, pos: int) -> str {
-	mut code := "("
-	mut at := pos
-	mut op := read_and(src, at, 0)
+# The step at pos, after the C in code. Without a type it only runs value.
+fn step(typ: str, pos: int, code: str, value: str) -> str {
+	name := "t" + digits(pos)
+	if typ == "" {
+		return ":" + name + ":" + code + value + ";\n"
+	}
+	return typ + ":" + name + ":" + code + c_type(typ) + name + " = " + value + ";\n"
+}
+
+fn step_type(last: str) -> str {
+	return type_at(last, 0)
+}
+
+fn step_name(last: str) -> str {
+	return type_at(last, len(step_type(last)) + 1)
+}
+
+fn step_code(last: str) -> str {
+	return slice(last, len(step_type(last)) + len(step_name(last)) + 2, len(last))
+}
+
+fn expr(src: str, pos: int, functions: str, variables: str) -> str {
+	mut left := and_expr(src, pos, functions, variables)
+	mut op := read_and(src, pos, 0)
 	for text(src, op) == "or" {
-		code = code + and_expr(src, at) + " || "
-		at = next(src, op)
+		at := next(src, op)
+		left = decide(op, left, "!", and_expr(src, at, functions, variables))
 		op = read_and(src, at, 0)
 	}
-	return code + and_expr(src, at) + ")"
+	return left
 }
 
-fn and_expr(src: str, pos: int) -> str {
-	mut code := "("
-	mut at := pos
-	mut op := read_not(src, at, 0)
+fn and_expr(src: str, pos: int, functions: str, variables: str) -> str {
+	mut left := not_expr(src, pos, functions, variables)
+	mut op := read_not(src, pos, 0)
 	for text(src, op) == "and" {
-		code = code + not_expr(src, at) + " && "
-		at = next(src, op)
+		at := next(src, op)
+		left = decide(op, left, "", not_expr(src, at, functions, variables))
 		op = read_not(src, at, 0)
 	}
-	return code + not_expr(src, at) + ")"
+	return left
 }
 
-fn not_expr(src: str, pos: int) -> str {
+# The step of the 'and' or the 'or' at op. The right side runs only when the left one does not
+# decide: sign is "!" when false leaves it open.
+fn decide(op: int, left: str, sign: str, right: str) -> str {
+	name := "t" + digits(op)
+	return step("bool", op, step_code(left), step_name(left)) + "if (" + sign + name + ") {\n" + step_code(right) + name + " = " + step_name(right) + ";\n}\n"
+}
+
+fn not_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	if text(src, pos) == "not" {
-		return "(!" + not_expr(src, next(src, pos)) + ")"
+		value := not_expr(src, next(src, pos), functions, variables)
+		return step("bool", pos, step_code(value), "!" + step_name(value))
 	}
-	return compare_expr(src, pos)
+	return compare_expr(src, pos, functions, variables)
 }
 
-fn compare_expr(src: str, pos: int) -> str {
+fn compare_expr(src: str, pos: int, functions: str, variables: str) -> str {
+	left := add_expr(src, pos, functions, variables)
 	op := read_add(src, pos, 0)
 	sign := text(src, op)
 	if not is_compare(sign) {
-		return add_expr(src, pos)
+		return left
 	}
-	left := add_expr(src, pos)
-	right := add_expr(src, next(src, op))
-	if sign == "==" {
-		return "ZG_EQUAL(" + left + ", " + right + ")"
+	right := add_expr(src, next(src, op), functions, variables)
+	mut value := step_name(left) + " " + sign + " " + step_name(right)
+	if step_type(left) == "str" {
+		value = "zg_same(" + step_name(left) + ", " + step_name(right) + ")"
+		if sign == "!=" {
+			value = "!" + value
+		}
 	}
-	if sign == "!=" {
-		return "(!ZG_EQUAL(" + left + ", " + right + "))"
-	}
-	return "ZG_ORDER(" + left + ", " + sign + ", " + right + ")"
+	return step("bool", op, step_code(left) + step_code(right), value)
 }
 
-# The sum so far is kept in s, and each step adds to it.
-fn add_expr(src: str, pos: int) -> str {
+fn add_expr(src: str, pos: int, functions: str, variables: str) -> str {
+	mut left := primary(src, pos, functions, variables)
 	mut op := read_primary(src, pos, 0)
-	if not is_sign(text(src, op)) {
-		return primary(src, pos)
-	}
-	mut code := "({ __auto_type s = " + primary(src, pos) + "; "
 	for is_sign(text(src, op)) {
 		at := next(src, op)
-		mut step := "ZG_MINUS"
-		if text(src, op) == "+" {
-			step = "ZG_PLUS"
+		right := primary(src, at, functions, variables)
+		typ := step_type(left)
+		mut run := "zg_add("
+		if text(src, op) == "-" {
+			run = "zg_sub("
 		}
-		code = code + "s = " + step + "(s, " + primary(src, at) + "); "
+		if typ == "str" {
+			run = "zg_join("
+		}
+		left = step(typ, op, step_code(left) + step_code(right), run + step_name(left) + ", " + step_name(right) + ")")
 		op = read_primary(src, at, 0)
 	}
-	return code + "s; })"
+	return left
 }
 
-fn primary(src: str, pos: int) -> str {
+fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 	word := text(src, pos)
 	c := byte_at(src, pos)
 	if word == "(" {
-		return expr(src, next(src, pos))
+		return expr(src, next(src, pos), functions, variables)
 	}
 	if is_digit(c) {
-		return "INT64_C(" + word + ")"
+		return step("int", pos, "", "INT64_C(" + word + ")")
 	}
 	if c == 34 {
-		return "ZG_TEXT(" + c_text(word) + ")"
+		return step("str", pos, literal(word, digits(pos)), "&l" + digits(pos))
 	}
 	if word == "true" or word == "false" {
-		return word
+		return step("bool", pos, "", word)
 	}
-	after := next(src, pos)
-	if text(src, after) == "(" {
-		return call(src, pos, after)
+	if text(src, next(src, pos)) == "(" {
+		return call(src, pos, functions, variables)
 	}
-	return "ZG_USE(v_" + word + ")"
+	typ := type_of(variables, word)
+	if typ == "str" {
+		return step(typ, pos, "", "zg_keep(v_" + word + ")")
+	}
+	return step(typ, pos, "", "v_" + word)
 }
 
-# C reads "??/" and the like as one character, unless each '?' is in a string of its own, and
-# other compilers may not read every byte, so any byte that is not printable ASCII is an octal
-# escape.
-fn c_text(word: str) -> str {
+fn call(src: str, pos: int, functions: str, variables: str) -> str {
+	mut code := ""
+	mut list := ""
+	mut at := next(src, next(src, pos))
+	for text(src, at) != ")" {
+		value := expr(src, at, functions, variables)
+		code = code + step_code(value)
+		list = list + step_name(value)
+		at = read_expr(src, at, 0)
+		if text(src, at) == "," {
+			list = list + ", "
+			at = next(src, at)
+		}
+	}
+	word := text(src, pos)
+	return step(type_of(functions, word), pos, code, "f_" + word + "(" + list + ")")
+}
+
+# Declares the literal l<id>. A C compiler need not take a string of more than 4095 bytes, so a
+# longer one is an array of its characters.
+fn literal(word: str, id: str) -> str {
+	end := len(word) - 1
+	if end <= 4095 {
+		return "ZG_LITERAL(l" + id + ", \"" + c_text(slice(word, 1, end)) + "\");\n"
+	}
+	mut list := ""
+	mut i := 1
+	for i < end {
+		mut size := 1
+		if byte_at(word, i) == 92 {
+			size = 2
+		}
+		list = list + "'" + c_text(slice(word, i, i + size)) + "', "
+		i = i + size
+	}
+	return "static const char d" + id + "[] = {" + list + "0};\nZG_LITERAL(l" + id + ", d" + id + ");\n"
+}
+
+# The characters of a string, for C between either quotes: the escapes of Zerg mean the same
+# there. C reads "??/" and the like as one character, and other compilers may not read every
+# byte, so any byte that is not printable ASCII is an octal escape.
+fn c_text(chars: str) -> str {
 	mut code := ""
 	mut i := 0
-	for i < len(word) {
-		c := byte_at(word, i)
-		if c == 63 {
-			code = code + "\" \"?\" \""
+	for i < len(chars) {
+		c := byte_at(chars, i)
+		if c < 32 or c > 126 {
+			code = code + octal(c)
 		} else {
-			if c < 32 or c > 126 {
-				code = code + octal(c)
-			} else {
-				code = code + slice(word, i, i + 1)
+			if c == 63 or c == 39 {
+				code = code + "\\"
 			}
+			code = code + slice(chars, i, i + 1)
 		}
 		i = i + 1
 	}
@@ -1247,26 +1361,4 @@ fn octal(c: int) -> str {
 	}
 	eight := "01234567"
 	return "\\" + slice(eight, high, high + 1) + slice(eight, middle, middle + 1) + slice(eight, low, low + 1)
-}
-
-# Each argument goes to a variable first, named a, aa, aaa and so on, so they run from left to
-# right.
-fn call(src: str, from: int, start: int) -> str {
-	mut code := "({ "
-	mut list := ""
-	mut variable := "a"
-	mut pos := next(src, start)
-	mut more := text(src, pos) != ")"
-	for more {
-		stop := read_expr(src, pos, 0)
-		code = code + "__auto_type " + variable + " = " + expr(src, pos) + "; "
-		list = list + variable
-		variable = variable + "a"
-		more = text(src, stop) == ","
-		if more {
-			pos = next(src, stop)
-			list = list + ", "
-		}
-	}
-	return code + "f_" + text(src, from) + "(" + list + "); })"
 }

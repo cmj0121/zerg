@@ -46,23 +46,4 @@ zg_str *f_slice(zg_str *s, int64_t from, int64_t to);
 int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out);
 void f_fail(zg_str *why); // says why and exits 1
 
-// The C that zerg writes. It does not know the types, so the C compiler picks the function. Each
-// side of an operator goes to a variable first, so they run from left to right.
-
-int64_t zg_number(int64_t n);
-void zg_nothing(int64_t n);
-bool zg_equal_int(int64_t a, int64_t b);
-
-#define ZG_TEXT(text) ({ ZG_LITERAL(literal, text); &literal; })
-#define ZG_USE(v) _Generic((v), zg_str *: zg_keep, default: zg_number)(v)
-#define ZG_FREE(v) _Generic((v), zg_str *: zg_drop, default: zg_nothing)(v)
-#define ZG_PLUS(a, b) \
-	({ __auto_type l = a; __auto_type r = b; _Generic(l, zg_str *: zg_join, default: zg_add)(l, r); })
-#define ZG_MINUS(a, b) ({ __auto_type l = a; __auto_type r = b; zg_sub(l, r); })
-#define ZG_EQUAL(a, b) \
-	({ __auto_type l = a; __auto_type r = b; _Generic(l, zg_str *: zg_same, default: zg_equal_int)(l, r); })
-// Only an int has an order: a str would be ordered by its address, so C refuses one here.
-#define ZG_INT(v) _Generic((v), int64_t: (v))
-#define ZG_ORDER(a, op, b) ({ __auto_type l = a; __auto_type r = b; ZG_INT(l) op ZG_INT(r); })
-
 #endif

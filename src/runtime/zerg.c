@@ -148,18 +148,6 @@ bool zg_same(zg_str *a, zg_str *b) {
 	return same;
 }
 
-int64_t zg_number(int64_t n) {
-	return n;
-}
-
-void zg_nothing(int64_t n) {
-	(void)n;
-}
-
-bool zg_equal_int(int64_t a, int64_t b) {
-	return a == b;
-}
-
 zg_str *f_arg(int64_t i) {
 	// The first one of C is the name of the program.
 	if (i < 0 || i >= (int64_t)arg_count - 1) {

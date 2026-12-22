@@ -153,9 +153,25 @@ fn token_end(src: str, pos: int) -> int {
 	}
 	size := operator_size(src, pos)
 	if size == 0 {
-		refuse(src, pos, "unexpected character " + quote(src, pos))
+		refuse_operator(src, pos)
 	}
 	return pos + size
+}
+
+# Refuses the character at pos, which starts no token. For a logic operator of other languages,
+# it says what Zerg writes instead.
+fn refuse_operator(src: str, pos: int) {
+	two := slice(src, pos, pos + 2)
+	if two == "&&" {
+		refuse(src, pos, "unexpected '&&'; use 'and'")
+	}
+	if two == "||" {
+		refuse(src, pos, "unexpected '||'; use 'or'")
+	}
+	if byte_at(src, pos) == 33 {
+		refuse(src, pos, "unexpected '!'; use 'not'")
+	}
+	refuse(src, pos, "unexpected character " + quote(src, pos))
 }
 
 # The size of the operator at pos, the longest one first, or 0 when there is none.

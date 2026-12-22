@@ -221,10 +221,22 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 - `expr_type`, with one function for each level of an expression, works the type out from the source and keeps
   nothing. The C generator does not ask it: each step it writes carries its type, so no expression is typed twice.
 
+### The tests
+
+`bin/testdata <zerg> <testdata>` builds and runs every test in `run`, `run-fail` and `compile-fail` of the tests. After
+the two folders it takes the kinds or the tests to run, such as `run`, `run/a.zg` or `run/two_files`.
+
+- A test is a file `<kind>/<name>.zg`, or a folder `<kind>/<name>/` for a program of several files. Only the `main.zg` of
+  a folder is built; no other `.zg` in it is a test. `<kind>/<name>.err` is beside either one.
+- In `compile-fail`, the `.err` of a file starts with the line. That of a folder starts with the path of the wrong file
+  from the folder on, such as `a/b.zg:3:5: reason`.
+- What would never run, or could be read in two ways, fails: a folder without a `main.zg`, a `.err` without a test or
+  inside a folder, and a file and a folder with the same name.
+
 ### The cuts
 
 `bin/testdata -cuts <zerg> <testdata>` cuts every `run/*.zg`, compiles each cut, and compares the answer with the one
-in `cuts/<name>.txt` of the tests.
+in `cuts/<name>.txt` of the tests. A test that is a folder is not cut.
 
 - A boundary is an offset where a token starts or ends, and every offset inside a string; 0 and the end of the file are
   boundaries. A NEWLINE is its one `\n`; the NEWLINE and the EOF added at the end have no bytes.
@@ -242,7 +254,8 @@ compile `zerg.zg`.
 
 `bin/testdata -same <zerg1> <zerg> <folder>...` builds every `.zg` below the folders with both compilers. Both give the
 same exit code and output, hand `cc` the same C, and build programs that do the same. The C is taken on its way: a `cc`
-that comes first in `PATH` keeps its standard input, and calls the real one.
+that comes first in `PATH` keeps its standard input, and calls the real one. Of a test that is a folder, only the
+`main.zg` is built.
 
 `make same` runs it on the tests and on `src/compiler`. A difference means that the C of `zerg0` and the C of `zerg` do
 not do the same with one source.

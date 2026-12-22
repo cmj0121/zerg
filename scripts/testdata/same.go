@@ -83,12 +83,21 @@ func sameAll(w io.Writer, one, two string, folders []string) int {
 	return 0
 }
 
+// sourcesOf returns the sources below a folder. Of a test that is a folder, only its entrance is
+// a program.
 func sourcesOf(folder string) (sources []string, err error) {
 	err = filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
-		if err == nil && !entry.IsDir() && filepath.Ext(path) == ".zg" {
+		if err != nil || entry.IsDir() || filepath.Ext(path) != ".zg" {
+			return err
+		}
+		name, err := filepath.Rel(folder, path)
+		if err != nil {
+			return err
+		}
+		if rest, ok := inFolderTest(name); !ok || rest == entrance {
 			sources = append(sources, path)
 		}
-		return err
+		return nil
 	})
 	return sources, err
 }

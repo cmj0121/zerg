@@ -44,6 +44,7 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 所以 `make build` 的任一步失敗時，`scripts/why.sh` 會以最後一個能建置的 commit 再建出 `zerg1`，讓它讀取目前的
 `zerg.zg`。它的訊息在最後，接在 `zerg1 of <commit>, the last commit that builds, says:` 之後，應以它為準。
 已經 commit 的錯誤也以相同方式找出，最多往回 10 個 commit。
+`scripts/why.sh` 會在 10 秒後停止每個 `zerg1`，因此不會結束的 `zerg1` 不會卡住 `make build`。
 
 C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `zerg.zg` 的行。`make` 會設定 `ZERG_DEBUG_CC`，
 因此 `zerg1` 會顯示 [`cc` 的訊息](#c-編譯器失敗時)。

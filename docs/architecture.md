@@ -43,6 +43,7 @@ also crash, blame a line that is right, or never end, so `make build` stops it a
 So when a step of `make build` fails, `scripts/why.sh` builds `zerg1` again, from the last commit that builds, and has
 it read the `zerg.zg` of now. Its message comes last, after the words `zerg1 of <commit>, the last commit that builds,
 says:`, and is the one to trust. A mistake that is already committed is found the same way, up to 10 commits back.
+`scripts/why.sh` stops each `zerg1` after 10 seconds, so one that never ends does not hold `make build`.
 
 The C has a `#line` for each line, so an error of `cc` names the line of `zerg.zg` too. `make` sets
 `ZERG_DEBUG_CC`, so `zerg1` shows [what `cc` says](#when-the-c-compiler-fails).

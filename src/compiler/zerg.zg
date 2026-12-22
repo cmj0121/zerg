@@ -2,9 +2,8 @@
 # Copyright (c) 2026 cmj
 
 # The first zerg: it compiles itself. It refuses the first syntax error of a source as zerg0
-# does, then the first error of its names, signatures, paths and types, and then turns the
-# forms of GRAMMAR into C, one by one. zerg0 checks the rest: what may change, the type of a
-# return, and a result that is not used.
+# does, then the first error of its meaning, and then turns the forms of GRAMMAR into C, one by
+# one.
 #
 # There is no list yet, so there is no list of tokens: a token is the position where it starts
 # in the source, and src always ends with a line end.
@@ -19,7 +18,7 @@ fn main() {
 		fail("no C compiler: cc is not found")
 	}
 	if code != 0 {
-		fail(source() + ": the C compiler refused the program; zerg0 may say why")
+		fail(source() + ": the C compiler failed on generated code; please report this bug")
 	}
 }
 
@@ -539,10 +538,12 @@ fn read_call_args(src: str, pos: int, depth: int) -> int {
 #
 # The checks run in the order of zerg0: every signature, then main, then each function from its
 # first token to its last. The names declared so far are one str, each with its type after a '=':
-# ":f:=int(str,):" is fn f(a: str) -> int, and ":a:=str:" is a variable. No name holds a ':' or
-# a '='. A block gets the names around it as a value, so its own names end with it.
+# ":f:=int(str,):" is fn f(a: str) -> int, and ":a:=str:" is a variable; ":a:=str mut:" is
+# one that may change. ":return:=int:" among the variables is the result of the function they are
+# in: no variable has the name of a keyword. No name holds a ':' or a '='. A block gets the names
+# around it as a value, so its own names end with it.
 
-# Refuses the first name, signature, path or type that has no meaning.
+# Refuses the first thing that has no meaning.
 fn check(src: str) {
 	mut functions := builtins()
 	mut pos := first_function(src)
@@ -637,20 +638,22 @@ fn check_type(src: str, pos: int) {
 
 fn check_function(src: str, pos: int, functions: str) {
 	end := params_end(src, pos)
-	mut variables := ":"
+	name := next(src, pos)
+	result := type_of(functions, text(src, name))
+	mut variables := ":return:=" + result + ":"
 	mut at := next(src, params(src, pos))
 	for at < end {
 		variables = declare(src, at, text(src, next(src, next(src, at))), functions, variables)
 		at = next_param(src, at)
 	}
 	done := check_block(src, signature_end(src, pos), functions, variables)
-	if not done and text(src, next(src, end)) == "->" {
-		name := next(src, pos)
+	if not done and result != "" {
 		refuse(src, name, text(src, name) + " can end without a return")
 	}
 }
 
-# Returns variables with the name at pos, of the type typ. A name is declared once in all the blocks around it.
+# Returns variables with the name at pos, of the type typ, as "int" or "int mut". A name is
+# declared once in all the blocks around it.
 fn declare(src: str, pos: int, typ: str, functions: str, variables: str) -> str {
 	word := text(src, pos)
 	if has(functions, word) {
@@ -705,13 +708,16 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 	word := text(src, pos)
 	after := next(src, pos)
 	if word == "return" {
-		# zerg does not compare it with the result of the function yet.
-		returned := expr_type(src, after, functions, variables)
+		result := type_of(variables, "return")
+		if result == "" {
+			refuse(src, pos, "this function returns nothing")
+		}
+		want(src, after, expr_type(src, after, functions, variables), result)
 		return variables
 	}
 	if word == "mut" {
 		value := next(src, next(src, after))
-		return declare(src, after, expr_type(src, value, functions, variables), functions, variables)
+		return declare(src, after, expr_type(src, value, functions, variables) + " mut", functions, variables)
 	}
 	value := next(src, after)
 	if text(src, after) == ":=" {
@@ -719,11 +725,16 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 	}
 	if text(src, after) == "=" {
 		check_name(src, pos, false, functions, variables)
-		want(src, value, expr_type(src, value, functions, variables), type_of(variables, word))
+		typ := type_of(variables, word)
+		if not has(variables, word + ":=" + typ + " mut") {
+			refuse(src, pos, word + " is not mut")
+		}
+		want(src, value, expr_type(src, value, functions, variables), typ)
 		return variables
 	}
-	# zerg does not refuse a result that is not used yet.
-	result := call_type(src, pos, functions, variables)
+	if call_type(src, pos, functions, variables) != "" {
+		refuse(src, pos, "the result of " + word + " is not used")
+	}
 	return variables
 }
 

@@ -247,7 +247,8 @@ compile `zerg.zg`.
 
 `bin/testdata -same <zerg1> <zerg> <folder>...` builds every `.zg` below the folders with both compilers. Both give the
 same exit code and output, hand `cc` the same C, and build programs that do the same. The C is taken on its way: a `cc`
-that comes first in `PATH` keeps its standard input, and calls the real one.
+that comes first in `PATH` keeps its standard input, and calls the real one. Of a test that is a folder, only the
+`main.zg` is built.
 
 `make same` runs it on the tests and on `src/compiler`. A difference means that the C of `zerg0` and the C of `zerg` do
 not do the same with one source.

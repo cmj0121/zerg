@@ -239,6 +239,7 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 
 `bin/testdata -same <zerg1> <zerg> <folder>...` 以兩個編譯器建置各資料夾下的每個 `.zg`。兩者給出相同的結束碼與輸出、
 交給 `cc` 相同的 C，建出的程式行為也相同。C 是在途中取得的：`PATH` 最前面的 `cc` 保留它的標準輸入，再呼叫真正的 `cc`。
+資料夾測試只建置其中的 `main.zg`。
 
 `make same` 對測試與 `src/compiler` 執行它。出現差異，表示同一份原始碼由 `zerg0` 產生的 C 與由 `zerg` 產生的 C 行為不同。
 

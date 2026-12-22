@@ -29,8 +29,9 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 | Emit  | `emit.go`   | tree → one C file                                      |
 | Build | `main.go`   | C file and runtime → binary, with `cc -std=c17`        |
 
-`zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line and `not not a` are in `GRAMMAR`, but not in
-`zerg0`. When `zerg.zg` starts to use a form, a builtin or an escape that differs in C, `zerg0` grows by it.
+`zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `*`, `//`, `%`, `**` and a `-` with
+one side are in `GRAMMAR`, but not in `zerg0`. When `zerg.zg` starts to use a form, a builtin or an escape that differs
+in C, `zerg0` grows by it.
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it, for the type of a C variable and for what a `str` does.
@@ -50,7 +51,7 @@ The C has a `#line` for each line, so an error of `cc` names the line of `zerg.z
 
 ## The first zerg
 
-`zerg` is a dummy: it can do what its own source needs, and no more.
+`zerg` is a dummy: it can do what its own source needs, and little more, such as the arithmetic of `int`.
 
 - It turns the forms of `GRAMMAR` into C one by one, without a tree. A token is a position in the source, because
   there is no list yet.
@@ -120,11 +121,11 @@ with `\n` has one at its end, at the offset of the EOF.
 | `a value`             | `primary_expr`                          | where an operand starts                          |
 
 `nested more than 100 levels deep` keeps the stack of `zerg` and of the C compiler small. A level is a block, an
-expression (the value of a statement, a condition, an argument, or one in parentheses), or one `not`. Each function
-starts at 0, and the 101st level is refused as it is entered, before its first token is read: at the first token of the
-expression, or at the `not`. A block is never the one refused: a function's body is at level 1, and any other block
-follows a condition at its own level, which is refused first. The depth error wins over any other error at its token, a
-bad token too.
+expression (the value of a statement, a condition, an argument, or one in parentheses), one `not`, one `-` with one
+side, or one `**`, whose level holds its right side. Each function starts at 0, and the 101st level is refused as it is
+entered, before its first token is read: at the first token of the expression, or at the `not`, the `-` or the `**`. A
+block is never the one refused: a function's body is at level 1, and any other block follows a condition at its own
+level, which is refused first. The depth error wins over any other error at its token, a bad token too.
 
 ### The names, the signatures and the paths
 
@@ -171,9 +172,11 @@ These checks run between those of the names, as the source is read. `<type>` is 
 | `this function returns nothing`                        | the `return`        | the function has no result           |
 | `the result of <name> is not used`                     | the function's name | a call with a result, as a statement |
 
+- A number after a `-` is checked without it, so `-9223372036854775808` is refused at the number.
 - A condition, and each side of `and`, `or` and `not`, needs a `bool`; an argument needs the type of its parameter; the
   value of an assignment needs the type of its variable; the value of a `return` needs the type of the result.
-- `+` takes `int` or `str`, `-` and the order `<`, `<=`, `>`, `>=` take `int`, and `==` and `!=` take every type.
+- `+` takes `int` or `str`; `-`, `*`, `//`, `%`, `**` and the order `<`, `<=`, `>`, `>=` take `int`; `==` and `!=` take
+  every type. A `-` with one side needs an `int`, and its error is at that side, as for `not`.
 - The place of an expression is its first token after any `(`, so `(1) + 2` is at the `1`.
 - `and` and `or` check each side before they read the next one; any other operator checks both sides after both are
   read. A call checks its name, then the number of its arguments, then each argument from left to right.
@@ -196,7 +199,8 @@ read_param(src: str, pos: int) -> int
 read_block(src: str, pos: int, depth: int) -> int       # depth: the levels outside the rule
 read_stmt(src: str, pos: int, depth: int) -> int
 read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and, read_not, read_compare,
-read_call_args(src: str, pos: int, depth: int) -> int   #   read_add and read_primary, with the same arguments
+read_call_args(src: str, pos: int, depth: int) -> int   #   read_add, read_mul, read_unary, read_power and
+                                                        #   read_primary, with the same arguments
 check(src: str) -> str                                  # refuses the first error of the checks, or returns the functions
 expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns int, bool or str
 kind(src: str, pos: int) -> str     # NAME, INT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
@@ -255,7 +259,11 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 
 `src/runtime` holds `str`, checked `int` and the builtins. It is compiled into every binary.
 
-- `int` is a signed 64-bit number. An overflow raises a runtime exception.
+- `int` is a signed 64-bit number. An overflow raises a runtime exception, `int overflow`.
+- `a % b` is never negative, and `a // b` is the quotient that goes with it: `a` is `(a // b) * b + a % b`. So `-7 // 2`
+  is `-4`, and `7 // -2` is `-3`. A `b` of 0 raises `division by zero`. The smallest `int` `// -1` is an overflow, and
+  `% -1` is always 0.
+- `a ** b` raises `negative exponent` when `b` is below 0, and `0 ** 0` is 1.
 - `str` is a run of bytes that never changes, with a count of its owners. A literal is never released.
 - One rule covers ownership: each step that gives a `str` owns it, and the step that uses it takes it over. A variable
   releases its `str` when it gets another value, when its block ends, and before a `return`.

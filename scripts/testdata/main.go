@@ -256,6 +256,12 @@ type span struct{ start, end int }
 // Longer operators come first, so the longest one is taken.
 var operators = []string{":=", "->", "==", "!=", "<=", ">=", "**", "//", "(", ")", "{", "}", ",", ":", "=", "<", ">", "+", "-", "*", "%"}
 
+// A RUNE or a BYTE of GRAMMAR, and how one starts.
+var (
+	charStart = regexp.MustCompile(`^b?'`)
+	charToken = regexp.MustCompile(`^b?'([^'\\\n\r]|\\[nt'\\])'`)
+)
+
 // tokens returns the tokens of a program that compiles, as a compiler reads them. A NEWLINE is
 // its one '\n'; the NEWLINE and the EOF added at the end have no bytes, so they are left out.
 func tokens(src string) ([]span, error) {
@@ -289,6 +295,12 @@ func tokens(src string) ([]span, error) {
 				return nil, fmt.Errorf("the string at %d does not end", pos)
 			}
 			end++
+		case charStart.MatchString(src[pos:]):
+			char := charToken.FindString(src[pos:])
+			if char == "" {
+				return nil, fmt.Errorf("the character at %d does not end", pos)
+			}
+			end = pos + len(char)
 		case c == '_' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z':
 			for end < len(src) && (src[end] == '_' || '0' <= src[end] && src[end] <= '9' ||
 				'a' <= src[end] && src[end] <= 'z' || 'A' <= src[end] && src[end] <= 'Z') {
@@ -310,7 +322,7 @@ func tokens(src string) ([]span, error) {
 
 // cuts returns the cuts of a program: the source up to every boundary, and the source with
 // one token removed. A boundary is 0, the end, the start and end of every token, and every
-// offset inside a string.
+// offset inside a string or a character.
 func cuts(src string) ([]cut, error) {
 	spans, err := tokens(src)
 	if err != nil {
@@ -319,7 +331,7 @@ func cuts(src string) ([]cut, error) {
 	bounds := []int{0, len(src)}
 	for _, s := range spans {
 		bounds = append(bounds, s.start, s.end)
-		if src[s.start] == '"' {
+		if src[s.start] == '"' || src[s.end-1] == '\'' {
 			for i := s.start + 1; i < s.end; i++ {
 				bounds = append(bounds, i)
 			}

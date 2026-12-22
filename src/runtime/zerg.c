@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 cmj
 
-#define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700 // POSIX.1-2008, with realpath
 #define _DARWIN_C_SOURCE // mkdtemp, which macOS hides from POSIX
 
 #include "zerg.h"
@@ -16,6 +16,9 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 static int arg_count;
 static char **arg_values;
@@ -249,7 +252,56 @@ static zg_str *find_cc(void) {
 	return NULL;
 }
 
+// program_path gives the path of the running program, without links, or NULL.
+static char *program_path(void) {
+#ifdef __APPLE__
+	uint32_t size = 0;
+	_NSGetExecutablePath(NULL, &size); // only gives the size
+	char *path = malloc(size);
+	char *real = path && _NSGetExecutablePath(path, &size) == 0 ? realpath(path, NULL) : NULL;
+	free(path);
+	return real;
+#else
+	return realpath("/proc/self/exe", NULL);
+#endif
+}
+
+// find_runtime gives the folder of the runtime, or NULL when a file of it is not there. A path
+// that does not start with "/" starts at the folder of the program: in the current folder anyone
+// may have put a runtime.
+static zg_str *find_runtime(zg_str *runtime) {
+	zg_str *dir = zg_keep(runtime);
+	if (path_of(runtime)[0] != '/') {
+		char *program = program_path();
+		if (!program) {
+			raise_error("cannot find the folder of the program");
+		}
+		dir = zg_join(copy(program, (size_t)(strrchr(program, '/') - program + 1)), dir);
+		free(program);
+	}
+	static const char *const names[] = {"/zerg.c", "/zerg.h"};
+	bool found = true;
+	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+		zg_str *file = zg_join(zg_keep(dir), copy(names[i], strlen(names[i])));
+		struct stat st;
+		found = found && stat(file->data, &st) == 0 && S_ISREG(st.st_mode) && access(file->data, R_OK) == 0;
+		zg_drop(file);
+	}
+	if (!found) {
+		zg_drop(dir);
+		return NULL;
+	}
+	return dir;
+}
+
 int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
+	zg_str *lib = find_runtime(runtime);
+	zg_drop(runtime);
+	if (!lib) {
+		zg_drop(code);
+		zg_drop(out);
+		return -1;
+	}
 	// Only a program is replaced, never a source or another file of the user. A link is not a
 	// program, even when it leads to one: the program would replace the link, not what it leads to.
 	struct stat old;
@@ -260,8 +312,7 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	if (exists && !(S_ISREG(old.st_mode) && (old.st_mode & 0111) && is_program(out->data))) {
 		raise_about(out, "is there already, and is not a program");
 	}
-	zg_str *file = zg_join(zg_keep(runtime), copy("/zerg.c", 7));
-	path_of(file);
+	zg_str *file = zg_join(zg_keep(lib), copy("/zerg.c", 7));
 
 	// cc reads the C from a file without a name, so nothing is left behind.
 	FILE *in = tmpfile();
@@ -287,7 +338,7 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	pid_t pid = cc ? fork() : 0;
 	if (cc && pid == 0) {
 		dup2(fileno(in), STDIN_FILENO);
-		char *argv[] = {"cc", "-std=c17", "-I", (char *)runtime->data, "-x", "c", "-", "-x", "none", (char *)file->data, "-o", (char *)build->data, NULL};
+		char *argv[] = {"cc", "-std=c17", "-I", (char *)lib->data, "-x", "c", "-", "-x", "none", (char *)file->data, "-o", (char *)build->data, NULL};
 		execv(cc->data, argv);
 		_exit(127);
 	}
@@ -317,7 +368,7 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	zg_drop(dir);
 	zg_drop(target);
 	zg_drop(code);
-	zg_drop(runtime);
+	zg_drop(lib);
 	zg_drop(out);
 	return code_of_cc;
 }

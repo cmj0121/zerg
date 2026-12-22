@@ -395,3 +395,8 @@ void f_fail(zg_str *why) {
 	fprintf(stderr, "%s\n", why->data);
 	exit(1);
 }
+
+void f_internal_error(zg_str *why) {
+	fprintf(stderr, "internal error: %s\n", why->data);
+	exit(3);
+}

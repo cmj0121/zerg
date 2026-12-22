@@ -48,5 +48,6 @@ zg_str *f_slice(zg_str *s, int64_t from, int64_t to);
 // is not empty.
 int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out);
 void f_fail(zg_str *why); // says why and exits 1
+void f_internal_error(zg_str *why); // says why the program itself is wrong and exits 3
 
 #endif

@@ -45,7 +45,8 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 `zerg.zg`。它的訊息在最後，接在 `zerg1 of <commit>, the last commit that builds, says:` 之後，應以它為準。
 已經 commit 的錯誤也以相同方式找出，最多往回 10 個 commit。
 
-C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `zerg.zg` 的行。
+C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `zerg.zg` 的行。`make` 會設定 `ZERG_DEBUG_CC`，
+因此 `zerg1` 會顯示 [`cc` 的訊息](#c-編譯器失敗時)。
 
 ## 第一個 zerg
 
@@ -259,6 +260,7 @@ builtin 是 `zerg` 的原始碼需要、而 Zerg 無法表達的功能：
 | `slice(s: str, from: int, to: int) -> str`     | 從 `from` 到 `to`（不含 `to`）的位元組                           |
 | `cc(code: str, runtime: str, out: str) -> int` | 編譯 C；回傳 `cc` 的結束碼，沒有 `cc` 為 127，沒有 runtime 為 -1 |
 | `fail(why: str)`                               | 在 stderr 說明原因並以 1 結束                                    |
+| `internal_error(why: str)`                     | 在 stderr 印出 `internal error:` 與原因，並以 3 結束             |
 
 ## 呼叫 C 編譯器
 
@@ -275,11 +277,31 @@ POSIX 無法得知執行中的是哪個程式，所以它依照啟動 `zerg` 時
 它只在 `out` 已經是程式時才取代它，絕不取代在 `cc` 執行期間出現在 `out`、或取代那裡程式的檔案。
 它也拒絕含有零位元組的路徑。
 
-| `zerg` 的結束碼 | 意義                                                       |
-| --------------- | ---------------------------------------------------------- |
-| 1               | 程式或命令列被拒絕、沒有 `cc` 或 runtime，或 `cc` 拒絕該 C |
-| 2               | 無法讀取或寫入檔案                                         |
+| `zerg` 的結束碼 | 意義                                          |
+| --------------- | --------------------------------------------- |
+| 1               | 程式或命令列被拒絕，或沒有 `cc` 或 runtime    |
+| 2               | runtime exception，例如無法讀取或寫入檔案     |
+| 3               | internal error：`cc` 無法編譯 `zerg` 寫出的 C |
 
 `zerg0` 讓 `cc` 直接寫入 `out`，不論那裡原本是什麼：只有 `make build` 會呼叫它。
 
-被拒絕的程式絕不會留下可執行檔。
+失敗的建置絕不會留下可執行檔。
+
+### C 編譯器失敗時
+
+`zerg` 在呼叫 `cc` 之前就會拒絕錯誤的程式，因此 `cc` 拒絕的 C 是 `zerg` 的 bug。此時它會說
+`internal error: the C compiler failed on generated code`，請使用者回報 bug，並以 3 結束。
+
+`cc` 的訊息談的是使用者從未寫過的 C，因此 `zerg` 全部隱藏：錯誤、警告與 linker 的訊息。開發編譯器的人可用
+`ZERG_DEBUG_CC=1 zerg main.zg -o main` 顯示它們。任何非空的值都有效，`make` 也會設定它。它是環境變數而不是選項，
+因此由 script 執行的 `zerg` 也能收到。讀取它的是 builtin `cc`，因此它對每個呼叫 `cc` 的程式都有效。
+
+| 發生的事                                                 | `zerg` 的結束碼 |
+| -------------------------------------------------------- | --------------- |
+| `cc` 以錯誤結束，不論來自編譯器或 linker                 | 3               |
+| `cc` 被 signal 終止                                      | 3               |
+| `PATH` 中沒有 `cc`，或它像找不到指令的 shell 以 127 結束 | 1               |
+| 無法寫入 `out`，由 `zerg` 在 `cc` 之前或之後發現         | 2               |
+
+`cc` 拒絕該 C、磁碟已滿，或它本身的安裝損壞時，結束碼都相同。因此 `zerg` 一律視為 internal error；
+`ZERG_DEBUG_CC` 可以分辨它們。`make failures` 以替身 `cc` 檢查這張表。

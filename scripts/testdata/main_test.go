@@ -178,7 +178,7 @@ func TestAnswer(t *testing.T) {
 		{"refuses with another exit code", result{code: 3, stderr: path + ":1:4: no\n"}, ""},
 		{"refuses on stdout", result{code: 1, stdout: "no\n", stderr: path + ":1:4: no\n"}, ""},
 		{"refuses without a place", result{code: 1, stderr: "no C compiler\n"}, ""},
-		{"writes wrong C", result{code: 1, stderr: "<stdin>:1:1: error: no\n"}, ""},
+		{"writes wrong C", result{code: 3, stderr: "internal error: no\n"}, ""},
 		{"accepts and speaks", result{stderr: "<stdin>:1:1: warning: no\n"}, ""},
 	} {
 		got, err := answer(path, test.got)

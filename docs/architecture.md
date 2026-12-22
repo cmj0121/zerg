@@ -44,7 +44,8 @@ So when a step of `make build` fails, `scripts/why.sh` builds `zerg1` again, fro
 it read the `zerg.zg` of now. Its message comes last, after the words `zerg1 of <commit>, the last commit that builds,
 says:`, and is the one to trust. A mistake that is already committed is found the same way, up to 10 commits back.
 
-The C has a `#line` for each line, so an error of `cc` names the line of `zerg.zg` too.
+The C has a `#line` for each line, so an error of `cc` names the line of `zerg.zg` too. `make` sets
+`ZERG_DEBUG_CC`, so `zerg1` shows [what `cc` says](#when-the-c-compiler-fails).
 
 ## The first zerg
 
@@ -270,6 +271,7 @@ The builtins are what the source of `zerg` needs and Zerg cannot express:
 | `slice(s: str, from: int, to: int) -> str`     | the bytes from `from` up to, but not including, `to`               |
 | `cc(code: str, runtime: str, out: str) -> int` | compiles C: the code of `cc`, 127 with no `cc`, -1 with no runtime |
 | `fail(why: str)`                               | says why on stderr and exits 1                                     |
+| `internal_error(why: str)`                     | says `internal error:` and why on stderr, and exits 3              |
 
 ## The call to the C compiler
 
@@ -288,11 +290,33 @@ runtime `zerg` says so, and does not call `cc`.
 that fails leaves `out` as it was. It replaces an `out` only when it is a program already, and never a file that
 appears at `out`, or takes the place of the program there, while `cc` runs. It refuses a path with a zero byte in it.
 
-| Exit code of `zerg` | Meaning                                                                           |
-| ------------------- | --------------------------------------------------------------------------------- |
-| 1                   | the program or command line is refused, no `cc` or runtime, or `cc` refuses the C |
-| 2                   | a file cannot be read or written                                                  |
+| Exit code of `zerg` | Meaning                                                                |
+| ------------------- | ---------------------------------------------------------------------- |
+| 1                   | the program or command line is refused, or there is no `cc` or runtime |
+| 2                   | a runtime exception, such as a file that cannot be read or written     |
+| 3                   | an internal error: `cc` failed on the C that `zerg` wrote              |
 
 `zerg0` has `cc` write to `out`, whatever is there: only `make build` calls it.
 
-A refused program never leaves an executable.
+A build that fails never leaves an executable.
+
+### When the C compiler fails
+
+`zerg` refuses a wrong program before it calls `cc`, so C that `cc` refuses is a bug of `zerg`. It says
+`internal error: the C compiler failed on generated code`, asks for a bug report, and exits 3.
+
+What `cc` says is about C that the user never wrote, so `zerg` hides all of it: errors, warnings and the words of the
+linker. For those who work on a compiler, `ZERG_DEBUG_CC=1 zerg main.zg -o main` shows it. Any value but an empty one
+does, and `make` sets it. It is a variable of the environment and not an option, so it also reaches a `zerg` that a
+script runs. The builtin `cc` reads it, so it works in every program that calls `cc`.
+
+| What happens                                                     | Exit code of `zerg` |
+| ---------------------------------------------------------------- | ------------------- |
+| `cc` exits with an error, from the compiler or the linker        | 3                   |
+| a signal ends `cc`                                               | 3                   |
+| `cc` is not in `PATH`, or exits 127, as a shell without it does  | 1                   |
+| `out` cannot be written, which `zerg` finds before or after `cc` | 2                   |
+
+`cc` gives the same exit code when it refuses the C, when the disk is full and when its own installation is broken. So
+`zerg` calls each of them an internal error; `ZERG_DEBUG_CC` tells them apart. `make failures` checks this table with a
+`cc` that stands in for the real one.

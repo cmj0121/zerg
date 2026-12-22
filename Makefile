@@ -3,6 +3,9 @@ PREFIX ?= $(HOME)/.local
 
 STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_leaks=0
 
+# Who runs make works on the compiler, and a test must not miss a warning: zerg shows what cc says.
+export ZERG_DEBUG_CC := 1
+
 .PHONY: all clean test lint grammar testdata record same selfhost anywhere contract programs run build install upgrade help $(SUBDIR)
 
 all: $(SUBDIR) 		# default action

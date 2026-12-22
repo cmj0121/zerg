@@ -322,6 +322,15 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 		raise_error("cannot write the C of the program");
 	}
 	rewind(in);
+	// What cc says is about C that the user never wrote, so only those who work on a compiler see it.
+	const char *debug = getenv("ZERG_DEBUG_CC");
+	FILE *hidden = NULL;
+	if (!debug || !*debug) {
+		hidden = fopen("/dev/null", "w");
+		if (!hidden) {
+			raise_error("cannot open /dev/null");
+		}
+	}
 	// The program is built in a folder beside out, under the same name, since the linker may
 	// write the name into it. It takes the place of out only when cc succeeds, so a build that
 	// fails changes nothing. cc takes a name that starts with "@" for a list of arguments.
@@ -340,6 +349,10 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	pid_t pid = cc ? fork() : 0;
 	if (cc && pid == 0) {
 		dup2(fileno(in), STDIN_FILENO);
+		if (hidden) {
+			dup2(fileno(hidden), STDOUT_FILENO);
+			dup2(fileno(hidden), STDERR_FILENO);
+		}
 		char *argv[] = {"cc", "-std=c17", "-I", (char *)lib->data, "-x", "c", "-", "-x", "none", (char *)file->data, "-o", (char *)build->data, NULL};
 		execv(cc->data, argv);
 		_exit(127);
@@ -362,6 +375,9 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	}
 
 	fclose(in);
+	if (hidden) {
+		fclose(hidden);
+	}
 	if (cc) {
 		zg_drop(cc);
 	}

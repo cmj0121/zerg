@@ -10,7 +10,8 @@ endif
 
 " ---- Keywords ----
 
-syntax keyword zergKeyword mut
+syntax keyword zergKeyword mut pub
+syntax keyword zergInclude import as
 syntax keyword zergKeyword fn skipwhite nextgroup=zergFunction
 syntax keyword zergConditional if else
 syntax keyword zergRepeat for
@@ -52,6 +53,7 @@ syntax keyword zergTodo TODO FIXME XXX contained
 syntax match zergComment "#.*" contains=zergTodo,@Spell
 
 highlight default link zergKeyword Keyword
+highlight default link zergInclude Include
 highlight default link zergConditional Conditional
 highlight default link zergRepeat Repeat
 highlight default link zergStatement Statement

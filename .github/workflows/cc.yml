@@ -24,6 +24,8 @@ jobs:
           - { os: macos-latest, cc: clang }
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 10 # scripts/why.sh asks an earlier commit why this one does not build
       - uses: actions/setup-go@v7
         with:
           go-version-file: src/bootstrap/go.mod

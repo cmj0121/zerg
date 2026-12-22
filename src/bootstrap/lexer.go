@@ -6,29 +6,24 @@ package main
 import (
 	"fmt"
 	"strings"
-	"unicode/utf8"
 )
 
 // Token is one token of GRAMMAR. Kind is the name of its rule, such as NAME, or the text
-// itself for a keyword or an operator. A BAD token is text that is no token, and its Text
-// says why.
+// itself for a keyword or an operator.
 type Token struct {
 	Kind string
 	Text string
-	Pos  int // the offset of its first byte
+	Line int // counted from 1
 }
 
-// Error is a reason to refuse a program, at an offset in its source.
+// Error is what stops zerg0 at a line of the source. It does not say what is wrong there: that
+// is for zerg.
 type Error struct {
-	Pos int
-	Msg string
+	Line int
+	Text string // what zerg0 cannot read
 }
 
-func (e *Error) Error() string { return e.Msg }
-
-func errorAt(pos int, format string, args ...any) error {
-	return &Error{pos, fmt.Sprintf(format, args...)}
-}
+func (e *Error) Error() string { return fmt.Sprintf("%d: zerg0 cannot read %q", e.Line, e.Text) }
 
 var keywords = map[string]bool{
 	"and": true, "else": true, "false": true, "fn": true, "for": true, "if": true,
@@ -41,107 +36,65 @@ var operators = []string{
 	"(", ")", "{", "}", ",", ":", "=", "<", ">", "+", "-",
 }
 
-// Lex splits a source into tokens. The last one is the EOF, or the first BAD token: no rule
-// takes a BAD token, so the parser reports it unless the source is wrong before it.
+// Lex splits a source into tokens. The last one is the EOF. It panics with an *Error at text
+// that is no token. Every line of the source has its line end, so no token runs past the end.
 func Lex(src string) []Token {
 	var tokens []Token
-	bad := func(pos int, format string, args ...any) []Token {
-		return append(tokens, Token{"BAD", fmt.Sprintf(format, args...), pos})
-	}
-	newline := func(pos int) {
-		if len(tokens) == 0 || tokens[len(tokens)-1].Kind != "NEWLINE" {
-			tokens = append(tokens, Token{"NEWLINE", "\n", pos})
-		}
-	}
+	line := 1
+	add := func(kind, text string) { tokens = append(tokens, Token{kind, text, line}) }
 
 	for pos := 0; pos < len(src); {
 		end := pos + 1
 		switch c := src[pos]; {
 		case c == '\n':
-			newline(pos)
+			// Empty lines belong to the line end before them.
+			if len(tokens) == 0 || tokens[len(tokens)-1].Kind != "NEWLINE" {
+				add("NEWLINE", "\n")
+			}
+			line++
 		case c == ' ' || c == '\t':
 		case c == '#':
-			for end < len(src) && src[end] != '\n' && src[end] != '\r' {
+			for src[end] != '\n' {
 				end++
-			}
-			if !utf8.ValidString(src[pos:end]) {
-				return bad(pos, "the comment is not UTF-8")
 			}
 		case c == '"':
-			var problem string
-			if end, problem = lexStr(src, pos); problem != "" {
-				return bad(pos, "%s", problem)
-			}
-			tokens = append(tokens, Token{"STR", src[pos:end], pos})
-		case isDigit(c):
-			for c != '0' && end < len(src) && isDigit(src[end]) {
+			for src[end] != '"' {
+				if src[end] == '\\' {
+					end++
+				}
+				if src[end] == '\n' {
+					panic(&Error{line, src[pos:end]})
+				}
 				end++
 			}
-			tokens = append(tokens, Token{"INT", src[pos:end], pos})
-			if end < len(src) && isWord(src[end]) {
-				return bad(end, "a number cannot be followed by %s", quoteByte(src[end]))
+			end++
+			add("STR", src[pos:end])
+		case isDigit(c):
+			for isDigit(src[end]) {
+				end++
 			}
+			add("INT", src[pos:end])
 		case isWord(c):
-			for end < len(src) && isWord(src[end]) {
+			for isWord(src[end]) {
 				end++
 			}
 			kind, text := "NAME", src[pos:end]
 			if keywords[text] {
 				kind = text
 			}
-			tokens = append(tokens, Token{kind, text, pos})
+			add(kind, text)
 		default:
 			op := operatorAt(src[pos:])
 			if op == "" {
-				return bad(pos, "unexpected character %s", quoteByte(c))
+				panic(&Error{line, string(c)})
 			}
 			end = pos + len(op)
-			tokens = append(tokens, Token{op, op, pos})
+			add(op, op)
 		}
 		pos = end
 	}
-
-	newline(len(src))
-	return append(tokens, Token{"EOF", "", len(src)})
-}
-
-// lexStr returns the offset after the string that starts at pos, or what is wrong with it.
-func lexStr(src string, pos int) (end int, problem string) {
-	for i := pos + 1; i < len(src); i++ {
-		switch src[i] {
-		case '"':
-			if !utf8.ValidString(src[pos:i]) {
-				return 0, "the string is not UTF-8"
-			}
-			return i + 1, ""
-		case '\n', '\r':
-			return 0, "the string does not end on its line"
-		case '\\':
-			i++
-			if i == len(src) || !strings.ContainsRune(`nt"\`, rune(src[i])) {
-				return 0, `the string has an unknown escape; only \n, \t, \" and \\ exist`
-			}
-		}
-	}
-	return 0, "the string does not end on its line"
-}
-
-// quoteByte shows one byte between single quotes: printable ASCII as itself, and every
-// other byte as an escape, so that a compiler that knows only bytes can say the same.
-func quoteByte(c byte) string {
-	switch {
-	case c == '\'' || c == '\\':
-		return `'\` + string(c) + `'`
-	case c == '\t':
-		return `'\t'`
-	case c == '\n':
-		return `'\n'`
-	case c == '\r':
-		return `'\r'`
-	case 0x20 <= c && c <= 0x7e:
-		return "'" + string(c) + "'"
-	}
-	return fmt.Sprintf(`'\x%02x'`, c)
+	add("EOF", "")
+	return tokens
 }
 
 func operatorAt(src string) string {

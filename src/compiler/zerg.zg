@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 cmj
 
-# The first zerg: it compiles itself. It refuses the first syntax error of a source as zerg0
-# does, then the first error of its meaning, and then turns the forms of GRAMMAR into C, one by
-# one.
+# The first zerg: it compiles itself. It refuses the first syntax error of a source, then the
+# first error of its meaning, and then turns the forms of GRAMMAR into C, one by one.
 #
 # There is no list yet, so there is no list of tokens: a token is the position where it starts
 # in the source, and src always ends with a line end.
@@ -193,8 +192,8 @@ fn str_end(src: str, pos: int) -> int {
 	return end + 1
 }
 
-# The byte at pos between single quotes, as zerg0 shows it: printable ASCII as itself, and
-# any other byte as an escape.
+# The byte at pos between single quotes: printable ASCII as itself, and any other byte as an
+# escape.
 fn quote(src: str, pos: int) -> str {
 	c := byte_at(src, pos)
 	if c == 39 or c == 92 {
@@ -310,7 +309,7 @@ fn after_part(whole: str, part: str) -> int {
 
 # ---- Syntax ----
 #
-# One function for each rule of GRAMMAR, in the order zerg0 reads: each takes the first token
+# One function for each rule of GRAMMAR, in the order of the source: each takes the first token
 # of its rule, returns the token after it, and refuses the first token that does not fit.
 # depth counts the levels around the rule; the C generator reads at depth 0.
 
@@ -545,7 +544,7 @@ fn read_call_args(src: str, pos: int, depth: int) -> int {
 
 # ---- Names ----
 #
-# The checks run in the order of zerg0: every signature, then main, then each function from its
+# The checks run in this order: every signature, then main, then each function from its
 # first token to its last. The names declared so far are one str, each with its type after a '=':
 # ":f:=int(str,):" is fn f(a: str) -> int, and ":a:=str:" is a variable; ":a:=str mut:" is
 # one that may change. ":return:=int:" among the variables is the result of the function they are
@@ -766,7 +765,7 @@ fn check_name(src: str, pos: int, called: bool, functions: str, variables: str) 
 # ---- Types ----
 #
 # Each function takes the expression that starts at pos, as in Expressions below, refuses its
-# first error in the order of zerg0, and returns its type: int, bool or str. On a source that
+# first error in the order of the source, and returns its type: int, bool or str. On a source that
 # check accepts, they only tell the type.
 
 fn expr_type(src: str, pos: int, functions: str, variables: str) -> str {
@@ -912,8 +911,8 @@ fn count_args(src: str, pos: int) -> int {
 	return count
 }
 
-# Refuses the expression at pos when its type is not the wanted one. zerg0 drops parentheses,
-# so the place is the first token after them.
+# Refuses the expression at pos when its type is not the wanted one. Parentheses are not
+# part of it, so the place is the first token after them.
 fn want(src: str, pos: int, found: str, wanted: str) {
 	if found != wanted {
 		mut at := pos

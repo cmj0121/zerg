@@ -17,7 +17,7 @@ You need Go 1.27, `make`, and GCC or Clang as `cc` in `PATH`.
 
 ```sh
 make build                          # bin/zerg0, the seed compiler; bin/zerg1, built by it; bin/zerg, built by bin/zerg1
-bin/zerg0 hello.zg -o hello         # compile hello.zg into the program hello
+bin/zerg hello.zg -o hello          # compile hello.zg into the program hello
 ./hello
 ```
 
@@ -25,9 +25,10 @@ bin/zerg0 hello.zg -o hello         # compile hello.zg into the program hello
 elsewhere. With that `bin` in `PATH`, `zerg hello.zg -o hello` works in any folder. `zerg0` is not installed: it runs
 only from the root of this repository. A `zerg0` of an earlier install stays, and you may remove it.
 
-`zerg0` and `zerg` take the same command line, `[build] <file.zg> -o <out>`; `zerg0 -v` logs each step.
-Both check every rule of the language, and refuse a program with the same first error and message.
-Both replace an existing `out` only when it is a program already.
+The command line is `zerg [build] <file.zg> -o <out>`. `zerg` checks every rule of the language, and replaces an
+existing `out` only when it is a program already. `zerg0` only builds `zerg1`: it checks nothing, knows only the forms
+that `src/compiler` uses, and `zerg0 -v` logs each step. When `src/compiler` has a mistake, `make build` fails and ends
+with the message of a `zerg1` that names it.
 See [docs/architecture.md](docs/architecture.md) for how they work, and
 [editors/vim](editors/vim/README.md) for the Vim syntax.
 

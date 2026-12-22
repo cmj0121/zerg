@@ -48,6 +48,10 @@ cp "$root/src/runtime/zerg.c" "$root/src/runtime/zerg.h" "a prefix/lib/zerg/"
 builds "an installed zerg" "a prefix/bin/zerg"
 PATH="$dir/a prefix/bin:$PATH"
 builds "an installed zerg, found in PATH" zerg
+(
+	PATH="a prefix/bin:$PATH"
+	builds "a zerg in a relative folder of PATH" zerg
+)
 
 rm "a prefix/lib/zerg/zerg.h"
 refuses "a runtime without zerg.h" "a prefix/bin/zerg"

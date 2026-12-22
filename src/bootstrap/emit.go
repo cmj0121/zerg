@@ -41,7 +41,7 @@ type emitter struct {
 func Emit(program []*Function, path string) string {
 	e := &emitter{path: path, results: map[string]string{ // the builtins
 		"arg": Str, "read_file": Str, "len": Int, "byte_at": Int, "slice": Str, "cc": Int, "fail": Nothing,
-		"internal_error": Nothing,
+		"internal_error": Nothing, "str": Str,
 	}}
 	e.code.WriteString("#include \"zerg.h\"\n\n")
 	for _, f := range program {
@@ -233,6 +233,9 @@ func (e *emitter) call(x *Expr) string {
 	for _, arg := range x.Args {
 		value, _ := e.expr(arg)
 		values = append(values, value)
+	}
+	if x.Token.Text == "str" { // zerg.zg converts only an int
+		return fmt.Sprintf("zg_int_to_str(%s)", values[0])
 	}
 	return fmt.Sprintf("f_%s(%s)", x.Token.Text, strings.Join(values, ", "))
 }

@@ -43,8 +43,11 @@ int64_t f_len(zg_str *s);
 int64_t f_byte_at(zg_str *s, int64_t i);
 zg_str *f_slice(zg_str *s, int64_t from, int64_t to);
 // Compiles C with the runtime in a folder, whose path starts at the folder of the program unless
-// it starts with "/". Gives the exit code of cc, 127 without a cc, or -1 without the runtime.
+// it starts with "/". Gives the exit code of cc, 1 when a signal ends it, 127 without a cc, or -1
+// without the runtime. What cc says is shown only when ZERG_DEBUG_CC is set in the environment, and
+// is not empty.
 int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out);
 void f_fail(zg_str *why); // says why and exits 1
+void f_internal_error(zg_str *why); // says why the program itself is wrong and exits 3
 
 #endif

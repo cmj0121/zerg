@@ -20,7 +20,7 @@ fn main() {
 		fail("no C compiler: cc is not found")
 	}
 	if code != 0 {
-		fail(source() + ": the C compiler failed on generated code; please report this bug")
+		internal_error("the C compiler failed on generated code; please report this bug, with the source, at https://github.com/cmj0121/zerg/issues")
 	}
 }
 
@@ -572,7 +572,7 @@ fn check(src: str) -> str {
 
 # The functions of the runtime.
 fn builtins() -> str {
-	return ":arg:=str(int,):read_file:=str(str,):len:=int(str,):byte_at:=int(str,int,):slice:=str(str,int,int,):cc:=int(str,str,str,):fail:=(str,):"
+	return ":arg:=str(int,):read_file:=str(str,):len:=int(str,):byte_at:=int(str,int,):slice:=str(str,int,int,):cc:=int(str,str,str,):fail:=(str,):internal_error:=(str,):"
 }
 
 fn has(names: str, word: str) -> bool {

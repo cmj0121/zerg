@@ -5,6 +5,7 @@
 # Proves that zerg finds its runtime from any folder, also when scripts/install.sh installed it,
 # and says so when there is none. It runs from the root of the repository, after make build.
 set -eu
+unset ZERG_DEBUG_CC # as a user runs zerg
 
 root=$(pwd -P)
 dir=$(mktemp -d)

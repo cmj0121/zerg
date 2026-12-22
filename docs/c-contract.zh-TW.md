@@ -65,17 +65,18 @@ SPDX-FileCopyrightText: 2026 cmj
 | `<stdlib.h>`    | `exit`、`free`、`getenv`、`malloc`、`realloc`                           |
 | `<string.h>`    | `memchr`、`memcmp`、`memcpy`、`strchr`、`strerror`、`strlen`、`strrchr` |
 
-| POSIX 的 header | 使用的項目                                                    | 用途           |
-| --------------- | ------------------------------------------------------------- | -------------- |
-| `<unistd.h>`    | `fork`、`execv`、`_exit`、`dup2`、`STDIN_FILENO`              | 執行 `cc`      |
-| `<sys/wait.h>`  | `waitpid`、`WIFEXITED`、`WEXITSTATUS`                         | 它的結束碼     |
-| `<signal.h>`    | `SIGCHLD`                                                     | 它的結束碼     |
-| `<stdio.h>`     | `fileno`                                                      | `cc` 的 stdin  |
-| `<unistd.h>`    | `access`、`R_OK`、`X_OK`、`link`、`rmdir`、`unlink`           | 尋找與放置檔案 |
-| `<sys/stat.h>`  | `stat`、`lstat`、`S_ISREG`                                    | 判斷檔案是什麼 |
-| `<stdlib.h>`    | `mkdtemp`、`realpath`                                         | 新資料夾、路徑 |
-| `<sys/types.h>` | `pid_t`                                                       | process 的型別 |
-| `<errno.h>`     | `EEXIST`、`EINTR`、`ENOENT`、`ENOTSUP`、`EOPNOTSUPP`、`EPERM` | 呼叫失敗的原因 |
+| POSIX 的 header | 使用的項目                                                    | 用途                 |
+| --------------- | ------------------------------------------------------------- | -------------------- |
+| `<unistd.h>`    | `fork`、`execv`、`_exit`、`dup2`、`STDIN_FILENO`              | 執行 `cc`            |
+| `<unistd.h>`    | `STDOUT_FILENO`、`STDERR_FILENO`                              | 隱藏 `cc` 的訊息     |
+| `<sys/wait.h>`  | `waitpid`、`WIFEXITED`、`WEXITSTATUS`                         | 它的結束碼           |
+| `<signal.h>`    | `SIGCHLD`                                                     | 它的結束碼           |
+| `<stdio.h>`     | `fileno`                                                      | `cc` 的 stdin 與輸出 |
+| `<unistd.h>`    | `access`、`R_OK`、`X_OK`、`link`、`rmdir`、`unlink`           | 尋找與放置檔案       |
+| `<sys/stat.h>`  | `stat`、`lstat`、`S_ISREG`                                    | 判斷檔案是什麼       |
+| `<stdlib.h>`    | `mkdtemp`、`realpath`                                         | 新資料夾、路徑       |
+| `<sys/types.h>` | `pid_t`                                                       | process 的型別       |
+| `<errno.h>`     | `EEXIST`、`EINTR`、`ENOENT`、`ENOTSUP`、`EOPNOTSUPP`、`EPERM` | 呼叫失敗的原因       |
 
 `run()` 還不存在。它會需要 `fork`、`waitpid` 與 `execvp`，到時再把 `execvp` 加進這裡。
 

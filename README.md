@@ -28,28 +28,30 @@ only from the root of this repository. A `zerg0` of an earlier install stays, an
 The command line is `zerg [build] <file.zg> -o <out>`. `zerg` checks every rule of the language, and replaces an
 existing `out` only when it is a program already. `zerg0` only builds `zerg1`: it checks nothing, knows only the forms
 that `src/compiler` uses, and `zerg0 -v` logs each step. When `src/compiler` has a mistake, `make build` fails and ends
-with the message of a `zerg1` that names it.
+with the message of a `zerg1` that names it. `ZERG_DEBUG_CC=1` makes `zerg` show what the C compiler says.
 See [docs/architecture.md](docs/architecture.md) for how they work, [docs/c-contract.md](docs/c-contract.md) for the C
 they write, and [editors/vim](editors/vim/README.md) for the Vim syntax.
 
-| Command         | What it does                                                                                 |
-| --------------- | -------------------------------------------------------------------------------------------- |
-| `make build`    | build `bin/zerg0`, then `bin/zerg1` with it, then `bin/zerg` with `bin/zerg1`                |
-| `make test`     | run `lint`, `grammar`, `testdata`, `same`, `selfhost`, `anywhere`, `contract` and `programs` |
-| `make lint`     | run the `pre-commit` hooks on all files, and `go vet`                                        |
-| `make grammar`  | prove that [`GRAMMAR`](GRAMMAR) has only one reading                                         |
-| `make testdata` | run the tests written in Zerg; skipped without the `testdata` submodule                      |
-| `make record`   | write down what `zerg` says about every cut of the tests that run                            |
-| `make same`     | prove that `zerg1` and `zerg` do the same, and write the same C                              |
-| `make selfhost` | prove that `zerg` builds itself, byte for byte                                               |
-| `make anywhere` | prove that `zerg` finds its runtime from any folder                                          |
-| `make contract` | prove that generated C and the runtime keep the [C contract](docs/c-contract.md)             |
-| `make programs` | run the tests written in Zerg, built with the flags of the C contract                        |
-| `make install`  | install `zerg` and its runtime below `PREFIX` (`~/.local`), and the Vim syntax               |
+| Command         | What it does                                                                       |
+| --------------- | ---------------------------------------------------------------------------------- |
+| `make build`    | build `bin/zerg0`, then `bin/zerg1` with it, then `bin/zerg` with `bin/zerg1`      |
+| `make test`     | run every check below: all but `record` and `install`                              |
+| `make lint`     | run the `pre-commit` hooks on all files, and `go vet`                              |
+| `make grammar`  | prove that [`GRAMMAR`](GRAMMAR) has only one reading                               |
+| `make testdata` | run the tests written in Zerg; skipped without the `testdata` submodule            |
+| `make record`   | write down what `zerg` says about every cut of the tests that run                  |
+| `make same`     | prove that `zerg1` and `zerg` do the same, and write the same C                    |
+| `make selfhost` | prove that `zerg` builds itself, byte for byte                                     |
+| `make anywhere` | prove that `zerg` finds its runtime from any folder                                |
+| `make failures` | prove what `zerg` says when the C compiler fails, and that it hides what `cc` says |
+| `make contract` | prove that generated C and the runtime keep the [C contract](docs/c-contract.md)   |
+| `make programs` | run the tests written in Zerg, built with the flags of the C contract              |
+| `make install`  | install `zerg` and its runtime below `PREFIX` (`~/.local`), and the Vim syntax     |
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
-`make build selfhost anywhere contract`, with GCC and Clang on Linux and macOS. The CI of `zerg-testdata` runs the tests
-with the same compilers, once a week. `scripts/with-cc.sh gcc make programs` runs a command with one C compiler as `cc`.
+`make build selfhost anywhere failures contract`, with GCC and Clang on Linux and macOS. The CI of `zerg-testdata` runs
+the tests with the same compilers, once a week. `scripts/with-cc.sh gcc make programs` runs a command with one C
+compiler as `cc`.
 
 ## DDD (Dream-Driven Development)
 

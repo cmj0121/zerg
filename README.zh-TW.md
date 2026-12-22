@@ -43,6 +43,7 @@ bin/zerg hello.zg -o hello          # 把 hello.zg 編譯成程式 hello
 | `make selfhost` | 證明 `zerg` 能編譯自己，且結果逐位元組相同                                 |
 | `make anywhere` | 證明 `zerg` 在任何資料夾都找得到 runtime                                   |
 | `make failures` | 證明 C compiler 失敗時 `zerg` 的回報，以及它隱藏 `cc` 的訊息               |
+| `make why`      | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因                     |
 | `make contract` | 證明產生的 C 與 runtime 都遵循 [C 契約](docs/c-contract.zh-TW.md)          |
 | `make programs` | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試                             |
 | `make install`  | 把 `zerg` 與其 runtime 安裝到 `PREFIX`（`~/.local`）下，並安裝 Vim 語法    |

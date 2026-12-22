@@ -44,6 +44,7 @@ they write, and [editors/vim](editors/vim/README.md) for the Vim syntax.
 | `make selfhost` | prove that `zerg` builds itself, byte for byte                                     |
 | `make anywhere` | prove that `zerg` finds its runtime from any folder                                |
 | `make failures` | prove what `zerg` says when the C compiler fails, and that it hides what `cc` says |
+| `make why`      | prove that `make build` says why when a mistake keeps `zerg1` from ending          |
 | `make contract` | prove that generated C and the runtime keep the [C contract](docs/c-contract.md)   |
 | `make programs` | run the tests written in Zerg, built with the flags of the C contract              |
 | `make install`  | install `zerg` and its runtime below `PREFIX` (`~/.local`), and the Vim syntax     |

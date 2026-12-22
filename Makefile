@@ -3,10 +3,6 @@ PREFIX ?= $(HOME)/.local
 
 STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_leaks=0
 
-# The tests of compile-fail that zerg passes beyond the syntax ones, which the kind syntax picks
-# by their .err: the rest of compile-fail needs the checks of zerg0 (#5).
-ZERG_REFUSES := $(addprefix compile-fail/,shadow.zg param_twice.zg return_missing.zg return_loop.zg unreachable.zg)
-
 .PHONY: all clean test lint grammar testdata selfhost run build install upgrade help $(SUBDIR)
 
 all: $(SUBDIR) 		# default action
@@ -36,7 +32,7 @@ testdata: build			# run the tests written in Zerg, if they are checked out
 	$(STRICT) bin/testdata bin/zerg0 testdata
 	@mkdir -p bin/strict
 	$(STRICT) bin/zerg src/compiler/zerg.zg -o bin/strict/zerg
-	$(STRICT) bin/testdata bin/strict/zerg testdata run run-fail syntax $(ZERG_REFUSES)
+	$(STRICT) bin/testdata bin/strict/zerg testdata run run-fail contract
 	$(STRICT) bin/testdata -diff bin/zerg0 bin/strict/zerg testdata
 
 selfhost: build			# prove that zerg builds itself into the same binary

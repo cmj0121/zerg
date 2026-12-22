@@ -16,13 +16,13 @@ hello.zg → lexer → parser → type check → C codegen → C17 → cc → ./
 
 ```sh
 make build                          # bin/zerg0（種子編譯器）、由它建出的 bin/zerg1，以及由 bin/zerg1 建出的 bin/zerg
-bin/zerg0 hello.zg -o hello         # 把 hello.zg 編譯成程式 hello
+bin/zerg hello.zg -o hello          # 把 hello.zg 編譯成程式 hello
 ./hello
 ```
 
-`zerg0` 與 `zerg` 的命令列相同：`[build] <file.zg> -o <out>`；`zerg0 -v` 會記錄每個步驟。
-兩者都檢查語言的所有規則，並以相同的第一個錯誤與訊息拒絕程式。
-兩者都只在既有的 `out` 已經是程式時才會取代它。運作方式見 [docs/architecture.zh-TW.md](docs/architecture.zh-TW.md)，
+命令列是 `zerg [build] <file.zg> -o <out>`。`zerg` 檢查語言的所有規則，並只在既有的 `out` 已經是程式時才會取代它。
+`zerg0` 只負責建出 `zerg1`：它不做任何檢查，只認得 `src/compiler` 用到的語法形式；`zerg0 -v` 會記錄每個步驟。
+`src/compiler` 有錯誤時，`make build` 會失敗，並在最後顯示由 `zerg1` 指出該錯誤的訊息。運作方式見 [docs/architecture.zh-TW.md](docs/architecture.zh-TW.md)，
 Vim 語法見 [editors/vim](editors/vim/README.md)。
 
 | 指令            | 作用                                                                       |

@@ -9,8 +9,8 @@ English | [繁體中文](architecture.zh-TW.md)
 
 Zerg has two compilers, and both turn Zerg into C and call `cc`:
 
-- `zerg0` in `src/bootstrap` is the seed, written in Go. It exists to build `zerg1`, the
-  first build of `zerg.zg`.
+- `zerg0` in `src/bootstrap` is the seed, written in Go. It only builds `zerg1`, the first build of `zerg.zg`, and is
+  as small as that allows.
 - `zerg` in `src/compiler` is written in Zerg, and compiles itself.
 
 ```text
@@ -22,13 +22,29 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 
 ## The stages of zerg0
 
-| Stage | File        | From → to                                                   |
-| ----- | ----------- | ----------------------------------------------------------- |
-| Lex   | `lexer.go`  | source → the tokens of [`GRAMMAR`](../GRAMMAR)              |
-| Parse | `parser.go` | tokens → a tree; one method for each rule of `GRAMMAR`      |
-| Check | `check.go`  | tree → the same tree with types, or the reason to refuse it |
-| Emit  | `emit.go`   | tree → one C file                                           |
-| Build | `main.go`   | C file and runtime → binary, with `cc -std=c17`             |
+| Stage | File        | From → to                                              |
+| ----- | ----------- | ------------------------------------------------------ |
+| Lex   | `lexer.go`  | source → the tokens of [`GRAMMAR`](../GRAMMAR)         |
+| Parse | `parser.go` | tokens → a tree; one method for each rule of `GRAMMAR` |
+| Emit  | `emit.go`   | tree → one C file                                      |
+| Build | `main.go`   | C file and runtime → binary, with `cc -std=c17`        |
+
+`zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line and `not not a` are in `GRAMMAR`, but not in
+`zerg0`. When `zerg.zg` starts to use a form, a builtin or an escape that differs in C, `zerg0` grows by it.
+
+`zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
+where the C depends on it, for the type of a C variable and for what a `str` does.
+
+### A mistake in zerg.zg
+
+A mistake gives C that `cc` refuses, or a `zerg1` with the mistake in it. That `zerg1` may say what is wrong, but it may
+also crash, blame a line that is right, or never end, so `make build` stops it after a minute.
+
+So when a step of `make build` fails, `scripts/why.sh` builds `zerg1` again, from the last commit that builds, and has
+it read the `zerg.zg` of now. Its message comes last, after the words `zerg1 of <commit>, the last commit that builds,
+says:`, and is the one to trust. A mistake that is already committed is found the same way, up to 10 commits back.
+
+The C has a `#line` for each line, so an error of `cc` names the line of `zerg.zg` too.
 
 ## The first zerg
 
@@ -36,16 +52,14 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 
 - It turns the forms of `GRAMMAR` into C one by one, without a tree. A token is a position in the source, because
   there is no list yet.
-- It refuses every program that `zerg0` refuses, in the same way: see the contract below.
+- It refuses every program that has an error: see the contract below.
 - It leaves the choice by type to the C compiler, with the `ZG_` macros of `zerg.h`. They use extensions of C that GCC
   and Clang have: `__auto_type` and statement expressions.
 
 ## The contract of every refusal
 
-`zerg` refuses a program as `zerg0` does: the same first error, at the same offset, in the same words, as
-`file:line:col: message`. Line and column count from 1, in bytes, and only `\n` starts a line.
-
-`zerg0` reads in this order:
+`zerg` refuses a program at its first error, as `file:line:col: message`. Line and column count from 1, in bytes, and
+only `\n` starts a line. Which error is the first follows from this order:
 
 1. The lexer reads the source up to its first bad token, and stops there. A bad token is reported only when the parser
    reaches it, so an error of the parser before it wins.
@@ -70,8 +84,7 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
   first.
 - A string is read from left to right and its first problem wins, so only a string that ends is checked for UTF-8.
 
-`<byte>` is the first byte of what is refused, between single quotes. `zerg0` shows a byte this way too, and no
-longer the rune of Go's `%q`:
+`<byte>` is the first byte of what is refused, between single quotes:
 
 | Byte                                                     | Shown as                                        |
 | -------------------------------------------------------- | ----------------------------------------------- |
@@ -105,12 +118,12 @@ with `\n` has one at its end, at the offset of the EOF.
 | `a statement or '}'`  | `stmt`                                  | at the start of a line in a block                |
 | `a value`             | `primary_expr`                          | where an operand starts                          |
 
-`nested more than 100 levels deep` keeps the stack of both compilers small. A level is a block, an expression (the
-value of a statement, a condition, an argument, or one in parentheses), or one `not`. Each function starts at 0, and
-the 101st level is refused as it is entered, before its first token is read: at the first token of the expression,
-or at the `not`. A block is never the one refused: a function's body is at level 1, and any other block follows a
-condition at its own level, which is refused first. The depth error wins over any other error at its token, a bad
-token too.
+`nested more than 100 levels deep` keeps the stack of `zerg` and of the C compiler small. A level is a block, an
+expression (the value of a statement, a condition, an argument, or one in parentheses), or one `not`. Each function
+starts at 0, and the 101st level is refused as it is entered, before its first token is read: at the first token of the
+expression, or at the `not`. A block is never the one refused: a function's body is at level 1, and any other block
+follows a condition at its own level, which is refused first. The depth error wins over any other error at its token, a
+bad token too.
 
 ### The names, the signatures and the paths
 
@@ -169,7 +182,7 @@ These checks run between those of the names, as the source is read. `<type>` is 
 
 ### How zerg finds the first error
 
-`zerg` reads the source three times: a recognizer, one function for each rule of `GRAMMAR` in `zerg0`'s order, then
+`zerg` reads the source three times: a recognizer, one function for each rule of `GRAMMAR`, then
 the checks of the tables above, then the C generator. A token is its offset, and is
 lexed when a rule asks for it, so a bad token is refused only when it is reached. The checks and the C generator have no
 reader of their own: they find where a statement, a block or an expression ends with the `read_` functions, so a syntax
@@ -269,15 +282,15 @@ in `../lib/zerg`, where `make install` puts it, and then in `../src/runtime`, bo
 that runs, after links. It never looks in the current folder, where anyone may have put a runtime. Without a runtime
 `zerg` says so, and does not call `cc`.
 
-Both build the program in a folder beside `out`, and move it to `out` only when `cc` succeeds, so a build
-that fails leaves `out` as it was. Both replace an `out` only when it is a program already, and never a file that
-appears at `out`, or takes the place of the program there, while `cc` runs. `zerg0` also refuses an `out` that is its
-own source, and `zerg` a path with a zero byte in it.
+`zerg` builds the program in a folder beside `out`, and moves it to `out` only when `cc` succeeds, so a build
+that fails leaves `out` as it was. It replaces an `out` only when it is a program already, and never a file that
+appears at `out`, or takes the place of the program there, while `cc` runs. It refuses a path with a zero byte in it.
 
-| Exit code | Meaning                                                       |
-| --------- | ------------------------------------------------------------- |
-| 1         | the program or command line is refused, or no `cc` or runtime |
-| 2         | a file cannot be read or written                              |
-| 3         | `cc` refuses the C of `zerg0`; this is a bug                  |
+| Exit code of `zerg` | Meaning                                                                           |
+| ------------------- | --------------------------------------------------------------------------------- |
+| 1                   | the program or command line is refused, no `cc` or runtime, or `cc` refuses the C |
+| 2                   | a file cannot be read or written                                                  |
+
+`zerg0` has `cc` write to `out`, whatever is there: only `make build` calls it.
 
 A refused program never leaves an executable.

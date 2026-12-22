@@ -53,10 +53,11 @@ anywhere: build			# prove that zerg finds its runtime from any folder
 
 run:				# run in the local environment
 
+# A mistake in src/compiler is in zerg1 too, and may keep it from ending: it gets a minute.
 build:				# build zerg0, then zerg1 from zerg0, then zerg from zerg1
 	go -C src/bootstrap build -o ../../bin/zerg0 .
-	bin/zerg0 src/compiler/zerg.zg -o bin/zerg1
-	bin/zerg1 src/compiler/zerg.zg -o bin/zerg
+	bin/zerg0 src/compiler/zerg.zg -o bin/zerg1 || scripts/why.sh
+	perl -e 'alarm 60; exec @ARGV' bin/zerg1 src/compiler/zerg.zg -o bin/zerg || scripts/why.sh
 
 install:			# install zerg0 below PREFIX (~/.local), and the syntax for Vim and Neovim
 	scripts/install.sh "$(PREFIX)"

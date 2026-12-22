@@ -112,4 +112,7 @@ C 沒有規定的事，絕不交給 C 決定：
 - 它拒絕產生的 C 中不在[名稱](#名稱)裡的任何名稱，因此也能找出沒有 flag 會回報的擴充，例如 GCC 的 `__auto_type`。
 - 它拒絕 runtime 使用了、但上方表格沒有列出的東西。
 
-它看不出規則 5：那要靠變更的 review。
+`make programs` 也以這些 flags 建出測試並執行，再把每個測試的輸出與 exit code 對照同一份紀錄，因此每個 compiler
+的結果都相同。CI 在 Linux 與 macOS 上以 GCC 與 Clang 執行這兩者。
+
+兩者都看不出規則 5：那要靠變更的 review。

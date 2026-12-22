@@ -3,7 +3,7 @@ PREFIX ?= $(HOME)/.local
 
 STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_leaks=0
 
-.PHONY: all clean test lint grammar testdata record same selfhost anywhere contract run build install upgrade help $(SUBDIR)
+.PHONY: all clean test lint grammar testdata record same selfhost anywhere contract programs run build install upgrade help $(SUBDIR)
 
 all: $(SUBDIR) 		# default action
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -13,7 +13,7 @@ clean: $(SUBDIR)	# clean-up environment
 	@find . -name '*.sw[po]' -delete
 	@rm -rf bin
 
-test: lint grammar testdata same selfhost anywhere contract	# run the linters and the tests
+test: lint grammar testdata same selfhost anywhere contract programs	# run the linters and the tests
 
 lint:				# run the pre-commit hooks on all files, and go vet
 	pre-commit run --all-files
@@ -52,10 +52,14 @@ selfhost: build			# prove that zerg builds itself into the same binary
 anywhere: build			# prove that zerg finds its runtime from any folder
 	scripts/anywhere.sh
 
+# The cache of go does not watch the scripts that this test runs, so it is off.
 contract: build			# prove that generated C and the runtime keep docs/c-contract.md
-	go -C scripts/contract test ./...
+	go -C scripts/contract test -count=1 ./...
 	go -C scripts/contract build -o ../../bin/contract .
 	bin/contract
+
+programs: build bin/testdata	# run the tests written in Zerg, built with the flags of docs/c-contract.md
+	PATH="$(CURDIR)/scripts/testdata/contract:$$PATH" bin/testdata bin/zerg testdata
 
 run:				# run in the local environment
 

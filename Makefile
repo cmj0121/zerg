@@ -58,7 +58,7 @@ build:				# build zerg0, then zerg1 from zerg0, then zerg from zerg1
 	bin/zerg0 src/compiler/zerg.zg -o bin/zerg1
 	bin/zerg1 src/compiler/zerg.zg -o bin/zerg
 
-install:			# install zerg0 below PREFIX (~/.local), and the syntax for Vim and Neovim
+install: build			# install zerg below PREFIX (~/.local), and the syntax for Vim and Neovim
 	scripts/install.sh "$(PREFIX)"
 
 upgrade:			# upgrade all the necessary packages

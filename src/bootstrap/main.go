@@ -25,9 +25,8 @@ const (
 	exitInternal = 3 // the C compiler refused what zerg0 wrote
 )
 
-// The runtime is found from the root of the repository, so zerg0 only runs there. make install
-// sets the path of the installed runtime.
-var runtimeDir = "src/runtime"
+// The runtime is found from the root of the repository, so zerg0 only runs there.
+const runtimeDir = "src/runtime"
 
 // cli is the command line. The word build may be left out.
 type cli struct {

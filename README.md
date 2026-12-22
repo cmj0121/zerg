@@ -21,6 +21,10 @@ bin/zerg0 hello.zg -o hello         # compile hello.zg into the program hello
 ./hello
 ```
 
+`make install` builds `zerg` and installs it as `~/.local/bin/zerg`; `make install PREFIX=<folder>` installs it
+elsewhere. With that `bin` in `PATH`, `zerg hello.zg -o hello` works in any folder. `zerg0` is not installed: it runs
+only from the root of this repository. A `zerg0` of an earlier install stays, and you may remove it.
+
 `zerg0` and `zerg` take the same command line, `[build] <file.zg> -o <out>`; `zerg0 -v` logs each step.
 Both check every rule of the language, and refuse a program with the same first error and message.
 Both replace an existing `out` only when it is a program already.
@@ -38,7 +42,7 @@ See [docs/architecture.md](docs/architecture.md) for how they work, and
 | `make same`     | prove that `zerg1` and `zerg` do the same, and write the same C                         |
 | `make selfhost` | prove that `zerg` builds itself, byte for byte                                          |
 | `make anywhere` | prove that `zerg` finds its runtime from any folder                                     |
-| `make install`  | install `zerg0` and its runtime below `PREFIX` (`~/.local`), and the Vim syntax         |
+| `make install`  | install `zerg` and its runtime below `PREFIX` (`~/.local`), and the Vim syntax          |
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
 `make build selfhost anywhere`, with GCC and Clang.

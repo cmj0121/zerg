@@ -36,24 +36,25 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 `zerg` 是個陽春版：它能做到自身原始碼所需的事，僅此而已。
 
 - 它不建樹，逐一把 `GRAMMAR` 的語法形式轉成 C。token 是原始碼中的一個位置，因為還沒有 list。
-- 它拒絕 `GRAMMAR` 之外的所有程式，以及不是型別的型別，方式與 `zerg0` 相同：見下方的約定。
-  語意方面，它只檢查會讓它寫出的 C 壞掉的情況：在某個 return 會釋放的區塊中重複宣告的名稱，
-  以及可能沒有 return 就結束、或在 return 之後還有述句的函式。它不檢查其他名稱、型別或可變性。
-  有這類錯誤的程式可能被 `cc` 拒絕，也可能被接受；`zerg0` 則會拒絕它。
+- 它拒絕 `GRAMMAR` 之外的所有程式，以及名稱、signature 與通往 `return` 的路徑中的所有錯誤，方式與 `zerg0`
+  相同：見下方的約定。它不檢查值的型別、呼叫的引數、可變性，或未使用的結果。有這類錯誤的程式可能被 `cc`
+  拒絕，也可能被接受；`zerg0` 則會拒絕它。
 - 它把依型別的選擇交給 C 編譯器，透過 `zerg.h` 的 `ZG_` 巨集。這些巨集用到 GCC 與 Clang 都有的 C 擴充：
   `__auto_type` 與 statement expression。
 
-## 所有語法拒絕的約定
+## 所有拒絕的約定
 
-`zerg` 拒絕 `GRAMMAR` 之外的程式的方式與 `zerg0` 相同：相同的第一個錯誤、相同的位移、相同的文字，
-格式為 `file:line:col: message`。行與欄從 1 起算，以位元組計，且只有 `\n` 會開始新的一行。
+`zerg` 拒絕 `GRAMMAR` 之外的程式，以及名稱、signature 或路徑有錯誤的程式，方式與 `zerg0` 相同：
+相同的第一個錯誤、相同的位移、相同的文字，格式為 `file:line:col: message`。
+行與欄從 1 起算，以位元組計，且只有 `\n` 會開始新的一行。
 
 `zerg0` 依此順序讀取：
 
 1. lexer 讀取原始碼直到第一個壞 token，並停在那裡。壞 token 只在 parser 讀到它時才回報，
    因此在它之前的 parser 錯誤優先。
 2. parser 讀取 token。它只看下一個 token，並在第一個不符合的 token 處拒絕。
-3. 整個程式剖析完成後，checker 依原始碼順序讀取每個 signature。
+3. 整個程式剖析完成後，checker 依原始碼順序讀取每個 signature，接著尋找 `main`，
+   然後從第一個 token 到最後一個，逐一讀取每個函式。
 
 ### lexer
 
@@ -111,15 +112,43 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 函式本體位於第 1 層，其他區塊都跟在同一層的條件之後，而條件會先被拒絕。深度錯誤優先於該 token 上的
 任何其他錯誤，壞 token 也一樣。
 
-`<name> is not a type` 指向該型別：逐一函式，先參數的型別，再結果的型別。只有 `int`、`bool` 與 `str` 是型別。
-`zerg0` 中 signature 的其他檢查在它之前與之後執行；它們的順序由 issue #5 決定，約定只保證語法錯誤最先。
+### 名稱、signature 與路徑
+
+任何位置的語法錯誤都優先於以下的所有錯誤。每個 signature 依此順序檢查，檢查完一個才換下一個：
+
+| 訊息                         | 位置       | 時機                                  |
+| ---------------------------- | ---------- | ------------------------------------- |
+| `<name> is a builtin`        | 函式的名稱 | 它是某個 builtin 的名稱               |
+| `<name> is already declared` | 函式的名稱 | 在它之前的函式已有這個名稱            |
+| `<name> is not a type`       | 該型別     | 不是 `int`、`bool` 或 `str`；結果最後 |
+| `main takes no parameters`   | 第一個參數 | `main` 有參數                         |
+| `main returns nothing`       | 該型別     | `main` 有結果                         |
+
+所有 signature 之後，`the program has no main` 位於 1:1。接著依原始碼順序檢查每個函式，先檢查參數：
+
+| 訊息                                | 位置       | 時機                                |
+| ----------------------------------- | ---------- | ----------------------------------- |
+| `<name> is already a function`      | 宣告的名稱 | 某個函式或 builtin 已有這個名稱     |
+| `<name> is already declared`        | 宣告的名稱 | 本區塊或外層區塊的變數已有這個名稱  |
+| `<name> is not declared`            | 使用的名稱 | 沒有任何函式或變數有這個名稱        |
+| `<name> is a function, not a value` | 使用的名稱 | 函式之後沒有 `(`，或是指派給函式    |
+| `<name> is not a function`          | 使用的名稱 | 變數之後有 `(`                      |
+| `this is never reached`             | 該述句     | 它之前的述句在每條路徑上都會 return |
+| `<name> can end without a return`   | 函式的名稱 | 它有結果，且有一條路徑沒有 `return` |
+
+- 宣告的值先於它宣告的名稱，因此 `a := a` 在第二個 `a` 處被拒絕。
+- 變數隨它的區塊結束，之後可以再次宣告同一個名稱。
+- 只有 `return`，或兩個區塊都會 return 的 `if`，才會結束一條路徑：迴圈可能一次也不執行。
+
+`zerg0` 的其他檢查穿插在這些檢查之間。在 `zerg` 還沒有它們之前，第一個錯誤屬於它們的程式，
+可能會從 `zerg` 得到較後面的錯誤。
 
 ### zerg 如何找到第一個錯誤
 
 `zerg` 讀取原始碼三次：先是 recognizer，依 `zerg0` 的順序為 `GRAMMAR` 的每條規則各寫一個函式；
-接著是 signature 的型別；最後是 C 產生器。token 就是它的位移，在規則需要時才做 lex，因此壞 token
-只在被讀到時才會被拒絕。C 產生器沒有自己的讀取器：它以 `read_` 函式找出述句、區塊或運算式在哪裡結束，
-所以其他階段都不可能給出第一個錯誤。
+接著是名稱、signature 與路徑的檢查；最後是 C 產生器。token 就是它的位移，在規則需要時才做 lex，因此壞 token
+只在被讀到時才會被拒絕。檢查與 C 產生器沒有自己的讀取器：它們以 `read_` 函式找出述句、區塊或運算式在哪裡結束，
+所以語法錯誤只會來自 recognizer。C 產生器不拒絕任何程式。
 
 ```text
 read_program(src: str)                                  # refuses the first syntax error, or returns
@@ -129,7 +158,7 @@ read_block(src: str, pos: int, depth: int) -> int       # depth: the levels outs
 read_stmt(src: str, pos: int, depth: int) -> int
 read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and, read_not, read_compare,
 read_call_args(src: str, pos: int, depth: int) -> int   #   read_add and read_primary, with the same arguments
-types(src: str)                                         # refuses the first <name> is not a type
+check(src: str)                                         # refuses the first error of a name, a signature or a path
 kind(src: str, pos: int) -> str     # NAME, INT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
 nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token
@@ -137,7 +166,9 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 ```
 
 - 緊接在字母、數字或 `_` 之後開始的 token，就是 `a number cannot be followed by` 的壞 token。
-- C 產生器以深度 0 呼叫同樣的 `read_` 函式，處理的是 `read_program` 與 `types` 已接受的原始碼。
+- 檢查與 C 產生器以深度 0 呼叫同樣的 `read_` 函式，處理的是 `read_program` 已接受的原始碼。
+- 目前已宣告的名稱是一個 `str`，如 `:main:f:`：名稱不含 `:`，因此不需要 list。區塊以值的形式取得外層的變數，
+  所以它自己的變數會隨它結束。
 
 ### 差異檢查
 
@@ -148,12 +179,12 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 - 切割結果是到某個邊界為止的原始碼，或移除某一個 token 的位元組後的原始碼。
 - 兩個編譯器在同一個路徑取得切割結果，`-o` 則指向暫存資料夾。
 - 當 `zerg0` 寫到 stderr 的第一行是本約定的訊息時，`zerg` 給出相同的結束碼與相同的第一行。
-  否則，`zerg` 不給出 lexer 或 parser 的訊息；`is not a type` 則允許，因為 `zerg0` 可能先以 #5 的
-  signature 檢查拒絕。
+  `zerg0` 接受切割結果時，`zerg` 不給出本約定的任何訊息。其他情況下，`zerg` 不給出 lexer 或 parser 的訊息；
+  名稱、signature 或路徑的訊息則允許，因為 `zerg0` 可能先以 `zerg` 還沒有的檢查拒絕。
 
 `make test` 以在 `scripts/testdata/strict` 的 sanitizer 下建出的 `zerg` 執行它，並以該 `zerg` 執行
-`compile-fail` 中每個 `.err` 為本約定訊息的測試：由 `bin/testdata <zerg> <testdata> syntax` 挑出，
-因此新的語法測試無需修改 `Makefile` 就會加入。未取得 `testdata` submodule 時兩者都會略過。
+`compile-fail` 中每個 `.err` 為本約定訊息的測試：由 `bin/testdata <zerg> <testdata> contract` 挑出，
+因此新的約定測試無需修改 `Makefile` 就會加入。未取得 `testdata` submodule 時兩者都會略過。
 
 ## zerg0 寫出的 C
 

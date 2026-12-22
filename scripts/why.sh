@@ -11,6 +11,7 @@
 set -eu
 
 last=bin/last
+export ZERG_DEBUG_CC=1 # as make sets it: what cc says may be the only cause to show
 
 # limited <command>: SIGALRM ends it after 10 seconds. zerg1 needs less than one, and a mistake
 # may keep the zerg1 of each of the 10 commits from ending.

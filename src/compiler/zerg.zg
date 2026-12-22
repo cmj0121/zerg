@@ -13,7 +13,10 @@ fn main() {
 	if source() == "" or arg(first_arg() + 1) != "-o" or out == "" or arg(first_arg() + 3) != "" {
 		fail("usage: zerg [build] <file.zg> -o <out>")
 	}
-	code := cc(program(read_file(source()) + "\n"), runtime_dir(), out)
+	code := build(program(read_file(source()) + "\n"), out)
+	if code < 0 {
+		fail("no runtime: zerg looks for zerg.c and zerg.h in ../lib/zerg and ../src/runtime, from its own folder")
+	}
 	if code == 127 {
 		fail("no C compiler: cc is not found")
 	}
@@ -34,9 +37,15 @@ fn source() -> str {
 	return arg(first_arg())
 }
 
-# The folder of the runtime, from the root of the repository.
-fn runtime_dir() -> str {
-	return "src/runtime"
+# Builds with the runtime that make install puts in lib/zerg, or else with the one of the
+# repository. cc starts at the folder of zerg, not at the current one, so no path is part of
+# zerg, and each build of it is the same.
+fn build(code: str, out: str) -> int {
+	result := cc(code, "../lib/zerg", out)
+	if result < 0 {
+		return cc(code, "../src/runtime", out)
+	}
+	return result
 }
 
 # ---- Errors ----

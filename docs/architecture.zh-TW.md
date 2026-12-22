@@ -52,7 +52,7 @@ C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `zerg.zg` �
 
 ## 第一個 zerg
 
-`zerg` 是個陽春版：它能做到自身原始碼所需的事，其他的很少，例如 `int` 的算術運算。
+`zerg` 是個陽春版：它能做到自身原始碼所需的事，其他的很少，例如整數型別的算術運算。
 
 - 它不建樹，逐一把 `GRAMMAR` 的語法形式轉成 C。token 是原始碼中的一個位置，因為還沒有 list。
 - 它拒絕所有有錯誤的程式：見下方的約定。
@@ -71,25 +71,29 @@ C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `zerg.zg` �
 
 ### lexer
 
-| 訊息                                                             | 位置     | 時機                                   |
-| ---------------------------------------------------------------- | -------- | -------------------------------------- |
-| `unexpected character <byte>`                                    | 該位元組 | 不開始任何 token 的位元組              |
-| `a number cannot be followed by <byte>`                          | 該位元組 | 緊接在 INT 之後的 `[A-Za-z0-9_]`       |
-| `the comment is not UTF-8`                                       | 它的 `#` | 到 `\n`、`\r` 或 EOF 為止不是 UTF-8    |
-| `the string does not end on its line`                            | 它的 `"` | 結束前遇到 `\n`、`\r` 或 EOF           |
-| `the string has an unknown escape; only \n, \t, \" and \\ exist` | 它的 `"` | `\` 之後不是 `n`、`t`、`"`、`\` 或 EOF |
-| `the string is not UTF-8`                                        | 它的 `"` | 字串有結束，但不是 UTF-8               |
+| 訊息                                                                | 位置     | 時機                                |
+| ------------------------------------------------------------------- | -------- | ----------------------------------- |
+| `unexpected character <byte>`                                       | 該位元組 | 不開始任何 token 的位元組           |
+| `a number cannot be followed by <byte>`                             | 該位元組 | 緊接在 INT 之後的 `[A-Za-z0-9_]`    |
+| `the comment is not UTF-8`                                          | 它的 `#` | 到 `\n`、`\r` 或 EOF 為止不是 UTF-8 |
+| `the string does not end on its line`                               | 它的 `"` | 結束前遇到 `\n`、`\r` 或 EOF        |
+| `the string has an unknown escape; only \n, \t, \" and \\ exist`    | 它的 `"` | `\` 之後是其他字元或 EOF            |
+| `the string is not UTF-8`                                           | 它的 `"` | 字串有結束，但不是 UTF-8            |
+| `the character has an unknown escape; only \n, \t, \' and \\ exist` | 它的開頭 | `\` 之後是其他字元或 EOF            |
+| `the character is not UTF-8`                                        | 它的開頭 | `'` 之後的位元組不是字元            |
+| `a byte holds only an ASCII character`                              | 它的 `b` | BYTE 裡有大於 0x7f 的字元           |
+| `single quotes hold exactly one character`                          | 它的開頭 | 沒有字元、超過一個，或之後沒有 `'`  |
 
-- 不是字母、數字、`_`、空格、tab、`\n`、`#`、`"` 或運算子開頭的位元組，不開始任何 token。
+- 不是字母、數字、`_`、空格、tab、`\n`、`#`、`"`、`'` 或運算子開頭的位元組，不開始任何 token。
   `\r` 就是這種位元組，即使它出現在註解的結尾也一樣；`!` 後面接的不是 `=` 時也是。
 - `0` 是一個完整的 INT，所以 `01` 會在 `1` 處被拒絕。該位元組之前的 INT 是一個 token，parser 可能先拒絕它。
 - 字串由左到右讀取，第一個問題優先，所以只有有結束的字串才會檢查 UTF-8。
+- 字元從它的 `'` 開始，或從緊接在前的 `b` 開始。它的問題依表格的順序尋找。
 
 `<byte>` 是被拒絕內容的第一個位元組，以單引號括住：
 
 | 位元組                                                    | 顯示為                                        |
 | --------------------------------------------------------- | --------------------------------------------- |
-| `'`（0x27）                                               | `'\''`                                        |
 | `\`（0x5c）                                               | `'\\'`                                        |
 | 0x20 到 0x7e 之間的其他位元組                             | 它本身，如 `'$'`                              |
 | tab、`\n`、`\r`（0x09、0x0a、0x0d）                       | `'\t'`、`'\n'`、`'\r'`                        |
@@ -98,7 +102,7 @@ C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `zerg.zg` �
 ### parser
 
 每個拒絕都是 `expected <wanted>, found <found>`，位於找到的 token 的第一個位元組。該 token 是壞 token 時，
-改為給出它的 lexer 訊息。`<found>` 是 NAME 或 INT 的文字、`a string`、`the end of the line`、`the end of the file`，
+改為給出它的 lexer 訊息。`<found>` 是 NAME 或 INT 的文字、`a string`、`a rune`、`a byte`、`the end of the line`、`the end of the file`，
 或以單引號括住的關鍵字或運算子，如 `'fn'` 或 `':='`。
 
 NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格與註解。檔案不以 `\n` 結尾時，結尾會有一個 NEWLINE，
@@ -130,13 +134,13 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 
 任何位置的語法錯誤都優先於以下的所有錯誤。每個 signature 依此順序檢查，檢查完一個才換下一個：
 
-| 訊息                         | 位置       | 時機                                  |
-| ---------------------------- | ---------- | ------------------------------------- |
-| `<name> is a builtin`        | 函式的名稱 | 它是某個 builtin 的名稱               |
-| `<name> is already declared` | 函式的名稱 | 在它之前的函式已有這個名稱            |
-| `<name> is not a type`       | 該型別     | 不是 `int`、`bool` 或 `str`；結果最後 |
-| `main takes no parameters`   | 第一個參數 | `main` 有參數                         |
-| `main returns nothing`       | 該型別     | `main` 有結果                         |
+| 訊息                         | 位置       | 時機                          |
+| ---------------------------- | ---------- | ----------------------------- |
+| `<name> is a builtin`        | 函式的名稱 | 它是某個 builtin 或型別的名稱 |
+| `<name> is already declared` | 函式的名稱 | 在它之前的函式已有這個名稱    |
+| `<name> is not a type`       | 該型別     | 不是任何一種型別；結果最後    |
+| `main takes no parameters`   | 第一個參數 | `main` 有參數                 |
+| `main returns nothing`       | 該型別     | `main` 有結果                 |
 
 所有 signature 之後，`the program has no main` 位於 1:1。接著依原始碼順序檢查每個函式，先檢查參數：
 
@@ -152,12 +156,13 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `<name> can end without a return`   | 函式的名稱 | 它有結果，且有一條路徑沒有 `return`   |
 
 - 宣告的值先於它宣告的名稱，因此 `a := a` 在第二個 `a` 處被拒絕。
+- 型別不是函式，因此變數可以叫 `str`。在它的範圍內，`str(x)` 是呼叫該變數，而不是轉型。
 - 變數隨它的區塊結束，之後可以再次宣告同一個名稱。
 - 只有 `return`，或兩個區塊都會 return 的 `if`，才會結束一條路徑：迴圈可能一次也不執行。
 
 ### 型別
 
-這些檢查依讀取原始碼的順序，穿插在名稱的檢查之間。`<type>` 是 `int`、`bool` 或 `str`：
+這些檢查依讀取原始碼的順序，穿插在名稱的檢查之間。`<type>` 是 `int`、`uint`、`byte`、`rune`、`bool` 或 `str`：
 
 | 訊息                                                   | 位置        | 時機                           |
 | ------------------------------------------------------ | ----------- | ------------------------------ |
@@ -165,15 +170,24 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `<operator> cannot take <type> and <type>`             | 該運算子    | 兩側型別不同，或它不接受該型別 |
 | `arguments of <name>: expected <count>, found <count>` | 函式的名稱  | 引數與參數的數量不同           |
 | `<name> returns nothing`                               | 函式的名稱  | 把沒有結果的呼叫當成值使用     |
-| `the number is too large for int`                      | 該數字      | 大於 9223372036854775807       |
+| `the number is too large for <type>`                   | 該數字      | 大於該型別的最大值             |
+| `<type> cannot take <type>`                            | 型別的名稱  | 轉換 `str`                     |
+| `<type> cannot take bool; choose the value with an if` | 型別的名稱  | 轉換 `bool`                    |
+| `there is no bool(x); compare instead, as in x != 0`   | 該 `bool`   | `bool` 之後有 `(`              |
 | `this function returns nothing`                        | 該 `return` | 函式沒有結果                   |
 | `the result of <name> is not used`                     | 函式的名稱  | 有結果的呼叫單獨成為述句       |
 
+- 寫在原始碼裡的數字沒有自己的型別，只由數字、`(` 與二元運算子組成的運算式也沒有。其中每個數字都配合另一側、參數、
+  變數或函式結果的型別，在 `T(x)` 中則是 `T`。沒有東西決定型別，或該型別不是整數時，它就是 `int`。
+  數字在型別確定後立刻檢查，因此 `256 + b` 要讀完 `b` 才檢查。
+- 除了 `T(x)`，沒有任何東西會改變型別：`n := 1` 之後，`n` 就是 `int`。
 - `-` 之後的數字單獨檢查，因此 `-9223372036854775808` 在該數字處被拒絕。
 - 條件，以及 `and`、`or` 與 `not` 的每一側都需要 `bool`；引數需要其參數的型別；指派的值需要其變數的型別；
   `return` 的值需要函式結果的型別。
-- `+` 接受 `int` 或 `str`；`-`、`*`、`//`、`%`、`**` 與比較大小的 `<`、`<=`、`>`、`>=` 接受 `int`；
-  `==` 與 `!=` 接受所有型別。一元 `-` 需要 `int`，錯誤位於它的運算元，與 `not` 相同。
+- `+` 接受整數型別與 `str`；`-`、`*`、`//`、`%`、`**` 與比較大小的 `<`、`<=`、`>`、`>=` 接受整數型別；
+  `==` 與 `!=` 接受所有型別。兩側型別必須相同，算術運算子的結果也是該型別。
+  一元 `-` 需要 `int`，因為其他整數型別沒有小於 0 的值；錯誤位於它的運算元，與 `not` 相同。
+- `int`、`uint`、`byte`、`rune` 與 `str` 能轉換任何整數。轉型依序檢查引數的數量、引數，再檢查引數的型別。
 - 運算式的位置是略過所有 `(` 之後的第一個 token，因此 `(1) + 2` 位於 `1`。
 - `and` 與 `or` 檢查完一側才讀取下一側；其他運算子在讀完兩側之後才檢查兩側。
   呼叫依序檢查名稱、引數的數量，再由左到右檢查每個引數。
@@ -197,7 +211,7 @@ read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and
 read_call_args(src: str, pos: int, depth: int) -> int   #   read_add, read_mul, read_unary, read_power and
                                                         #   read_primary, with the same arguments
 check(src: str) -> str                                  # refuses the first error of the checks, or returns the functions
-expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns int, bool or str
+expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns a type, or number
 kind(src: str, pos: int) -> str     # NAME, INT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
 nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token
@@ -209,6 +223,8 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 - 目前已宣告的名稱是一個 `str`，每個名稱在 `=` 之後帶有型別：`:f:=int(str,):` 是 `fn f(a: str) -> int`，
   `:a:=str:` 是變數，`:a:=str mut:` 是可以改變的變數。變數之中的 `:return:=int:` 是所在函式的結果。
   名稱不含 `:` 或 `=`，也不會是關鍵字，因此不需要 list。區塊以值的形式取得外層的變數，所以它自己的變數會隨它結束。
+- 型別 `number` 屬於只由數字組成的運算式。`settle` 讓它取得旁邊的型別，並檢查每個數字。C 產生器寫出這些步驟時，
+  在 C 取決於型別的地方留下空格，由 `typed` 填入。
 - `expr_type` 為運算式的每一層各有一個函式，從原始碼求出型別，不保存任何東西。C 產生器不詢問它：
   產生器寫出的每一步都帶著型別，因此沒有運算式會求兩次型別。
 
@@ -216,7 +232,7 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 
 `bin/testdata -cuts <zerg> <testdata>` 切割每個 `run/*.zg`，編譯每個切割結果，並與測試中 `cuts/<name>.txt` 的答案比對。
 
-- 邊界是某個 token 開始或結束的位移，以及字串內的每個位移；0 與檔案結尾也是邊界。
+- 邊界是某個 token 開始或結束的位移，以及字串或字元內的每個位移；0 與檔案結尾也是邊界。
   NEWLINE 就是它那一個 `\n`；結尾補上的 NEWLINE 與 EOF 沒有位元組。
 - 切割結果是到某個邊界為止的原始碼，或移除某一個 token 的位元組後的原始碼。
 - 答案是 `ok`，或拒絕的位置與原因。其他結果都算失敗，例如 `cc` 拒絕產生的 C。
@@ -247,12 +263,15 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 
 ## runtime
 
-`src/runtime` 包含 `str`、有檢查的 `int` 與 builtin。它會編譯進每個執行檔。
+`src/runtime` 包含 `str`、有檢查的整數型別、它們的轉型與 builtin。它會編譯進每個執行檔。
 
-- `int` 是有號 64 位元整數。溢位會引發 runtime exception `int overflow`。
+- `int` 是有號 64 位元整數。`uint` 是 64 位元、`byte` 是 8 位元、`rune` 是 32 位元，三者都是無號整數。
+  結果或轉型放不進它的型別時，會引發 runtime exception，例如 `int overflow` 或 `byte overflow`。
 - `a % b` 永遠不為負，`a // b` 是與它相配的商：`a` 就是 `(a // b) * b + a % b`。因此 `-7 // 2` 是 `-4`，
   `7 // -2` 是 `-3`。`b` 為 0 會引發 `division by zero`。最小的 `int` `// -1` 是溢位，`% -1` 則一律是 0。
 - `b` 小於 0 時，`a ** b` 會引發 `negative exponent`；`0 ** 0` 是 1。
+- `str(x)` 是 `x` 的十進位文字，但 `rune` 得到的是該字元的 UTF-8。`rune` 可能存有不是字元的數字，
+  也就是 surrogate 或大於 0x10FFFF，而只有 `str(x)` 會引發 `invalid rune`。
 - `str` 是一串永不改變的位元組，帶有擁有者計數。字面值永遠不會被釋放。
 - 所有權只有一條規則：產生 `str` 的每一步擁有它，使用它的那一步則接手它。變數在取得另一個值時、
   所在區塊結束時，以及 `return` 之前釋放它的 `str`。

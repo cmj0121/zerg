@@ -21,8 +21,8 @@ bin/zerg0 hello.zg -o hello         # 把 hello.zg 編譯成程式 hello
 ```
 
 `zerg0` 與 `zerg` 的命令列相同：`[build] <file.zg> -o <out>`；`zerg0 -v` 會記錄每個步驟。
-`zerg0` 檢查語言的所有規則；`zerg` 拒絕語法、名稱、signature 與通往 `return` 的路徑中的錯誤，方式與 `zerg0`
-相同，第一個錯誤與訊息都一樣。它不檢查值的型別與可變性。
+`zerg0` 檢查語言的所有規則；`zerg` 拒絕語法、名稱、signature、通往 `return` 的路徑，與運算式和呼叫的型別中的錯誤，
+方式與 `zerg0` 相同，第一個錯誤與訊息都一樣。它不檢查可變性、`return` 的型別與未使用的結果。
 兩者都只在既有的 `out` 已經是程式時才會取代它。運作方式見 [docs/architecture.zh-TW.md](docs/architecture.zh-TW.md)，
 Vim 語法見 [editors/vim](editors/vim/README.md)。
 

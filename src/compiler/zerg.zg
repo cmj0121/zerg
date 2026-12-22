@@ -2,8 +2,9 @@
 # Copyright (c) 2026 cmj
 
 # The first zerg: it compiles itself. It refuses the first syntax error of a source as zerg0
-# does, then the first error of its names, signatures and paths, and then turns the forms of
-# GRAMMAR into C, one by one. zerg0 checks the rest: the types of values, and what may change.
+# does, then the first error of its names, signatures, paths and types, and then turns the
+# forms of GRAMMAR into C, one by one. zerg0 checks the rest: what may change, the type of a
+# return, and a result that is not used.
 #
 # There is no list yet, so there is no list of tokens: a token is the position where it starts
 # in the source, and src always ends with a line end.
@@ -294,16 +295,18 @@ fn next(src: str, pos: int) -> int {
 	return skip(src, token_end(src, pos))
 }
 
-fn contains(whole: str, part: str) -> bool {
+# The position after the first part in whole, or -1 when there is none. part is not empty.
+fn after_part(whole: str, part: str) -> int {
 	size := len(part)
+	first := byte_at(part, 0)
 	mut i := 0
 	for i + size <= len(whole) {
-		if slice(whole, i, i + size) == part {
-			return true
+		if byte_at(whole, i) == first and slice(whole, i, i + size) == part {
+			return i + size
 		}
 		i = i + 1
 	}
-	return false
+	return 0 - 1
 }
 
 # ---- Syntax ----
@@ -544,10 +547,11 @@ fn read_call_args(src: str, pos: int, depth: int) -> int {
 # ---- Names ----
 #
 # The checks run in the order of zerg0: every signature, then main, then each function from its
-# first token to its last. The names declared so far are one str, as ":main:f:", since no name
-# holds a ':'. A block gets the names around it as a value, so its own names end with it.
+# first token to its last. The names declared so far are one str, each with its type after a '=':
+# ":f:=int(str,):" is fn f(a: str) -> int, and ":a:=str:" is a variable. No name holds a ':' or
+# a '='. A block gets the names around it as a value, so its own names end with it.
 
-# Refuses the first name, signature or path that has no meaning.
+# Refuses the first name, signature, path or type that has no meaning.
 fn check(src: str) {
 	mut functions := builtins()
 	mut pos := first_function(src)
@@ -567,11 +571,34 @@ fn check(src: str) {
 
 # The functions of the runtime.
 fn builtins() -> str {
-	return ":arg:read_file:len:byte_at:slice:cc:fail:"
+	return ":arg:=str(int,):read_file:=str(str,):len:=int(str,):byte_at:=int(str,int,):slice:=str(str,int,int,):cc:=int(str,str,str,):fail:=(str,):"
 }
 
 fn has(names: str, word: str) -> bool {
-	return contains(names, ":" + word + ":")
+	return after_part(names, ":" + word + ":") >= 0
+}
+
+# The type of a variable, or of the result of a function: empty when it returns nothing.
+fn type_of(names: str, word: str) -> str {
+	return type_at(names, after_part(names, ":" + word + ":="))
+}
+
+fn type_at(names: str, pos: int) -> str {
+	mut end := pos
+	for is_word(byte_at(names, end)) {
+		end = end + 1
+	}
+	return slice(names, pos, end)
+}
+
+# The types of the parameters of a function, as "str,int,)".
+fn param_types(functions: str, word: str) -> str {
+	from := after_part(functions, ":" + word + ":=") + len(type_of(functions, word)) + 1
+	mut end := from
+	for byte_at(functions, end) != 41 {
+		end = end + 1
+	}
+	return slice(functions, from, end + 1)
 }
 
 # Returns functions with the one at pos.
@@ -586,15 +613,20 @@ fn check_signature(src: str, pos: int, functions: str) -> str {
 	}
 	first := next(src, params(src, pos))
 	end := params_end(src, pos)
+	mut types := ""
 	mut at := first
 	for at < end {
-		check_type(src, next(src, next(src, at)))
+		typ := next(src, next(src, at))
+		check_type(src, typ)
+		types = types + text(src, typ) + ","
 		at = next_param(src, at)
 	}
 	arrow := next(src, end)
 	result := next(src, arrow)
+	mut returned := ""
 	if text(src, arrow) == "->" {
 		check_type(src, result)
+		returned = text(src, result)
 	}
 	if word == "main" and first < end {
 		refuse(src, first, "main takes no parameters")
@@ -602,7 +634,7 @@ fn check_signature(src: str, pos: int, functions: str) -> str {
 	if word == "main" and text(src, arrow) == "->" {
 		refuse(src, result, "main returns nothing")
 	}
-	return functions + word + ":"
+	return functions + word + ":=" + returned + "(" + types + "):"
 }
 
 fn check_type(src: str, pos: int) {
@@ -617,7 +649,7 @@ fn check_function(src: str, pos: int, functions: str) {
 	mut variables := ":"
 	mut at := next(src, params(src, pos))
 	for at < end {
-		variables = declare(src, at, functions, variables)
+		variables = declare(src, at, text(src, next(src, next(src, at))), functions, variables)
 		at = next_param(src, at)
 	}
 	done := check_block(src, signature_end(src, pos), functions, variables)
@@ -627,8 +659,8 @@ fn check_function(src: str, pos: int, functions: str) {
 	}
 }
 
-# Returns variables with the name at pos. A name is declared once in all the blocks around it.
-fn declare(src: str, pos: int, functions: str, variables: str) -> str {
+# Returns variables with the name at pos, of the type typ. A name is declared once in all the blocks around it.
+fn declare(src: str, pos: int, typ: str, functions: str, variables: str) -> str {
 	word := text(src, pos)
 	if has(functions, word) {
 		refuse(src, pos, word + " is already a function")
@@ -636,7 +668,7 @@ fn declare(src: str, pos: int, functions: str, variables: str) -> str {
 	if has(variables, word) {
 		refuse(src, pos, word + " is already declared")
 	}
-	return variables + word + ":"
+	return variables + word + ":=" + typ + ":"
 }
 
 # Tells whether every path through the block at start ends in a return; around holds the
@@ -650,24 +682,13 @@ fn check_block(src: str, start: int, functions: str, around: str) -> bool {
 			refuse(src, pos, "this is never reached")
 		}
 		word := text(src, pos)
-		end := read_stmt(src, pos, 0)
 		if word == "if" or word == "for" {
 			done = check_branches(src, pos, functions, variables)
 		} else {
 			done = word == "return"
-			mut name := pos
-			if word == "mut" {
-				name = next(src, pos)
-			}
-			after := next(src, name)
-			if text(src, after) == ":=" {
-				check_names(src, next(src, after), end, functions, variables)
-				variables = declare(src, name, functions, variables)
-			} else {
-				check_names(src, pos, end, functions, variables)
-			}
+			variables = check_stmt(src, pos, functions, variables)
 		}
-		pos = next(src, end)
+		pos = next(src, read_stmt(src, pos, 0))
 	}
 	return done
 }
@@ -676,7 +697,8 @@ fn check_block(src: str, start: int, functions: str, around: str) -> bool {
 # return ends every path.
 fn check_branches(src: str, pos: int, functions: str, variables: str) -> bool {
 	start := block_of(src, pos)
-	check_names(src, next(src, pos), start, functions, variables)
+	value := next(src, pos)
+	want(src, value, expr_type(src, value, functions, variables), "bool")
 	body := check_block(src, start, functions, variables)
 	end := read_block(src, start, 0)
 	if text(src, pos) == "if" and text(src, end) == "else" {
@@ -686,17 +708,32 @@ fn check_branches(src: str, pos: int, functions: str, variables: str) -> bool {
 	return false
 }
 
-# Checks every name from pos up to end, all of them used and none declared. zerg0 looks them up
-# from left to right too, so no expression needs to be taken apart.
-fn check_names(src: str, pos: int, end: int, functions: str, variables: str) {
-	mut at := pos
-	for at < end {
-		after := next(src, at)
-		if kind(src, at) == "NAME" {
-			check_name(src, at, text(src, after) == "(", functions, variables)
-		}
-		at = after
+# Checks a statement without a block, and returns variables with the one it declares. A value
+# comes before the name it declares.
+fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
+	word := text(src, pos)
+	after := next(src, pos)
+	if word == "return" {
+		# zerg does not compare it with the result of the function yet.
+		returned := expr_type(src, after, functions, variables)
+		return variables
 	}
+	if word == "mut" {
+		value := next(src, next(src, after))
+		return declare(src, after, expr_type(src, value, functions, variables), functions, variables)
+	}
+	value := next(src, after)
+	if text(src, after) == ":=" {
+		return declare(src, pos, expr_type(src, value, functions, variables), functions, variables)
+	}
+	if text(src, after) == "=" {
+		check_name(src, pos, false, functions, variables)
+		want(src, value, expr_type(src, value, functions, variables), type_of(variables, word))
+		return variables
+	}
+	# zerg does not refuse a result that is not used yet.
+	result := call_type(src, pos, functions, variables)
+	return variables
 }
 
 fn check_name(src: str, pos: int, called: bool, functions: str, variables: str) {
@@ -713,6 +750,190 @@ fn check_name(src: str, pos: int, called: bool, functions: str, variables: str) 
 			refuse(src, pos, word + " is not a function")
 		}
 	}
+}
+
+# ---- Types ----
+#
+# Each function takes the expression that starts at pos, as in Expressions below, refuses its
+# first error in the order of zerg0, and returns its type: int, bool or str. On a source that
+# check accepts, they only tell the type.
+
+fn expr_type(src: str, pos: int, functions: str, variables: str) -> str {
+	typ := and_type(src, pos, functions, variables)
+	mut op := read_and(src, pos, 0)
+	if text(src, op) == "or" {
+		want(src, pos, typ, "bool")
+	}
+	for text(src, op) == "or" {
+		at := next(src, op)
+		want(src, at, and_type(src, at, functions, variables), "bool")
+		op = read_and(src, at, 0)
+	}
+	return typ
+}
+
+fn and_type(src: str, pos: int, functions: str, variables: str) -> str {
+	typ := not_type(src, pos, functions, variables)
+	mut op := read_not(src, pos, 0)
+	if text(src, op) == "and" {
+		want(src, pos, typ, "bool")
+	}
+	for text(src, op) == "and" {
+		at := next(src, op)
+		want(src, at, not_type(src, at, functions, variables), "bool")
+		op = read_not(src, at, 0)
+	}
+	return typ
+}
+
+fn not_type(src: str, pos: int, functions: str, variables: str) -> str {
+	if text(src, pos) == "not" {
+		at := next(src, pos)
+		want(src, at, not_type(src, at, functions, variables), "bool")
+		return "bool"
+	}
+	return compare_type(src, pos, functions, variables)
+}
+
+fn compare_type(src: str, pos: int, functions: str, variables: str) -> str {
+	left := add_type(src, pos, functions, variables)
+	op := read_add(src, pos, 0)
+	sign := text(src, op)
+	if not is_compare(sign) {
+		return left
+	}
+	right := add_type(src, next(src, op), functions, variables)
+	if sign == "==" or sign == "!=" {
+		same(src, op, left, right, ":int:bool:str:")
+	} else {
+		same(src, op, left, right, ":int:")
+	}
+	return "bool"
+}
+
+# Each step of a sum gives the type of its left side.
+fn add_type(src: str, pos: int, functions: str, variables: str) -> str {
+	typ := primary_type(src, pos, functions, variables)
+	mut op := read_primary(src, pos, 0)
+	for is_sign(text(src, op)) {
+		at := next(src, op)
+		right := primary_type(src, at, functions, variables)
+		if text(src, op) == "+" {
+			same(src, op, typ, right, ":int:str:")
+		} else {
+			same(src, op, typ, right, ":int:")
+		}
+		op = read_primary(src, at, 0)
+	}
+	return typ
+}
+
+fn primary_type(src: str, pos: int, functions: str, variables: str) -> str {
+	word := text(src, pos)
+	c := byte_at(src, pos)
+	if word == "(" {
+		return expr_type(src, next(src, pos), functions, variables)
+	}
+	if is_digit(c) {
+		if not fits_int(word) {
+			refuse(src, pos, "the number is too large for int")
+		}
+		return "int"
+	}
+	if c == 34 {
+		return "str"
+	}
+	if word == "true" or word == "false" {
+		return "bool"
+	}
+	if text(src, next(src, pos)) == "(" {
+		typ := call_type(src, pos, functions, variables)
+		if typ == "" {
+			refuse(src, pos, word + " returns nothing")
+		}
+		return typ
+	}
+	check_name(src, pos, false, functions, variables)
+	return type_of(variables, word)
+}
+
+# Checks the call at pos, and returns the type of its result, or "" when it has none.
+fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
+	check_name(src, pos, true, functions, variables)
+	word := text(src, pos)
+	types := param_types(functions, word)
+	mut wanted := 0
+	mut i := 0
+	for i < len(types) {
+		if byte_at(types, i) == 44 {
+			wanted = wanted + 1
+		}
+		i = i + 1
+	}
+	start := next(src, pos)
+	found := count_args(src, start)
+	if found != wanted {
+		refuse(src, pos, "arguments of " + word + ": expected " + digits(wanted) + ", found " + digits(found))
+	}
+	mut at := next(src, start)
+	i = 0
+	for byte_at(types, i) != 41 {
+		typ := type_at(types, i)
+		want(src, at, expr_type(src, at, functions, variables), typ)
+		i = i + len(typ) + 1
+		at = next(src, read_expr(src, at, 0))
+	}
+	return type_of(functions, word)
+}
+
+# The number of arguments of the call whose '(' is at pos.
+fn count_args(src: str, pos: int) -> int {
+	mut at := next(src, pos)
+	if text(src, at) == ")" {
+		return 0
+	}
+	mut count := 1
+	at = read_expr(src, at, 0)
+	for text(src, at) == "," {
+		count = count + 1
+		at = read_expr(src, next(src, at), 0)
+	}
+	return count
+}
+
+# Refuses the expression at pos when its type is not the wanted one. zerg0 drops parentheses,
+# so the place is the first token after them.
+fn want(src: str, pos: int, found: str, wanted: str) {
+	if found != wanted {
+		mut at := pos
+		for text(src, at) == "(" {
+			at = next(src, at)
+		}
+		refuse(src, at, "expected " + wanted + ", found " + found)
+	}
+}
+
+# Refuses the operator at op unless its two sides have the same type, one of types.
+fn same(src: str, op: int, left: str, right: str, types: str) {
+	if left != right or not has(types, left) {
+		refuse(src, op, text(src, op) + " cannot take " + left + " and " + right)
+	}
+}
+
+# Tells whether an INT is at most 9223372036854775807. It has no leading zero.
+fn fits_int(word: str) -> bool {
+	max := "9223372036854775807"
+	if len(word) != len(max) {
+		return len(word) < len(max)
+	}
+	mut i := 0
+	for i < len(max) {
+		if byte_at(word, i) != byte_at(max, i) {
+			return byte_at(word, i) < byte_at(max, i)
+		}
+		i = i + 1
+	}
+	return true
 }
 
 # ---- Program ----

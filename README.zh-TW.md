@@ -20,6 +20,10 @@ bin/zerg0 hello.zg -o hello         # 把 hello.zg 編譯成程式 hello
 ./hello
 ```
 
+`make install` 會建出 `zerg` 並安裝為 `~/.local/bin/zerg`；`make install PREFIX=<folder>` 則安裝到別處。
+把該 `bin` 加入 `PATH` 後，在任何資料夾都能執行 `zerg hello.zg -o hello`。`zerg0` 不會被安裝：它只能在本 repository
+的根目錄執行。先前安裝的 `zerg0` 會保留，可以自行移除。
+
 `zerg0` 與 `zerg` 的命令列相同：`[build] <file.zg> -o <out>`；`zerg0 -v` 會記錄每個步驟。
 兩者都檢查語言的所有規則，並以相同的第一個錯誤與訊息拒絕程式。
 兩者都只在既有的 `out` 已經是程式時才會取代它。運作方式見 [docs/architecture.zh-TW.md](docs/architecture.zh-TW.md)，
@@ -34,7 +38,7 @@ Vim 語法見 [editors/vim](editors/vim/README.md)。
 | `make testdata` | 執行以 Zerg 寫成的測試；未取得 `testdata` submodule 時略過                       |
 | `make selfhost` | 證明 `zerg` 能編譯自己，且結果逐位元組相同                                       |
 | `make anywhere` | 證明 `zerg` 在任何資料夾都找得到 runtime                                         |
-| `make install`  | 把 `zerg0` 與其 runtime 安裝到 `PREFIX`（`~/.local`）下，並安裝 Vim 語法         |
+| `make install`  | 把 `zerg` 與其 runtime 安裝到 `PREFIX`（`~/.local`）下，並安裝 Vim 語法          |
 
 `testdata` 中的測試是私有 submodule，所以 GitHub CI 只以 GCC 與 Clang 執行 `make grammar` 與 `make build selfhost anywhere`。
 

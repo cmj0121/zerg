@@ -248,8 +248,8 @@ The builtins are what the source of `zerg` needs and Zerg cannot express:
 
 Both call `cc`, found in `PATH`.
 
-`zerg0` finds the runtime from the root of this repository. `make install` builds a `zerg0` that holds the path of its
-installed runtime, so it runs from any folder.
+`zerg0` finds the runtime from the root of this repository, so it runs only there, and `make install` does not
+install it.
 
 `zerg` runs from any folder. It holds no path of its own, so every build of it is the same: it looks for the runtime
 in `../lib/zerg`, where `make install` puts it, and then in `../src/runtime`, both from the folder of the `zerg`

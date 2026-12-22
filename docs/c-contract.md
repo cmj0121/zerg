@@ -64,18 +64,20 @@ with `__` or with `_` and a capital.
 | `<stdlib.h>`    | `exit`, `free`, `getenv`, `malloc`, `realloc`                           |
 | `<string.h>`    | `memchr`, `memcmp`, `memcpy`, `strchr`, `strerror`, `strlen`, `strrchr` |
 
-| Header of POSIX | What is used                                                  | For                          |
-| --------------- | ------------------------------------------------------------- | ---------------------------- |
-| `<unistd.h>`    | `fork`, `execv`, `_exit`, `dup2`, `STDIN_FILENO`              | to run `cc`                  |
-| `<unistd.h>`    | `STDOUT_FILENO`, `STDERR_FILENO`                              | to hide what `cc` says       |
-| `<sys/wait.h>`  | `waitpid`, `WIFEXITED`, `WEXITSTATUS`                         | its exit code                |
-| `<signal.h>`    | `SIGCHLD`                                                     | its exit code                |
-| `<stdio.h>`     | `fileno`                                                      | the stdin and output of `cc` |
-| `<unistd.h>`    | `access`, `R_OK`, `X_OK`, `link`, `rmdir`, `unlink`           | to find and to place files   |
-| `<sys/stat.h>`  | `stat`, `lstat`, `S_ISREG`                                    | to tell what a file is       |
-| `<stdlib.h>`    | `mkdtemp`, `realpath`                                         | a new folder, a path         |
-| `<sys/types.h>` | `pid_t`                                                       | the type of a process        |
-| `<errno.h>`     | `EEXIST`, `EINTR`, `ENOENT`, `ENOTSUP`, `EOPNOTSUPP`, `EPERM` | why a call failed            |
+| Header of POSIX | What is used                                                  | For                              |
+| --------------- | ------------------------------------------------------------- | -------------------------------- |
+| `<unistd.h>`    | `fork`, `execv`, `_exit`, `dup2`, `STDIN_FILENO`              | to run `cc`                      |
+| `<unistd.h>`    | `STDOUT_FILENO`, `STDERR_FILENO`                              | to hide what `cc` says           |
+| `<sys/wait.h>`  | `waitpid`, `WIFEXITED`, `WEXITSTATUS`                         | its exit code                    |
+| `<signal.h>`    | `SIGCHLD`                                                     | its exit code                    |
+| `<stdio.h>`     | `fileno`                                                      | the stdin and output of `cc`     |
+| `<unistd.h>`    | `access`, `R_OK`, `X_OK`, `link`, `rmdir`, `unlink`           | to find and to place files       |
+| `<dirent.h>`    | `opendir`, `readdir`, `closedir`                              | to read the exact name of a file |
+| `<sys/stat.h>`  | `stat`, `lstat`, `S_ISREG`                                    | to tell what a file is           |
+| `<stdlib.h>`    | `mkdtemp`, `realpath`                                         | a new folder, a path             |
+| `<sys/types.h>` | `pid_t`                                                       | the type of a process            |
+| `<errno.h>`     | `EEXIST`, `EINTR`, `ENOENT`, `ENOTSUP`, `EOPNOTSUPP`, `EPERM` | why a call failed                |
+| `<errno.h>`     | `ENOTDIR`                                                     | a part of a path is a file       |
 
 `run()` does not exist yet. It will need `fork`, `waitpid` and `execvp`, and adds `execvp` here when it comes.
 

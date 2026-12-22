@@ -212,9 +212,22 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 - `expr_type` 為運算式的每一層各有一個函式，從原始碼求出型別，不保存任何東西。C 產生器不詢問它：
   產生器寫出的每一步都帶著型別，因此沒有運算式會求兩次型別。
 
+### 測試
+
+`bin/testdata <zerg> <testdata>` 建置並執行測試中 `run`、`run-fail` 與 `compile-fail` 的每個測試。
+後面可以加上要執行的種類或測試，例如 `run`、`run/a.zg` 或 `run/two_files`。
+
+- 一個測試是檔案 `<kind>/<name>.zg`，或是資料夾 `<kind>/<name>/`，用於由多個檔案組成的程式。
+  資料夾中只建置 `main.zg`，其他 `.zg` 都不是測試。兩者的 `<kind>/<name>.err` 都放在旁邊。
+- 在 `compile-fail` 中，檔案的 `.err` 以行號開頭；資料夾的 `.err` 以出錯檔案的路徑開頭，從該資料夾算起，
+  例如 `a/b.zg:3:5: reason`。
+- 永遠不會執行，或有兩種解讀的東西都算失敗：沒有 `main.zg` 的資料夾、沒有對應測試或放在資料夾裡的 `.err`，
+  以及同名的檔案與資料夾。
+
 ### 切割檢查
 
 `bin/testdata -cuts <zerg> <testdata>` 切割每個 `run/*.zg`，編譯每個切割結果，並與測試中 `cuts/<name>.txt` 的答案比對。
+資料夾測試不做切割。
 
 - 邊界是某個 token 開始或結束的位移，以及字串內的每個位移；0 與檔案結尾也是邊界。
   NEWLINE 就是它那一個 `\n`；結尾補上的 NEWLINE 與 EOF 沒有位元組。
@@ -231,6 +244,7 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 
 `bin/testdata -same <zerg1> <zerg> <folder>...` 以兩個編譯器建置各資料夾下的每個 `.zg`。兩者給出相同的結束碼與輸出、
 交給 `cc` 相同的 C，建出的程式行為也相同。C 是在途中取得的：`PATH` 最前面的 `cc` 保留它的標準輸入，再呼叫真正的 `cc`。
+資料夾測試只建置其中的 `main.zg`。
 
 `make same` 對測試與 `src/compiler` 執行它。出現差異，表示同一份原始碼由 `zerg0` 產生的 C 與由 `zerg` 產生的 C 行為不同。
 

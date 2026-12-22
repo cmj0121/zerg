@@ -13,11 +13,12 @@ import (
 
 // compiler stands in for a compiler of Zerg: its programs are shell scripts. It refuses a
 // program that starts with "refuse", and wrongly writes one that starts with "refuse both" or
-// hides the name of the file for "refuse it".
+// hides the name of the file for "refuse it". For "refuse other" the mistake is in a/b.zg beside it.
 const compiler = `#!/bin/sh
 case $(head -n 1 "$2") in
 "refuse both") cp "$2" "$4"; echo "$2:1:1: no" >&2; exit 1 ;;
 "refuse it") echo "1:1: no" >&2; exit 1 ;;
+"refuse other") echo "$(dirname "$2")/a/b.zg:3:5: no" >&2; exit 1 ;;
 refuse) echo "$2:1:1: no" >&2; exit 1 ;;
 esac
 cp "$2" "$4" && chmod +x "$4"
@@ -55,7 +56,26 @@ func TestRunAll(t *testing.T) {
 
 		{"one of two fails", map[string]string{"run/a.zg": sh + "exit 2", "run/b.zg": sh}, 1, "2 Zerg tests"},
 		{"a test out of place", map[string]string{"run/a.zg": sh, "runs/b.zg": sh}, 1, "is not in a folder"},
-		{"a reason without a test", map[string]string{"run/a.zg": sh, "run/b.err": ""}, 1, "has no .zg file"},
+		{"a reason without a test", map[string]string{"run/a.zg": sh, "run/b.err": ""}, 1, "FAIL  run/b.err: has no .zg file or folder"},
+
+		{"a folder runs", map[string]string{"run/a/main.zg": sh + "echo hi >&2", "run/a/b.zg": "refuse", "run/a/c/main.zg": "refuse",
+			"run/a.err": "hi\n"}, 0, "ok    run/a\n1 Zerg tests"},
+		{"a folder says more", map[string]string{"run/a/main.zg": sh + "echo hi >&2"}, 1, `FAIL  run/a: the program says "hi\n"`},
+		{"a folder raises", map[string]string{"run-fail/a/main.zg": sh + "echo no >&2; exit 2", "run-fail/a.err": "no\n"}, 0, "ok    run-fail/a\n"},
+		{"a folder is refused", map[string]string{"compile-fail/a/main.zg": "refuse", "compile-fail/a.err": "main.zg:1:1: no\n"}, 0, "ok    compile-fail/a\n"},
+		{"a folder is refused in another file", map[string]string{"compile-fail/a/main.zg": "refuse other", "compile-fail/a.err": "a/b.zg:3:5: no\n"}, 0, "ok"},
+		{"a folder is refused in main.zg, not another file", map[string]string{"compile-fail/a/main.zg": "refuse", "compile-fail/a.err": "a/b.zg:1:1: no\n"}, 1,
+			"FAIL  compile-fail/a: the compiler says"},
+		{"a folder is refused in another file, not main.zg", map[string]string{"compile-fail/a/main.zg": "refuse other", "compile-fail/a.err": "main.zg:3:5: no\n"}, 1,
+			"FAIL  compile-fail/a: the compiler says"},
+		{"a folder is refused without a file", map[string]string{"compile-fail/a/main.zg": "refuse", "compile-fail/a.err": "1:1: no\n"}, 1,
+			"FAIL  compile-fail/a: the compiler says"},
+		{"a folder without main.zg", map[string]string{"run/a.zg": sh, "run/b/c.zg": sh, "run/b/c/main.zg": sh}, 1, "FAIL  run/b: has no main.zg"},
+		{"a reason inside a folder", map[string]string{"run/a/main.zg": sh, "run/a/main.err": ""}, 1, "FAIL  run/a/main.err: is inside a test"},
+		{"a file and a folder in run", map[string]string{"run/a.zg": sh, "run/a/main.zg": sh}, 1, "FAIL  run/a: has the same name as run/a.zg"},
+		{"a file and a folder in run-fail", map[string]string{"run-fail/a.zg": sh, "run-fail/a/main.zg": sh}, 1, "FAIL  run-fail/a: has the same name"},
+		{"a file and a folder in compile-fail", map[string]string{"compile-fail/a.zg": sh, "compile-fail/a/main.zg": sh}, 1, "FAIL  compile-fail/a: has the same name"},
+		{"a folder out of place", map[string]string{"run/a.zg": sh, "runs/b/main.zg": sh}, 1, "FAIL  runs/b/main.zg: is not in a folder"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cc, root := filepath.Join(t.TempDir(), "cc"), t.TempDir()
@@ -95,6 +115,18 @@ func TestRunAllByName(t *testing.T) {
 	var out strings.Builder
 	if code := runAll(&out, cc, root, runs, "compile-fail/b.zg"); code != 0 || !strings.Contains(out.String(), "2 Zerg tests") {
 		t.Errorf("exit %d, want 0 and 2 tests:\n%s", code, out.String())
+	}
+}
+
+func TestRunAllByFolderName(t *testing.T) {
+	cc, root := filepath.Join(t.TempDir(), "cc"), t.TempDir()
+	write(t, cc, compiler)
+	write(t, filepath.Join(root, "run/a.zg"), "refuse")
+	write(t, filepath.Join(root, "run/two_files/main.zg"), "#!/bin/sh\n")
+	write(t, filepath.Join(root, "run/two_files/lexer.zg"), "refuse")
+	var out strings.Builder
+	if code := runAll(&out, cc, root, "run/two_files"); code != 0 || !strings.Contains(out.String(), "ok    run/two_files\n1 Zerg tests") {
+		t.Errorf("exit %d, want 0 and only run/two_files:\n%s", code, out.String())
 	}
 }
 

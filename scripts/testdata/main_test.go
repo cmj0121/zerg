@@ -98,36 +98,6 @@ func TestRunAllByName(t *testing.T) {
 	}
 }
 
-func TestRunAllContract(t *testing.T) {
-	cc, root := filepath.Join(t.TempDir(), "cc"), t.TempDir()
-	write(t, cc, compiler)
-	write(t, filepath.Join(root, "run/a.zg"), "#!/bin/sh\n")
-	write(t, filepath.Join(root, "compile-fail/a.zg"), "refuse")
-	write(t, filepath.Join(root, "compile-fail/a.err"), "1:1: expected a value, found '}'\n")
-	write(t, filepath.Join(root, "compile-fail/b.zg"), "refuse")
-	write(t, filepath.Join(root, "compile-fail/b.err"), "1:1: list is not a type\n")
-	write(t, filepath.Join(root, "compile-fail/c.zg"), "#!/bin/sh\n")
-	write(t, filepath.Join(root, "compile-fail/c.err"), "1:1: a is not mut\n")
-	var out strings.Builder
-	runAll(&out, cc, root, contract)
-	if says := out.String(); !strings.Contains(says, "compile-fail/a.zg") || !strings.Contains(says, "compile-fail/b.zg") ||
-		!strings.Contains(says, "2 Zerg tests") {
-		t.Errorf("want compile-fail/a.zg and b.zg only:\n%s", says)
-	}
-}
-
-func TestRunAllContractWithoutTests(t *testing.T) {
-	cc, root := filepath.Join(t.TempDir(), "cc"), t.TempDir()
-	write(t, cc, compiler)
-	write(t, filepath.Join(root, "run/a.zg"), "#!/bin/sh\n")
-	write(t, filepath.Join(root, "compile-fail/c.zg"), "refuse")
-	write(t, filepath.Join(root, "compile-fail/c.err"), "1:1: no\n")
-	var out strings.Builder
-	if code := runAll(&out, cc, root, runs, contract); code != 1 || !strings.Contains(out.String(), "FAIL  contract: no test") {
-		t.Errorf("exit %d, want 1 and contract named:\n%s", code, out.String())
-	}
-}
-
 func TestRunAllByUnknownName(t *testing.T) {
 	cc, root := filepath.Join(t.TempDir(), "cc"), t.TempDir()
 	write(t, cc, compiler)
@@ -151,66 +121,6 @@ func TestRunAllWithoutCompiler(t *testing.T) {
 	var out strings.Builder
 	if code := runAll(&out, filepath.Join(root, "none"), root); code != 2 {
 		t.Errorf("exit %d, want 2:\n%s", code, out.String())
-	}
-}
-
-func TestIsContract(t *testing.T) {
-	for msg, want := range map[string]bool{
-		"unexpected character '\\x07'":                                   true,
-		"a number cannot be followed by 'a'":                             true,
-		"the comment is not UTF-8":                                       true,
-		"the string does not end on its line":                            true,
-		`the string has an unknown escape; only \n, \t, \" and \\ exist`: true,
-		"the string is not UTF-8":                                        true,
-		"nested more than 100 levels deep":                               true,
-		"expected a function, found main":                                true,
-		"expected the end of the line, found 'fn'":                       true,
-		"expected ':=', '=' or '(', found '+'":                           true,
-		"expected a statement or '}', found the end of the file":         true,
-		"expected ')', found a string":                                   true,
-		"expected a value, found the end of the line":                    true,
-		"list is not a type":                                             true,
-		"expected int, found bool":                                       true,
-		"+ cannot take int and str":                                      true,
-		"<= cannot take bool and bool":                                   true,
-		"arguments of f: expected 1, found 2":                            true,
-		"the program has no main":                                        true,
-		"main takes no parameters":                                       true,
-		"main returns nothing":                                           true,
-		"len is a builtin":                                               true,
-		"f is already declared":                                          true,
-		"len is already a function":                                      true,
-		"f is a function, not a value":                                   true,
-		"a is not declared":                                              true,
-		"a is not a function":                                            true,
-		"f can end without a return":                                     true,
-		"this is never reached":                                          true,
-		"a is not mut":                                                   false,
-		"f returns nothing":                                              true,
-		"this function returns nothing":                                  false,
-		"the result of f is not used":                                    false,
-		"the number is too large for int":                                true,
-	} {
-		if got := (refusal{1, 1, msg}).isContract("a"); got != want {
-			t.Errorf("isContract(%q) = %v, want %v", msg, got, want)
-		}
-	}
-}
-
-func TestIsContractOfReturn(t *testing.T) {
-	const src = "fn f() -> int {\n\treturn ((true) or g(1))\n}"
-	for _, test := range []struct {
-		refusal
-		want bool
-	}{
-		{refusal{2, 11, "expected int, found bool"}, false},
-		{refusal{2, 11, "the number is too large for int"}, true},
-		{refusal{2, 22, "expected bool, found int"}, true},
-		{refusal{9, 1, "expected bool, found int"}, true},
-	} {
-		if got := test.isContract(src); got != test.want {
-			t.Errorf("%v: isContract = %v, want %v", test.refusal, got, test.want)
-		}
 	}
 }
 
@@ -257,40 +167,28 @@ func TestCuts(t *testing.T) {
 
 func TestCompare(t *testing.T) {
 	const path = "/tmp/a.zg"
-	syntaxError := result{code: 1, stderr: path + ":1:4: expected a name, found '('\n"}
-	nameError := result{code: 1, stderr: path + ":2:7: a is not declared\n"}
-	typeError := result{code: 1, stderr: path + ":2:9: + cannot take int and str\n"}
-	returnError := result{code: 1, stderr: path + ":2:9: expected int, found bool\n"}
-	otherError := result{code: 1, stderr: path + ":2:2: a is not mut\n"}
+	refusal := result{code: 1, stderr: path + ":1:4: expected a name, found '('\n"}
 	for _, test := range []struct {
-		name         string
-		zerg0, zerg  result
-		contract, ok bool
+		name        string
+		zerg0, zerg result
+		refused, ok bool
 	}{
 		{"both accept", result{}, result{}, false, true},
-		{"the same syntax error", syntaxError, syntaxError, true, true},
-		{"the same name error", nameError, nameError, true, true},
-		{"another place", syntaxError, result{code: 1, stderr: path + ":1:5: expected a name, found '('\n"}, true, false},
-		{"another exit code", syntaxError, result{code: 3, stderr: syntaxError.stderr}, true, false},
-		{"zerg accepts", syntaxError, result{}, true, false},
-		{"only the first line counts", syntaxError, result{code: 1, stderr: syntaxError.stderr + "more\n"}, true, true},
-		{"a name error, zerg accepts", nameError, result{}, true, false},
-		{"a type error, zerg accepts", typeError, result{}, true, false},
-		{"the type of a return, zerg accepts", returnError, result{}, false, true},
-		{"zerg0 accepts, zerg refuses a return", result{}, returnError, false, false},
-		{"another check, zerg accepts", otherError, result{}, false, true},
-		{"another check, zerg finds a name", otherError, nameError, false, true},
-		{"another check, zerg finds syntax", otherError, syntaxError, false, false},
-		{"zerg0 refuses without a place", result{code: 1, stderr: "no C compiler\n"}, result{}, false, false},
-		{"zerg0 fails on its C", result{code: 3, stderr: "internal error\n"}, result{}, false, true},
-		{"zerg0 accepts, zerg finds syntax", result{}, syntaxError, false, false},
-		{"zerg0 accepts, zerg finds a name", result{}, nameError, false, false},
-		{"zerg0 accepts, cc refuses zerg", result{},
-			result{code: 1, stderr: "<stdin>:1:1: error: expected a value, found x\n"}, false, true},
+		{"the same refusal", refusal, refusal, true, true},
+		{"only the first line counts", refusal, result{code: 1, stderr: refusal.stderr + "more\n"}, true, true},
+		{"another place", refusal, result{code: 1, stderr: path + ":1:5: expected a name, found '('\n"}, true, false},
+		{"another message", refusal, result{code: 1, stderr: path + ":1:4: a is not mut\n"}, true, false},
+		{"another exit code", refusal, result{code: 3, stderr: refusal.stderr}, true, false},
+		{"zerg accepts", refusal, result{}, true, false},
+		{"zerg0 accepts, zerg refuses", result{}, refusal, false, false},
+		{"zerg0 accepts, zerg fails on its C", result{}, result{code: 1, stderr: "<stdin>:1:1: error: no\n"}, false, false},
+		{"zerg0 accepts, zerg speaks", result{}, result{stderr: "<stdin>:1:1: warning: no\n"}, false, false},
+		{"both fail without a place", result{code: 1, stderr: "no C compiler\n"}, result{code: 1, stderr: "no C compiler\n"}, true, false},
+		{"zerg0 fails on its C", result{code: 3, stderr: "internal error\n"}, result{}, true, false},
 	} {
-		contract, err := compare(path, "fn f() -> int {\n\treturn true\n}\n", test.zerg0, test.zerg)
-		if contract != test.contract || (err == nil) != test.ok {
-			t.Errorf("%s: compare = %v, %v; want %v and ok %v", test.name, contract, err, test.contract, test.ok)
+		refused, err := compare(path, test.zerg0, test.zerg)
+		if refused != test.refused || (err == nil) != test.ok {
+			t.Errorf("%s: compare = %v, %v; want %v and ok %v", test.name, refused, err, test.refused, test.ok)
 		}
 	}
 }
@@ -325,8 +223,8 @@ func TestDiffAll(t *testing.T) {
 		{"no program", "zerg0", "same", map[string]string{"README.md": ""}, 1, "no program"},
 		{"the same", "zerg0", "same", map[string]string{"run/a.zg": main}, 0,
 			"19 cuts of 1 programs with"},
-		{"the contract cuts", "zerg0", "same", map[string]string{"run/a.zg": main}, 0,
-			"4 refused by the contract, 0 differ"},
+		{"the refused cuts", "zerg0", "same", map[string]string{"run/a.zg": main}, 0,
+			"4 refused, 0 differ"},
 		{"the same -o", "zerg0", "sameOut", map[string]string{"run/a.zg": main}, 0, "0 differ"},
 		{"no cut is refused", "accepts", "accepts", map[string]string{"run/a.zg": main}, 1,
 			"FAIL  zerg0 refuses no cut"},

@@ -31,7 +31,7 @@ testdata: build			# run the tests written in Zerg, if they are checked out
 	go -C scripts/testdata build -o ../../bin/testdata .
 	$(STRICT) bin/testdata bin/zerg0 testdata
 	$(STRICT) bin/zerg src/compiler/zerg.zg -o bin/zerg-strict
-	$(STRICT) bin/testdata bin/zerg-strict testdata run run-fail contract
+	$(STRICT) bin/testdata bin/zerg-strict testdata
 	$(STRICT) bin/testdata -diff bin/zerg0 bin/zerg-strict testdata
 
 selfhost: build			# prove that zerg builds itself into the same binary

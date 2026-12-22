@@ -19,7 +19,6 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,7 +30,6 @@ const (
 	runs        = "run"
 	runFails    = "run-fail"
 	compileFail = "compile-fail"
-	contract    = "contract" // the tests of compile-fail that expect a message of the contract
 )
 
 const (
@@ -47,7 +45,7 @@ func main() {
 		os.Exit(diffAll(os.Stdout, os.Args[2], os.Args[3], os.Args[4]))
 	}
 	if len(os.Args) < 3 || os.Args[1] == "-diff" {
-		fmt.Fprintln(os.Stderr, "usage: testdata <compiler> <folder> [run | run-fail | compile-fail | contract | <kind>/<name>.zg ...]")
+		fmt.Fprintln(os.Stderr, "usage: testdata <compiler> <folder> [run | run-fail | compile-fail | <kind>/<name>.zg ...]")
 		fmt.Fprintln(os.Stderr, "       testdata -diff <zerg0> <zerg> <folder>")
 		os.Exit(2)
 	}
@@ -90,10 +88,6 @@ func runAll(w io.Writer, compiler, root string, kinds ...string) int {
 	for _, kind := range kinds {
 		switch kind {
 		case runs, runFails, compileFail:
-		case contract:
-			if !slices.ContainsFunc(tests, func(test string) bool { return isContractTest(root, test) }) {
-				problems = append(problems, contract+": no test of compile-fail expects a message of the contract")
-			}
 		default:
 			if !slices.ContainsFunc(tests, func(test string) bool { return filepath.ToSlash(test) == kind }) {
 				problems = append(problems, kind+": is not a test")
@@ -102,8 +96,7 @@ func runAll(w io.Writer, compiler, root string, kinds ...string) int {
 	}
 	if len(kinds) > 0 {
 		tests = slices.DeleteFunc(tests, func(test string) bool {
-			return !slices.Contains(kinds, filepath.Dir(test)) && !slices.Contains(kinds, filepath.ToSlash(test)) &&
-				!(slices.Contains(kinds, contract) && isContractTest(root, test))
+			return !slices.Contains(kinds, filepath.Dir(test)) && !slices.Contains(kinds, filepath.ToSlash(test))
 		})
 	}
 	for _, problem := range problems {
@@ -235,82 +228,6 @@ func execute(name string, args ...string) (result, error) {
 	return result{cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()}, nil
 }
 
-// The messages of the contract in docs/architecture.md, "The contract of every refusal", without
-// the place before them.
-var (
-	syntaxMessage = regexp.MustCompile(`^(unexpected character '.+'|a number cannot be followed by '.+'` +
-		`|the comment is not UTF-8|the string does not end on its line` +
-		`|the string has an unknown escape; only \\n, \\t, \\" and \\\\ exist|the string is not UTF-8` +
-		`|nested more than 100 levels deep` +
-		`|expected (a function|the end of the line|a name|'[^']+'|':=', '=' or '\('|a statement or '}'|a value), found .+)$`)
-	nameMessage = regexp.MustCompile(`^(the program has no main|main takes no parameters|main returns nothing` +
-		`|this is never reached` +
-		`|[A-Za-z_][A-Za-z0-9_]* (is not a type|is a builtin|is already declared|is already a function` +
-		`|is a function, not a value|is not declared|is not a function|can end without a return))$`)
-	typeMessage = regexp.MustCompile(`^(expected (int|bool|str), found (int|bool|str)` +
-		`|(\+|-|==|!=|<|<=|>|>=) cannot take (int|bool|str) and (int|bool|str)` +
-		`|[A-Za-z_][A-Za-z0-9_]* returns nothing|the number is too large for int` +
-		`|arguments of [A-Za-z_][A-Za-z0-9_]*: expected [0-9]+, found [0-9]+)$`)
-	place = regexp.MustCompile(`^([0-9]+):([0-9]+): `)
-	// Before the first token of the value of a return. zerg0 drops parentheses.
-	beforeReturned = regexp.MustCompile(`^[ \t]*return[ \t(]*$`)
-)
-
-// A refusal is a line that is `<path>:line:col: message`.
-type refusal struct {
-	line, col int
-	msg       string
-}
-
-// parseRefusal reads a refusal; path may be empty.
-func parseRefusal(text, path string) (refusal, bool) {
-	if path != "" {
-		if !strings.HasPrefix(text, path+":") {
-			return refusal{}, false
-		}
-		text = text[len(path)+1:]
-	}
-	m := place.FindStringSubmatch(text)
-	if m == nil {
-		return refusal{}, false
-	}
-	line, lineErr := strconv.Atoi(m[1])
-	col, colErr := strconv.Atoi(m[2])
-	return refusal{line, col, text[len(m[0]):]}, lineErr == nil && colErr == nil
-}
-
-// isContract says whether a refusal of src is one of the contract: of the lexer, of the parser,
-// or of the names, the signatures, the paths and the types.
-func (r refusal) isContract(src string) bool {
-	return syntaxMessage.MatchString(r.msg) || nameMessage.MatchString(r.msg) ||
-		typeMessage.MatchString(r.msg) && !r.isReturned(src)
-}
-
-// isReturned says whether a refusal may be about the type of a return, which zerg does not check
-// yet. The message is the one of any other value, so only the place tells.
-func (r refusal) isReturned(src string) bool {
-	lines := strings.Split(src, "\n")
-	if !strings.HasPrefix(r.msg, "expected ") || r.line < 1 || r.line > len(lines) {
-		return false
-	}
-	line := lines[r.line-1]
-	return r.col >= 1 && r.col <= len(line) && beforeReturned.MatchString(line[:r.col-1])
-}
-
-// isContractTest says whether a test of compile-fail expects a message of the contract.
-func isContractTest(root, test string) bool {
-	if filepath.Dir(test) != compileFail {
-		return false
-	}
-	src, srcErr := os.ReadFile(filepath.Join(root, test))
-	want, wantErr := os.ReadFile(filepath.Join(root, strings.TrimSuffix(test, ".zg")+".err"))
-	if srcErr != nil || wantErr != nil {
-		return false
-	}
-	r, ok := parseRefusal(firstLine(string(want)), "")
-	return ok && r.isContract(string(src))
-}
-
 func firstLine(text string) string {
 	line, _, _ := strings.Cut(text, "\n")
 	return line
@@ -415,31 +332,22 @@ func lineCol(src string, pos int) string {
 	return fmt.Sprintf("%d:%d", line, pos-strings.LastIndex(src[:pos], "\n"))
 }
 
-// compare returns whether the first line of zerg0 on the cut src at path is a message of the
-// contract, and what zerg does wrong after it. On such a cut zerg gives the same exit code and
-// first line. On any other, zerg gives no lexer or parser message, and no message of the contract
-// at all when zerg0 accepts the cut. zerg0 refusing a program without a place is a problem too,
-// since the cut then proves nothing.
-func compare(path, src string, zerg0, zerg result) (inContract bool, err error) {
-	first := firstLine(zerg0.stderr)
-	r, ok := parseRefusal(first, path)
-	if ok && r.isContract(src) {
-		if zerg.code != zerg0.code || firstLine(zerg.stderr) != first {
-			return true, fmt.Errorf("zerg0 exits %d and says %q; zerg exits %d and says %q",
-				zerg0.code, first, zerg.code, firstLine(zerg.stderr))
-		}
-		return true, nil
+// place starts a refusal of a program, after its path: `:line:col: `.
+var place = regexp.MustCompile(`^:[0-9]+:[0-9]+: `)
+
+// compare returns whether zerg0 refuses the cut at path, and what zerg does differently: both
+// give the same exit code and the same first line. zerg0 failing without a place in the cut is a
+// problem too, since the cut then proves nothing.
+func compare(path string, zerg0, zerg result) (refused bool, err error) {
+	first, says := firstLine(zerg0.stderr), firstLine(zerg.stderr)
+	refused = zerg0.code != 0
+	if text, ok := strings.CutPrefix(first, path); refused && (!ok || !place.MatchString(text)) {
+		return refused, fmt.Errorf("zerg0 exits %d and says %q, without a place in the cut", zerg0.code, first)
 	}
-	if !ok && zerg0.code == exitRefused {
-		return false, fmt.Errorf("zerg0 exits %d and says %q, without a place in the cut", zerg0.code, first)
+	if zerg.code != zerg0.code || says != first {
+		return refused, fmt.Errorf("zerg0 exits %d and says %q; zerg exits %d and says %q", zerg0.code, first, zerg.code, says)
 	}
-	for line := range strings.Lines(zerg.stderr) {
-		r, ok := parseRefusal(strings.TrimSuffix(line, "\n"), path)
-		if ok && (syntaxMessage.MatchString(r.msg) || zerg0.code == 0 && (r.isContract(src) || r.isReturned(src))) {
-			return false, fmt.Errorf("zerg0 exits %d and says %q; zerg refuses the program: %q", zerg0.code, first, line)
-		}
-	}
-	return false, nil
+	return refused, nil
 }
 
 // diffAll compiles every cut of every program of run with both compilers, and returns the
@@ -484,15 +392,15 @@ func diffAll(w io.Writer, zerg0, zerg, root string) int {
 
 	start := time.Now()
 	problems := make([]string, len(jobs))
-	var contracts atomic.Int64
+	var refusals atomic.Int64
 	var wg sync.WaitGroup
 	next := make(chan int)
 	for range runtime.NumCPU() {
 		wg.Go(func() {
 			for i := range next {
-				inContract, err := diffOne(zerg0, zerg, filepath.Base(jobs[i].program), jobs[i].src)
-				if inContract {
-					contracts.Add(1)
+				refused, err := diffOne(zerg0, zerg, filepath.Base(jobs[i].program), jobs[i].src)
+				if refused {
+					refusals.Add(1)
 				}
 				if err != nil {
 					rel, _ := filepath.Rel(root, jobs[i].program)
@@ -514,10 +422,10 @@ func diffAll(w io.Writer, zerg0, zerg, root string) int {
 			fmt.Fprintln(w, "FAIL ", problem)
 		}
 	}
-	fmt.Fprintf(w, "%d cuts of %d programs with %s and %s in %s, %d refused by the contract, %d differ\n",
-		len(jobs), len(programs), zerg0, zerg, time.Since(start).Round(time.Second/10), contracts.Load(), failed)
-	if contracts.Load() == 0 {
-		fmt.Fprintln(w, "FAIL  zerg0 refuses no cut with a message of the contract, so nothing is compared")
+	fmt.Fprintf(w, "%d cuts of %d programs with %s and %s in %s, %d refused, %d differ\n",
+		len(jobs), len(programs), zerg0, zerg, time.Since(start).Round(time.Second/10), refusals.Load(), failed)
+	if refusals.Load() == 0 {
+		fmt.Fprintln(w, "FAIL  zerg0 refuses no cut, so no message is compared")
 		return 1
 	}
 	if failed > 0 {
@@ -544,5 +452,5 @@ func diffOne(zerg0, zerg, name, src string) (bool, error) {
 			return false, err
 		}
 	}
-	return compare(path, src, got[0], got[1])
+	return compare(path, got[0], got[1])
 }

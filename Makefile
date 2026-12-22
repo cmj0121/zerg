@@ -32,7 +32,7 @@ testdata: build			# run the tests written in Zerg, if they are checked out
 	$(STRICT) bin/testdata bin/zerg0 testdata
 	@mkdir -p bin/strict
 	$(STRICT) bin/zerg src/compiler/zerg.zg -o bin/strict/zerg
-	$(STRICT) bin/testdata bin/strict/zerg testdata run run-fail contract
+	$(STRICT) bin/testdata bin/strict/zerg testdata
 	$(STRICT) bin/testdata -diff bin/zerg0 bin/strict/zerg testdata
 
 selfhost: build			# prove that zerg builds itself into the same binary

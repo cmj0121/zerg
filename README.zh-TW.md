@@ -25,17 +25,18 @@ bin/zerg0 hello.zg -o hello         # 把 hello.zg 編譯成程式 hello
 兩者都只在既有的 `out` 已經是程式時才會取代它。運作方式見 [docs/architecture.zh-TW.md](docs/architecture.zh-TW.md)，
 Vim 語法見 [editors/vim](editors/vim/README.md)。
 
-| 指令            | 作用                                                                       |
-| --------------- | -------------------------------------------------------------------------- |
-| `make build`    | 建出 `bin/zerg0`，再以它建出 `bin/zerg1`，再以 `bin/zerg1` 建出 `bin/zerg` |
-| `make test`     | 執行 `lint`、`grammar`、`testdata`、`selfhost` 與 `zerg0` 的 Go 測試       |
-| `make lint`     | 對所有檔案執行 `pre-commit` hooks，並執行 `go vet`                         |
-| `make grammar`  | 證明 [`GRAMMAR`](GRAMMAR) 只有一種讀法                                     |
-| `make testdata` | 執行以 Zerg 寫成的測試；未取得 `testdata` submodule 時略過                 |
-| `make selfhost` | 證明 `zerg` 能編譯自己，且結果逐位元組相同                                 |
-| `make install`  | 把 `zerg0` 與其 runtime 安裝到 `PREFIX`（`~/.local`）下，並安裝 Vim 語法   |
+| 指令            | 作用                                                                             |
+| --------------- | -------------------------------------------------------------------------------- |
+| `make build`    | 建出 `bin/zerg0`，再以它建出 `bin/zerg1`，再以 `bin/zerg1` 建出 `bin/zerg`       |
+| `make test`     | 執行 `lint`、`grammar`、`testdata`、`selfhost`、`anywhere` 與 `zerg0` 的 Go 測試 |
+| `make lint`     | 對所有檔案執行 `pre-commit` hooks，並執行 `go vet`                               |
+| `make grammar`  | 證明 [`GRAMMAR`](GRAMMAR) 只有一種讀法                                           |
+| `make testdata` | 執行以 Zerg 寫成的測試；未取得 `testdata` submodule 時略過                       |
+| `make selfhost` | 證明 `zerg` 能編譯自己，且結果逐位元組相同                                       |
+| `make anywhere` | 證明 `zerg` 在任何資料夾都找得到 runtime                                         |
+| `make install`  | 把 `zerg0` 與其 runtime 安裝到 `PREFIX`（`~/.local`）下，並安裝 Vim 語法         |
 
-`testdata` 中的測試是私有 submodule，所以 GitHub CI 只以 GCC 與 Clang 執行 `make grammar` 與 `make build selfhost`。
+`testdata` 中的測試是私有 submodule，所以 GitHub CI 只以 GCC 與 Clang 執行 `make grammar` 與 `make build selfhost anywhere`。
 
 ## DDD (Dream-Driven Development)
 

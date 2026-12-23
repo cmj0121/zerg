@@ -19,7 +19,8 @@ const (
 var cTypes = map[string]string{Int: "int64_t ", Bool: "bool ", Str: "zg_str *", Nothing: "void "}
 
 // An emitter writes the functions of a program as C. Names of Zerg get a prefix: f_ for a
-// function and v_ for a variable.
+// function of the main file, m<size><module>_ for one of a module, as zerg writes it, and v_ for a
+// variable.
 //
 // Every step of an expression goes to a C variable of its own, so the order is from left to
 // right. Every step that gives a str owns it, and the step that uses it takes it over.
@@ -28,37 +29,55 @@ var cTypes = map[string]string{Int: "int64_t ", Bool: "bool ", Str: "zg_str *", 
 // different things with a str and an int.
 type emitter struct {
 	code    strings.Builder
-	path    string            // of the source
+	file    *File             // the one that becomes C now
 	at      int               // the line of the source that becomes C now
-	results map[string]string // the type that each function gives
+	results map[string]string // the type that each function gives, by its name in C
 	vars    map[string]string // the type of each variable of this function
 	indent  int
 	steps   int        // in this function
 	strs    [][]string // the variables to release, for each open block
 }
 
+var builtins = map[string]string{
+	"arg": Str, "read_file": Str, "len": Int, "byte_at": Int, "slice": Str, "cc": Int, "fail": Nothing,
+	"internal_error": Nothing, "file_exists": Bool, "str": Str,
+}
+
 // Emit writes a program as C. The program is right, or zerg is about to refuse it.
-func Emit(program []*Function, path string) string {
-	e := &emitter{path: path, results: map[string]string{ // the builtins
-		"arg": Str, "read_file": Str, "len": Int, "byte_at": Int, "slice": Str, "cc": Int, "fail": Nothing,
-		"internal_error": Nothing, "file_exists": Bool, "str": Str,
-	}}
-	e.code.WriteString("#include \"zerg.h\"\n\n")
-	for _, f := range program {
-		if f.Return != nil {
-			e.results[f.Name.Text] = f.Return.Text
-		}
-		e.code.WriteString(prototype(f) + ";\n")
+func Emit(program []*File) string {
+	e := &emitter{results: map[string]string{}}
+	for name, result := range builtins {
+		e.results[cName("", name)] = result
 	}
-	for _, f := range program {
-		e.function(f)
+	e.code.WriteString("#include \"zerg.h\"\n\n")
+	for _, file := range program {
+		for _, f := range file.Functions {
+			if f.Return != nil {
+				e.results[cName(file.Module, f.Name.Text)] = f.Return.Text
+			}
+			e.code.WriteString(prototype(file.Module, f) + ";\n")
+		}
+	}
+	for _, file := range program {
+		e.file = file
+		for _, f := range file.Functions {
+			e.function(f)
+		}
 	}
 	e.code.WriteString("int main(int argc, char **argv) {\n")
 	e.code.WriteString("\tzg_start(argc, argv);\n\tf_main();\n\treturn zg_end();\n}\n")
 	return e.code.String()
 }
 
-func prototype(f *Function) string {
+// cName is the name in C of a function.
+func cName(module, name string) string {
+	if module == "" {
+		return "f_" + name
+	}
+	return fmt.Sprintf("m%d%s_%s", len(module), module, name)
+}
+
+func prototype(module string, f *Function) string {
 	result, params := Nothing, "void"
 	if f.Return != nil {
 		result = f.Return.Text
@@ -70,19 +89,19 @@ func prototype(f *Function) string {
 		}
 		params = strings.Join(list, ", ")
 	}
-	return fmt.Sprintf("%sf_%s(%s)", cTypes[result], f.Name.Text, params)
+	return fmt.Sprintf("%s%s(%s)", cTypes[result], cName(module, f.Name.Text), params)
 }
 
 // line writes one line of C. C counts it as the line of the source it comes from, so an error of
 // the C compiler names the place in the source.
 func (e *emitter) line(format string, args ...any) {
-	fmt.Fprintf(&e.code, "#line %d %q\n", e.at, e.path)
+	fmt.Fprintf(&e.code, "#line %d %q\n", e.at, e.file.Path)
 	e.code.WriteString(strings.Repeat("\t", e.indent) + fmt.Sprintf(format, args...) + "\n")
 }
 
 func (e *emitter) function(f *Function) {
 	e.at, e.steps, e.vars, e.strs = f.Name.Line, 0, map[string]string{}, [][]string{nil}
-	e.line("%s {", prototype(f))
+	e.line("%s {", prototype(e.file.Module, f))
 	for _, p := range f.Params {
 		e.declare(p.Name.Text, p.Type.Text)
 	}
@@ -176,7 +195,7 @@ func (e *emitter) step(typ, format string, args ...any) (name, _ string) {
 func (e *emitter) expr(x *Expr) (value, typ string) {
 	text := x.Token.Text
 	if x.Call {
-		return e.step(e.results[text], "%s", e.call(x))
+		return e.step(e.results[e.called(x)], "%s", e.call(x))
 	}
 	switch x.Token.Kind {
 	case "INT":
@@ -240,8 +259,17 @@ func (e *emitter) call(x *Expr) string {
 		value, _ := e.expr(arg)
 		values = append(values, value)
 	}
-	if x.Token.Text == "str" { // zerg.zg converts only an int
+	if x.Token.Text == "str" { // src/compiler converts only an int
 		return fmt.Sprintf("zg_int_to_str(%s)", values[0])
 	}
-	return fmt.Sprintf("f_%s(%s)", x.Token.Text, strings.Join(values, ", "))
+	return fmt.Sprintf("%s(%s)", e.called(x), strings.Join(values, ", "))
+}
+
+// called is the name in C of the function that a call names. No function has the name of a builtin.
+func (e *emitter) called(x *Expr) string {
+	name, module := x.Token.Text, x.Module
+	if _, ok := builtins[name]; module == "" && !ok {
+		module = e.file.Module
+	}
+	return cName(module, name)
 }

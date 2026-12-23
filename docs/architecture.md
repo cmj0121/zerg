@@ -26,12 +26,13 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 | ----- | ----------- | ------------------------------------------------------ |
 | Lex   | `lexer.go`  | source → the tokens of [`GRAMMAR`](../GRAMMAR)         |
 | Parse | `parser.go` | tokens → a tree; one method for each rule of `GRAMMAR` |
-| Emit  | `emit.go`   | tree → one C file                                      |
+| Emit  | `emit.go`   | the trees of all files → one C file                    |
 | Build | `main.go`   | C file and runtime → binary, with `cc -std=c17`        |
 
 `zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `/`, `**`, a `-` with one side, the
-operators on bits, a number in hex, a FLOAT, `import`, `const` and `pub` are in `GRAMMAR`, but not in `zerg0`. When
-`zerg.zg` starts to use a form, a builtin or an escape that differs in C, `zerg0` grows by it.
+operators on bits, a number in hex, a FLOAT, `const`, and an `import` with `as` or of a file in another folder are in
+`GRAMMAR`, but not in `zerg0`. When `zerg.zg` starts to use a form, a builtin or an escape that differs in C, `zerg0`
+grows by it.
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it, for the type of a C variable and for what a `str` does.

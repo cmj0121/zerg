@@ -26,14 +26,14 @@ type Error struct {
 func (e *Error) Error() string { return fmt.Sprintf("%d: zerg0 cannot read %q", e.Line, e.Text) }
 
 var keywords = map[string]bool{
-	"and": true, "else": true, "false": true, "fn": true, "for": true, "if": true,
-	"mut": true, "not": true, "or": true, "return": true, "true": true,
+	"and": true, "else": true, "false": true, "fn": true, "for": true, "if": true, "import": true,
+	"mut": true, "not": true, "or": true, "pub": true, "return": true, "true": true,
 }
 
 // Longer operators come first, so the longest one is taken.
 var operators = []string{
 	":=", "->", "==", "!=", "<=", ">=", "//",
-	"(", ")", "{", "}", ",", ":", "=", "<", ">", "+", "-", "*", "%",
+	"(", ")", "{", "}", ",", ":", "=", "<", ">", "+", "-", "*", "%", ".",
 }
 
 // Lex splits a source into tokens. The last one is the EOF. It panics with an *Error at text

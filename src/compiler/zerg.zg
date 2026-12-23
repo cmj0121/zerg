@@ -264,14 +264,18 @@ fn refuse_operator(src: str, pos: int) {
 	refuse(src, pos, "unexpected character " + quote(src, pos))
 }
 
-# The size of the operator at pos, the longest one first, or 0 when there is none.
+# The size of the operator at pos, the longest one first, or 0 when there is none. No program has
+# two '&' or two '|' in a row, so they are no operators, and refuse_operator tells what to use.
 fn operator_size(src: str, pos: int) -> int {
 	c := byte_at(src, pos)
 	after := byte_at(src, pos + 1)
-	if (after == 61 and (c == 58 or c == 61 or c == 33 or c == 60 or c == 62)) or (c == 45 and after == 62) or (after == c and (c == 42 or c == 47)) {
+	if (after == 61 and (c == 58 or c == 61 or c == 33 or c == 60 or c == 62)) or (c == 45 and after == 62) or (after == c and (c == 42 or c == 47 or c == 60 or c == 62)) {
 		return 2
 	}
-	if c == 40 or c == 41 or c == 123 or c == 125 or c == 44 or c == 58 or c == 61 or c == 60 or c == 62 or c == 43 or c == 45 or c == 42 or c == 37 or c == 46 {
+	if after == c and (c == 38 or c == 124) {
+		return 0
+	}
+	if c == 38 or c == 124 or c == 94 or c == 126 or c == 40 or c == 41 or c == 123 or c == 125 or c == 44 or c == 58 or c == 61 or c == 60 or c == 62 or c == 43 or c == 45 or c == 42 or c == 37 or c == 46 {
 		return 1
 	}
 	return 0
@@ -532,12 +536,20 @@ fn is_call(word: str) -> bool {
 	return word == "(" or word == "."
 }
 
-fn is_sign(word: str) -> bool {
-	return word == "+" or word == "-"
+fn is_term(word: str) -> bool {
+	return word == "+" or word == "-" or word == "|" or word == "^"
 }
 
 fn is_factor(word: str) -> bool {
-	return word == "*" or word == "//" or word == "%"
+	return word == "*" or word == "//" or word == "%" or word == "&" or is_shift(word)
+}
+
+fn is_shift(word: str) -> bool {
+	return word == "<<" or word == ">>"
+}
+
+fn is_unary(word: str) -> bool {
+	return word == "-" or word == "~"
 }
 
 fn describe(k: str) -> str {
@@ -722,7 +734,7 @@ fn read_compare(src: str, pos: int, depth: int) -> int {
 
 fn read_add(src: str, pos: int, depth: int) -> int {
 	mut at := read_mul(src, pos, depth)
-	for is_sign(kind(src, at)) {
+	for is_term(kind(src, at)) {
 		at = read_mul(src, next(src, at), depth)
 	}
 	return at
@@ -737,7 +749,7 @@ fn read_mul(src: str, pos: int, depth: int) -> int {
 }
 
 fn read_unary(src: str, pos: int, depth: int) -> int {
-	if kind(src, pos) == "-" {
+	if is_unary(kind(src, pos)) {
 		inner := nest(src, pos, depth)
 		return read_unary(src, next(src, pos), inner)
 	}
@@ -1305,7 +1317,7 @@ fn compare_type(src: str, pos: int, functions: str, variables: str) -> str {
 fn add_type(src: str, pos: int, functions: str, variables: str) -> str {
 	mut typ := mul_type(src, pos, functions, variables)
 	mut op := read_mul(src, pos, 0)
-	for is_sign(text(src, op)) {
+	for is_term(text(src, op)) {
 		at := next(src, op)
 		right := mul_type(src, at, functions, variables)
 		end := read_mul(src, at, 0)
@@ -1326,23 +1338,72 @@ fn mul_type(src: str, pos: int, functions: str, variables: str) -> str {
 		at := next(src, op)
 		right := unary_type(src, at, functions, variables)
 		end := read_unary(src, at, 0)
-		typ = same(src, pos, op, typ, right, end, integers())
+		if is_shift(text(src, op)) {
+			check_shift(src, op, typ, right)
+		} else {
+			typ = same(src, pos, op, typ, right, end, integers())
+		}
 		op = end
 	}
 	return typ
 }
 
-# Only an int has values below 0, so a '-' with one side takes and gives an int.
+# Refuses the shift at op unless its left side, whose type it has, is an integer and its count an
+# int. The two sides need not have the same type.
+fn check_shift(src: str, op: int, left: str, right: str) {
+	check_bits(src, op, left, right)
+	if left != "number" and not is_integer(left) {
+		refuse(src, op, text(src, op) + " cannot take " + left)
+	}
+	want_int(src, next(src, op), right)
+}
+
+# Refuses the operator at op when it is one on bits and a side of it is a bool: other languages
+# take one there.
+fn check_bits(src: str, op: int, left: str, right: str) {
+	word := text(src, op)
+	mut hint := ""
+	if word == "&" {
+		hint = "'and'"
+	}
+	if word == "|" {
+		hint = "'or'"
+	}
+	if word == "~" {
+		hint = "'not'"
+	}
+	if word == "^" or is_shift(word) {
+		hint = "'and', 'or' or 'not'"
+	}
+	if hint != "" and (left == "bool" or right == "bool") {
+		refuse(src, op, word + " cannot take bool; use " + hint)
+	}
+}
+
+# Refuses the operand at pos, of the type typ, unless it is an int.
+fn want_int(src: str, pos: int, typ: str) {
+	if typ == "number" {
+		check_numbers(src, pos, read_unary(src, pos, 0), "int")
+	} else {
+		want(src, pos, typ, "int")
+	}
+}
+
+# Only an int has values below 0, so a '-' with one side takes and gives an int. A '~' takes any
+# integer, and keeps its type.
 fn unary_type(src: str, pos: int, functions: str, variables: str) -> str {
 	if text(src, pos) == "-" {
 		at := next(src, pos)
-		typ := unary_type(src, at, functions, variables)
-		if typ == "number" {
-			check_numbers(src, at, read_unary(src, at, 0), "int")
-		} else {
-			want(src, at, typ, "int")
-		}
+		want_int(src, at, unary_type(src, at, functions, variables))
 		return "int"
+	}
+	if text(src, pos) == "~" {
+		typ := unary_type(src, next(src, pos), functions, variables)
+		check_bits(src, pos, typ, typ)
+		if typ != "number" and not is_integer(typ) {
+			refuse(src, pos, "~ cannot take " + typ)
+		}
+		return typ
 	}
 	return power_type(src, pos, functions, variables)
 }
@@ -1491,6 +1552,7 @@ fn value_type(src: str, pos: int, functions: str, variables: str) -> str {
 # Refuses the operator at op unless its two sides have the same type, one of types, and returns
 # that type. The left side starts at pos, and the right one ends at end.
 fn same(src: str, pos: int, op: int, left: str, right: str, end: int, types: str) -> str {
+	check_bits(src, op, left, right)
 	if left == "number" and right == "number" {
 		return left
 	}
@@ -1523,14 +1585,19 @@ fn settle(src: str, pos: int, end: int, wanted: str) -> str {
 	return typ
 }
 
-# Refuses the first number from pos up to end that is too large for typ.
+# Refuses the first number from pos up to end that is too large for typ. The count of a shift is
+# no part of it: it is an int, and is already checked.
 fn check_numbers(src: str, pos: int, end: int, typ: str) {
 	mut at := pos
 	for at < end {
 		if is_digit(byte_at(src, at)) and not fits(text(src, at), typ) {
 			refuse(src, at, "the number is too large for " + typ)
 		}
-		at = next(src, at)
+		if is_shift(text(src, at)) {
+			at = read_unary(src, next(src, at), 0)
+		} else {
+			at = next(src, at)
+		}
 	}
 }
 
@@ -1742,7 +1809,7 @@ fn c_type(typ: str) -> str {
 		return "uint32_t "
 	}
 	if typ == "number" {
-		return "number "
+		return "number\t"
 	}
 	return "zg_str *"
 }
@@ -1877,7 +1944,9 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 # as deep as one step, however long the chain is.
 #
 # The steps of an expression made only of numbers have the type "number", and their C holds
-# "number " and "_number(" where it depends on the type: typed puts the type there once it is known.
+# "number\t" and "_number\t(" where it depends on the type: typed puts the type there once it is
+# known. No other C has a tab after a word, so the count of a shift, which may be any expression,
+# holds neither.
 
 # The step at pos, after the C in code. Without a type it only runs value.
 fn step(typ: str, pos: int, code: str, value: str) -> str {
@@ -1905,8 +1974,8 @@ fn typed(last: str, typ: str) -> str {
 	if step_type(last) != "number" or typ == "number" {
 		return last
 	}
-	code := replace(step_code(last), "_number(", open_call(typ))
-	return typ + ":" + step_name(last) + ":" + replace(code, "number ", c_type(typ))
+	code := replace(step_code(last), "_number\t(", open_call(typ))
+	return typ + ":" + step_name(last) + ":" + replace(code, "number\t", c_type(typ))
 }
 
 # whole with each part turned into other.
@@ -1935,7 +2004,7 @@ fn open_call(typ: str) -> str {
 		return "("
 	}
 	if typ == "number" {
-		return "_number("
+		return "_number\t("
 	}
 	return "_unsigned(" + c_largest(typ) + ", "
 }
@@ -2014,13 +2083,9 @@ fn compare_expr(src: str, pos: int, functions: str, variables: str) -> str {
 fn add_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	mut left := mul_expr(src, pos, functions, variables)
 	mut op := read_mul(src, pos, 0)
-	for is_sign(text(src, op)) {
+	for is_term(text(src, op)) {
 		at := next(src, op)
-		mut run := "zg_add"
-		if text(src, op) == "-" {
-			run = "zg_sub"
-		}
-		left = binary(op, run, left, mul_expr(src, at, functions, variables))
+		left = binary(op, operation(text(src, op)), left, mul_expr(src, at, functions, variables))
 		op = read_mul(src, at, 0)
 	}
 	return left
@@ -2046,19 +2111,58 @@ fn binary(op: int, run: str, left: str, right: str) -> str {
 	return step(typ, op, code, start + step_name(left) + ", " + step_name(right) + ")")
 }
 
+# The step of the shift at op, which run does. It has the type of its left side.
+fn shift(op: int, run: str, left: str, count: str) -> str {
+	typ := step_type(left)
+	return step(typ, op, step_code(left) + step_code(count), run + open_call(typ) + step_name(left) + ", " + step_name(count) + ")")
+}
+
+# The operation of the runtime for an operator with two sides.
+fn operation(word: str) -> str {
+	if word == "+" {
+		return "zg_add"
+	}
+	if word == "-" {
+		return "zg_sub"
+	}
+	if word == "*" {
+		return "zg_mul"
+	}
+	if word == "//" {
+		return "zg_div"
+	}
+	if word == "%" {
+		return "zg_mod"
+	}
+	if word == "**" {
+		return "zg_pow"
+	}
+	if word == "&" {
+		return "zg_and"
+	}
+	if word == "|" {
+		return "zg_or"
+	}
+	if word == "^" {
+		return "zg_xor"
+	}
+	if word == "<<" {
+		return "zg_shl"
+	}
+	return "zg_shr"
+}
+
 fn mul_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	mut left := unary_expr(src, pos, functions, variables)
 	mut op := read_unary(src, pos, 0)
 	for is_factor(text(src, op)) {
 		at := next(src, op)
-		mut run := "zg_mul"
-		if text(src, op) == "//" {
-			run = "zg_div"
+		right := unary_expr(src, at, functions, variables)
+		if is_shift(text(src, op)) {
+			left = shift(op, operation(text(src, op)), left, typed(right, "int"))
+		} else {
+			left = binary(op, operation(text(src, op)), left, right)
 		}
-		if text(src, op) == "%" {
-			run = "zg_mod"
-		}
-		left = binary(op, run, left, unary_expr(src, at, functions, variables))
 		op = read_unary(src, at, 0)
 	}
 	return left
@@ -2069,6 +2173,11 @@ fn unary_expr(src: str, pos: int, functions: str, variables: str) -> str {
 		value := typed(unary_expr(src, next(src, pos), functions, variables), "int")
 		return step("int", pos, step_code(value), "zg_sub(INT64_C(0), " + step_name(value) + ")")
 	}
+	if text(src, pos) == "~" {
+		value := unary_expr(src, next(src, pos), functions, variables)
+		typ := step_type(value)
+		return step(typ, pos, step_code(value), "zg_not" + open_call(typ) + step_name(value) + ")")
+	}
 	return power_expr(src, pos, functions, variables)
 }
 
@@ -2076,7 +2185,7 @@ fn power_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	left := primary(src, pos, functions, variables)
 	op := read_primary(src, pos, 0)
 	if text(src, op) == "**" {
-		return binary(op, "zg_pow", left, unary_expr(src, next(src, op), functions, variables))
+		return binary(op, operation("**"), left, unary_expr(src, next(src, op), functions, variables))
 	}
 	return left
 }

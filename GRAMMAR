@@ -65,18 +65,19 @@ return_stmt ::= 'return' expr
 
 # ---- Expressions ----
 #
-# From the loosest to the tightest. 'or', 'and', '+', '-', '*', '//' and '%' group from the left,
-# '**' groups from the right, and a comparison does not chain. '**' binds tighter than a '-' on
-# its left, so -2 ** 2 is -(2 ** 2), and takes one on its right, as in 2 ** -1.
+# From the loosest to the tightest. '**' groups from the right, a comparison does not chain, and
+# every other operator with two sides groups from the left. '**' binds tighter than a '-' or a '~'
+# on its left, so -2 ** 2 is -(2 ** 2), and takes one on its right, as in 2 ** -1. The operators
+# on bits bind tighter than a comparison, so a & 1 == 0 is (a & 1) == 0.
 
 expr         ::= or_expr
 or_expr      ::= and_expr ( 'or' and_expr )*
 and_expr     ::= not_expr ( 'and' not_expr )*
 not_expr     ::= 'not' not_expr | compare_expr
 compare_expr ::= add_expr ( ( '==' | '!=' | '<' | '<=' | '>' | '>=' ) add_expr )?
-add_expr     ::= mul_expr ( ( '+' | '-' ) mul_expr )*
-mul_expr     ::= unary_expr ( ( '*' | '//' | '%' ) unary_expr )*
-unary_expr   ::= '-' unary_expr | power_expr
+add_expr     ::= mul_expr ( ( '+' | '-' | '|' | '^' ) mul_expr )*
+mul_expr     ::= unary_expr ( ( '*' | '//' | '%' | '<<' | '>>' | '&' ) unary_expr )*
+unary_expr   ::= ( '-' | '~' ) unary_expr | power_expr
 power_expr   ::= primary_expr ( '**' unary_expr )?
 primary_expr ::= INT | STR | RUNE | BYTE | 'true' | 'false' | NAME call? | '(' expr ')'
 call         ::= ( '.' NAME )? call_args

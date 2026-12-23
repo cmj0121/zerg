@@ -49,15 +49,12 @@ func newLogger(w io.Writer, verbose bool) zerolog.Logger {
 
 // run builds one program. Only make build calls it, so it replaces whatever is at Out.
 func (b *buildCmd) run(log zerolog.Logger) error {
-	src, err := os.ReadFile(b.File)
+	program, err := load(b.File, log)
 	if err != nil {
 		return err
 	}
-	log.Debug().Str("file", b.File).Int("bytes", len(src)).Msg("read")
-	c, err := compile(string(src), b.File, log)
-	if err != nil {
-		return fmt.Errorf("%s:%w", b.File, err)
-	}
+	c := Emit(program)
+	log.Debug().Int("bytes", len(c)).Msg("emit")
 
 	dir, err := os.MkdirTemp("", "zerg0-*")
 	if err != nil {
@@ -80,22 +77,53 @@ func (b *buildCmd) run(log zerolog.Logger) error {
 	return nil
 }
 
-// compile turns the source of a program into C.
-func compile(src, path string, log zerolog.Logger) (c string, err error) {
+// load reads the main file of a program, and once each file that one of its files imports.
+func load(path string, log zerolog.Logger) ([]*File, error) {
+	var program []*File
+	loaded := map[string]bool{}
+	modules := []string{""} // the main file has no name
+	for len(modules) > 0 {
+		module := modules[0]
+		modules = modules[1:]
+		if loaded[module] {
+			continue
+		}
+		loaded[module] = true
+		file := path
+		if module != "" {
+			file = filepath.Join(filepath.Dir(path), module+".zg")
+		}
+		f, err := parse(file, log)
+		if err != nil {
+			return nil, err
+		}
+		f.Module = module
+		program = append(program, f)
+		modules = append(modules, f.Imports...)
+	}
+	return program, nil
+}
+
+// parse reads one file.
+func parse(path string, log zerolog.Logger) (f *File, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			unread, ok := r.(*Error)
 			if !ok {
 				panic(r)
 			}
-			err = unread
+			err = fmt.Errorf("%s:%w", path, unread)
 		}
 	}()
-	tokens := Lex(src)
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	log.Debug().Str("file", path).Int("bytes", len(src)).Msg("read")
+	tokens := Lex(string(src))
 	log.Debug().Int("tokens", len(tokens)).Msg("lex")
-	program := Parse(tokens)
-	log.Debug().Int("functions", len(program)).Msg("parse")
-	c = Emit(program, path)
-	log.Debug().Int("bytes", len(c)).Msg("emit")
-	return c, nil
+	f = Parse(tokens)
+	f.Path = path
+	log.Debug().Int("functions", len(f.Functions)).Msg("parse")
+	return f, nil
 }

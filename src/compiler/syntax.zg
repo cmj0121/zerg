@@ -1,0 +1,502 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 cmj
+
+# One function for each rule of GRAMMAR, in the order of the source: each takes the first token
+# of its rule, returns the token after it, and refuses the first token that does not fit.
+# depth counts the levels around the rule; the other files read at depth 0.
+
+import "pkg:bytes"
+import "pkg:source"
+import "pkg:token"
+
+# NAME, INT, FLOAT, STR, RUNE, BYTE, NEWLINE, EOF, or the text of a keyword or an operator. Refuses a bad token.
+pub fn kind(src: str, pos: int) -> str {
+	if pos == len(src) {
+		return "EOF"
+	}
+	c := byte_at(src, pos)
+	if c == 10 {
+		return "NEWLINE"
+	}
+	end := token.token_end(src, pos)
+	if c == 34 {
+		return "STR"
+	}
+	if bytes.is_digit(c) and token.is_float(src, pos) {
+		return "FLOAT"
+	}
+	if bytes.is_digit(c) {
+		return "INT"
+	}
+	if c == 39 {
+		return "RUNE"
+	}
+	if token.is_char(src, pos) {
+		return "BYTE"
+	}
+	word := slice(src, pos, end)
+	if bytes.is_word(c) and not is_keyword(word) {
+		return "NAME"
+	}
+	return word
+}
+
+pub fn is_keyword(word: str) -> bool {
+	return word == "and" or word == "as" or word == "const" or word == "else" or word == "false" or word == "fn" or word == "for" or word == "if" or word == "import" or word == "mut" or word == "not" or word == "or" or word == "pub" or word == "return" or word == "true"
+}
+
+pub fn is_compare(word: str) -> bool {
+	return word == "==" or word == "!=" or word == "<" or word == "<=" or word == ">" or word == ">="
+}
+
+pub fn is_term(word: str) -> bool {
+	return word == "+" or word == "-" or word == "|" or word == "^"
+}
+
+pub fn is_factor(word: str) -> bool {
+	return word == "*" or word == "/" or word == "//" or word == "%" or word == "&" or is_shift(word)
+}
+
+pub fn is_shift(word: str) -> bool {
+	return word == "<<" or word == ">>"
+}
+
+fn is_unary(word: str) -> bool {
+	return word == "-" or word == "~"
+}
+
+fn describe(k: str) -> str {
+	if k == "NAME" {
+		return "a name"
+	}
+	if k == "STR" {
+		return "a string"
+	}
+	if k == "RUNE" {
+		return "a rune"
+	}
+	if k == "BYTE" {
+		return "a byte"
+	}
+	if k == "NEWLINE" {
+		return "the end of the line"
+	}
+	if k == "EOF" {
+		return "the end of the file"
+	}
+	return "'" + k + "'"
+}
+
+# The end of the file is where the source ends, before the line end zerg adds.
+fn expected(src: str, pos: int, wanted: str) {
+	k := kind(src, pos)
+	mut found := describe(k)
+	if k == "NAME" or k == "INT" or k == "FLOAT" {
+		found = token.text(src, pos)
+	}
+	mut at := pos
+	if k == "EOF" {
+		at = len(src) - 1
+	}
+	source.refuse(src, at, "expected " + wanted + ", found " + found)
+}
+
+# Takes one token of a kind, and returns the position of the next one.
+fn take(src: str, pos: int, k: str) -> int {
+	if kind(src, pos) != k {
+		expected(src, pos, describe(k))
+	}
+	return token.next(src, pos)
+}
+
+# One more level, refused before the token at pos is read.
+fn nest(src: str, pos: int, depth: int) -> int {
+	if depth == 100 {
+		source.refuse(src, pos, "nested more than 100 levels deep")
+	}
+	return depth + 1
+}
+
+pub fn read_program(src: str) {
+	mut pos := token.skip(src, len(source.module(src)) + 1)
+	if kind(src, pos) == "NEWLINE" {
+		pos = token.next(src, pos)
+	}
+	for kind(src, pos) == "import" {
+		pos = take(src, read_import(src, pos), "NEWLINE")
+	}
+	for kind(src, pos) == "fn" or kind(src, pos) == "const" or kind(src, pos) == "pub" {
+		pos = take(src, read_definition(src, pos), "NEWLINE")
+	}
+	if kind(src, pos) == "import" {
+		source.refuse(src, pos, "an import comes before every function and constant")
+	}
+	if kind(src, pos) != "EOF" {
+		refuse_variable(src, pos, "")
+		expected(src, pos, "a function or a constant")
+	}
+}
+
+# Refuses a variable at pos, where a file has only functions and constants. public is what the
+# source has before it, "pub " or nothing.
+fn refuse_variable(src: str, pos: int, public: str) {
+	k := kind(src, pos)
+	if k == "mut" {
+		source.refuse(src, pos, "mut is only for a variable of a function; a file has only constants, and they never change")
+	}
+	if k == "NAME" {
+		at := token.next(src, pos)
+		if byte_at(src, at) == 58 and byte_at(src, at + 1) == 61 {
+			source.refuse(src, pos, "a constant needs const; write " + public + "const " + token.text(src, pos) + " := ...")
+		}
+	}
+}
+
+pub fn read_import(src: str, pos: int) -> int {
+	at := take(src, take(src, pos, "import"), "STR")
+	if kind(src, at) == "as" {
+		return take(src, token.next(src, at), "NAME")
+	}
+	return at
+}
+
+pub fn read_definition(src: str, pos: int) -> int {
+	mut at := pos
+	if kind(src, at) == "pub" {
+		at = token.next(src, at)
+		if kind(src, at) != "fn" and kind(src, at) != "const" {
+			refuse_variable(src, at, "pub ")
+			expected(src, at, "'fn' or 'const'")
+		}
+	}
+	if kind(src, at) == "const" {
+		return read_expr(src, take(src, take(src, token.next(src, at), "NAME"), ":="), 0)
+	}
+	return read_function(src, at)
+}
+
+fn read_function(src: str, pos: int) -> int {
+	mut at := take(src, take(src, take(src, pos, "fn"), "NAME"), "(")
+	if kind(src, at) == "NAME" {
+		at = read_param(src, at)
+		for kind(src, at) == "," {
+			at = read_param(src, token.next(src, at))
+		}
+	}
+	at = take(src, at, ")")
+	if kind(src, at) == "->" {
+		at = take(src, token.next(src, at), "NAME")
+	}
+	return read_block(src, at, 0)
+}
+
+fn read_param(src: str, pos: int) -> int {
+	return take(src, take(src, take(src, pos, "NAME"), ":"), "NAME")
+}
+
+pub fn read_block(src: str, pos: int, depth: int) -> int {
+	inner := nest(src, pos, depth)
+	mut at := take(src, pos, "{")
+	if kind(src, at) == "NEWLINE" {
+		at = token.next(src, at)
+		for kind(src, at) != "}" {
+			at = take(src, read_stmt(src, at, inner), "NEWLINE")
+		}
+	}
+	return take(src, at, "}")
+}
+
+pub fn read_stmt(src: str, pos: int, depth: int) -> int {
+	k := kind(src, pos)
+	if k == "mut" {
+		return read_expr(src, take(src, take(src, token.next(src, pos), "NAME"), ":="), depth)
+	}
+	if k == "NAME" {
+		at := token.next(src, pos)
+		after := kind(src, at)
+		if after == ":=" or after == "=" {
+			return read_expr(src, token.next(src, at), depth)
+		}
+		if after == "(" or after == "." {
+			return read_call(src, at, depth)
+		}
+		expected(src, at, "':=', '=', '.' or '('")
+	}
+	if k == "if" or k == "for" {
+		end := read_block(src, read_expr(src, token.next(src, pos), depth), depth)
+		if k == "if" and kind(src, end) == "else" {
+			return read_block(src, token.next(src, end), depth)
+		}
+		return end
+	}
+	if k == "return" {
+		return read_expr(src, token.next(src, pos), depth)
+	}
+	if k == "const" {
+		source.refuse(src, pos, "const is only for a constant of a file, outside every function; a variable is written without it")
+	}
+	expected(src, pos, "a statement or '}'")
+	return pos
+}
+
+pub fn read_expr(src: str, pos: int, depth: int) -> int {
+	return read_or(src, pos, nest(src, pos, depth))
+}
+
+fn read_or(src: str, pos: int, depth: int) -> int {
+	mut at := read_and(src, pos, depth)
+	for kind(src, at) == "or" {
+		at = read_and(src, token.next(src, at), depth)
+	}
+	return at
+}
+
+pub fn read_and(src: str, pos: int, depth: int) -> int {
+	mut at := read_not(src, pos, depth)
+	for kind(src, at) == "and" {
+		at = read_not(src, token.next(src, at), depth)
+	}
+	return at
+}
+
+pub fn read_not(src: str, pos: int, depth: int) -> int {
+	if kind(src, pos) == "not" {
+		inner := nest(src, pos, depth)
+		return read_not(src, token.next(src, pos), inner)
+	}
+	return read_compare(src, pos, depth)
+}
+
+fn read_compare(src: str, pos: int, depth: int) -> int {
+	at := read_add(src, pos, depth)
+	if is_compare(kind(src, at)) {
+		return read_add(src, token.next(src, at), depth)
+	}
+	return at
+}
+
+pub fn read_add(src: str, pos: int, depth: int) -> int {
+	mut at := read_mul(src, pos, depth)
+	for is_term(kind(src, at)) {
+		at = read_mul(src, token.next(src, at), depth)
+	}
+	return at
+}
+
+pub fn read_mul(src: str, pos: int, depth: int) -> int {
+	mut at := read_unary(src, pos, depth)
+	for is_factor(kind(src, at)) {
+		at = read_unary(src, token.next(src, at), depth)
+	}
+	return at
+}
+
+pub fn read_unary(src: str, pos: int, depth: int) -> int {
+	if is_unary(kind(src, pos)) {
+		inner := nest(src, pos, depth)
+		return read_unary(src, token.next(src, pos), inner)
+	}
+	return read_power(src, pos, depth)
+}
+
+fn read_power(src: str, pos: int, depth: int) -> int {
+	at := read_primary(src, pos, depth)
+	if kind(src, at) == "**" {
+		inner := nest(src, at, depth)
+		return read_unary(src, token.next(src, at), inner)
+	}
+	return at
+}
+
+pub fn read_primary(src: str, pos: int, depth: int) -> int {
+	k := kind(src, pos)
+	if k == "INT" or k == "FLOAT" or k == "STR" or k == "RUNE" or k == "BYTE" or k == "true" or k == "false" {
+		return token.next(src, pos)
+	}
+	if k == "NAME" {
+		mut at := token.next(src, pos)
+		if kind(src, at) == "." {
+			at = take(src, token.next(src, at), "NAME")
+		}
+		if kind(src, at) == "(" {
+			return read_call_args(src, at, depth)
+		}
+		return at
+	}
+	if k == "(" {
+		return take(src, read_expr(src, token.next(src, pos), depth), ")")
+	}
+	expected(src, pos, "a value")
+	return pos
+}
+
+# The rest of a call, after its first name.
+fn read_call(src: str, pos: int, depth: int) -> int {
+	if kind(src, pos) == "." {
+		return read_call_args(src, take(src, token.next(src, pos), "NAME"), depth)
+	}
+	return read_call_args(src, pos, depth)
+}
+
+fn read_call_args(src: str, pos: int, depth: int) -> int {
+	mut at := take(src, pos, "(")
+	if kind(src, at) != ")" {
+		at = read_expr(src, at, depth)
+		for kind(src, at) == "," {
+			at = read_expr(src, token.next(src, at), depth)
+		}
+	}
+	return take(src, at, ")")
+}
+
+# ---- Parts ----
+#
+# Where the parts of a rule are, in a source that read_program accepts.
+
+# The path in the import at pos: "a/b" of "pkg:a/b".
+pub fn import_path(src: str, pos: int) -> str {
+	path := token.text(src, token.next(src, pos))
+	return slice(path, 5, len(path) - 1)
+}
+
+# The token that names the module of the import at pos: the name after as, or the path.
+pub fn import_name(src: str, pos: int) -> int {
+	at := token.next(src, pos)
+	if token.text(src, token.next(src, at)) == "as" {
+		return token.next(src, token.next(src, at))
+	}
+	return at
+}
+
+# The name of the module of the import at pos.
+pub fn import_word(src: str, pos: int) -> str {
+	name := import_name(src, pos)
+	if name != token.next(src, pos) {
+		return token.text(src, name)
+	}
+	path := import_path(src, pos)
+	mut start := 0
+	for start + len(bytes.up_to(path, start, 47)) < len(path) {
+		start = start + len(bytes.up_to(path, start, 47)) + 1
+	}
+	return slice(path, start, len(path))
+}
+
+# The name that is used at pos: the f of f and f(), and of b.f and b.f().
+pub fn called_name(src: str, pos: int) -> int {
+	if token.text(src, token.next(src, pos)) == "." {
+		return token.next(src, token.next(src, pos))
+	}
+	return pos
+}
+
+# Tells whether the name used at pos is called.
+pub fn is_call(src: str, pos: int) -> bool {
+	return token.text(src, token.next(src, called_name(src, pos))) == "("
+}
+
+# The name used at pos as the source has it, but without spaces: f or b.f
+pub fn shown(src: str, pos: int) -> str {
+	name := called_name(src, pos)
+	if name == pos {
+		return token.text(src, pos)
+	}
+	return token.text(src, pos) + "." + token.text(src, name)
+}
+
+# The first token that is not a line end.
+pub fn first_token(src: str) -> int {
+	pos := token.skip(src, len(source.module(src)) + 1)
+	if token.text(src, pos) == "\n" {
+		return token.next(src, pos)
+	}
+	return pos
+}
+
+# The first token of the first function or constant, or the end of the file.
+pub fn first_definition(src: str) -> int {
+	mut pos := first_token(src)
+	for token.text(src, pos) == "import" {
+		pos = token.next(src, read_import(src, pos))
+	}
+	return pos
+}
+
+# Tells whether the definition at pos is a constant, and not a function.
+pub fn is_constant(src: str, pos: int) -> bool {
+	return token.text(src, pos) == "const" or token.text(src, token.next(src, pos)) == "const"
+}
+
+# The name that the definition at pos defines.
+pub fn name_of(src: str, pos: int) -> int {
+	if token.text(src, pos) == "pub" {
+		return token.next(src, token.next(src, pos))
+	}
+	return token.next(src, pos)
+}
+
+# The position of '(' in the signature at pos.
+pub fn params(src: str, pos: int) -> int {
+	return token.next(src, name_of(src, pos))
+}
+
+# The position of ')' in the signature at pos.
+pub fn params_end(src: str, pos: int) -> int {
+	mut at := token.next(src, params(src, pos))
+	if token.text(src, at) != ")" {
+		at = read_param(src, at)
+		for token.text(src, at) == "," {
+			at = read_param(src, token.next(src, at))
+		}
+	}
+	return at
+}
+
+# The parameter after the one at pos, or ')'.
+pub fn next_param(src: str, pos: int) -> int {
+	end := read_param(src, pos)
+	if token.text(src, end) == "," {
+		return token.next(src, end)
+	}
+	return end
+}
+
+# The type of the parameter at pos.
+pub fn param_type(src: str, pos: int) -> str {
+	return token.text(src, token.next(src, token.next(src, pos)))
+}
+
+# The position of the '{' of the body in the signature at pos.
+pub fn signature_end(src: str, pos: int) -> int {
+	end := token.next(src, params_end(src, pos))
+	if token.text(src, end) == "->" {
+		return token.next(src, token.next(src, end))
+	}
+	return end
+}
+
+# The first statement of the block at start, or its '}'.
+pub fn first_stmt(src: str, start: int) -> int {
+	pos := token.next(src, start)
+	if token.text(src, pos) == "\n" {
+		return token.next(src, pos)
+	}
+	return pos
+}
+
+# The name that the statement at pos declares, or -1.
+pub fn declared(src: str, pos: int) -> int {
+	after := token.next(src, pos)
+	if token.text(src, pos) == "mut" {
+		return after
+	}
+	if token.text(src, after) == ":=" {
+		return pos
+	}
+	return 0 - 1
+}
+
+# The block of an if or a for at pos.
+pub fn block_of(src: str, pos: int) -> int {
+	return read_expr(src, token.next(src, pos), 0)
+}

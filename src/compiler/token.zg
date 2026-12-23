@@ -1,0 +1,291 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 cmj
+
+# The tokens: where each one ends, and what it says.
+
+import "pkg:bytes"
+import "pkg:source"
+
+# Skips spaces and comments, and stops at a comment that is not UTF-8: token_end refuses it.
+pub fn skip(src: str, from: int) -> int {
+	mut pos := from
+	mut more := true
+	for more and pos < len(src) and (byte_at(src, pos) == 32 or byte_at(src, pos) == 9 or byte_at(src, pos) == 35) {
+		if byte_at(src, pos) == 35 {
+			end := comment_end(src, pos)
+			more = bytes.is_utf8(src, pos, end)
+			if more {
+				pos = end
+			}
+		} else {
+			pos = pos + 1
+		}
+	}
+	return pos
+}
+
+# A comment ends before a line end, '\r' or the end of the file.
+fn comment_end(src: str, pos: int) -> int {
+	mut end := pos
+	for end < len(src) and byte_at(src, end) != 10 and byte_at(src, end) != 13 {
+		end = end + 1
+	}
+	return end
+}
+
+# Tells whether an INT in hex starts at pos. A 0x without a digit is a 0 before an x.
+pub fn is_hex(src: str, pos: int) -> bool {
+	return pos + 2 < len(src) and byte_at(src, pos) == 48 and byte_at(src, pos + 1) == 120 and bytes.is_hex_digit(byte_at(src, pos + 2))
+}
+
+# The position after a token. Empty lines belong to the line end before them.
+pub fn token_end(src: str, pos: int) -> int {
+	if pos == len(src) {
+		return pos
+	}
+	mut end := pos
+	c := byte_at(src, pos)
+	if c == 10 {
+		for end < len(src) and byte_at(src, end) == 10 {
+			end = skip(src, end + 1)
+		}
+		return end
+	}
+	if c == 34 {
+		return str_end(src, pos)
+	}
+	if c == 35 {
+		source.refuse(src, pos, "the comment is not UTF-8")
+	}
+	# Only a number ends right before a letter, a digit or '_'.
+	if bytes.is_word(c) and pos > 0 and bytes.is_word(byte_at(src, pos - 1)) {
+		source.refuse(src, pos, "a number cannot be followed by " + quote(src, pos))
+	}
+	if is_char(src, pos) {
+		return char_end(src, pos)
+	}
+	if is_hex(src, pos) {
+		end = end + 2
+		for bytes.is_hex_digit(byte_at(src, end)) {
+			end = end + 1
+		}
+		return end
+	}
+	if bytes.is_digit(c) {
+		end = end + 1
+		if c != 48 {
+			end = digits_end(src, end)
+		}
+		return fraction_end(src, end)
+	}
+	if bytes.is_word(c) {
+		for bytes.is_word(byte_at(src, end)) {
+			end = end + 1
+		}
+		return end
+	}
+	size := operator_size(src, pos)
+	if size == 0 {
+		refuse_operator(src, pos)
+	}
+	return pos + size
+}
+
+# The position after the digits at pos, of which there may be none.
+fn digits_end(src: str, pos: int) -> int {
+	mut end := pos
+	for end < len(src) and bytes.is_digit(byte_at(src, end)) {
+		end = end + 1
+	}
+	return end
+}
+
+# The position after the rest of the number whose digits end at pos: a FLOAT has a point, an
+# exponent or both. Without a digit after it, neither is part of the number.
+fn fraction_end(src: str, pos: int) -> int {
+	mut end := pos
+	if byte_at(src, end) == 46 and bytes.is_digit(byte_at(src, end + 1)) {
+		end = digits_end(src, end + 1)
+	}
+	if byte_at(src, end) == 101 {
+		mut digits := end + 1
+		if byte_at(src, digits) == 45 {
+			digits = digits + 1
+		}
+		if bytes.is_digit(byte_at(src, digits)) {
+			end = digits_end(src, digits)
+		}
+	}
+	return end
+}
+
+# Tells whether the number at pos is a FLOAT, and no INT.
+pub fn is_float(src: str, pos: int) -> bool {
+	return not is_hex(src, pos) and token_end(src, pos) != digits_end(src, pos)
+}
+
+# Refuses the character at pos, which starts no token. For a logic operator of other languages,
+# it says what Zerg writes instead.
+fn refuse_operator(src: str, pos: int) {
+	two := slice(src, pos, pos + 2)
+	if two == "&&" {
+		source.refuse(src, pos, "unexpected '&&'; use 'and'")
+	}
+	if two == "||" {
+		source.refuse(src, pos, "unexpected '||'; use 'or'")
+	}
+	if byte_at(src, pos) == 33 {
+		source.refuse(src, pos, "unexpected '!'; use 'not'")
+	}
+	source.refuse(src, pos, "unexpected character " + quote(src, pos))
+}
+
+# The size of the operator at pos, the longest one first, or 0 when there is none. No program has
+# two '&' or two '|' in a row, so they are no operators, and refuse_operator tells what to use.
+fn operator_size(src: str, pos: int) -> int {
+	c := byte_at(src, pos)
+	after := byte_at(src, pos + 1)
+	if (after == 61 and (c == 58 or c == 61 or c == 33 or c == 60 or c == 62)) or (c == 45 and after == 62) or (after == c and (c == 42 or c == 47 or c == 60 or c == 62)) {
+		return 2
+	}
+	if after == c and (c == 38 or c == 124) {
+		return 0
+	}
+	if c == 38 or c == 124 or c == 94 or c == 126 or c == 40 or c == 41 or c == 123 or c == 125 or c == 44 or c == 58 or c == 61 or c == 60 or c == 62 or c == 43 or c == 45 or c == 42 or c == 47 or c == 37 or c == 46 {
+		return 1
+	}
+	return 0
+}
+
+fn str_end(src: str, pos: int) -> int {
+	mut end := pos + 1
+	for byte_at(src, end) != 34 {
+		if byte_at(src, end) == 92 {
+			end = end + 1
+			c := byte_at(src, end)
+			if c != 110 and c != 116 and c != 34 and c != 92 {
+				source.refuse(src, pos, "the string has an unknown escape; only \\n, \\t, \\\" and \\\\ exist")
+			}
+		}
+		if byte_at(src, end) == 10 or byte_at(src, end) == 13 {
+			source.refuse(src, pos, "the string does not end on its line")
+		}
+		end = end + 1
+	}
+	if not bytes.is_utf8(src, pos, end) {
+		source.refuse(src, pos, "the string is not UTF-8")
+	}
+	return end + 1
+}
+
+# Tells whether a RUNE or a BYTE starts at pos: a "'", or a 'b' right before one.
+pub fn is_char(src: str, pos: int) -> bool {
+	c := byte_at(src, pos)
+	return c == 39 or (c == 98 and byte_at(src, pos + 1) == 39)
+}
+
+fn char_end(src: str, pos: int) -> int {
+	mut start := pos + 1
+	if byte_at(src, pos) == 98 {
+		start = start + 1
+	}
+	c := byte_at(src, start)
+	mut end := start + 1
+	if c == 92 {
+		escaped := byte_at(src, end)
+		if escaped != 110 and escaped != 116 and escaped != 39 and escaped != 92 {
+			source.refuse(src, pos, "the character has an unknown escape; only \\n, \\t, \\' and \\\\ exist")
+		}
+		end = end + 1
+	}
+	if c >= 128 {
+		end = bytes.rune_end(src, start, len(src))
+		if end < 0 {
+			source.refuse(src, pos, "the character is not UTF-8")
+		}
+		if start == pos + 2 {
+			source.refuse(src, pos, "a byte holds only an ASCII character")
+		}
+	}
+	if c == 39 or c == 10 or c == 13 or byte_at(src, end) != 39 {
+		source.refuse(src, pos, "single quotes hold exactly one character")
+	}
+	return end + 1
+}
+
+# The number that the RUNE or the BYTE word stands for. Each byte after the first of a character
+# holds 6 bits.
+pub fn char_value(word: str) -> int {
+	mut at := 1
+	if byte_at(word, 0) == 98 {
+		at = 2
+	}
+	c := byte_at(word, at)
+	if c == 92 {
+		escaped := byte_at(word, at + 1)
+		if escaped == 110 {
+			return 10
+		}
+		if escaped == 116 {
+			return 9
+		}
+		return escaped
+	}
+	if c < 128 {
+		return c
+	}
+	mut value := c - 192
+	if c >= 224 {
+		value = c - 224
+	}
+	if c >= 240 {
+		value = c - 240
+	}
+	at = at + 1
+	for byte_at(word, at) != 39 {
+		value = value * 64 + byte_at(word, at) - 128
+		at = at + 1
+	}
+	return value
+}
+
+# The byte at pos between single quotes: printable ASCII as itself, and any other byte as an
+# escape.
+fn quote(src: str, pos: int) -> str {
+	c := byte_at(src, pos)
+	if c == 92 {
+		return "'\\" + slice(src, pos, pos + 1) + "'"
+	}
+	if c >= 32 and c <= 126 {
+		return "'" + slice(src, pos, pos + 1) + "'"
+	}
+	if c == 9 {
+		return "'\\t'"
+	}
+	if c == 10 {
+		return "'\\n'"
+	}
+	if c == 13 {
+		return "'\\r'"
+	}
+	mut high := 0
+	mut low := c
+	for low >= 16 {
+		low = low - 16
+		high = high + 1
+	}
+	hex := "0123456789abcdef"
+	return "'\\x" + slice(hex, high, high + 1) + slice(hex, low, low + 1) + "'"
+}
+
+# The text of a token; empty at the end of the file.
+pub fn text(src: str, pos: int) -> str {
+	if pos < len(src) and byte_at(src, pos) == 10 {
+		return "\n"
+	}
+	return slice(src, pos, token_end(src, pos))
+}
+
+pub fn next(src: str, pos: int) -> int {
+	return skip(src, token_end(src, pos))
+}

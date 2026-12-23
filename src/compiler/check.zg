@@ -1,0 +1,219 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 cmj
+
+# The checks of a file, from its signatures to its statements.
+#
+# They run in this order: every signature and every name of a constant, then main, then the value of
+# each constant, then each function from its first token to its last.
+
+import "pkg:constant"
+import "pkg:scope"
+import "pkg:source"
+import "pkg:syntax"
+import "pkg:token"
+import "pkg:type"
+
+# Refuses the first thing in a file that has no meaning, and returns the functions and the
+# constants it can use. known holds the builtins and what the files before it define.
+pub fn check(src: str, known: str) -> str {
+	mut functions := known
+	mut pos := syntax.first_token(src)
+	for token.text(src, pos) == "import" {
+		functions = functions + scope.import_entry(src, pos)
+		pos = token.next(src, syntax.read_import(src, pos))
+	}
+	for pos < len(src) {
+		if syntax.is_constant(src, pos) {
+			name := syntax.name_of(src, pos)
+			check_new(src, name, functions)
+			functions = functions + "at " + token.text(src, name) + ":=" + str(name) + ":"
+		} else {
+			functions = check_signature(src, pos, functions)
+		}
+		pos = token.next(src, syntax.read_definition(src, pos))
+	}
+	if source.module(src) == "" and not scope.has(functions, "main") {
+		source.refuse(src, 1, "the program has no main")
+	}
+	pos = syntax.first_definition(src)
+	for pos < len(src) {
+		if syntax.is_constant(src, pos) {
+			functions = constant.work_out(src, syntax.name_of(src, pos), functions, "//")
+		}
+		pos = token.next(src, syntax.read_definition(src, pos))
+	}
+	pos = syntax.first_definition(src)
+	for pos < len(src) {
+		if not syntax.is_constant(src, pos) {
+			check_function(src, pos, functions)
+		}
+		pos = token.next(src, syntax.read_definition(src, pos))
+	}
+	return functions
+}
+
+# Refuses the name at pos of a function or a constant when the file has it already.
+fn check_new(src: str, pos: int, functions: str) {
+	word := token.text(src, pos)
+	if scope.has(scope.BUILTINS, word) or scope.is_type(word) {
+		source.refuse(src, pos, word + " is a builtin")
+	}
+	if scope.has(functions, "import " + word) {
+		source.refuse(src, pos, word + " is already a module")
+	}
+	if scope.has(functions, word) or scope.has(functions, "at " + word) {
+		source.refuse(src, pos, word + " is already declared")
+	}
+}
+
+# Returns functions with the one at pos.
+fn check_signature(src: str, pos: int, functions: str) -> str {
+	name := syntax.name_of(src, pos)
+	word := token.text(src, name)
+	check_new(src, name, functions)
+	first := token.next(src, syntax.params(src, pos))
+	end := syntax.params_end(src, pos)
+	mut types := ""
+	mut at := first
+	for at < end {
+		typ := token.next(src, token.next(src, at))
+		check_type(src, typ)
+		types = types + token.text(src, typ) + ","
+		at = syntax.next_param(src, at)
+	}
+	arrow := token.next(src, end)
+	result := token.next(src, arrow)
+	mut returned := ""
+	if token.text(src, arrow) == "->" {
+		check_type(src, result)
+		returned = token.text(src, result)
+	}
+	if word == "main" and token.text(src, pos) == "pub" {
+		source.refuse(src, pos, "main cannot be pub")
+	}
+	if word == "main" and first < end {
+		source.refuse(src, first, "main takes no parameters")
+	}
+	if word == "main" and token.text(src, arrow) == "->" {
+		source.refuse(src, result, "main returns nothing")
+	}
+	return functions + word + ":=" + returned + "(" + types + "):"
+}
+
+fn check_type(src: str, pos: int) {
+	word := token.text(src, pos)
+	if not scope.is_type(word) {
+		source.refuse(src, pos, word + " is not a type")
+	}
+}
+
+fn check_function(src: str, pos: int, functions: str) {
+	end := syntax.params_end(src, pos)
+	name := syntax.name_of(src, pos)
+	result := scope.type_of(functions, token.text(src, name))
+	mut variables := ":return:=" + result + ":"
+	mut at := token.next(src, syntax.params(src, pos))
+	for at < end {
+		variables = declare(src, at, token.text(src, token.next(src, token.next(src, at))), functions, variables)
+		at = syntax.next_param(src, at)
+	}
+	done := check_block(src, syntax.signature_end(src, pos), functions, variables)
+	if not done and result != "" {
+		source.refuse(src, name, token.text(src, name) + " can end without a return")
+	}
+}
+
+# Returns variables with the name at pos, of the type typ, as "int" or "int mut". A name is
+# declared once in all the blocks around it.
+fn declare(src: str, pos: int, typ: str, functions: str, variables: str) -> str {
+	word := token.text(src, pos)
+	if scope.has(functions, word) {
+		source.refuse(src, pos, word + " is already a function")
+	}
+	if scope.has(functions, "at " + word) {
+		source.refuse(src, pos, word + " is already a constant")
+	}
+	if scope.has(functions, "import " + word) {
+		source.refuse(src, pos, word + " is already a module")
+	}
+	if scope.has(variables, word) {
+		source.refuse(src, pos, word + " is already declared")
+	}
+	return variables + word + ":=" + typ + ":"
+}
+
+# Tells whether every path through the block at start ends in a return; around holds the
+# variables of the blocks around it.
+fn check_block(src: str, start: int, functions: str, around: str) -> bool {
+	mut variables := around
+	mut done := false
+	mut pos := syntax.first_stmt(src, start)
+	for token.text(src, pos) != "}" {
+		if done {
+			source.refuse(src, pos, "this is never reached")
+		}
+		word := token.text(src, pos)
+		if word == "if" or word == "for" {
+			done = check_branches(src, pos, functions, variables)
+		} else {
+			done = word == "return"
+			variables = check_stmt(src, pos, functions, variables)
+		}
+		pos = token.next(src, syntax.read_stmt(src, pos, 0))
+	}
+	return done
+}
+
+# Checks the if or the for at pos. A loop may run no time, so only an if whose two blocks
+# return ends every path.
+fn check_branches(src: str, pos: int, functions: str, variables: str) -> bool {
+	start := syntax.block_of(src, pos)
+	value := token.next(src, pos)
+	type.want(src, value, type.expr_type(src, value, functions, variables), "bool")
+	body := check_block(src, start, functions, variables)
+	end := syntax.read_block(src, start, 0)
+	if token.text(src, pos) == "if" and token.text(src, end) == "else" {
+		other := check_block(src, token.next(src, end), functions, variables)
+		return body and other
+	}
+	return false
+}
+
+# Checks a statement without a block, and returns variables with the one it declares. A value
+# comes before the name it declares.
+fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
+	word := token.text(src, pos)
+	after := token.next(src, pos)
+	if word == "return" {
+		result := scope.type_of(variables, "return")
+		if result == "" {
+			source.refuse(src, pos, "this function returns nothing")
+		}
+		type.want(src, after, type.expr_type(src, after, functions, variables), result)
+		return variables
+	}
+	if word == "mut" {
+		value := token.next(src, token.next(src, after))
+		return declare(src, after, type.value_type(src, value, functions, variables) + " mut", functions, variables)
+	}
+	value := token.next(src, after)
+	if token.text(src, after) == ":=" {
+		return declare(src, pos, type.value_type(src, value, functions, variables), functions, variables)
+	}
+	if token.text(src, after) == "=" {
+		scope.check_name(src, pos, false, functions, variables)
+		if scope.has(functions, "at " + word) {
+			source.refuse(src, pos, word + " is a constant, and never changes")
+		}
+		typ := scope.type_of(variables, word)
+		if not scope.has(variables, word + ":=" + typ + " mut") {
+			source.refuse(src, pos, word + " is not mut")
+		}
+		type.want(src, value, type.expr_type(src, value, functions, variables), typ)
+		return variables
+	}
+	if type.call_type(src, pos, functions, variables) != "" {
+		source.refuse(src, syntax.called_name(src, pos), "the result of " + syntax.shown(src, pos) + " is not used")
+	}
+	return variables
+}

@@ -3,7 +3,18 @@
 
 package main
 
-// Function is one function of a program.
+import "strings"
+
+// File is one file of a program.
+type File struct {
+	Path      string
+	Module    string           // its name, or empty for the main file
+	Imports   []string         // the names of the modules it imports, all from the folder of the main file
+	Constants map[string]*Expr // the value of each one, by its name
+	Functions []*Function
+}
+
+// Function is one function of a file.
 type Function struct {
 	Name   Token
 	Params []Param
@@ -31,17 +42,18 @@ type Stmt struct {
 }
 
 // Expr is one expression. Token is its operator, or its only token; for a call it is the
-// name of the function.
+// name of the function. Module is what comes before the '.' of a name, or empty.
 type Expr struct {
-	Call  bool
-	Token Token
-	Args  []*Expr
+	Call   bool
+	Module string
+	Token  Token
+	Args   []*Expr
 }
 
-// Parse reads the tokens of a whole program. Each method of the parser is the rule of GRAMMAR
+// Parse reads the tokens of a whole file. Each method of the parser is the rule of GRAMMAR
 // with the same name, without the forms that src/compiler does not use, and the next token
 // alone decides what it does. It panics with an *Error at the first token that does not fit.
-func Parse(tokens []Token) []*Function {
+func Parse(tokens []Token) *File {
 	p := &parser{tokens}
 	return p.program()
 }
@@ -82,14 +94,27 @@ func (p *parser) refuse() {
 	panic(&Error{p.tokens[0].Line, p.tokens[0].Text})
 }
 
-func (p *parser) program() []*Function {
-	var functions []*Function
+func (p *parser) program() *File {
+	f := &File{Constants: map[string]*Expr{}}
 	p.expect("NEWLINE") // after the comments that start the file
-	for !p.at("EOF") {
-		functions = append(functions, p.function())
+	for p.take("import") {
+		// zerg checks where the module is from: here it is always "pkg:<name>".
+		path := p.expect("STR").Text
+		f.Imports = append(f.Imports, strings.TrimPrefix(strings.Trim(path, `"`), "pkg:"))
 		p.expect("NEWLINE")
 	}
-	return functions
+	for !p.at("EOF") {
+		p.take("pub") // zerg checks that no other file uses a definition without it
+		if p.take("const") {
+			name := p.expect("NAME").Text
+			p.expect(":=")
+			f.Constants[name] = p.expr()
+		} else {
+			f.Functions = append(f.Functions, p.function())
+		}
+		p.expect("NEWLINE")
+	}
+	return f
 }
 
 func (p *parser) function() *Function {
@@ -144,7 +169,7 @@ func (p *parser) stmt() *Stmt {
 			s.Value = p.expr()
 		} else {
 			s.Kind = "call"
-			s.Value = &Expr{Call: true, Token: s.Name, Args: p.callArgs()}
+			s.Value = p.named(s.Name)
 		}
 	case "if":
 		p.next()
@@ -206,11 +231,7 @@ func (p *parser) primaryExpr() *Expr {
 	case p.at("INT", "STR", "true", "false"):
 		return &Expr{Token: p.next()}
 	case p.at("NAME"):
-		name := p.next()
-		if p.at("(") {
-			return &Expr{Call: true, Token: name, Args: p.callArgs()}
-		}
-		return &Expr{Token: name}
+		return p.named(p.next())
 	case p.take("("):
 		e := p.expr()
 		p.expect(")")
@@ -218,6 +239,18 @@ func (p *parser) primaryExpr() *Expr {
 	}
 	p.refuse()
 	return nil
+}
+
+// named reads the rest of a name or a call, after its first name.
+func (p *parser) named(name Token) *Expr {
+	x := &Expr{Token: name}
+	if p.take(".") {
+		x.Module, x.Token = name.Text, p.expect("NAME")
+	}
+	if p.at("(") {
+		x.Call, x.Args = true, p.callArgs()
+	}
+	return x
 }
 
 func (p *parser) callArgs() []*Expr {

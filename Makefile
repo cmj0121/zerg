@@ -38,7 +38,7 @@ record: bin/zerg-strict		# write down what zerg says about every cut of the test
 	$(STRICT) bin/testdata -record bin/zerg-strict testdata
 
 same: build bin/testdata	# prove that zerg1 and zerg do the same, and write the same C
-	bin/testdata -same bin/zerg1 bin/zerg testdata src/compiler
+	bin/testdata -same bin/zerg1 bin/zerg testdata src/compiler/zerg.zg
 
 .PHONY: bin/testdata bin/zerg-strict
 bin/testdata:

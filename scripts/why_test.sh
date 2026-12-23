@@ -6,7 +6,8 @@
 # of the repository, and takes as long as the limit of why.sh.
 #
 # The repositories are stand-ins: zerg0 copies its source, so zerg.zg is a shell script and is
-# zerg1 too. One that does not end sleeps for longer than the limit, so nothing is left running.
+# zerg1 too. It reads every file beside its source, as zerg reads what zerg.zg imports. One that does
+# not end sleeps for longer than the limit, so nothing is left running.
 set -eu
 
 why=$(pwd -P)/scripts/why.sh
@@ -41,10 +42,12 @@ func main() {
 EOF
 	cat >src/compiler/zerg.zg <<'EOF'
 #!/bin/sh
-case $(tail -n 1 "$1") in
-*mistake) echo "$1:3:1: a mistake" >&2 && exit 1 ;;
-*endless) exec sleep 30 ;;
-esac
+for file in "${1%/*}"/*.zg; do
+	case $(tail -n 1 "$file") in
+	*mistake) echo "$file:3:1: a mistake" >&2 && exit 1 ;;
+	*endless) exec sleep 30 ;;
+	esac
+done
 EOF
 	commit good
 	good=$(git rev-parse --short HEAD)
@@ -76,7 +79,14 @@ committed=$!
 		"Nothing: it did not end in 10 seconds. Look for the cause in what changed since $good."
 ) &
 last=$!
+(
+	repository split
+	printf '# one\n# two\n# mistake\n' >src/compiler/part.zg
+	says "a mistake in a file that the last good commit does not have" "src/compiler/part.zg:3:1: a mistake"
+) &
+split=$!
 code=0
 wait "$committed" || code=1
 wait "$last" || code=1
+wait "$split" || code=1
 exit "$code"

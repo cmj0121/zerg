@@ -52,7 +52,8 @@ imports() {
 	[ "$(cat said)" = "$3a/wrong.zg:1:1: expected a function or a constant, found wrong
   |
 1 | wrong
-  | ^^^^^" ] ||
+  | ^^^^^
+  why: outside every function, a file has only imports, functions and constants" ] ||
 		fail "import from $2: zerg says: $(cat said)"
 	echo "ok    import from $1"
 }

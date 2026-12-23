@@ -26,14 +26,14 @@ pub fn check(src: str, known: str) -> str {
 		if syntax.is_constant(src, pos) {
 			name := syntax.name_of(src, pos)
 			check_new(src, name, functions)
-			functions = functions + "at " + token.text(src, name) + ":=" + str(name) + ":"
+			functions = functions + "at " + token.text(src, name) + ":=" + str(name) + ":" + scope.line_entry(src, name, token.text(src, name))
 		} else {
 			functions = check_signature(src, pos, functions)
 		}
 		pos = token.next(src, syntax.read_definition(src, pos))
 	}
 	if source.module(src) == "" and not scope.has(functions, "main") {
-		source.refuse(src, 1, "the program has no main")
+		source.refuse(src, 1, "the program has no main", "a program starts at the main of the file that zerg is given", "add fn main() {}, with what the program does as lines of its own between { and }")
 	}
 	pos = syntax.first_definition(src)
 	for pos < len(src) {
@@ -56,13 +56,13 @@ pub fn check(src: str, known: str) -> str {
 fn check_new(src: str, pos: int, functions: str) {
 	word := token.text(src, pos)
 	if scope.has(scope.BUILTINS, word) or scope.is_type(word) {
-		source.refuse(src, pos, word + " is a builtin")
+		source.refuse(src, pos, word + " is a builtin", "every file has the builtin " + word + ", and no definition takes its place", "")
 	}
 	if scope.has(functions, "import " + word) {
-		source.refuse(src, pos, word + " is already a module")
+		source.refuse(src, pos, word + " is already a module", "line " + scope.line_of(functions, word) + " imports a module as " + word + ", and a file has each name only once", "")
 	}
 	if scope.has(functions, word) or scope.has(functions, "at " + word) {
-		source.refuse(src, pos, word + " is already declared")
+		source.refuse(src, pos, word + " is already declared", word + " is declared on line " + scope.line_of(functions, word) + ", and a file has each name only once", "")
 	}
 }
 
@@ -89,21 +89,21 @@ fn check_signature(src: str, pos: int, functions: str) -> str {
 		returned = token.text(src, result)
 	}
 	if word == "main" and token.text(src, pos) == "pub" {
-		source.refuse(src, pos, "main cannot be pub")
+		source.refuse(src, pos, "main cannot be pub", "main starts the program, and no other file can call it", "write fn main()")
 	}
 	if word == "main" and first < end {
-		source.refuse(src, first, "main takes no parameters")
+		source.refuse(src, first, "main takes no parameters", "nothing calls main, so nothing gives it an argument; arg(0) is the first one of the command line", "write fn main()")
 	}
 	if word == "main" and token.text(src, arrow) == "->" {
-		source.refuse(src, result, "main returns nothing")
+		source.refuse(src, result, "main returns nothing", "nothing calls main, so nothing takes a result, and main has no return; a program that ends well exits with 0", "write fn main()")
 	}
-	return functions + word + ":=" + returned + "(" + types + "):"
+	return functions + word + ":=" + returned + "(" + types + ")" + str(source.line_of(src, name)) + ":"
 }
 
 fn check_type(src: str, pos: int) {
 	word := token.text(src, pos)
 	if not scope.is_type(word) {
-		source.refuse(src, pos, word + " is not a type")
+		source.refuse(src, pos, word + " is not a type", "the types are int, uint, byte, rune, float, bool and str", "")
 	}
 }
 
@@ -111,38 +111,39 @@ fn check_function(src: str, pos: int, functions: str) {
 	end := syntax.params_end(src, pos)
 	name := syntax.name_of(src, pos)
 	result := scope.type_of(functions, token.text(src, name))
-	mut variables := ":return:=" + result + ":"
+	mut variables := ":return:=" + result + " " + str(source.line_of(src, name)) + ":"
 	mut at := token.next(src, syntax.params(src, pos))
 	for at < end {
-		if scope.has(variables, token.text(src, at)) {
-			source.refuse(src, at, token.text(src, at) + " is already declared")
+		word := token.text(src, at)
+		if scope.has(variables, word) {
+			source.refuse(src, at, word + " is already declared", "a parameter before it, on line " + scope.line_of(variables, word) + ", is " + word + " too, and each one has a name of its own", "")
 		}
-		variables = declare(src, at, token.text(src, token.next(src, token.next(src, at))), functions, variables)
+		variables = declare(src, at, token.text(src, token.next(src, token.next(src, at))) + " param", functions, variables)
 		at = syntax.next_param(src, at)
 	}
 	done := check_block(src, syntax.signature_end(src, pos), functions, variables)
 	if not done and result != "" {
-		source.refuse(src, name, token.text(src, name) + " can end without a return")
+		source.refuse(src, name, token.text(src, name) + " can end without a return", token.text(src, name) + " gives " + result + ", so each path through it ends in a return: a loop may run no time, and an if needs an else that returns too", "")
 	}
 }
 
-# Returns variables with the name at pos, of the type typ, as "int" or "int mut". It may shadow a
-# variable, but not one that is mut: that is most likely a '=' written as ':='.
+# Returns variables with the name at pos, of the type typ, as "int", "int mut" or "int param".
+# It may shadow a variable, but not one that is mut: that is most likely a '=' written as ':='.
 fn declare(src: str, pos: int, typ: str, functions: str, variables: str) -> str {
 	word := token.text(src, pos)
 	if scope.has(functions, word) {
-		source.refuse(src, pos, word + " is already a function")
+		source.refuse(src, pos, word + " is already a function", word + scope.place(functions, "", word) + ", and a variable or a parameter never hides a function", "")
 	}
 	if scope.has(functions, "at " + word) {
-		source.refuse(src, pos, word + " is already a constant")
+		source.refuse(src, pos, word + " is already a constant", "const " + word + " is on line " + scope.line_of(functions, word) + ", and a variable or a parameter never hides a constant", "")
 	}
 	if scope.has(functions, "import " + word) {
-		source.refuse(src, pos, word + " is already a module")
+		source.refuse(src, pos, word + " is already a module", "line " + scope.line_of(functions, word) + " imports a module as " + word + ", and a variable or a parameter never hides a module", "")
 	}
 	if scope.is_mut(variables, word) {
-		source.refuse(src, pos, word + " is already a mut variable; write " + word + " = ... to change it")
+		source.refuse(src, pos, word + " is already a mut variable; write " + word + " = ... to change it", "line " + scope.line_of(variables, word) + " declares " + word + " with mut, and := would declare another variable instead of changing it", "write " + word + " = ...")
 	}
-	return scope.declare(variables, word, typ)
+	return scope.declare(variables, word, typ + " " + str(source.line_of(src, pos)))
 }
 
 # Tells whether every path through the block at start ends in a return; around holds the
@@ -150,10 +151,11 @@ fn declare(src: str, pos: int, typ: str, functions: str, variables: str) -> str 
 fn check_block(src: str, start: int, functions: str, around: str) -> bool {
 	mut variables := around
 	mut done := false
+	mut before := start
 	mut pos := syntax.first_stmt(src, start)
 	for token.text(src, pos) != "}" {
 		if done {
-			source.refuse(src, pos, "this is never reached")
+			source.refuse(src, pos, "this is never reached", "the statement before it, on line " + str(source.line_of(src, before)) + ", returns on every path", "")
 		}
 		word := token.text(src, pos)
 		if word == "if" or word == "for" {
@@ -162,6 +164,7 @@ fn check_block(src: str, start: int, functions: str, around: str) -> bool {
 			done = word == "return"
 			variables = check_stmt(src, pos, functions, variables)
 		}
+		before = pos
 		pos = token.next(src, syntax.read_stmt(src, pos, 0))
 	}
 	return done
@@ -172,7 +175,7 @@ fn check_block(src: str, start: int, functions: str, around: str) -> bool {
 fn check_branches(src: str, pos: int, functions: str, variables: str) -> bool {
 	start := syntax.block_of(src, pos)
 	value := token.next(src, pos)
-	type.want(src, value, type.expr_type(src, value, functions, variables), "bool")
+	type.want(src, value, type.expr_type(src, value, functions, variables), "bool", "the condition of an if or a for is a bool")
 	body := check_block(src, start, functions, variables)
 	end := syntax.read_block(src, start, 0)
 	if token.text(src, pos) == "if" and token.text(src, end) == "else" {
@@ -189,10 +192,11 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 	after := token.next(src, pos)
 	if word == "return" {
 		result := scope.type_of(variables, "return")
+		line := scope.line_of(variables, "return")
 		if result == "" {
-			source.refuse(src, pos, "this function returns nothing")
+			source.refuse(src, pos, "this function returns nothing", "the function on line " + line + " has no '->' and a type, so it gives no value and ends only at its '}'", "")
 		}
-		type.want(src, after, type.expr_type(src, after, functions, variables), result)
+		type.want(src, after, type.expr_type(src, after, functions, variables), result, "the function on line " + line + " returns " + result)
 		return variables
 	}
 	if word == "mut" {
@@ -206,16 +210,21 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 	if token.text(src, after) == "=" {
 		scope.check_name(src, pos, false, functions, variables)
 		if scope.has(functions, "at " + word) {
-			source.refuse(src, pos, word + " is a constant, and never changes")
+			source.refuse(src, pos, word + " is a constant, and never changes", "const " + word + " is on line " + scope.line_of(functions, word) + "; only a variable declared with mut can change", "")
 		}
 		if not scope.is_mut(variables, word) {
-			source.refuse(src, pos, word + " is not mut")
+			line := scope.line_of(variables, word)
+			mut help := "declare it as mut " + word + " := ..."
+			if scope.is_param(variables, word) {
+				help = "start the function with mut " + word + " := " + word
+			}
+			source.refuse(src, pos, word + " is not mut", "only a variable declared with mut can change, and line " + line + " declares " + word + " without it", help)
 		}
-		type.want(src, value, type.expr_type(src, value, functions, variables), scope.type_of(variables, word))
+		type.want(src, value, type.expr_type(src, value, functions, variables), scope.type_of(variables, word), "line " + scope.line_of(variables, word) + " declares " + word + " as " + scope.type_of(variables, word))
 		return variables
 	}
 	if type.call_type(src, pos, functions, variables) != "" {
-		source.refuse(src, syntax.called_name(src, pos), "the result of " + syntax.shown(src, pos) + " is not used")
+		source.refuse(src, syntax.called_name(src, pos), "the result of " + syntax.shown(src, pos) + " is not used", "a call with a result is a value, and a value alone is no statement: a result is never dropped unseen", "write result := " + syntax.shown(src, pos) + "(...)")
 	}
 	return variables
 }

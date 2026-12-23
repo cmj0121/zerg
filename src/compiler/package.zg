@@ -69,7 +69,7 @@ fn check_imports(src: str, loading: str) {
 # names holds the imports before the one at pos.
 fn check_import(src: str, pos: int, names: str, loading: str) {
 	if syntax.is_pub(src, pos) and not source.is_mod(src) {
-		source.refuse(src, pos, "only a mod.zg makes a module public; write import without pub")
+		source.refuse(src, pos, "only a mod.zg makes a module public; write import without pub", "a pub import is how the mod.zg of a folder decides what other files see of it, and this file is no mod.zg", "write import " + source.visible(src, syntax.import_string(src, pos), token.token_end(src, syntax.import_string(src, pos))))
 	}
 	at := syntax.import_string(src, pos)
 	check_path(src, at)
@@ -77,27 +77,27 @@ fn check_import(src: str, pos: int, names: str, loading: str) {
 	check_folders(src, at, path)
 	file := source.file_of(path)
 	if not file_exists(source.folder(), file) {
-		source.refuse(src, at, "there is no file " + file + ", in this exact case")
+		source.refuse(src, at, "there is no file " + file + ", in this exact case", "\"pkg:" + path + "\" is the file " + path + ".zg, or the mod.zg in the folder " + path + ", below the folder of the main file", "")
 	}
 	if source.has_mod(path) and file_exists(source.folder(), path + ".zg") {
-		source.refuse(src, at, path + ".zg and " + file + " are the same module; remove one of them")
+		source.refuse(src, at, path + ".zg and " + file + " are the same module; remove one of them", "\"pkg:" + path + "\" can be only one file, and both of them exist", "")
 	}
 	if bytes.after_part(loading, "//" + file + "//") >= 0 {
-		source.refuse(src, at, "the imports form a cycle: " + cycle(loading, file))
+		source.refuse(src, at, "the imports form a cycle: " + cycle(loading, file), "zerg reads a file after all that it imports, so no file can import itself, also not through others", "")
 	}
 	if bytes.after_part(names, ":=" + path + ":") >= 0 {
-		source.refuse(src, at, file + " is already imported")
+		source.refuse(src, at, file + " is already imported", "line " + scope.value_of(names, "from " + path) + " imports it, and one import is enough for the whole file", "")
 	}
 	name := syntax.import_name(src, pos)
 	word := syntax.import_word(src, pos)
 	if scope.has(scope.BUILTINS, word) {
-		source.refuse(src, name, word + " is a builtin; " + rename(src, pos, "the module"))
+		source.refuse(src, name, word + " is a builtin; " + rename(src, pos, "the module"), "a module is used by its name, and every file has the builtin " + word, renamed(src, pos))
 	}
 	if scope.is_type(word) {
-		source.refuse(src, name, word + " is a type; " + rename(src, pos, "the module"))
+		source.refuse(src, name, word + " is a type; " + rename(src, pos, "the module"), "a module is used by its name, and " + word + " is a type in every file", renamed(src, pos))
 	}
 	if scope.has(names, "import " + word) {
-		source.refuse(src, name, word + " is already a module; " + rename(src, pos, "this one"))
+		source.refuse(src, name, word + " is already a module; " + rename(src, pos, "this one"), "line " + scope.line_of(names, word) + " imports a module as " + word + ", and a file has each name only once", renamed(src, pos))
 	}
 }
 
@@ -109,6 +109,14 @@ fn rename(src: str, pos: int, what: str) -> str {
 	return "name " + what + " with as"
 }
 
+# The import at pos with another name for its module, or "" for a pub import, which has none.
+fn renamed(src: str, pos: int) -> str {
+	if syntax.is_pub(src, pos) {
+		return ""
+	}
+	return "write import " + token.text(src, syntax.import_string(src, pos)) + " as " + syntax.import_word(src, pos) + "_module"
+}
+
 # Refuses the path at pos when it goes into a folder with a mod.zg that src is not in. The first such
 # folder is the one that src can import, unless that one is wrong too.
 fn check_folders(src: str, pos: int, path: str) {
@@ -117,7 +125,7 @@ fn check_folders(src: str, pos: int, path: str) {
 		folder := slice(path, 0, end)
 		inside := bytes.after_part(source.module(src) + "/", folder + "/") == end + 1
 		if not inside and source.has_mod(folder) {
-			source.refuse(src, pos, "only the files in " + folder + " can import this, since it has a mod.zg; write \"pkg:" + folder + "\"")
+			source.refuse(src, pos, "only the files in " + folder + " can import this, since it has a mod.zg; write \"pkg:" + folder + "\"", "a folder with a mod.zg is one module, and its mod.zg decides what other files see of it", "write \"pkg:" + folder + "\"")
 		}
 		end = end + 1 + len(bytes.up_to(path, end + 1, 47))
 	}
@@ -130,30 +138,30 @@ fn check_path(src: str, pos: int) {
 	first := bytes.up_to(path, 0, 47)
 	if bytes.up_to(path, 0, 58) != "pkg" or path == "pkg" {
 		if first == "." or first == ".." {
-			source.refuse(src, pos, "a path is never relative; a file of this package is \"pkg:\" and its path from the folder of the main file")
+			source.refuse(src, pos, "a path is never relative; a file of this package is \"pkg:\" and its path from the folder of the main file", "every path of this package starts at the folder of the main file, also in a file of another folder: a/b.zg is \"pkg:a/b\" everywhere", "")
 		}
 		if bytes.up_to(first, 0, 46) != first {
-			source.refuse(src, pos, "a module of a remote repository is not supported yet")
+			source.refuse(src, pos, "a module of a remote repository is not supported yet", "a path without \"pkg:\" and with a '.' in its first part is a remote repository, and zerg reads only files on this machine", "")
 		}
-		source.refuse(src, pos, "the standard library has no such module; a file of this package starts with \"pkg:\"")
+		source.refuse(src, pos, "the standard library has no such module; a file of this package starts with \"pkg:\"", "a path without \"pkg:\" is a module of the standard library; the file a/b.zg beside the main file is \"pkg:a/b\"", "")
 	}
 	mut at := 4
 	mut part := ""
 	for at <= len(path) {
 		part = bytes.up_to(path, at, 47)
 		if syntax.is_keyword(part) {
-			source.refuse(src, pos, part + " is a keyword, not a name")
+			source.refuse(src, pos, part + " is a keyword, not a name", "the last part of a path names the module, and every part is a name", "")
 		}
 		if not is_name(part) {
-			source.refuse(src, pos, "a path of this package is names with '/' between them, without .zg, as \"pkg:a/b\"")
+			source.refuse(src, pos, "a path of this package is names with '/' between them, without .zg, as \"pkg:a/b\"", "a name has only letters, digits and '_', and does not start with a digit", "")
 		}
 		at = at + len(part) + 1
 	}
 	if path == "pkg:mod" {
-		source.refuse(src, pos, "the mod.zg beside the main file is the module of the whole package, which no file of it can import")
+		source.refuse(src, pos, "the mod.zg beside the main file is the module of the whole package, which no file of it can import", "a mod.zg is the module of its folder, and every file of the package is inside the folder of the main file", "")
 	}
 	if part == "mod" {
-		source.refuse(src, pos, "mod.zg is the module of its folder; write \"" + slice(path, 0, len(path) - 4) + "\"")
+		source.refuse(src, pos, "mod.zg is the module of its folder; write \"" + slice(path, 0, len(path) - 4) + "\"", "a folder and its mod.zg are one module, and the path of the folder is its only one", "write \"" + slice(path, 0, len(path) - 4) + "\"")
 	}
 }
 

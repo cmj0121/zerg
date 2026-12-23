@@ -119,6 +119,28 @@ demo.zg:3:9: count is not declared
 
 已知限制：有些字元在終端機占兩格，例如 `中`；有些不占格，例如組合用的重音符號。同一行中，它們之後的 `^` 可能會偏移。
 
+### why 與 help
+
+標示之下，每個拒絕都說明原始碼違反了 Zerg 的哪一條規則，必要時也說明該改成什麼：
+
+```text
+demo.zg:3:5: i is not mut
+  |
+3 |     i = i + 1
+  |     ^
+  why: only a variable declared with mut can change, and line 2 declares i without it
+  help: declare it as mut i := ...
+```
+
+- `why` 一定存在，而且只有一行。讀者不需要認識 Zerg 或 `zerg`：不論是人或 agent，只看原始碼與訊息就能繼續。
+- 問題牽涉到其他程式碼時，例如名稱的宣告，`why` 會寫出它的行號；在另一個檔案時，也寫出檔案。
+- 只有清楚知道該寫什麼時才有 `help`，內容是要寫的程式碼或要做的修改。修法不只一種時沒有 `help`，
+  例如 `expected bool, found int`。
+- `source.refuse` 同時接收兩者，沒有 `help` 時是 `""`。測試或切割檢查中的拒絕缺少 `why` 時，`make testdata` 會失敗。
+  因此新的拒絕需要 `why`、一個顯示它的測試，以及列表中的一行。
+- 每個訊息的 `why` 與 `help` 都是英文，完整列表只在英文版：
+  [The why of every message](architecture.md#the-why-of-every-message)。
+
 ### lexer
 
 | 訊息                                                                | 位置     | 時機                                |
@@ -464,7 +486,8 @@ kind(src: str, pos: int) -> str     # NAME, INT, FLOAT, STR, NEWLINE, EOF, a key
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
 end_of(src: str, pos: int) -> int   # the offset after the token at pos, or below 0 for why it is bad; refuses nothing
 nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token
-expected(src: str, pos: int, wanted: str)               # refuses expected <wanted>, found <found>
+expected(src: str, pos: int, wanted: str, why: str, help: str)          # refuses expected <wanted>, found <found>
+refuse(src: str, pos: int, message: str, why: str, help: str)           # refuses the token at pos, and ends zerg
 ```
 
 - 每個 `src` 都以模組的路徑與 `:` 開頭，例如 `a/b:`；主檔案只有 `:`。因此只憑一個位置，訊息就知道是哪個檔案，
@@ -477,6 +500,7 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
   `:a:=str:` 是變數，`:a:=str mut:` 是可以改變的變數。變數之中的 `:return:=int:` 是所在函式的結果。
   最新的變數排在最前面，因此找到的一定是它。
   名稱不含 `:` 或 `=`，也不會是關鍵字，因此不需要 list。區塊以值的形式取得外層的變數，所以它自己的變數會隨它結束。
+  除了 builtin，每個名稱也帶有宣告它的行號，例如 `:a:=int mut 3:` 的 3，供拒絕的 `why` 使用。這裡列出的形式省略了它。
 - 型別 `number`、`signed` 與 `whole` 屬於還沒有型別的運算式，說明它能成為什麼：任何數字型別、只有 `int` 或 `float`，
   或只有整數。`settle` 讓它取得旁邊的型別，不能是該型別時則是 `int`，並檢查每個數字。C 產生器寫出這些步驟時，
   在 C 取決於型別的地方留下空格，由 `typed` 填入。

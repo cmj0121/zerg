@@ -125,6 +125,28 @@ demo.zg:3:9: count is not declared
 A known limit: a terminal gives some characters two columns, such as `中`, and others none, such as a combining accent.
 After one of them on the line, the `^` may be off to a side.
 
+### The why and the help
+
+Below the mark, every refusal says which rule of Zerg the source breaks, and perhaps what to write instead:
+
+```text
+demo.zg:3:5: i is not mut
+  |
+3 |     i = i + 1
+  |     ^
+  why: only a variable declared with mut can change, and line 2 declares i without it
+  help: declare it as mut i := ...
+```
+
+- The `why` is always there, on one line. Its reader knows neither Zerg nor `zerg`: the source and the message are enough
+  to go on, for a person and for an agent.
+- When other code is a part of the problem, such as the declaration of the name, the `why` has its line, and its file
+  when that is another one.
+- The `help` is there only when it is clear what to write, and is then code to write or a change to make. With more than
+  one way to go on, as for `expected bool, found int`, there is none.
+- `source.refuse` takes both, and `""` for no `help`. `make testdata` fails when a test or a cut is refused without a
+  `why`, so a new refusal needs a `why`, a test that shows it, and a line in [the list](#the-why-of-every-message).
+
 ### The lexer
 
 | Message                                                             | At        | When                               |
@@ -468,6 +490,449 @@ These checks run between those of the names, as the source is read. `<type>` is 
   function has a result, then the value, then the type. A call as a statement checks the whole call, then that it has no
   result. A condition comes before its block.
 
+### The why of every message
+
+Each message of the tables above is followed by each `why` it can have, and by the `help` that comes with it. A part in
+`[ ]` is not always there, and `...` stands for the rest of a message, or of what the user writes. `<place>` is `is on
+line 3`, `is on line 3 of a/b.zg` or `is a builtin`, and `<range>` the values of a type, such as `byte is from 0 to
+255`. `<conversion>` tells how a value gets the type, and starts with `Zerg never converts by itself`; where a `float`
+is not taken, it is `/ always gives a float, // of two integers an integer, and ... // 1 rounds a float down to an int`.
+
+#### The why: the lexer
+
+```text
+unexpected character <byte>
+  why: no name, number or operator of Zerg has this character
+  why: a line of Zerg ends with \n alone, without a \r before it
+  why: a statement ends where its line ends, so Zerg has no ';'
+  help: remove the ';', and write the next statement on a line of its own
+  why: only a string, a character in single quotes and a comment hold more than ASCII
+
+unexpected '&&'; use 'and'
+  why: Zerg has no &&; the word and joins two bool
+  help: write and in place of &&
+
+unexpected '||'; use 'or'
+  why: Zerg has no ||; the word or joins two bool
+  help: write or in place of ||
+
+unexpected '!'; use 'not'
+  why: Zerg has no !; the word not turns a bool around
+  help: write not in place of !
+
+a number cannot be followed by <byte>
+  why: a number has only digits, and no letter comes right after it
+  why: a number in decimal does not start with a 0
+  help: remove the 0 at its start
+  why: a number has only digits, and no '_' between them
+  why: the exponent of a number is an e, perhaps a '-', and digits, as in 1e9 or 1.5e-7
+  why: a number in hex is 0x and at least one digit from 0 to 9, a to f or A to F, as in 0xFF
+
+the comment is not UTF-8
+  why: the whole source is UTF-8, and a comment is part of it
+
+the string does not end on its line
+  why: a string ends with a '"' on the line where it starts, and a line end in it is written \n
+
+the string has an unknown escape; ...
+  why: a '\' in a string starts an escape, so the character '\' itself is written \\; a single quote needs no escape
+
+the string is not UTF-8
+  why: the whole source is UTF-8, and a string is part of it
+
+the character has an unknown escape; ...
+  why: a '\' in single quotes starts an escape, so the character '\' itself is written \\; a double quote needs no
+       escape
+
+the character is not UTF-8
+  why: the whole source is UTF-8, and a character is part of it
+
+a byte holds only an ASCII character
+  why: b'...' is a byte, which holds one character below 128; '...' without the b is a rune, which holds any character
+
+single quotes hold exactly one character
+  why: 'a' is a rune and b'a' is a byte, both of one character or one escape; a string is in double quotes, as in "ab"
+```
+
+#### The why: the parser
+
+```text
+expected a function or a constant, found ...
+  why: outside every function, a file has only imports, functions and constants
+  why: every '{' before this '}' has its '}' already
+
+expected 'fn' or 'const', found ...
+  why: pub makes a function, a constant or an import public, and nothing else
+
+expected the end of the line, found ...
+  why: each import, definition and statement ends where its line ends
+  why: a comparison has two sides, and is no side of another one; the word and joins two of them
+  why: a '.' is between a module and a name of it, as in lexer.next(), or between two digits, as in 1.5
+  why: an else belongs to an if, and follows the '}' of its block; a for has none
+  why: each statement ends where its line ends, and so the '}' of its block is on a line below
+  help: move the '}' to the next line
+
+expected a string, found ...
+  why: an import is written import "pkg:a/b", or import "pkg:a/b" as c to give the module b another name
+
+expected a name, found ...
+  why: <word> is a keyword, so nothing can have it as its name
+  why: an import is written import "pkg:a/b", or import "pkg:a/b" as c to give the module b another name
+  why: a function starts on one line, as in fn f(a: int, b: str) -> bool {, or fn f() { with no parameter and no
+       result
+  why: a constant is written const A := 1, and has the type of its value
+  why: a constant never changes, so none is mut
+  help: write const without mut
+  why: a variable that changes is declared as mut a := 1, and has the type of its value
+  why: after a module and a '.' comes a name of that module, as in lexer.next()
+
+expected ':', found ...
+  why: a function starts on one line, as in fn f(a: int, b: str) -> bool {, or fn f() { with no parameter and no
+       result
+
+expected '(', found ...
+  why: a function starts on one line, as in fn f(a: int, b: str) -> bool {, or fn f() { with no parameter and no
+       result
+  why: a statement that starts with a module and a '.' is a call, as in lexer.next(): nothing in a module can change
+
+expected ')', found ...
+  why: a function starts on one line, as in fn f(a: int, b: str) -> bool {, or fn f() { with no parameter and no
+       result
+  why: each '(' has its ')' on the same line, and arguments have a ',' between them
+
+expected '{', found ...
+  why: a block starts with '{' on the line of its fn, if, for or else, and an if or a for has one condition before it
+  why: a function starts on one line, as in fn f(a: int, b: str) -> bool {, or fn f() { with no parameter and no
+       result
+  help: write -> <type>
+  why: a condition is one value of type bool, and = gives none: it only changes a variable
+  help: write == to compare
+  why: a comparison has two sides, and is no side of another one; the word and joins two of them
+  why: there is no else if: an else is followed by a block, which can hold another if
+  help: write else {, then the if on the next line, and one more '}' at the end
+
+expected '}', found ...
+  why: each statement of a block has a line of its own, below the '{'
+  help: start a new line after the '{'
+
+expected ':=', found ...
+  why: a constant is written const A := 1, and has the type of its value[; = only changes a variable]
+  help: [write := in place of =]
+  why: a variable that changes is declared as mut a := 1, and has the type of its value[; = only changes a variable]
+  help: [write := in place of =]
+
+expected ':=', '=', '.' or '(', found ...
+  why: a statement that starts with a name declares it with :=, changes it with =, or calls it with ( ), as in a := 1,
+       a = 1 or f(1)
+  help: [write <name> = <name> <operator> ...]
+
+expected a statement or '}', found ...
+  why: [<word> is a keyword, so no variable has it as its name; ]a statement starts with a name, mut, if, for or
+       return
+  why: an else belongs to an if, and is on the line of the '}' before it
+  help: write } else {
+  why: functions and imports are only outside every function, and the function around this line has not ended
+  why: the block that starts on line <line> has no '}' of its own
+
+expected a value, found ...
+  why: a value is a number, a string, a character, true, false, a name, a call, or an expression in ( )
+  why: an expression ends on the line where it starts, and every operator, '(', ',', := and = has a value after it
+  why: <operator> is between two values, and there is none before it
+  why: a number has digits on both sides of its '.', as in 0.5
+  why: not binds looser than the operator before it, so it needs its own ( )
+  help: write (not ...)
+  why: a return always gives a value; a function without a result ends only at its '}'
+
+an import comes before every function and constant
+  why: the imports of a file are at its start, and its first function or constant is on line <line>
+  help: move the import above line <line>
+
+pub import keeps the name of the module; ...
+  why: other files use the module under the name of its file, so there is no other name to give
+  help: write pub import "<path>"
+
+a constant needs const; ...
+  why: outside every function, only fn and const start a definition
+  help: write [pub ]const <name> := ...
+
+mut is only for a variable of a function; ...
+  why: a line that starts with mut declares a variable, and a variable is always inside a function
+
+const is only for a constant of a file, ...
+  why: a variable without mut never changes either, so a := 1 is all that a function needs
+
+nested more than 100 levels deep
+  why: each block, ( ), argument, not, ** and '-' or '~' with one side is a level; a part can be a variable or a
+       function of its own
+```
+
+#### The why: the imports
+
+```text
+only a mod.zg makes a module public; ...
+  why: a pub import is how the mod.zg of a folder decides what other files see of it, and this file is no mod.zg
+  help: write import "<path>"
+
+a path is never relative; ...
+  why: every path of this package starts at the folder of the main file, also in a file of another folder: a/b.zg is
+       "pkg:a/b" everywhere
+
+a module of a remote repository is not supported yet
+  why: a path without "pkg:" and with a '.' in its first part is a remote repository, and zerg reads only files on
+       this machine
+
+the standard library has no such module; ...
+  why: a path without "pkg:" is a module of the standard library; the file a/b.zg beside the main file is "pkg:a/b"
+
+<part> is a keyword, not a name
+  why: the last part of a path names the module, and every part is a name
+
+a path of this package is names with ...
+  why: a name has only letters, digits and '_', and does not start with a digit
+
+the mod.zg beside the main file is ...
+  why: a mod.zg is the module of its folder, and every file of the package is inside the folder of the main file
+
+mod.zg is the module of its folder; ...
+  why: a folder and its mod.zg are one module, and the path of the folder is its only one
+  help: write "<path>"
+
+only the files in <folder> can import this, ...
+  why: a folder with a mod.zg is one module, and its mod.zg decides what other files see of it
+  help: write "<path>"
+
+there is no file <file>, in this exact case
+  why: "pkg:<path>" is the file <path>.zg, or the mod.zg in the folder <path>, below the folder of the main file
+
+<file> and <file> are the same module; ...
+  why: "pkg:<path>" can be only one file, and both of them exist
+
+the imports form a cycle: ...
+  why: zerg reads a file after all that it imports, so no file can import itself, also not through others
+
+<file> is already imported
+  why: line <line> imports it, and one import is enough for the whole file
+
+<name> is a builtin; ...
+  why: a module is used by its name, and every file has the builtin <name>
+  help: [write import "<path>" as <name>_module]
+
+<name> is a type; ...
+  why: a module is used by its name, and <name> is a type in every file
+  help: [write import "<path>" as <name>_module]
+
+<name> is already a module; ...
+  why: line <line> imports a module as <name>, and a file has each name only once
+  help: [write import "<path>" as <name>_module]
+```
+
+#### The why: the names and the signatures
+
+```text
+<name> is a builtin
+  why: every file has the builtin <name>, and no definition takes its place
+
+<name> is already a module
+  why: line <line> imports a module as <name>, and a file has each name only once
+  why: line <line> imports a module as <name>, and a variable or a parameter never hides a module
+
+<name> is already declared
+  why: <name> is declared on line <line>, and a file has each name only once
+  why: a parameter before it, on line <line>, is <name> too, and each one has a name of its own
+
+<name> is not a type
+  why: the types are int, uint, byte, rune, float, bool and str
+
+main cannot be pub
+  why: main starts the program, and no other file can call it
+  help: write fn main()
+
+main takes no parameters
+  why: nothing calls main, so nothing gives it an argument; arg(0) is the first one of the command line
+  help: write fn main()
+
+main returns nothing
+  why: nothing calls main, so nothing takes a result, and main has no return; a program that ends well exits with 0
+  help: write fn main()
+
+the program has no main
+  why: a program starts at the main of the file that zerg is given
+  help: add fn main() {}, with what the program does as lines of its own between { and }
+
+<name> is already a function
+  why: <name> <place>, and a variable or a parameter never hides a function
+
+<name> is already a constant
+  why: const <name> is on line <line>, and a variable or a parameter never hides a constant
+
+<name> is already a mut variable; ...
+  why: line <line> declares <name> with mut, and := would declare another variable instead of changing it
+  help: write <name> = ...
+
+<name> is not declared
+  why: no constant of this file has the name, and a variable is used only below its declaration and inside the same
+       block
+  why: only a function of this file, a builtin or a type can be called without a module before it
+  why: <type> is a type, which is no value: it is only written after a ':' or a '->', or to convert, as in <type>(x)
+
+<name> is a function, not a value
+  why: <name> <place>, and a function can only be called: no variable holds one[, and none changes]
+
+<name> is a module; ...
+  why: line <line> imports <name>, and after a module comes a '.' and a name of it, as in <name>.f(1)
+  why: <file> imports it on line <line>, and after a module comes a '.' and a name of it, as in <name>.f(1)
+
+<name> is not a function
+  why: line <line> declares <name> as a value, and only a function can be called
+  why: <name> <place> as a constant, and only a function can be called: it is used without the ( )
+
+<name> is a constant, and never changes
+  why: const <name> is on line <line>; only a variable declared with mut can change
+
+<name> is not mut
+  why: only a variable declared with mut can change, and line <line> declares <name> without it
+  help: declare it as mut <name> := ...
+  help: start the function with mut <name> := <name>
+
+this is never reached
+  why: the statement before it, on line <line>, returns on every path
+
+<name> can end without a return
+  why: <name> gives <type>, so each path through it ends in a return: a loop may run no time, and an if needs an else
+       that returns too
+
+<name> is not an imported module
+  why: a name before a '.' is a module that this file imports itself, as in import "pkg:a/b" for b, and it imports no
+       <name>
+
+<name> is private; write pub before its import in ...
+  why: line <line> of <file> imports it without pub, so only that file can use it
+  help: write pub import there
+
+<file> has no public module <name>
+  why: a file has the modules of another one only when that is the mod.zg of a folder, and has a pub import of them
+
+main cannot be called from another file
+  why: <name> <place>, where it starts that file as a program; a module gives no other file its main
+
+<name> is private; write pub before its fn in ...
+  why: <name> <place>, without pub, and other files use only what is pub
+  help: write pub fn <name> there
+
+<name> is private; write pub before its const in ...
+  why: <name> <place>, without pub, and other files use only what is pub
+  help: write pub const <name> there
+
+<file> has no function <name>
+  why: after a module and a '.' comes a function that its own file defines; it has no builtin, and nothing that it
+       only imports
+
+<file> has no constant <name>
+  why: after a module and a '.' comes a constant that its own file defines, and it has nothing that it only imports
+```
+
+#### The why: the constants
+
+```text
+a constant cannot call a function
+  why: zerg works a constant out when it builds the program, and runs no function then; a constant holds values,
+       operators, conversions as str(x), and other constants
+
+the constants form a cycle: ...
+  why: zerg works out what a constant uses before the constant, and <name>, on line <line>, waits for this value
+
+a constant cannot compute with float; ...
+  why: zerg works a constant out when it builds the program, and does not round a float as the program would
+
+<type> overflow
+  why: zerg works a constant out when it builds the program, and this result does not fit: <range>
+
+division by zero
+  why: zerg works a constant out when it builds the program, and the right side of this <operator> is 0
+
+negative exponent
+  why: an integer raised to less than 0 would be a fraction, which no <type> holds, and a constant cannot compute with
+       float
+
+shift count out of range
+  why: the left side is of type <type>, which has <count> bits, so its count is from 0 to <count>
+
+invalid rune
+  why: a character has a number from 0 to 0x10FFFF, but none from 0xD800 to 0xDFFF
+```
+
+#### The why: the types
+
+```text
+expected <type>, found <type>
+  why: each side of and, or and not is a bool; <conversion>
+  why: the condition of an if or a for is a bool; <conversion>
+  why: line <line> declares <name> as <type>; <conversion>
+  why: the function on line <line> returns <type>; <conversion>
+  why: <name>(<types>) <place>, and argument <count> is <type>; <conversion>
+  why: the count of a shift is always an int; <conversion>
+  why: the exponent of a float is always an int, and no exponent is a float; <conversion>
+  why: only an int and a float can be below 0, so a '-' with one side takes nothing else; <conversion>
+
+<operator> cannot take <types>
+  why: + adds two numbers of the same type, or joins two str[; <conversion>]
+  why: <operator> takes only two numbers of the same type[; <conversion>]
+  why: ** takes two integers of the same type, or a float and an int[; <conversion>]
+  why: <operator> takes only two integers of the same type: int, uint, byte or rune[; <conversion>]
+  why: <operator> moves the bits of an integer (int, uint, byte or rune) by an int[; <conversion>]
+  why: ~ turns every bit of an integer: int, uint, byte or rune[; <conversion>]
+  why: <operator> compares two values of the same type[; <conversion>]
+  why: <operator> compares only two numbers of the same type[; <conversion>]
+
+<operator> cannot take bool; use ...
+  why: <operator> takes only two integers of the same type: int, uint, byte or rune
+  help: [write <word> in place of <operator>]
+  why: <operator> moves the bits of an integer (int, uint, byte or rune) by an int
+  help: [write <word> in place of <operator>]
+  why: ~ turns every bit of an integer: int, uint, byte or rune
+  help: [write <word> in place of <operator>]
+
+arguments of <name>: ...
+  why: <name>(<types>) <place>, and a call gives each parameter one argument
+  why: <type>(x) converts exactly one value
+  why: no conversion gives a bool; only a comparison, and, or and not do
+
+<name> returns nothing
+  why: <name>(<types>) <place>, and has no result, so a call of it is a statement and no value
+
+the number is too large for <type>
+  why: this number is of type <type> here, and <range>[; a '-' before it is no part of it]
+  why: float goes up to about 1.8e308
+
+the number is too small for float
+  why: the smallest float above 0 is about 4.9e-324, and this number would become 0
+
+there is no bool(x); ...
+  why: no conversion gives a bool; only a comparison, and, or and not do
+  help: [write x != <zero> in place of bool(x)]
+  help: write x in place of bool(x), since it is a bool already
+
+<type> cannot take bool; ...
+  why: a conversion takes only a number, and a bool is none
+
+<type> cannot take float; ...
+  why: there is more than one way to round a float, so no conversion does it
+  help: write x // 1 in place of int(x)
+  help: write <type>(x // 1) in place of <type>(x)
+  why: there is more than one way to round a float, so no conversion does it, and a constant cannot compute with float
+
+<type> cannot take str
+  why: a conversion takes only a number, also when a str has nothing but digits in it
+  help: [write x in place of str(x), since it is a str already]
+
+this function returns nothing
+  why: the function on line <line> has no '->' and a type, so it gives no value and ends only at its '}'
+
+the result of <name> is not used
+  why: a call with a result is a value, and a value alone is no statement: a result is never dropped unseen
+  help: write result := <name>(...)
+```
+
 ### How zerg finds the first error
 
 `zerg` reads each file three times: a recognizer, one function for each rule of `GRAMMAR`, then
@@ -494,7 +959,8 @@ kind(src: str, pos: int) -> str     # NAME, INT, FLOAT, STR, NEWLINE, EOF, a key
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
 end_of(src: str, pos: int) -> int   # the offset after the token at pos, or below 0 for why it is bad; refuses nothing
 nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token
-expected(src: str, pos: int, wanted: str)               # refuses expected <wanted>, found <found>
+expected(src: str, pos: int, wanted: str, why: str, help: str)          # refuses expected <wanted>, found <found>
+refuse(src: str, pos: int, message: str, why: str, help: str)           # refuses the token at pos, and ends zerg
 ```
 
 - Every `src` starts with the path of its module and a `:`, as `a/b:`, or with only the `:` for the main file. So a
@@ -507,7 +973,8 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
   `:a:=str:` is a variable, and `:a:=str mut:` is one that may change. `:return:=int:` among the variables is the result
   of the function they are in. The newest variable comes first, so it is the one that is found. No name holds a `:` or a
   `=`, and no name is a keyword, so there is no need for a list. A block gets the variables around it as a value, so its
-  own end with it.
+  own end with it. Each name but a builtin also has the line that declares it, for the `why` of a refusal, such
+  as the 3 in `:a:=int mut 3:`. The forms given here leave it out.
 - The types `number`, `signed` and `whole` are those of an expression without a type, and tell what it can become: any
   type of a number, only an `int` or a `float`, or only an integer. `settle` gives it the type of what is beside it, or
   `int` when it cannot be that, and checks each number. The C generator writes such steps with a gap where the C depends

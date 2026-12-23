@@ -27,6 +27,9 @@ bin/zerg hello.zg -o hello          # 把 hello.zg 編譯成程式 hello
 程式可以由多個檔案組成。在檔案開頭寫 `import "pkg:a/b"`，就能以 `b.f()` 使用 `a/b.zg` 的 `pub` 函式，路徑從
 `hello.zg` 的資料夾算起；寫成 `import "pkg:a/b" as c` 則用 `c.f()`。
 
+有 `mod.zg` 的資料夾是一個模組：`import "pkg:parser"` 讀取 `parser/mod.zg`，資料夾外的檔案不能引入其中的其他檔案。
+`mod.zg` 中的 `pub import "pkg:parser/expr"` 會公開該檔案，外面以 `parser.expr.f()` 使用。
+
 在所有函式之外寫 `const TAB := 9`，就為編譯器算好的一個值取了名稱。整個檔案都能使用它；寫成 `pub const` 時，
 其他檔案也能以 `b.TAB` 使用。
 

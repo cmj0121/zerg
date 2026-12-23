@@ -31,9 +31,9 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 | Build | `main.go`   | C file and runtime → binary, with `cc -std=c17`        |
 
 `zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `/`, `**`, a `-` with one side, the
-operators on bits, a number in hex, a FLOAT, and an `import` with `as` or of a file in another folder are in
-`GRAMMAR`, but not in `zerg0`. When `zerg.zg` starts to use a form, a builtin or an escape that differs in C, `zerg0`
-grows by it.
+operators on bits, a number in hex, a FLOAT, an `import` with `as` or `pub` or of a file in another folder, and a name
+with two `.` are in `GRAMMAR`, but not in `zerg0`. When `zerg.zg` starts to use a form, a builtin or an escape that
+differs in C, `zerg0` grows by it.
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it, for the type of a C variable and for what a `str` does.
@@ -146,10 +146,10 @@ with `\n` has one at its end, at the offset of the EOF.
 
 | `<wanted>`                 | Rule                                    | Where                                        |
 | -------------------------- | --------------------------------------- | -------------------------------------------- |
-| `a function or a constant` | `program`                               | after the imports or a definition            |
+| `a function or a constant` | `head`, `body`                          | after the imports or a definition            |
 | `'fn' or 'const'`          | `definition`                            | after `pub`                                  |
-| `the end of the line`      | `program`, `block`                      | after an import, a definition or a statement |
-| `a string`                 | `import_stmt`                           | after `import`                               |
+| `the end of the line`      | `head`, `body`, `block`                 | after an import, a definition or a statement |
+| `a string`                 | `import_stmt`, `pub_import`             | after `import`                               |
 | `a name`                   | `import_stmt`, `call`, `primary_expr`   | after `as`, or after a `.`                   |
 | `a name`                   | `function`, `constant`, `param`, `type` | a definition's name, a parameter, a type     |
 | `'('`                      | `function`, `call`                      | after the name of a function                 |
@@ -162,7 +162,8 @@ with `\n` has one at its end, at the offset of the EOF.
 | `a statement or '}'`       | `stmt`                                  | at the start of a line in a block            |
 | `a value`                  | `primary_expr`                          | where an operand starts                      |
 
-`an import comes before every function and constant` is at an `import` after a definition.
+`an import comes before every function and constant` is at an `import` after a definition, also at one with a `pub`
+before it. `pub import keeps the name of the module; write it without as` is at the `as`.
 
 Three refusals say what to write instead, each at the token that does not fit:
 
@@ -192,28 +193,72 @@ Only the text of a path tells where a module is from, and never what is on the d
 | otherwise, has a `.` in its first part | a remote repository, which `zerg` cannot read yet      |
 | any other                              | the standard library, which has no module yet          |
 
-`import "pkg:a/b"` names the module `b`, and `import "pkg:a/b" as c` names it `c`. Each import is
-checked in this order:
+`import "pkg:a/b"` names the module `b`, and `import "pkg:a/b" as c` names it `c`. The module is the file `a/b.zg`, or
+`a/b/mod.zg` when [the folder](#a-folder-with-a-modzg) `a/b` has one. Each import is checked in this order:
 
-| Message                                                | At       | When                                            |
-| ------------------------------------------------------ | -------- | ----------------------------------------------- |
-| `a path is never relative; ...`                        | the path | its first part is `.` or `..`                   |
-| `a module of a remote repository is not supported yet` | the path | see above                                       |
-| `the standard library has no such module; ...`         | the path | see above                                       |
-| `<part> is a keyword, not a name`                      | the path | a part after `pkg:` is a keyword                |
-| `a path of this package is names with ...`             | the path | a part is not a NAME, also an empty one         |
-| `there is no file <file>, in this exact case`          | the path | not a file, or its case differs on the disk     |
-| `the imports form a cycle: <file> -> ... -> <file>`    | the path | the file waits for this one, or is this one     |
-| `<file> is already imported`                           | the path | an import before it has the path, whatever `as` |
-| `<name> is a builtin; name the module with as`         | the name | the module would have the name of a builtin     |
-| `<name> is a type; name the module with as`            | the name | the module would have the name of a type        |
-| `<name> is already a module; name this one with as`    | the name | an import before it has the name                |
+| Message                                                | At        | When                                            |
+| ------------------------------------------------------ | --------- | ----------------------------------------------- |
+| `only a mod.zg makes a module public; ...`             | the `pub` | `pub import` in any other file                  |
+| `a path is never relative; ...`                        | the path  | its first part is `.` or `..`                   |
+| `a module of a remote repository is not supported yet` | the path  | see above                                       |
+| `the standard library has no such module; ...`         | the path  | see above                                       |
+| `<part> is a keyword, not a name`                      | the path  | a part after `pkg:` is a keyword                |
+| `a path of this package is names with ...`             | the path  | a part is not a NAME, also an empty one         |
+| `the mod.zg beside the main file is ...`               | the path  | it is `pkg:mod`                                 |
+| `mod.zg is the module of its folder; write "<path>"`   | the path  | its last part is `mod`                          |
+| `only the files in <folder> can import this, ...`      | the path  | it goes into a folder closed to this file       |
+| `there is no file <file>, in this exact case`          | the path  | not a file, or its case differs on the disk     |
+| `<file> and <file> are the same module; ...`           | the path  | both `a/b.zg` and `a/b/mod.zg` exist            |
+| `the imports form a cycle: <file> -> ... -> <file>`    | the path  | the file waits for this one, or is this one     |
+| `<file> is already imported`                           | the path  | an import before it has the path, whatever `as` |
+| `<name> is a builtin; name the module with as`         | the name  | the module would have the name of a builtin     |
+| `<name> is a type; name the module with as`            | the name  | the module would have the name of a type        |
+| `<name> is already a module; name this one with as`    | the name  | an import before it has the name                |
 
-- `<file>` is the path from the folder of the main file, as `a/b.zg`. The name is the one after `as`, or else the path.
+- `<file>` is the path from the folder of the main file, as `a/b.zg` or `a/b/mod.zg`. The name is the one after `as`,
+  or else the path.
+- In a `pub import` the last three end with `rename its file, since pub import keeps the name`.
 - `file_exists` reads the names in each folder, so the wrong case is refused on macOS as on Linux. How the path of the
   main file was typed does not matter.
 - A file that is imported needs no `main`. It may have one, which does not run.
-- Only the file with the import has the module: it is not passed on.
+- Only the file with the import has the module: it is not passed on, unless it is a `pub import`.
+
+#### A folder with a mod.zg
+
+A `mod.zg` makes its folder one module, and decides what the folder makes public:
+
+```zerg
+# parser/mod.zg
+pub import "pkg:parser/expr"
+
+pub fn parse(src: str) -> int {
+    return expr.read(src)
+}
+
+# main.zg
+import "pkg:parser"
+
+fn main() {
+    a := parser.parse("1 + 2")
+    b := parser.expr.read("1 + 2")
+}
+```
+
+- The path of the module is that of the folder, `parser`, and this is the only way to write it. No path ends in `mod`.
+- The folder is closed: a file outside it imports only the folder itself. A file is inside when it is anywhere below the
+  folder, and `mod.zg` is too. A file inside imports the others as in any folder, and also `pkg:parser` when that makes
+  no cycle.
+- A folder in it may have a `mod.zg` of its own, and is then closed to the rest of `parser`. The message names the
+  outermost folder that is closed to the file, since that is what the file can import.
+- The folder of the main file is the package, and every file is inside it. So a `mod.zg` there closes nothing, and no
+  file can import it. It may be the main file, and then has `pub import` too.
+- `pub import` gives `mod.zg` the module, as `import` does, and also makes it public under its own name. It takes no
+  `as`, so the name in `parser.expr` always tells which module it is. It may name every module that `mod.zg` can import,
+  also one outside the folder, or a folder inside with a `mod.zg`: then `parser.deep.leaf.f()` works.
+- The module and the definitions of `mod.zg` share their names, so `pub import "pkg:parser/expr"` and `fn expr` are an
+  error, as they are in any file.
+- What `parser.expr` has is what `expr.zg` makes `pub`, functions and constants.
+- A folder without a `mod.zg` is only a part of a path.
 
 ### The names, the signatures and the paths
 
@@ -249,18 +294,21 @@ Then each function is checked in the order of its source, its parameters first:
 | `<name> can end without a return`         | the function's name | it has a result, and a path without a `return`   |
 
 In a call `b.f()`, and in the use `b.f` of a constant, these are checked in this order. The place of every error of the
-name, also of those below, is the `f`:
+name, also of those below, is the `f`. In `a.b.f` the module is `a.b`, and each `.b` is checked before the `f`:
 
-| Message                                                | At      | When                                 |
-| ------------------------------------------------------ | ------- | ------------------------------------ |
-| `b is not an imported module`                          | the `b` | the file has no import with the name |
-| `main cannot be called from another file`              | the `f` | `f` is `main`, and the file has one  |
-| `b.f is private; write pub before its fn in <file>`    | the `f` | the function is not `pub`            |
-| `b.f is private; write pub before its const in <file>` | the `f` | the constant is not `pub`            |
-| `b.f is not a function`                                | the `f` | a constant with `(` after it         |
-| `b.f is a function, not a value`                       | the `f` | a function without `(` after it      |
-| `<file> has no function f`                             | the `f` | there is none, or it is a builtin    |
-| `<file> has no constant f`                             | the `f` | there is none, without `(` after it  |
+| Message                                                | At      | When                                      |
+| ------------------------------------------------------ | ------- | ----------------------------------------- |
+| `b is not an imported module`                          | the `b` | the file has no import with the name      |
+| `a.b is private; write pub before its import in ...`   | the `b` | the `mod.zg` of `a` has no `pub` there    |
+| `<file> has no public module b`                        | the `b` | there is none, or the file is no `mod.zg` |
+| `main cannot be called from another file`              | the `f` | `f` is `main`, and the file has one       |
+| `b.f is private; write pub before its fn in <file>`    | the `f` | the function is not `pub`                 |
+| `b.f is private; write pub before its const in <file>` | the `f` | the constant is not `pub`                 |
+| `b.f is not a function`                                | the `f` | a constant with `(` after it              |
+| `b.f is a function, not a value`                       | the `f` | a function without `(` after it           |
+| `a.b is a module; ...`                                 | the `b` | a module without `.` after it             |
+| `<file> has no function f`                             | the `f` | there is none, or it is a builtin         |
+| `<file> has no constant f`                             | the `f` | there is none, without `(` after it       |
 
 - The value of a declaration comes before the name it declares, so `a := a` is refused at the second `a`.
 - A type is not a function, so a variable may be named `str`. Where it is declared, `str(x)` is a call of the variable,
@@ -404,7 +452,8 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
   `int` when it cannot be that, and checks each number. The C generator writes such steps with a gap where the C depends
   on the type, and `typed` fills it.
 - Each file has functions of its own. `:import b:=a/b:` among them is the module `b`, `:a/b.f:=int(str,):` a `pub`
-  function of `a/b.zg`, and `:private a/b.g:` one that is not. No name of Zerg has a space, a `/` or a `.` in it.
+  function of `a/b.zg`, and `:private a/b.g:` one that is not. `:module a.b:=a/b:` is the module `b` that `a/mod.zg` makes
+  public, and `:private module a.c:` one that it does not. No name of Zerg has a space, a `/` or a `.` in it.
 - `:at C:=12:` is a constant of this file, whose name is at 12, and `:const C:=int 9:` is its value, which `work_out` adds.
   `:const a/b.C:=int 9:` is a `pub` constant of `a/b.zg`, and `:private const a/b.D:` one that is not. A value is an
   integer in decimal, a `float` as the source has it, `true` or `false`, or the text of a `str` in C, where a `:` is
@@ -461,7 +510,7 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
   so no name of Zerg meets a name of C or of the runtime.
 - The function `f` of the module `a/b` becomes `m1a1b_f`: `m`, each part of the path after its size, `_` and the name. A
   part never starts with a digit, so two functions never get one name. The name depends on nothing else, not on the
-  file with the import or its `as`.
+  file with the import or its `as`. A function of `a/mod.zg` is one of the module `a`: `m1a_f`.
 - A constant has no name in C: each use of it is a step with its value.
 - Each step of an expression goes to a C variable of its own, with its type. In `zerg` it is named after the offset of
   its token, so no counter is needed. C leaves the order of arguments open; Zerg runs them from left to right.

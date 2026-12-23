@@ -18,7 +18,7 @@ import "pkg:type"
 pub fn check(src: str, known: str) -> str {
 	mut functions := known
 	mut pos := syntax.first_token(src)
-	for token.text(src, pos) == "import" {
+	for syntax.is_import(src, pos) {
 		functions = functions + scope.import_entry(src, pos)
 		pos = token.next(src, syntax.read_import(src, pos))
 	}

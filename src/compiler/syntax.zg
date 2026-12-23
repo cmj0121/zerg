@@ -122,18 +122,23 @@ pub fn read_program(src: str) {
 	if kind(src, pos) == "NEWLINE" {
 		pos = token.next(src, pos)
 	}
-	for kind(src, pos) == "import" {
+	for is_import(src, pos) {
 		pos = take(src, read_import(src, pos), "NEWLINE")
 	}
 	for kind(src, pos) == "fn" or kind(src, pos) == "const" or kind(src, pos) == "pub" {
 		pos = take(src, read_definition(src, pos), "NEWLINE")
 	}
-	if kind(src, pos) == "import" {
-		source.refuse(src, pos, "an import comes before every function and constant")
-	}
+	refuse_import(src, pos)
 	if kind(src, pos) != "EOF" {
 		refuse_variable(src, pos, "")
 		expected(src, pos, "a function or a constant")
+	}
+}
+
+# Refuses an import at pos, after a function or a constant.
+fn refuse_import(src: str, pos: int) {
+	if kind(src, pos) == "import" {
+		source.refuse(src, pos, "an import comes before every function and constant")
 	}
 }
 
@@ -152,9 +157,24 @@ fn refuse_variable(src: str, pos: int, public: str) {
 	}
 }
 
+# Tells whether an import starts at pos, with or without pub.
+pub fn is_import(src: str, pos: int) -> bool {
+	if kind(src, pos) == "pub" {
+		return kind(src, token.next(src, pos)) == "import"
+	}
+	return kind(src, pos) == "import"
+}
+
 pub fn read_import(src: str, pos: int) -> int {
-	at := take(src, take(src, pos, "import"), "STR")
+	mut start := pos
+	if kind(src, pos) == "pub" {
+		start = token.next(src, pos)
+	}
+	at := take(src, take(src, start, "import"), "STR")
 	if kind(src, at) == "as" {
+		if start != pos {
+			source.refuse(src, at, "pub import keeps the name of the module; write it without as")
+		}
 		return take(src, token.next(src, at), "NAME")
 	}
 	return at
@@ -165,6 +185,7 @@ pub fn read_definition(src: str, pos: int) -> int {
 	if kind(src, at) == "pub" {
 		at = token.next(src, at)
 		if kind(src, at) != "fn" and kind(src, at) != "const" {
+			refuse_import(src, at)
 			refuse_variable(src, at, "pub ")
 			expected(src, at, "'fn' or 'const'")
 		}
@@ -315,7 +336,7 @@ pub fn read_primary(src: str, pos: int, depth: int) -> int {
 	}
 	if k == "NAME" {
 		mut at := token.next(src, pos)
-		if kind(src, at) == "." {
+		for kind(src, at) == "." {
 			at = take(src, token.next(src, at), "NAME")
 		}
 		if kind(src, at) == "(" {
@@ -332,10 +353,11 @@ pub fn read_primary(src: str, pos: int, depth: int) -> int {
 
 # The rest of a call, after its first name.
 fn read_call(src: str, pos: int, depth: int) -> int {
-	if kind(src, pos) == "." {
-		return read_call_args(src, take(src, token.next(src, pos), "NAME"), depth)
+	mut at := pos
+	for kind(src, at) == "." {
+		at = take(src, token.next(src, at), "NAME")
 	}
-	return read_call_args(src, pos, depth)
+	return read_call_args(src, at, depth)
 }
 
 fn read_call_args(src: str, pos: int, depth: int) -> int {
@@ -353,15 +375,28 @@ fn read_call_args(src: str, pos: int, depth: int) -> int {
 #
 # Where the parts of a rule are, in a source that read_program accepts.
 
+# Tells whether the import or the definition at pos is pub.
+pub fn is_pub(src: str, pos: int) -> bool {
+	return token.text(src, pos) == "pub"
+}
+
+# The string of the import at pos.
+pub fn import_string(src: str, pos: int) -> int {
+	if is_pub(src, pos) {
+		return token.next(src, token.next(src, pos))
+	}
+	return token.next(src, pos)
+}
+
 # The path in the import at pos: "a/b" of "pkg:a/b".
 pub fn import_path(src: str, pos: int) -> str {
-	path := token.text(src, token.next(src, pos))
+	path := token.text(src, import_string(src, pos))
 	return slice(path, 5, len(path) - 1)
 }
 
 # The token that names the module of the import at pos: the name after as, or the path.
 pub fn import_name(src: str, pos: int) -> int {
-	at := token.next(src, pos)
+	at := import_string(src, pos)
 	if token.text(src, token.next(src, at)) == "as" {
 		return token.next(src, token.next(src, at))
 	}
@@ -371,7 +406,7 @@ pub fn import_name(src: str, pos: int) -> int {
 # The name of the module of the import at pos.
 pub fn import_word(src: str, pos: int) -> str {
 	name := import_name(src, pos)
-	if name != token.next(src, pos) {
+	if name != import_string(src, pos) {
 		return token.text(src, name)
 	}
 	path := import_path(src, pos)
@@ -382,12 +417,18 @@ pub fn import_word(src: str, pos: int) -> str {
 	return slice(path, start, len(path))
 }
 
-# The name that is used at pos: the f of f and f(), and of b.f and b.f().
+# The name that is used at pos: the f of f and f(), and of a.b.f and a.b.f().
 pub fn called_name(src: str, pos: int) -> int {
-	if token.text(src, token.next(src, pos)) == "." {
-		return token.next(src, token.next(src, pos))
+	mut name := pos
+	for token.text(src, token.next(src, name)) == "." {
+		name = after_dot(src, name)
 	}
-	return pos
+	return name
+}
+
+# The name after the one at pos and its '.'.
+pub fn after_dot(src: str, pos: int) -> int {
+	return token.next(src, token.next(src, pos))
 }
 
 # Tells whether the name used at pos is called.
@@ -395,13 +436,20 @@ pub fn is_call(src: str, pos: int) -> bool {
 	return token.text(src, token.next(src, called_name(src, pos))) == "("
 }
 
-# The name used at pos as the source has it, but without spaces: f or b.f
+# The name used at pos as the source has it, but without spaces: f or a.b.f
 pub fn shown(src: str, pos: int) -> str {
-	name := called_name(src, pos)
-	if name == pos {
-		return token.text(src, pos)
+	return shown_to(src, pos, called_name(src, pos))
+}
+
+# The names from the one at pos to the one at last, as shown gives them.
+pub fn shown_to(src: str, pos: int, last: int) -> str {
+	mut names := token.text(src, pos)
+	mut at := pos
+	for at != last {
+		at = after_dot(src, at)
+		names = names + "." + token.text(src, at)
 	}
-	return token.text(src, pos) + "." + token.text(src, name)
+	return names
 }
 
 # The first token that is not a line end.
@@ -416,7 +464,7 @@ pub fn first_token(src: str) -> int {
 # The first token of the first function or constant, or the end of the file.
 pub fn first_definition(src: str) -> int {
 	mut pos := first_token(src)
-	for token.text(src, pos) == "import" {
+	for is_import(src, pos) {
 		pos = token.next(src, read_import(src, pos))
 	}
 	return pos
@@ -429,7 +477,7 @@ pub fn is_constant(src: str, pos: int) -> bool {
 
 # The name that the definition at pos defines.
 pub fn name_of(src: str, pos: int) -> int {
-	if token.text(src, pos) == "pub" {
+	if is_pub(src, pos) {
 		return token.next(src, token.next(src, pos))
 	}
 	return token.next(src, pos)

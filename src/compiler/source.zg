@@ -46,7 +46,28 @@ fn file(src: str) -> str {
 	if path == "" {
 		return source()
 	}
-	return folder() + path + ".zg"
+	return folder() + file_of(path)
+}
+
+# The file of the module path, from the folder of the file zerg is given: a/b.zg, or a/b/mod.zg when
+# the folder a/b has one.
+pub fn file_of(path: str) -> str {
+	if has_mod(path) {
+		return path + "/mod.zg"
+	}
+	return path + ".zg"
+}
+
+# Tells whether the folder path has a mod.zg, so that only the folder itself can be imported from
+# outside it.
+pub fn has_mod(path: str) -> bool {
+	return file_exists(folder(), path + "/mod.zg")
+}
+
+# Tells whether src is a mod.zg, the file zerg is given too.
+pub fn is_mod(src: str) -> bool {
+	path := "/" + file(src)
+	return len(path) >= 7 and slice(path, len(path) - 7, len(path)) == "/mod.zg"
 }
 
 # The folder of the file zerg is given, with its '/', or "" for the current one. Every path of a

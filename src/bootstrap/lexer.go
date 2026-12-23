@@ -32,8 +32,8 @@ var keywords = map[string]bool{
 
 // Longer operators come first, so the longest one is taken.
 var operators = []string{
-	":=", "->", "==", "!=", "<=", ">=",
-	"(", ")", "{", "}", ",", ":", "=", "<", ">", "+", "-",
+	":=", "->", "==", "!=", "<=", ">=", "//",
+	"(", ")", "{", "}", ",", ":", "=", "<", ">", "+", "-", "*", "%",
 }
 
 // Lex splits a source into tokens. The last one is the EOF. It panics with an *Error at text

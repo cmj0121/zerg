@@ -29,7 +29,7 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 | Emit  | `emit.go`   | tree → one C file                                      |
 | Build | `main.go`   | C file and runtime → binary, with `cc -std=c17`        |
 
-`zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `*`, `//`, `%`, `**`, a `-` with one
+`zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `**`, a `-` with one
 side, `import` and `pub` are in `GRAMMAR`, but not in `zerg0`. When `zerg.zg` starts to use a form, a builtin or an
 escape that differs in C, `zerg0` grows by it.
 

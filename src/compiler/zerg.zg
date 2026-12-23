@@ -65,17 +65,11 @@ fn refuse(src: str, pos: int, why: str) {
 }
 
 fn digits(n: int) -> str {
-	mut tens := 0
-	mut ones := n
-	for ones >= 10 {
-		ones = ones - 10
-		tens = tens + 1
-	}
-	digit := slice("0123456789", ones, ones + 1)
-	if tens == 0 {
+	digit := slice("0123456789", n % 10, n % 10 + 1)
+	if n < 10 {
 		return digit
 	}
-	return digits(tens) + digit
+	return digits(n // 10) + digit
 }
 
 # ---- Files ----

@@ -30,7 +30,7 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 | Emit  | `emit.go`   | 樹 → 一個 C 檔                                   |
 | Build | `main.go`   | C 檔與 runtime → 執行檔，使用 `cc -std=c17`      |
 
-`zerg0` 只讀取 `zerg.zg` 用到的語法形式：寫在同一行的 `{}`、`not not a`、`*`、`//`、`%`、`**`、一元 `-`、
+`zerg0` 只讀取 `zerg.zg` 用到的語法形式：寫在同一行的 `{}`、`not not a`、`**`、一元 `-`、
 `import` 與 `pub` 在 `GRAMMAR` 中，但 `zerg0` 沒有。
 `zerg.zg` 開始使用新的形式、builtin，或在 C 中意義不同的跳脫字元時，`zerg0` 才隨之增加。
 

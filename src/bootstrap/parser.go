@@ -197,7 +197,9 @@ func (p *parser) compareExpr() *Expr {
 	return left
 }
 
-func (p *parser) addExpr() *Expr { return p.binary(p.primaryExpr, "+", "-") }
+func (p *parser) addExpr() *Expr { return p.binary(p.mulExpr, "+", "-") }
+
+func (p *parser) mulExpr() *Expr { return p.binary(p.primaryExpr, "*", "//", "%") }
 
 func (p *parser) primaryExpr() *Expr {
 	switch {

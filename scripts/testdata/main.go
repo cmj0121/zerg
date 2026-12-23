@@ -300,7 +300,7 @@ type cut struct {
 type span struct{ start, end int }
 
 // Longer operators come first, so the longest one is taken.
-var operators = []string{":=", "->", "==", "!=", "<=", ">=", "(", ")", "{", "}", ",", ":", "=", "<", ">", "+", "-"}
+var operators = []string{":=", "->", "==", "!=", "<=", ">=", "**", "//", "(", ")", "{", "}", ",", ":", "=", "<", ">", "+", "-", "*", "%"}
 
 // tokens returns the tokens of a program that compiles, as a compiler reads them. A NEWLINE is
 // its one '\n'; the NEWLINE and the EOF added at the end have no bytes, so they are left out.

@@ -170,6 +170,10 @@ func TestTokens(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("tokens = %q, want %q", got, want)
 	}
+	spans, err = tokens("a**-b//c%d*e")
+	if want := []span{{0, 1}, {1, 3}, {3, 4}, {4, 5}, {5, 7}, {7, 8}, {8, 9}, {9, 10}, {10, 11}, {11, 12}}; err != nil || !slices.Equal(spans, want) {
+		t.Errorf("tokens = %v, %v, want %v", spans, err, want)
+	}
 	if _, err := tokens("fn $"); err == nil {
 		t.Error("tokens of a bad byte: no error")
 	}

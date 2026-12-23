@@ -30,7 +30,8 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 | Emit  | `emit.go`   | 樹 → 一個 C 檔                                   |
 | Build | `main.go`   | C 檔與 runtime → 執行檔，使用 `cc -std=c17`      |
 
-`zerg0` 只讀取 `zerg.zg` 用到的語法形式：寫在同一行的 `{}` 與 `not not a` 在 `GRAMMAR` 中，但 `zerg0` 沒有。
+`zerg0` 只讀取 `zerg.zg` 用到的語法形式：寫在同一行的 `{}`、`not not a`、`*`、`//`、`%`、`**` 與一元 `-`
+在 `GRAMMAR` 中，但 `zerg0` 沒有。
 `zerg.zg` 開始使用新的形式、builtin，或在 C 中意義不同的跳脫字元時，`zerg0` 才隨之增加。
 
 `zerg0` 不做任何檢查，因此錯誤的程式它也會建置：所有錯誤都由 `zerg` 找出。它只在 C 取決於型別時才求出型別，
@@ -51,7 +52,7 @@ C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `zerg.zg` �
 
 ## 第一個 zerg
 
-`zerg` 是個陽春版：它能做到自身原始碼所需的事，僅此而已。
+`zerg` 是個陽春版：它能做到自身原始碼所需的事，其他的很少，例如 `int` 的算術運算。
 
 - 它不建樹，逐一把 `GRAMMAR` 的語法形式轉成 C。token 是原始碼中的一個位置，因為還沒有 list。
 - 它拒絕所有有錯誤的程式：見下方的約定。
@@ -119,8 +120,9 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `a value`             | `primary_expr`                          | 運算元開始的位置                 |
 
 `nested more than 100 levels deep` 讓 `zerg` 與 C 編譯器的 stack 保持很小。一層是一個區塊、一個運算式
-（述句的值、條件、引數，或括號中的運算式），或一個 `not`。每個函式從 0 開始，第 101 層在進入時、
-讀取其第一個 token 之前就被拒絕：位於運算式的第一個 token，或位於 `not`。被拒絕的永遠不會是區塊：
+（述句的值、條件、引數，或括號中的運算式）、一個 `not`、一個一元 `-`，或一個 `**`（它的右側在這一層裡）。
+每個函式從 0 開始，第 101 層在進入時、讀取其第一個 token 之前就被拒絕：位於運算式的第一個 token，
+或位於 `not`、`-` 或 `**`。被拒絕的永遠不會是區塊：
 函式本體位於第 1 層，其他區塊都跟在同一層的條件之後，而條件會先被拒絕。深度錯誤優先於該 token 上的
 任何其他錯誤，壞 token 也一樣。
 
@@ -167,9 +169,11 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `this function returns nothing`                        | 該 `return` | 函式沒有結果                   |
 | `the result of <name> is not used`                     | 函式的名稱  | 有結果的呼叫單獨成為述句       |
 
+- `-` 之後的數字單獨檢查，因此 `-9223372036854775808` 在該數字處被拒絕。
 - 條件，以及 `and`、`or` 與 `not` 的每一側都需要 `bool`；引數需要其參數的型別；指派的值需要其變數的型別；
   `return` 的值需要函式結果的型別。
-- `+` 接受 `int` 或 `str`，`-` 與比較大小的 `<`、`<=`、`>`、`>=` 接受 `int`，`==` 與 `!=` 接受所有型別。
+- `+` 接受 `int` 或 `str`；`-`、`*`、`//`、`%`、`**` 與比較大小的 `<`、`<=`、`>`、`>=` 接受 `int`；
+  `==` 與 `!=` 接受所有型別。一元 `-` 需要 `int`，錯誤位於它的運算元，與 `not` 相同。
 - 運算式的位置是略過所有 `(` 之後的第一個 token，因此 `(1) + 2` 位於 `1`。
 - `and` 與 `or` 檢查完一側才讀取下一側；其他運算子在讀完兩側之後才檢查兩側。
   呼叫依序檢查名稱、引數的數量，再由左到右檢查每個引數。
@@ -190,7 +194,8 @@ read_param(src: str, pos: int) -> int
 read_block(src: str, pos: int, depth: int) -> int       # depth: the levels outside the rule
 read_stmt(src: str, pos: int, depth: int) -> int
 read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and, read_not, read_compare,
-read_call_args(src: str, pos: int, depth: int) -> int   #   read_add and read_primary, with the same arguments
+read_call_args(src: str, pos: int, depth: int) -> int   #   read_add, read_mul, read_unary, read_power and
+                                                        #   read_primary, with the same arguments
 check(src: str) -> str                                  # refuses the first error of the checks, or returns the functions
 expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns int, bool or str
 kind(src: str, pos: int) -> str     # NAME, INT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
@@ -258,7 +263,10 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 
 `src/runtime` 包含 `str`、有檢查的 `int` 與 builtin。它會編譯進每個執行檔。
 
-- `int` 是有號 64 位元整數。溢位會引發 runtime exception。
+- `int` 是有號 64 位元整數。溢位會引發 runtime exception `int overflow`。
+- `a % b` 永遠不為負，`a // b` 是與它相配的商：`a` 就是 `(a // b) * b + a % b`。因此 `-7 // 2` 是 `-4`，
+  `7 // -2` 是 `-3`。`b` 為 0 會引發 `division by zero`。最小的 `int` `// -1` 是溢位，`% -1` 則一律是 0。
+- `b` 小於 0 時，`a ** b` 會引發 `negative exponent`；`0 ** 0` 是 1。
 - `str` 是一串永不改變的位元組，帶有擁有者計數。字面值永遠不會被釋放。
 - 所有權只有一條規則：產生 `str` 的每一步擁有它，使用它的那一步則接手它。變數在取得另一個值時、
   所在區塊結束時，以及 `return` 之前釋放它的 `str`。

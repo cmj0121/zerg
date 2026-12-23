@@ -128,6 +128,55 @@ int64_t zg_sub(int64_t a, int64_t b) {
 	return a - b;
 }
 
+int64_t zg_mul(int64_t a, int64_t b) {
+	bool fits = a > 0 ? (b > 0 ? a <= INT64_MAX / b : b >= INT64_MIN / a)
+	                  : (b > 0 ? a >= INT64_MIN / b : a == 0 || b >= INT64_MAX / a);
+	if (!fits) {
+		raise_error("int overflow");
+	}
+	return a * b;
+}
+
+// C rounds toward zero, so its remainder has the sign of a. A negative one moves up by the size
+// of b, and the quotient moves with it.
+int64_t zg_div(int64_t a, int64_t b) {
+	if (b == 0) {
+		raise_error("division by zero");
+	}
+	if (a == INT64_MIN && b == -1) {
+		raise_error("int overflow");
+	}
+	return a / b - (a % b < 0 ? (b > 0 ? 1 : -1) : 0);
+}
+
+int64_t zg_mod(int64_t a, int64_t b) {
+	if (b == 0) {
+		raise_error("division by zero");
+	}
+	if (b == -1) { // C leaves the smallest int % -1 undefined
+		return 0;
+	}
+	int64_t rest = a % b;
+	return rest >= 0 ? rest : b > 0 ? rest + b : rest - b;
+}
+
+int64_t zg_pow(int64_t a, int64_t b) {
+	if (b < 0) {
+		raise_error("negative exponent");
+	}
+	int64_t result = 1;
+	for (;;) {
+		if (b % 2 == 1) {
+			result = zg_mul(result, a);
+		}
+		b /= 2;
+		if (b == 0) {
+			return result;
+		}
+		a = zg_mul(a, a); // the result still takes this square, so it overflows only with the result
+	}
+}
+
 zg_str *zg_join(zg_str *a, zg_str *b) {
 	if (b->len > INT64_MAX - a->len) {
 		raise_error("str too long");

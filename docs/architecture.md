@@ -609,6 +609,7 @@ The builtins are what the source of `zerg` needs and Zerg cannot express:
 | ---------------------------------------------- | ------------------------------------------------------------------ |
 | `arg(i: int) -> str`                           | an argument of the program, from 0; empty when there are fewer     |
 | `read_file(path: str) -> str`                  | the whole file                                                     |
+| `program_folder() -> str`                      | the folder of the program, with its `/`; empty when not found      |
 | `file_exists(folder: str, path: str) -> bool`  | a file below `folder`, by its exact case; `folder` may be empty    |
 | `len(s: str) -> int`                           | the number of bytes                                                |
 | `byte_at(s: str, i: int) -> int`               | one byte                                                           |

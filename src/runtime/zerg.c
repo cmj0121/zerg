@@ -802,18 +802,27 @@ static char *program_path(void) {
 	return path;
 }
 
+zg_str *f_program_folder(void) {
+	char *program = program_path();
+	if (!program) {
+		return copy("", 0);
+	}
+	zg_str *folder = copy(program, (size_t)(strrchr(program, '/') - program + 1));
+	free(program);
+	return folder;
+}
+
 // find_runtime gives the folder of the runtime, or NULL when a file of it is not there. A path
 // that does not start with "/" starts at the folder of the program: in the current folder anyone
 // may have put a runtime.
 static zg_str *find_runtime(zg_str *runtime) {
 	zg_str *dir = zg_keep(runtime);
 	if (path_of(runtime)[0] != '/') {
-		char *program = program_path();
-		if (!program) {
+		zg_str *folder = f_program_folder();
+		if (folder->len == 0) {
 			raise_error("cannot find the folder of the program");
 		}
-		dir = zg_join(copy(program, (size_t)(strrchr(program, '/') - program + 1)), dir);
-		free(program);
+		dir = zg_join(folder, dir);
 	}
 	static const char *const names[] = {"/zerg.c", "/zerg.h"};
 	bool found = true;

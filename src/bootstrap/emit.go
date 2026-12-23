@@ -40,7 +40,7 @@ type emitter struct {
 }
 
 var builtins = map[string]string{
-	"arg": Str, "read_file": Str, "len": Int, "byte_at": Int, "slice": Str, "cc": Int, "fail": Nothing,
+	"arg": Str, "read_file": Str, "program_folder": Str, "len": Int, "byte_at": Int, "slice": Str, "cc": Int, "fail": Nothing,
 	"internal_error": Nothing, "file_exists": Bool, "str": Str,
 }
 

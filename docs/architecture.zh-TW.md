@@ -572,6 +572,7 @@ builtin 是 `zerg` 的原始碼需要、而 Zerg 無法表達的功能：
 | ---------------------------------------------- | ---------------------------------------------------------------- |
 | `arg(i: int) -> str`                           | 程式的一個引數，從 0 起算；數量不足時為空                        |
 | `read_file(path: str) -> str`                  | 整個檔案                                                         |
+| `program_folder() -> str`                      | 程式所在的資料夾，以 `/` 結尾；找不到時為空                      |
 | `file_exists(folder: str, path: str) -> bool`  | `folder` 之下的檔案，大小寫須完全相同；`folder` 可以是空的       |
 | `len(s: str) -> int`                           | 位元組數                                                         |
 | `byte_at(s: str, i: int) -> int`               | 一個位元組                                                       |

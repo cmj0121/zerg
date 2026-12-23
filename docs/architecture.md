@@ -139,7 +139,7 @@ file, as it was typed, and the path of the module: `src/a/b.zg:3:5` for `zerg sr
 Each refusal is `expected <wanted>, found <found>`, at the first byte of the found token. When that token is bad,
 its message of the lexer is given instead. `<found>` is the text of a NAME, an INT or a FLOAT, `a string`, `a rune`,
 `a byte`, `the end of the line`, `the end of the file`, or a keyword or an operator in single quotes, as `'fn'` or
-`':='`.
+`':='`. `_` is a keyword.
 
 A NEWLINE is at the first `\n` of line breaks with only spaces and comments between them. A file that does not end
 with `\n` has one at its end, at the offset of the EOF.
@@ -156,11 +156,18 @@ with `\n` has one at its end, at the offset of the EOF.
 | `':'`                      | `param`                                 | after the name of a parameter                |
 | `')'`                      | `function`, `primary_expr`, `call_args` | after parameters, `(` expr, or arguments     |
 | `'{'`                      | `block`                                 | after a signature, a condition, or `else`    |
+| `'{'`                      | `match_stmt`                            | after the value of a `match`                 |
 | `'}'`                      | `block`                                 | after `{` with no line break                 |
 | `':='`                     | `mut_stmt`, `constant`                  | after `mut` or `const` and a name            |
 | `':=', '=', '.' or '('`    | `name_stmt`                             | after the name that starts a statement       |
 | `a statement or '}'`       | `stmt`                                  | at the start of a line in a block            |
 | `a value`                  | `primary_expr`                          | where an operand starts                      |
+| `a case`                   | `match_stmt`                            | the first line of a `match`                  |
+| `a case or '}'`            | `match_stmt`                            | at the start of any other line of a `match`  |
+| `a value of a case`        | `case_value`                            | after a `\|` in a case                       |
+| `an integer`               | `case_value`                            | after the `-` in a case                      |
+| `'=>'`                     | `match_case`                            | after the values or the condition of a case  |
+| `a statement or '{'`       | `match_case`                            | after `=>`                                   |
 
 `an import comes before every function and constant` is at an `import` after a definition, also at one with a `pub`
 before it. `pub import keeps the name of the module; write it without as` is at the `as`.
@@ -180,8 +187,9 @@ expression (the value of a statement, a condition, an argument, or one in parent
 one side, or one `**`, whose level holds its right side. Each function and each constant starts at 0, and the 101st
 level is refused as it is entered, before its first token is read: at the first token of the expression, or at the
 `not`, the `-`, the `~` or the `**`. A block is never the one refused: a function's body is at level 1, and any other
-block follows a condition at its own level, which is refused first. The depth error wins over any other error at its
-token, a bad token too.
+block follows a condition at its own level, which is refused first. A `match` is as deep as an `if` with the same value
+as its condition, and so are the cases in it: the statement after a `=>` counts as one in a block. The depth error wins
+over any other error at its token, a bad token too.
 
 ### The imports
 
@@ -292,6 +300,9 @@ Then each function is checked in the order of its source, its parameters first:
 | `<name> is a constant, and never changes` | the used name       | assigned to                                     |
 | `<name> is not mut`                       | the used name       | assigned to, but a parameter or without `mut`   |
 | `this is never reached`                   | the statement       | the statement before it returns on every path   |
+| `this is never reached`                   | the case            | a `_` without a condition is before it          |
+| `<name> is a variable; ...`               | the used name       | a variable as the value of a case               |
+| `this value already has a case`           | the value           | a case before it, or this one, has the value    |
 | `<name> can end without a return`         | the function's name | it has a result, and a path without a `return`  |
 
 In a call `b.f()`, and in the use `b.f` of a constant, these are checked in this order. The place of every error of the
@@ -316,7 +327,8 @@ name, also of those below, is the `f`. In `a.b.f` the module is `a.b`, and each 
 - A type is not a function, so a variable may be named `str`. Where it is declared, `str(x)` is a call of the variable,
   and no conversion.
 - A variable ends with its block, and its name may then be declared again.
-- Only a `return` without an `if`, or an `if` whose two blocks return, ends a path: a loop may run no time.
+- Only a `return` without an `if`, an `if` whose two blocks return, or a `match` whose cases all return and cover every
+  value ends a path: a loop may run no time.
 
 #### Shadowing
 
@@ -398,6 +410,7 @@ These checks run between those of the names, as the source is read. `<type>` is 
 | `<type> cannot take bool; choose the value with an if` | the type's name     | a conversion of a `bool`             |
 | `there is no bool(x); compare instead, as in x != 0`   | the `bool`          | `bool` with `(` after it             |
 | `this function returns nothing`                        | the `return`        | the function has no result           |
+| `match cannot take float; ...`                         | the `match`         | its value is a `float`               |
 | `the result of <name> is not used`                     | the function's name | a call with a result, as a statement |
 
 - An INT has no type of its own, and neither has an expression made only of INTs, `(`, `-`, `~` and operators with two
@@ -457,6 +470,7 @@ read_definition(src: str, pos: int) -> int              # also read_function, fo
 read_param(src: str, pos: int) -> int
 read_block(src: str, pos: int, depth: int) -> int       # depth: the levels outside the rule
 read_stmt(src: str, pos: int, depth: int) -> int
+read_case(src: str, pos: int, depth: int) -> int        # one line of a match
 read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and, read_not, read_compare,
 read_call(src: str, pos: int, depth: int) -> int        #   read_add, read_mul, read_unary, read_power and
 read_call_args(src: str, pos: int, depth: int) -> int   #   read_primary, with the same arguments
@@ -542,12 +556,50 @@ Sugar is a shorter way to write what Zerg can already say:
 | Sugar           | The same as         |
 | --------------- | ------------------- |
 | `return x if c` | `if c { return x }` |
+| `match`         | one `if` in another |
+
+### return x if c
 
 - `return x if c` runs `c` first, and `x` only when `c` is true. The function goes on when it is false, so this never
   ends a path.
 - The `if` belongs to the `return`, and is no part of an expression: after any other statement, as in `x := a if c`, it
   is a syntax error. It has no `else`.
 - Errors come in the order of the source, so one in `x` comes before one in `c`.
+
+### match
+
+`match` tells apart the cases of one value, each on a line of its own:
+
+```zerg
+match c {                               # v := c, and then:
+    TAB => return "tab"                 # if v == TAB { return "tab" } else {
+    10 | 13 => return "line"            # if v == 10 or v == 13 { return "line" } else {
+    _ if c < 32 => return "control"     # if c < 32 { return "control" } else {
+    _ => {                              # n = n + 1
+        n = n + 1                       # return "other"
+        return "other"                  # } } }
+    }
+}
+```
+
+- The value is worked out once. The first case that fits runs, and no other one. A case that does not fit because of
+  its `if` leaves the value to the next case.
+- A case is one or more values with a `|` between them, or `_` for every value. After the `=>` is one statement or a
+  block, and a variable declared there ends with the case.
+- The value has any type but `float`, and every value of a case has that type. A case holds an integer, perhaps after a
+  `-`, a string, a rune, a byte, `true`, `false`, or the name of a constant, as `TAB` or `lexer.TAB`. A name never
+  declares a variable.
+- A value that no case fits does nothing, as in an `if` without an `else`. It is no error.
+- A value has only one case without an `if`, also when it is written in two ways, as `10` and `0xA`. Nothing comes after
+  a `_` without an `if`. Both are errors, since such a case never runs. A case with an `if` takes no value away from those
+  after it.
+- The cases cover every value when one of them is a `_` without an `if`, or when `true` and `false` each have a case
+  without one. Only then can a `match` end every path.
+- It checks its value, and then each case in the order of the source: that it can be reached, its values from left to
+  right, its condition, and its statements.
+- `match` and `_` are keywords, so neither is a name.
+
+### A new sugar
 
 A new sugar is added only when all of these hold, and the change that adds it puts it in the table:
 
@@ -569,6 +621,8 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 - Each step of an expression goes to a C variable of its own, with its type. In `zerg` it is named after the offset of
   its token, so no counter is needed. C leaves the order of arguments open; Zerg runs them from left to right.
 - `and` and `or` become an `if`, so the right side runs only when it is needed.
+- A `match` becomes a `for (;;)` that runs once, and each case in it an `if` that ends with a `break`. So more cases do
+  not make the C deeper. The value is a step before the loop, and its `str` is released before the statements of a case.
 - The C `main` calls `zg_start`, the `main` of the program, and `zg_end`.
 
 ## The runtime

@@ -22,6 +22,8 @@ func TestCheckNames(t *testing.T) {
 		{"the arithmetic", "int64_t t3 = zg_pow(zg_mul(t1, t2), zg_mod(t1, zg_div(t1, t2)));", ""},
 		{"the unsigned types", "uint8_t t3 = zg_add_unsigned(UINT8_MAX, t1, t2);\nuint32_t t4 = UINT64_C(5);\n" +
 			"uint64_t t5 = zg_int_to_unsigned(UINT64_MAX, t1);\nzg_str *t6 = zg_rune_to_str(t4);", ""},
+		{"the bits", "int64_t t3 = zg_xor(zg_or(t1, t2), zg_not(zg_shl(zg_and(t1, t2), t2)));\n" +
+			"uint8_t t4 = zg_shr_unsigned(UINT8_MAX, UINT64_C(0x0FF), t2);", ""},
 		{"a character", `static const char d1[] = {'x', '\'', 'y', 0};`, ""},
 		{"a header", "#include <stdio.h>\n", "<stdio.h>"},
 		{"a function of C", `int main(void) { puts(""); }`, "puts"},

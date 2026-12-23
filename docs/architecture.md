@@ -32,8 +32,8 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 
 `zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `/`, `**`, a `-` with one side, the
 operators on bits, a number in hex, a FLOAT, an `import` with `as` or `pub` or of a file in another folder, and a name
-with two `.` are in `GRAMMAR`, but not in `zerg0`. When `zerg.zg` starts to use a form, a builtin or an escape that
-differs in C, `zerg0` grows by it.
+with two `.` are in `GRAMMAR`, but not in `zerg0`. Neither is [shadowing](#shadowing). When `zerg.zg` starts to use a
+form, a builtin or an escape that differs in C, `zerg0` grows by it.
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it, for the type of a C variable and for what a `str` does.
@@ -278,20 +278,21 @@ one signature is done before the next. Of a constant, only the first three are c
 After every signature of the main file, `the program has no main` is at 1:1. Then come [the constants](#the-constants).
 Then each function is checked in the order of its source, its parameters first:
 
-| Message                                   | At                  | When                                             |
-| ----------------------------------------- | ------------------- | ------------------------------------------------ |
-| `<name> is already a function`            | the declared name   | a function or a builtin has the name             |
-| `<name> is already a constant`            | the declared name   | a constant of the file has the name              |
-| `<name> is already a module`              | the declared name   | an import of the file has the name               |
-| `<name> is already declared`              | the declared name   | a variable of this block or one around it has it |
-| `<name> is not declared`                  | the used name       | no function, constant or variable has the name   |
-| `<name> is a function, not a value`       | the used name       | a function without `(` after it, or assigned to  |
-| `<name> is a module; ...`                 | the used name       | a module without `.` after it                    |
-| `<name> is not a function`                | the used name       | a variable or a constant with `(` after it       |
-| `<name> is a constant, and never changes` | the used name       | assigned to                                      |
-| `<name> is not mut`                       | the used name       | assigned to, but a parameter or without `mut`    |
-| `this is never reached`                   | the statement       | the statement before it returns on every path    |
-| `<name> can end without a return`         | the function's name | it has a result, and a path without a `return`   |
+| Message                                   | At                  | When                                            |
+| ----------------------------------------- | ------------------- | ----------------------------------------------- |
+| `<name> is already a function`            | the declared name   | a function or a builtin has the name            |
+| `<name> is already a constant`            | the declared name   | a constant of the file has the name             |
+| `<name> is already a module`              | the declared name   | an import of the file has the name              |
+| `<name> is already declared`              | the declared name   | a parameter before it has the name              |
+| `<name> is already a mut variable; ...`   | the declared name   | a `mut` variable that is in scope has the name  |
+| `<name> is not declared`                  | the used name       | no function, constant or variable has the name  |
+| `<name> is a function, not a value`       | the used name       | a function without `(` after it, or assigned to |
+| `<name> is a module; ...`                 | the used name       | a module without `.` after it                   |
+| `<name> is not a function`                | the used name       | a variable or a constant with `(` after it      |
+| `<name> is a constant, and never changes` | the used name       | assigned to                                     |
+| `<name> is not mut`                       | the used name       | assigned to, but a parameter or without `mut`   |
+| `this is never reached`                   | the statement       | the statement before it returns on every path   |
+| `<name> can end without a return`         | the function's name | it has a result, and a path without a `return`  |
 
 In a call `b.f()`, and in the use `b.f` of a constant, these are checked in this order. The place of every error of the
 name, also of those below, is the `f`. In `a.b.f` the module is `a.b`, and each `.b` is checked before the `f`:
@@ -310,11 +311,42 @@ name, also of those below, is the `f`. In `a.b.f` the module is `a.b`, and each 
 | `<file> has no function f`                             | the `f` | there is none, or it is a builtin         |
 | `<file> has no constant f`                             | the `f` | there is none, without `(` after it       |
 
-- The value of a declaration comes before the name it declares, so `a := a` is refused at the second `a`.
+- The value of a declaration comes before the name it declares, so without another `a` in scope, `a := a` is refused at
+  the second `a`.
 - A type is not a function, so a variable may be named `str`. Where it is declared, `str(x)` is a call of the variable,
   and no conversion.
 - A variable ends with its block, and its name may then be declared again.
 - Only a `return`, or an `if` whose two blocks return, ends a path: a loop may run no time.
+
+#### Shadowing
+
+A name in scope may be declared again when it never changes. The new variable shadows the old one:
+
+| The name in scope                           | May be shadowed                                           |
+| ------------------------------------------- | --------------------------------------------------------- |
+| a variable without `mut`, or a parameter    | yes, in the same block and in a block inside              |
+| a `mut` variable                            | no, not in a block inside either                          |
+| a constant, a function, a module, a builtin | no, wherever the file defines it, also after the variable |
+
+```zerg
+fn show(n: int) -> str {
+    n := n + 1          # the n on the right is the parameter
+    if n > 9 {
+        n := "many"     # another type, up to the end of this block
+        return n
+    }
+    return str(n)       # the int again
+}
+```
+
+- The new variable may have another type, and may be `mut`, as in `mut x := x`. From there on `x` is a `mut` variable, so
+  one more `x := ...` in its scope is an error.
+- A block may use the variable around it first and shadow it later. Each turn of a loop starts with the one around the
+  loop again.
+- A `mut` variable is protected because `i := i + 1` in a loop is most likely `i = i + 1`: the loop would never end. The
+  message says so: `i is already a mut variable; write i = ... to change it`. When its scope ends, its name is free.
+- Two parameters of one function never have the same name.
+- The old variable stays alive until its own block ends, and so does its `str`.
 
 ### The constants
 
@@ -445,8 +477,9 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 - The checks and the C generator call the same `read_` functions at depth 0, on a source that `read_program` accepted.
 - The names declared so far are one `str`, each with its type after a `=`: `:f:=int(str,):` is `fn f(a: str) -> int`,
   `:a:=str:` is a variable, and `:a:=str mut:` is one that may change. `:return:=int:` among the variables is the result
-  of the function they are in. No name holds a `:` or a `=`, and no name is a keyword, so there is no need for a list. A
-  block gets the variables around it as a value, so its own end with it.
+  of the function they are in. The newest variable comes first, so it is the one that is found. No name holds a `:` or a
+  `=`, and no name is a keyword, so there is no need for a list. A block gets the variables around it as a value, so its
+  own end with it.
 - The types `number`, `signed` and `whole` are those of an expression without a type, and tell what it can become: any
   type of a number, only an `int` or a `float`, or only an integer. `settle` gives it the type of what is beside it, or
   `int` when it cannot be that, and checks each number. The C generator writes such steps with a gap where the C depends
@@ -507,7 +540,8 @@ a test that is a folder, only the `main.zg` is built.
 The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract.md).
 
 - A program is one C file, which includes `zerg.h`. A function `f` becomes `f_f`, and a variable `v` becomes `v_v`,
-  so no name of Zerg meets a name of C or of the runtime.
+  so no name of Zerg meets a name of C or of the runtime. In `zerg`, a `v` that shadows another variable becomes
+  `v57_v`, after the offset of its name: both may be alive in one block, and C has only one variable of a name there.
 - The function `f` of the module `a/b` becomes `m1a1b_f`: `m`, each part of the path after its size, `_` and the name. A
   part never starts with a digit, so two functions never get one name. The name depends on nothing else, not on the
   file with the import or its `as`. A function of `a/mod.zg` is one of the module `a`: `m1a_f`.

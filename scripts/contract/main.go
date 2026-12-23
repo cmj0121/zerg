@@ -195,7 +195,7 @@ var (
 	quoted  = regexp.MustCompile("`([^`]+)`")
 	own     = regexp.MustCompile(`^(zg_|f_|ZG_)`)
 	hidden  = regexp.MustCompile(`^_[_A-Z]`)
-	made    = regexp.MustCompile(`^([fv]_\w+|m[0-9]\w+|[tlds][0-9]+|zg_(start|end|str|keep|drop|join|same|(add|sub|mul|div|mod|pow|and|or|xor|not|shl|shr)(_unsigned)?|(add|sub|mul|div|pow|neg)_float|neg|quotient|(int|unsigned|float)_to_(int|unsigned|float|str)|rune_to_str))$`)
+	made    = regexp.MustCompile(`^(f_\w+|v[0-9]*_\w+|m[0-9]\w+|[tlds][0-9]+|zg_(start|end|str|keep|drop|join|same|(add|sub|mul|div|mod|pow|and|or|xor|not|shl|shr)(_unsigned)?|(add|sub|mul|div|pow|neg)_float|neg|quotient|(int|unsigned|float)_to_(int|unsigned|float|str)|rune_to_str))$`)
 )
 
 // keywords are the words of C and its types in generated C.

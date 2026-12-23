@@ -114,6 +114,9 @@ fn check_function(src: str, pos: int, functions: str) {
 	mut variables := ":return:=" + result + ":"
 	mut at := token.next(src, syntax.params(src, pos))
 	for at < end {
+		if scope.has(variables, token.text(src, at)) {
+			source.refuse(src, at, token.text(src, at) + " is already declared")
+		}
 		variables = declare(src, at, token.text(src, token.next(src, token.next(src, at))), functions, variables)
 		at = syntax.next_param(src, at)
 	}
@@ -123,8 +126,8 @@ fn check_function(src: str, pos: int, functions: str) {
 	}
 }
 
-# Returns variables with the name at pos, of the type typ, as "int" or "int mut". A name is
-# declared once in all the blocks around it.
+# Returns variables with the name at pos, of the type typ, as "int" or "int mut". It may shadow a
+# variable, but not one that is mut: that is most likely a '=' written as ':='.
 fn declare(src: str, pos: int, typ: str, functions: str, variables: str) -> str {
 	word := token.text(src, pos)
 	if scope.has(functions, word) {
@@ -136,10 +139,10 @@ fn declare(src: str, pos: int, typ: str, functions: str, variables: str) -> str 
 	if scope.has(functions, "import " + word) {
 		source.refuse(src, pos, word + " is already a module")
 	}
-	if scope.has(variables, word) {
-		source.refuse(src, pos, word + " is already declared")
+	if scope.is_mut(variables, word) {
+		source.refuse(src, pos, word + " is already a mut variable; write " + word + " = ... to change it")
 	}
-	return variables + word + ":=" + typ + ":"
+	return scope.declare(variables, word, typ)
 }
 
 # Tells whether every path through the block at start ends in a return; around holds the
@@ -205,11 +208,10 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 		if scope.has(functions, "at " + word) {
 			source.refuse(src, pos, word + " is a constant, and never changes")
 		}
-		typ := scope.type_of(variables, word)
-		if not scope.has(variables, word + ":=" + typ + " mut") {
+		if not scope.is_mut(variables, word) {
 			source.refuse(src, pos, word + " is not mut")
 		}
-		type.want(src, value, type.expr_type(src, value, functions, variables), typ)
+		type.want(src, value, type.expr_type(src, value, functions, variables), scope.type_of(variables, word))
 		return variables
 	}
 	if type.call_type(src, pos, functions, variables) != "" {

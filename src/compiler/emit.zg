@@ -100,23 +100,41 @@ pub fn function(src: str, pos: int, functions: str) -> str {
 	for at < end {
 		word := token.text(src, at)
 		typ := syntax.param_type(src, at)
-		code = code + unused(word)
-		variables = variables + word + ":=" + typ + ":"
-		own = release(word, typ) + own
+		code = code + unused("v_" + word)
+		variables = scope.declare(variables, word, typ)
+		own = release("v_" + word, typ) + own
 		at = syntax.next_param(src, at)
 	}
 	return code + block(src, syntax.signature_end(src, pos), functions, variables, "", own)
 }
 
-# C must not warn about a variable that is never used.
-fn unused(word: str) -> str {
-	return "(void)v_" + word + ";\n"
+# What the variable whose name is at pos means here: its type, and pos when it shadows another one.
+fn meaning(src: str, pos: int, typ: str, variables: str) -> str {
+	if scope.has(variables, token.text(src, pos)) {
+		return typ + " " + str(pos)
+	}
+	return typ
 }
 
-# The C that releases a variable: only a str has owners.
-fn release(word: str, typ: str) -> str {
+# The C name of a variable: v_a, or v57_a for the one at 57 that shadows another a. Both may be alive,
+# and C has no two of one name in a block.
+fn c_variable(variables: str, word: str) -> str {
+	at := bytes.after_part(variables, ":" + word + ":=") + len(scope.type_of(variables, word))
+	if byte_at(variables, at) == 32 {
+		return "v" + scope.type_at(variables, at + 1) + "_" + word
+	}
+	return "v_" + word
+}
+
+# C must not warn about a variable that is never used.
+fn unused(name: str) -> str {
+	return "(void)" + name + ";\n"
+}
+
+# The C that releases the variable name: only a str has owners.
+fn release(name: str, typ: str) -> str {
 	if typ == "str" {
-		return "zg_drop(v_" + word + ");\n"
+		return "zg_drop(" + name + ");\n"
 	}
 	return ""
 }
@@ -125,7 +143,7 @@ fn release(word: str, typ: str) -> str {
 
 # The C of a block after its '{'. A block releases its own variables at its end, and every
 # variable before a return: live releases those of the blocks around it. own releases what the
-# block starts with, and around holds the names, with their types, as in scope.zg.
+# block starts with, and around holds the names as in scope.zg, each with its meaning.
 fn block(src: str, start: int, functions: str, around: str, live: str, own: str) -> str {
 	mut pos := syntax.first_stmt(src, start)
 	mut code := ""
@@ -140,9 +158,10 @@ fn block(src: str, start: int, functions: str, around: str, live: str, own: str)
 			value := typed(expr(src, token.next(src, token.next(src, name)), functions, variables), "int")
 			word := token.text(src, name)
 			typ := step_type(value)
-			code = code + step_code(value) + c_type(typ) + "v_" + word + " = " + step_name(value) + ";\n" + unused(word)
-			variables = variables + word + ":=" + typ + ":"
-			mine = release(word, typ) + mine
+			variables = scope.declare(variables, word, meaning(src, name, typ, variables))
+			variable := c_variable(variables, word)
+			code = code + step_code(value) + c_type(typ) + variable + " = " + step_name(value) + ";\n" + unused(variable)
+			mine = release(variable, typ) + mine
 		}
 		returned = token.text(src, pos) == "return"
 		pos = token.next(src, syntax.read_stmt(src, pos, 0))
@@ -178,7 +197,8 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 	}
 	if token.text(src, after) == "=" {
 		value := typed(expr(src, token.next(src, after), functions, variables), scope.type_of(variables, word))
-		return step_code(value) + release(word, step_type(value)) + "v_" + word + " = " + step_name(value) + ";\n"
+		variable := c_variable(variables, word)
+		return step_code(value) + release(variable, step_type(value)) + variable + " = " + step_name(value) + ";\n"
 	}
 	return step_code(call(src, pos, functions, variables))
 }
@@ -537,9 +557,9 @@ fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 	}
 	typ := scope.type_of(variables, word)
 	if typ == "str" {
-		return step(typ, pos, "", "zg_keep(v_" + word + ")")
+		return step(typ, pos, "", "zg_keep(" + c_variable(variables, word) + ")")
 	}
-	return step(typ, pos, "", "v_" + word)
+	return step(typ, pos, "", c_variable(variables, word))
 }
 
 # The step of a constant used at pos: value is its type and its value, as in constant.zg.

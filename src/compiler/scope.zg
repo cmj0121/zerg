@@ -7,7 +7,7 @@
 # ":a:=str:" is a variable; ":a:=str mut:" is one that may change. ":return:=int:" among the
 # variables is the result of the function they are in: no variable has the name of a keyword. No
 # name holds a ':' or a '='. A block gets the names around it as a value, so its own names end with
-# it.
+# it. The newest variable comes first, so a name means the last one declared with it.
 #
 # Among the functions, ":import b:=a/b:" is the module b of this file, whose path is a/b,
 # ":a/b.f:=int(str,):" is a function that a/b.zg makes public, and ":private a/b.g:" is one it
@@ -90,6 +90,15 @@ pub fn param_types(functions: str, word: str) -> str {
 		end = end + 1
 	}
 	return slice(functions, from, end + 1)
+}
+
+# variables with one more, before all the others: meaning starts with its type.
+pub fn declare(variables: str, word: str, meaning: str) -> str {
+	return ":" + word + ":=" + meaning + variables
+}
+
+pub fn is_mut(variables: str, word: str) -> bool {
+	return has(variables, word) and has(variables, word + ":=" + type_of(variables, word) + " mut")
 }
 
 pub fn is_type(word: str) -> bool {

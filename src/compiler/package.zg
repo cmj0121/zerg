@@ -21,10 +21,11 @@ pub fn load(src: str, files: str, loading: str) -> str {
 	check_imports(src, loading)
 	mut all := files
 	mut pos := syntax.first_token(src)
-	for token.text(src, pos) == "import" {
+	for syntax.is_import(src, pos) {
 		path := syntax.import_path(src, pos)
 		if not is_loaded(all, path) {
-			all = load(path + ":" + read_file(source.folder() + path + ".zg") + "\n", all, loading + path + ".zg//")
+			file := source.file_of(path)
+			all = load(path + ":" + read_file(source.folder() + file) + "\n", all, loading + file + "//")
 		}
 		pos = token.next(src, syntax.read_import(src, pos))
 	}
@@ -58,7 +59,7 @@ pub fn file_at(files: str, pos: int) -> str {
 fn check_imports(src: str, loading: str) {
 	mut names := ":"
 	mut pos := syntax.first_token(src)
-	for token.text(src, pos) == "import" {
+	for syntax.is_import(src, pos) {
 		check_import(src, pos, names, loading)
 		names = names + scope.import_entry(src, pos)
 		pos = token.next(src, syntax.read_import(src, pos))
@@ -67,28 +68,58 @@ fn check_imports(src: str, loading: str) {
 
 # names holds the imports before the one at pos.
 fn check_import(src: str, pos: int, names: str, loading: str) {
-	at := token.next(src, pos)
+	if syntax.is_pub(src, pos) and not source.is_mod(src) {
+		source.refuse(src, pos, "only a mod.zg makes a module public; write import without pub")
+	}
+	at := syntax.import_string(src, pos)
 	check_path(src, at)
 	path := syntax.import_path(src, pos)
-	if not file_exists(source.folder(), path + ".zg") {
-		source.refuse(src, at, "there is no file " + path + ".zg, in this exact case")
+	check_folders(src, at, path)
+	file := source.file_of(path)
+	if not file_exists(source.folder(), file) {
+		source.refuse(src, at, "there is no file " + file + ", in this exact case")
 	}
-	if bytes.after_part(loading, "//" + path + ".zg//") >= 0 {
-		source.refuse(src, at, "the imports form a cycle: " + cycle(loading, path + ".zg"))
+	if source.has_mod(path) and file_exists(source.folder(), path + ".zg") {
+		source.refuse(src, at, path + ".zg and " + file + " are the same module; remove one of them")
+	}
+	if bytes.after_part(loading, "//" + file + "//") >= 0 {
+		source.refuse(src, at, "the imports form a cycle: " + cycle(loading, file))
 	}
 	if bytes.after_part(names, ":=" + path + ":") >= 0 {
-		source.refuse(src, at, path + ".zg is already imported")
+		source.refuse(src, at, file + " is already imported")
 	}
 	name := syntax.import_name(src, pos)
 	word := syntax.import_word(src, pos)
 	if scope.has(scope.BUILTINS, word) {
-		source.refuse(src, name, word + " is a builtin; name the module with as")
+		source.refuse(src, name, word + " is a builtin; " + rename(src, pos, "the module"))
 	}
 	if scope.is_type(word) {
-		source.refuse(src, name, word + " is a type; name the module with as")
+		source.refuse(src, name, word + " is a type; " + rename(src, pos, "the module"))
 	}
 	if scope.has(names, "import " + word) {
-		source.refuse(src, name, word + " is already a module; name this one with as")
+		source.refuse(src, name, word + " is already a module; " + rename(src, pos, "this one"))
+	}
+}
+
+# How to give the module of the import at pos another name. what is that module in the message.
+fn rename(src: str, pos: int, what: str) -> str {
+	if syntax.is_pub(src, pos) {
+		return "rename its file, since pub import keeps the name"
+	}
+	return "name " + what + " with as"
+}
+
+# Refuses the path at pos when it goes into a folder with a mod.zg that src is not in. The first such
+# folder is the one that src can import, unless that one is wrong too.
+fn check_folders(src: str, pos: int, path: str) {
+	mut end := len(bytes.up_to(path, 0, 47))
+	for end < len(path) {
+		folder := slice(path, 0, end)
+		inside := bytes.after_part(source.module(src) + "/", folder + "/") == end + 1
+		if not inside and source.has_mod(folder) {
+			source.refuse(src, pos, "only the files in " + folder + " can import this, since it has a mod.zg; write \"pkg:" + folder + "\"")
+		}
+		end = end + 1 + len(bytes.up_to(path, end + 1, 47))
 	}
 }
 
@@ -107,8 +138,9 @@ fn check_path(src: str, pos: int) {
 		source.refuse(src, pos, "the standard library has no such module; a file of this package starts with \"pkg:\"")
 	}
 	mut at := 4
+	mut part := ""
 	for at <= len(path) {
-		part := bytes.up_to(path, at, 47)
+		part = bytes.up_to(path, at, 47)
 		if syntax.is_keyword(part) {
 			source.refuse(src, pos, part + " is a keyword, not a name")
 		}
@@ -116,6 +148,12 @@ fn check_path(src: str, pos: int) {
 			source.refuse(src, pos, "a path of this package is names with '/' between them, without .zg, as \"pkg:a/b\"")
 		}
 		at = at + len(part) + 1
+	}
+	if path == "pkg:mod" {
+		source.refuse(src, pos, "the mod.zg beside the main file is the module of the whole package, which no file of it can import")
+	}
+	if part == "mod" {
+		source.refuse(src, pos, "mod.zg is the module of its folder; write \"" + slice(path, 0, len(path) - 4) + "\"")
 	}
 }
 

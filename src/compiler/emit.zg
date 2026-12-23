@@ -55,7 +55,7 @@ fn c_called(src: str, pos: int, functions: str) -> str {
 	name := syntax.called_name(src, pos)
 	word := token.text(src, name)
 	if name != pos {
-		return c_name(scope.path_of(functions, token.text(src, pos)), word)
+		return c_name(scope.path_of(src, pos, functions), word)
 	}
 	if scope.has(scope.BUILTINS, word) {
 		return "f_" + word

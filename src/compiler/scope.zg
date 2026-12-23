@@ -13,8 +13,9 @@
 # ":a/b.f:=int(str,):" is a function that a/b.zg makes public, and ":private a/b.g:" is one it
 # keeps. ":at C:=12:" is a constant of this file, whose name is at 12, and ":const C:=int 9:" is its
 # value, once it is known. ":const a/b.C:=int 9:" is a constant that a/b.zg makes public, and
-# ":private const a/b.D:" is one it keeps. A name with a space, a '/' or a '.' in it is no name of
-# Zerg, so none of them hides one.
+# ":private const a/b.D:" is one it keeps. ":module a.b:=a/b:" is the module b that a/mod.zg makes
+# public, whose path is a/b, and ":private module a.c:" is one it keeps. A name with a space, a '/' or
+# a '.' in it is no name of Zerg, so none of them hides one.
 
 import "pkg:bytes"
 import "pkg:source"
@@ -26,10 +27,21 @@ pub fn import_entry(src: str, pos: int) -> str {
 	return "import " + syntax.import_word(src, pos) + ":=" + syntax.import_path(src, pos) + ":"
 }
 
-# The functions and the constants of src, as other files know them.
+# The modules, the functions and the constants of src, as other files know them.
 pub fn exports(src: str, functions: str) -> str {
 	mut names := ""
-	mut pos := syntax.first_definition(src)
+	mut pos := syntax.first_token(src)
+	for syntax.is_import(src, pos) {
+		module := "module " + source.module(src) + "." + syntax.import_word(src, pos) + ":"
+		if syntax.is_pub(src, pos) {
+			names = names + module + "=" + syntax.import_path(src, pos) + ":"
+		} else {
+			if source.is_mod(src) {
+				names = names + "private " + module
+			}
+		}
+		pos = token.next(src, syntax.read_import(src, pos))
+	}
 	for pos < len(src) {
 		word := token.text(src, syntax.name_of(src, pos))
 		mut path := source.module(src) + "." + word
@@ -119,16 +131,17 @@ pub fn check_used(src: str, pos: int, called: bool, functions: str, variables: s
 		if not has(functions, "import " + token.text(src, pos)) {
 			source.refuse(src, pos, token.text(src, pos) + " is not an imported module")
 		}
-		path := path_of(functions, token.text(src, pos))
+		check_modules(src, pos, functions)
+		path := path_of(src, pos, functions)
 		word := known_as(src, pos, functions)
 		if has(functions, "private " + word) {
 			if token.text(src, name) == "main" {
 				source.refuse(src, name, "main cannot be called from another file")
 			}
-			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its fn in " + path + ".zg")
+			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its fn in " + source.file_of(path))
 		}
 		if has(functions, "private const " + word) {
-			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its const in " + path + ".zg")
+			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its const in " + source.file_of(path))
 		}
 		if called and has(functions, "const " + word) {
 			source.refuse(src, name, syntax.shown(src, pos) + " is not a function")
@@ -136,18 +149,51 @@ pub fn check_used(src: str, pos: int, called: bool, functions: str, variables: s
 		if not called and has(functions, word) {
 			source.refuse(src, name, syntax.shown(src, pos) + " is a function, not a value")
 		}
+		if has(functions, "module " + word) {
+			source.refuse(src, name, syntax.shown(src, pos) + " is a module; only its functions and constants can be used")
+		}
 		if called and not has(functions, word) {
-			source.refuse(src, name, path + ".zg has no function " + token.text(src, name))
+			source.refuse(src, name, source.file_of(path) + " has no function " + token.text(src, name))
 		}
 		if not called and not has(functions, "const " + word) {
-			source.refuse(src, name, path + ".zg has no constant " + token.text(src, name))
+			source.refuse(src, name, source.file_of(path) + " has no constant " + token.text(src, name))
 		}
 	}
 }
 
-# The path of an imported module.
-pub fn path_of(functions: str, word: str) -> str {
-	return bytes.up_to(functions, bytes.after_part(functions, ":import " + word + ":="), 58)
+# Refuses the first module in the use a.b.f at pos that the one before it does not make public.
+fn check_modules(src: str, pos: int, functions: str) {
+	name := syntax.called_name(src, pos)
+	mut path := module_path(functions, "import " + token.text(src, pos))
+	mut at := syntax.after_dot(src, pos)
+	for at != name {
+		word := "module " + path + "." + token.text(src, at)
+		if has(functions, "private " + word) {
+			source.refuse(src, at, syntax.shown_to(src, pos, at) + " is private; write pub before its import in " + source.file_of(path))
+		}
+		if not has(functions, word) {
+			source.refuse(src, at, source.file_of(path) + " has no public module " + token.text(src, at))
+		}
+		path = module_path(functions, word)
+		at = syntax.after_dot(src, at)
+	}
+}
+
+# The path of the module that has the f in the use b.f or a.b.f at pos.
+pub fn path_of(src: str, pos: int, functions: str) -> str {
+	name := syntax.called_name(src, pos)
+	mut path := module_path(functions, "import " + token.text(src, pos))
+	mut at := syntax.after_dot(src, pos)
+	for at != name {
+		path = module_path(functions, "module " + path + "." + token.text(src, at))
+		at = syntax.after_dot(src, at)
+	}
+	return path
+}
+
+# The path of the module that is word among the names.
+fn module_path(functions: str, word: str) -> str {
+	return bytes.up_to(functions, bytes.after_part(functions, ":" + word + ":="), 58)
 }
 
 # The name used at pos as functions has it: f or a/b.f
@@ -156,7 +202,7 @@ pub fn known_as(src: str, pos: int, functions: str) -> str {
 	if name == pos {
 		return token.text(src, pos)
 	}
-	return path_of(functions, token.text(src, pos)) + "." + token.text(src, name)
+	return path_of(src, pos, functions) + "." + token.text(src, name)
 }
 
 # The type and the value of a constant whose value is known, as "int 9".

@@ -145,7 +145,7 @@ fn refuse_operator(src: str, pos: int) {
 fn operator_size(src: str, pos: int) -> int {
 	c := byte_at(src, pos)
 	after := byte_at(src, pos + 1)
-	if (after == 61 and (c == 58 or c == 61 or c == 33 or c == 60 or c == 62)) or (c == 45 and after == 62) or (after == c and (c == 42 or c == 47 or c == 60 or c == 62)) {
+	if (after == 61 and (c == 58 or c == 61 or c == 33 or c == 60 or c == 62)) or ((c == 45 or c == 61) and after == 62) or (after == c and (c == 42 or c == 47 or c == 60 or c == 62)) {
 		return 2
 	}
 	if after == c and (c == 38 or c == 124) {

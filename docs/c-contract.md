@@ -56,6 +56,7 @@ with `__` or with `_` and a capital.
 | Header of ISO C | What is used                                                                                     |
 | --------------- | ------------------------------------------------------------------------------------------------ |
 | `<errno.h>`     | `errno`                                                                                          |
+| `<float.h>`     | `FLT_RADIX`, `FLT_EVAL_METHOD`, `DBL_MANT_DIG`, `DBL_MAX_EXP`, `DBL_MAX`                         |
 | `<inttypes.h>`  | `PRId64`                                                                                         |
 | `<signal.h>`    | `signal`                                                                                         |
 | `<stdbool.h>`   | `bool`, `true`, `false`                                                                          |
@@ -85,6 +86,7 @@ with `__` or with `_` and a capital.
 | Other name         | Why                                                                        |
 | ------------------ | -------------------------------------------------------------------------- |
 | `_Noreturn`        | a keyword of C17                                                           |
+| `_Static_assert`   | a keyword of C17                                                           |
 | `_XOPEN_SOURCE`    | asks the headers for POSIX.1-2008                                          |
 | `_DARWIN_C_SOURCE` | asks the headers of macOS for `mkdtemp`, which they hide; others ignore it |
 
@@ -98,6 +100,10 @@ POSIX promises a byte of 8 bits and `int64_t`, which is two's complement. The re
 - **A program may be larger than C17 promises.** It promises 127 nested blocks, 511 names in a block and 4095
   external names. A string of more than 4095 bytes is written as an array of characters, since `-pedantic` refuses a
   longer literal.
+- **A `double` is the binary64 of IEEE-754**, with the arithmetic of Annex F of C17, so a division by 0 is defined. The
+  runtime does not compile where a `double` has another size, or is computed with more bits than it holds.
+- **A number is read as the nearest `double`.** C17 allows the one beside it for a number with many digits, but GCC and
+  Clang give the nearest.
 - **The text of an error of the system** comes from `strerror`, so it differs between systems.
 
 What C leaves open is never left to it:
@@ -107,6 +113,9 @@ What C leaves open is never left to it:
   a `uint8_t` into an `int` in the middle of a sum.
 - **A shift** by a count that C does not define raises. The bits of an `int` are moved without its sign, so no result
   depends on how a compiler shifts or converts a negative number.
+- **A `double` becomes an `int64_t`** only after a check that it fits. Each step computes one operation, so a compiler
+  never joins two of them into one that rounds once.
+- **The text of a `double`** comes from integers alone, not from `printf`, and never holds the sign of a NaN.
 - **A `char` may be signed.** A byte is read as an `unsigned char`, and written as an octal escape when it is not
   printable ASCII.
 - **A loop without an end** is `for (;;)`, which C may not take for one that ends.

@@ -29,9 +29,9 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 | Emit  | `emit.go`   | tree → one C file                                      |
 | Build | `main.go`   | C file and runtime → binary, with `cc -std=c17`        |
 
-`zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `**`, a `-` with one side, the operators
-on bits, a number in hex, `import`, `const` and `pub` are in `GRAMMAR`, but not in `zerg0`. When `zerg.zg` starts to use
-a form, a builtin or an escape that differs in C, `zerg0` grows by it.
+`zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `/`, `**`, a `-` with one side, the
+operators on bits, a number in hex, a FLOAT, `import`, `const` and `pub` are in `GRAMMAR`, but not in `zerg0`. When
+`zerg.zg` starts to use a form, a builtin or an escape that differs in C, `zerg0` grows by it.
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it, for the type of a C variable and for what a `str` does.
@@ -52,7 +52,7 @@ The C has a `#line` for each line, so an error of `cc` names the line of `zerg.z
 ## The first zerg
 
 `zerg` is a dummy: it can do what its own source needs, and little more, such as the arithmetic of the integer types and
-`import`.
+of `float`, and `import`.
 
 - It turns the forms of `GRAMMAR` into C one by one, without a tree. A token is a position in the source, because
   there is no list yet.
@@ -82,7 +82,7 @@ file, as it was typed, and the path of the module: `src/a/b.zg:3:5` for `zerg sr
 | ------------------------------------------------------------------- | --------- | ---------------------------------- |
 | `unexpected character <byte>`                                       | the byte  | a byte that starts no token        |
 | `unexpected '<operator>'; use '<keyword>'`                          | it        | `&&`, `\|\|` or `!` not before `=` |
-| `a number cannot be followed by <byte>`                             | the byte  | `[A-Za-z0-9_]` right after an INT  |
+| `a number cannot be followed by <byte>`                             | the byte  | `[A-Za-z0-9_]` after a number      |
 | `the comment is not UTF-8`                                          | its `#`   | not UTF-8, up to `\n`, `\r` or EOF |
 | `the string does not end on its line`                               | its `"`   | `\n`, `\r` or EOF before its end   |
 | `the string has an unknown escape; only \n, \t, \" and \\ exist`    | its `"`   | anything else, or EOF, after a `\` |
@@ -98,6 +98,8 @@ file, as it was typed, and the path of the module: `src/a/b.zg:3:5` for `zerg sr
   is an operator, and so is a single `&` or `|`. No program has two of them in a row, so they are free for the message.
 - `0` is a whole INT, so `01` is refused at the `1`, and `0x` without a digit in hex, or `0X`, at the `x`. The INT
   before the byte is a token, and the parser may refuse it first.
+- A FLOAT has digits on both sides of its `.`, and an exponent is an `e`, perhaps a `-`, and digits. What does not fit
+  is no part of the number: `1e+9` and `1E9` are refused at the letter, and `1.` at the `.`, by the parser.
 - A string is read from left to right and its first problem wins, so only a string that ends is checked for UTF-8.
 - A character starts at its `'`, or at the `b` right before it. Its problems are looked for in the order of the table.
 
@@ -113,7 +115,7 @@ file, as it was typed, and the path of the module: `src/a/b.zg:3:5` for `zerg sr
 ### The parser
 
 Each refusal is `expected <wanted>, found <found>`, at the first byte of the found token. When that token is bad,
-its message of the lexer is given instead. `<found>` is the text of a NAME or an INT, `a string`, `a rune`,
+its message of the lexer is given instead. `<found>` is the text of a NAME, an INT or a FLOAT, `a string`, `a rune`,
 `a byte`, `the end of the line`, `the end of the file`, or a keyword or an operator in single quotes, as `'fn'` or
 `':='`.
 
@@ -263,46 +265,73 @@ out, and what would raise an exception in the program is refused with the same w
 by zero`, `negative exponent`, `shift count out of range` or `invalid rune`, at the operator or at the type's name of
 the conversion. Only the sides of `and` and `or` that the program would run are worked out, but all are checked.
 
+A constant may be a `float`: a number, a `-` before it, another constant, or `float(x)` of an integer. `zerg` does not
+round as IEEE-754 does, so it cannot work out any other operation of a `float` with the same result as the program. It
+refuses each one that the program would run:
+
+| Message                                     | At                                     |
+| ------------------------------------------- | -------------------------------------- |
+| `a constant cannot compute with float; ...` | the operator, or the `str` of `str(x)` |
+
+These are every `/`, every operator that has a `float` on a side or as its result but for a `-` with one side, and the
+`str(x)` of a `float`.
+
 ### The types
 
 These checks run between those of the names, as the source is read. `<type>` is `int`, `uint`, `byte`, `rune`,
-`bool` or `str`:
+`float`, `bool` or `str`:
 
 | Message                                                | At                  | When                                 |
 | ------------------------------------------------------ | ------------------- | ------------------------------------ |
 | `expected <type>, found <type>`                        | the expression      | not the type its place needs         |
 | `<operator> cannot take <type> and <type>`             | the operator        | sides differ, or a type not taken    |
-| `<operator> cannot take <type>`                        | the operator        | a `~`, `<<` or `>>` of a `str`       |
+| `<operator> cannot take <type>`                        | the operator        | a `str` or a `float`, as said below  |
 | `<operator> cannot take bool; use <keywords>`          | the operator        | an operator on bits beside a `bool`  |
 | `arguments of <name>: expected <count>, found <count>` | the function's name | not one argument for each parameter  |
 | `<name> returns nothing`                               | the function's name | a call without a result, as a value  |
 | `the number is too large for <type>`                   | the number          | above the largest value of the type  |
+| `the number is too small for float`                    | the number          | not 0, but it would become 0         |
 | `<type> cannot take <type>`                            | the type's name     | a conversion of a `str`              |
+| `<type> cannot take float; round it down ...`          | the type's name     | an integer type of a `float`         |
 | `<type> cannot take bool; choose the value with an if` | the type's name     | a conversion of a `bool`             |
 | `there is no bool(x); compare instead, as in x != 0`   | the `bool`          | `bool` with `(` after it             |
 | `this function returns nothing`                        | the `return`        | the function has no result           |
 | `the result of <name> is not used`                     | the function's name | a call with a result, as a statement |
 
-- A number in the source has no type of its own, and neither has an expression made only of numbers, `(`, `~` and
-  operators with two sides. Each number in it takes the type of the other side, of the parameter, of the variable or of
-  the result it is for, and the type `T` in `T(x)`. Where nothing gives a type, or a type that is no integer, it is an
-  `int`. A number is checked as soon as its type is known, so in `256 + b` that is after `b` is read.
+- An INT has no type of its own, and neither has an expression made only of INTs, `(`, `-`, `~` and operators with two
+  sides, but for `/`. Each number in it takes the type of the other side, of the parameter, of the variable or of
+  the result it is for, and the type `T` in `T(x)`. Where nothing gives a type, or a type that it cannot have, it is
+  an `int`. A number is checked as soon as its type is known, so in `256 + b` that is after `b` is read.
+- Such an expression can become a `float`, unless it has a `//`, a `%` or an operator on bits, which give no `float`:
+  `x + 7 // 2` is refused for a `float` `x`, and `x + float(7 // 2)` is not. One with a `-` with one side can be only an
+  `int` or a `float`. A number in the count of a shift, or in the exponent of a `float`, is an `int` and takes no part.
+- A FLOAT is a `float` from the start, so `n + 1.5` is refused for an `int` `n`.
 - Nothing else changes its type but `T(x)`: with `n := 1`, `n` is an `int`.
 - The type of a shift is that of its left side, so in `b | 1 << n` the `1` takes the type of `b`. The count is always an
   `int`, as an argument is, and takes no part in this.
-- A number in hex is a number like any other: `0xFFFFFFFFFFFFFFFF` is too large for `int`, and is not `-1`.
+- A number in hex is a number like any other: `0xFFFFFFFFFFFFFFFF` is too large for `int`, and is not `-1`. It
+  stands for bits, so it is too large for `float` where it is for `uint`.
+- A number in decimal becomes the nearest `float`. It is too large from `1.7976931348623158e308` on, and too small below
+  `2.5e-324`.
 - A number after a `-` is checked without it, so `-9223372036854775808` is refused at the number.
 - A condition, and each side of `and`, `or` and `not`, needs a `bool`; an argument needs the type of its parameter; the
   value of an assignment needs the type of its variable; the value of a `return` needs the type of the result.
-- `+` takes the integer types and `str`; `-`, `*`, `//`, `%`, `**` and the order `<`, `<=`, `>`, `>=` take the integer
-  types; `==` and `!=` take every type. Both sides have the same type, and an arithmetic operator gives that type. A `-`
-  with one side needs an `int`, since no other integer type has values below 0; its error is at that side, as for `not`.
+- `+` takes the integer types, `float` and `str`; `-`, `*`, `/`, `//` and the order `<`, `<=`, `>`, `>=` take the
+  integer types and `float`; `%` takes the integer types; `==` and `!=` take every type. Both sides have the same type,
+  and an arithmetic operator gives that type, with two exceptions: `/` always gives a `float`, and `//` of two `float`
+  an `int`.
+- `**` takes two sides of the same integer type, or a `float` and an `int`, and gives the type of its left side. A
+  `float` on its right is refused there, as `expected int, found float`.
+- A `-` with one side needs an `int` or a `float`, since no other type has values below 0; its error is at that side, as
+  for `not`.
 - `&`, `|` and `^` take two sides of the same integer type, `<<` and `>>` an integer and an `int`, and `~` any integer.
   Each gives the type of its left side, or of its only one. Beside a `bool`, the message names what Zerg writes instead:
   `'and'` for `&`, `'or'` for `|`, `'not'` for `~`, and all three for the others. A `bool` is looked for before anything
-  else is wrong with the two sides.
-- `int`, `uint`, `byte`, `rune` and `str` convert any integer. A conversion checks the number of its arguments, then the
-  argument, then the type of it.
+  else is wrong with the two sides, and then, also for `%`, a `float`: `& cannot take float`. A `~` or
+  a shift of a `str` is refused in the same words.
+- `int`, `uint`, `byte`, `rune`, `float` and `str` convert any integer, and the last two a `float` too. No other type
+  takes a `float`, since each way to round it is a choice: `x // 1` rounds down. A conversion checks the number of its
+  arguments, then the argument, then the type of it.
 - The place of an expression is its first token after any `(`, so `(1) + 2` is at the `1`.
 - `and` and `or` check each side before they read the next one; any other operator checks both sides after both are
   read. A call checks its name, then the number of its arguments, then each argument from left to right.
@@ -332,7 +361,7 @@ read_call_args(src: str, pos: int, depth: int) -> int   #   read_primary, with t
 check(src: str, known: str) -> str                      # refuses the first error of the checks, or returns the names
 work_out(src: str, pos: int, functions: str, loading: str) -> str       # adds the value of the constant at pos
 expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns a type, or number
-kind(src: str, pos: int) -> str     # NAME, INT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
+kind(src: str, pos: int) -> str     # NAME, INT, FLOAT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
 nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token
 expected(src: str, pos: int, wanted: str)               # refuses expected <wanted>, found <found>
@@ -348,13 +377,16 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
   `:a:=str:` is a variable, and `:a:=str mut:` is one that may change. `:return:=int:` among the variables is the result
   of the function they are in. No name holds a `:` or a `=`, and no name is a keyword, so there is no need for a list. A
   block gets the variables around it as a value, so its own end with it.
-- The type `number` is that of an expression made only of numbers. `settle` gives it the type of what is beside it, and
-  checks each number. The C generator writes such steps with a gap where the C depends on the type, and `typed` fills it.
+- The types `number`, `signed` and `whole` are those of an expression without a type, and tell what it can become: any
+  type of a number, only an `int` or a `float`, or only an integer. `settle` gives it the type of what is beside it, or
+  `int` when it cannot be that, and checks each number. The C generator writes such steps with a gap where the C depends
+  on the type, and `typed` fills it.
 - Each file has functions of its own. `:import b:=a/b:` among them is the module `b`, `:a/b.f:=int(str,):` a `pub`
   function of `a/b.zg`, and `:private a/b.g:` one that is not. No name of Zerg has a space, a `/` or a `.` in it.
 - `:at C:=12:` is a constant of this file, whose name is at 12, and `:const C:=int 9:` is its value, which `work_out` adds.
   `:const a/b.C:=int 9:` is a `pub` constant of `a/b.zg`, and `:private const a/b.D:` one that is not. A value is an
-  integer in decimal, `true` or `false`, or the text of a `str` in C, where a `:` is always an escape.
+  integer in decimal, a `float` as the source has it, `true` or `false`, or the text of a `str` in C, where a `:` is
+  always an escape.
 - Integers are worked out as decimal digits, so no result is too large for `zerg` before its size is checked: `zerg.zg`
   has only `int`, which cannot hold every `uint`.
 - `expr_type`, with one function for each level of an expression, works the type out from the source and keeps
@@ -416,7 +448,8 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 
 ## The runtime
 
-`src/runtime` holds `str`, the checked integer types, their conversions and the builtins. It is compiled into every binary.
+`src/runtime` holds `str`, the checked integer types, `float`, their conversions and the builtins. It is compiled into
+every binary.
 
 - `int` is a signed 64-bit number. `uint` has 64 bits, `byte` 8 and `rune` 32, all three without a sign. A result or a
   conversion that its type cannot hold raises a runtime exception, such as `int overflow` or `byte overflow`.
@@ -427,8 +460,19 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
   keeps the sign of an `int`, so it rounds down as `//` does, and moves in a 0 for the other types. Both raise
   `shift count out of range` when `n` is below 0, or not below the number of bits of the type of `a`.
 - `a ** b` raises `negative exponent` when `b` is below 0, and `0 ** 0` is 1.
-- `str(x)` is `x` in decimal, but for a `rune` it is the character in UTF-8. A `rune` may hold a number that is no
-  character, a surrogate or one above 0x10FFFF, and only `str(x)` raises `invalid rune`.
+- `float` is the binary64 of IEEE-754, a `double` of C, and its arithmetic never raises: `1.0 / 0` is an infinity and
+  `0.0 / 0` a NaN. `a / b` of two integers is `float(a) / float(b)`, so `7 / 0` is an infinity too. `float(n)` is the
+  nearest `float`.
+- `a // b` of two `float` is `a / b`, rounded in the direction of `//` of two integers: down when `b` is above 0, and up
+  when it is below. So `-3.7 // 1` is `-4`, and `1.0 // 0.1` is 10, since `1.0 / 0.1` is. A `b` of 0 raises
+  `division by zero`, a NaN `NaN is not an int`, and what an `int` cannot hold `int overflow`.
+- `x ** n` of a `float` multiplies, and never calls `pow` of C, whose last digits differ between systems. Below 0, it is
+  `1 / x ** -n`.
+- `str(x)` of a `float` is a FLOAT, after a `-` below 0, with the fewest digits that are read as `x` again: `3.0`,
+  `0.1`, `-0.0`. From `1e16` on and below `0.0001` it has an exponent, as `1.5e-7`. The others are `Inf`, `-Inf` and
+  `NaN`. The runtime finds the digits with integers alone, so they are the same on every system.
+- `str(x)` of an integer is `x` in decimal, but for a `rune` it is the character in UTF-8. A `rune` may hold a number
+  that is no character, a surrogate or one above 0x10FFFF, and only `str(x)` raises `invalid rune`.
 - `str` is a run of bytes that never changes, with a count of its owners. A literal is never released.
 - One rule covers ownership: each step that gives a `str` owns it, and the step that uses it takes it over. A variable
   releases its `str` when it gets another value, when its block ends, and before a `return`.

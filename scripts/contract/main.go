@@ -195,11 +195,11 @@ var (
 	quoted  = regexp.MustCompile("`([^`]+)`")
 	own     = regexp.MustCompile(`^(zg_|f_|ZG_)`)
 	hidden  = regexp.MustCompile(`^_[_A-Z]`)
-	made    = regexp.MustCompile(`^([fv]_\w+|m[0-9]\w+|[tlds][0-9]+|zg_(start|end|str|keep|drop|join|same|(add|sub|mul|div|mod|pow|and|or|xor|not|shl|shr)(_unsigned)?|(int|unsigned)_to_(int|unsigned|str)|rune_to_str))$`)
+	made    = regexp.MustCompile(`^([fv]_\w+|m[0-9]\w+|[tlds][0-9]+|zg_(start|end|str|keep|drop|join|same|(add|sub|mul|div|mod|pow|and|or|xor|not|shl|shr)(_unsigned)?|(add|sub|mul|div|pow|neg)_float|neg|quotient|(int|unsigned|float)_to_(int|unsigned|float|str)|rune_to_str))$`)
 )
 
 // keywords are the words of C and its types in generated C.
-var keywords = strings.Fields("bool break char const else false for if int int64_t return sizeof static true uint8_t uint32_t uint64_t void")
+var keywords = strings.Fields("bool break char const double else false for if int int64_t return sizeof static true uint8_t uint32_t uint64_t void")
 
 // checkNames refuses a name in generated C that could meet one of C or of its library.
 func checkNames(c string) error {

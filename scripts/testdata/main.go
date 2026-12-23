@@ -300,13 +300,16 @@ type cut struct {
 type span struct{ start, end int }
 
 // Longer operators come first, so the longest one is taken.
-var operators = []string{":=", "->", "==", "!=", "<=", ">=", "**", "//", "<<", ">>", "(", ")", "{", "}", ",", ":", "=", "<", ">", "+", "-", "*", "%", ".", "&", "|", "^", "~"}
+var operators = []string{":=", "->", "==", "!=", "<=", ">=", "**", "//", "<<", ">>", "/", "(", ")", "{", "}", ",", ":", "=", "<", ">", "+", "-", "*", "%", ".", "&", "|", "^", "~"}
 
 // A RUNE or a BYTE of GRAMMAR, and how one starts.
 var (
 	charStart = regexp.MustCompile(`^b?'`)
 	charToken = regexp.MustCompile(`^b?'([^'\\\n\r]|\\[nt'\\])'`)
 )
+
+// A FLOAT of GRAMMAR. Any other number ends where a word does.
+var floatToken = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+(e-?[0-9]+)?|e-?[0-9]+)`)
 
 // tokens returns the tokens of a program that compiles, as a compiler reads them. A NEWLINE is
 // its one '\n'; the NEWLINE and the EOF added at the end have no bytes, so they are left out.
@@ -347,6 +350,8 @@ func tokens(src string) ([]span, error) {
 				return nil, fmt.Errorf("the character at %d does not end", pos)
 			}
 			end = pos + len(char)
+		case floatToken.MatchString(src[pos:]):
+			end = pos + len(floatToken.FindString(src[pos:]))
 		case c == '_' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z':
 			for end < len(src) && (src[end] == '_' || '0' <= src[end] && src[end] <= '9' ||
 				'a' <= src[end] && src[end] <= 'z' || 'A' <= src[end] && src[end] <= 'Z') {

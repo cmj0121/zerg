@@ -225,10 +225,10 @@ fn token_end(src: str, pos: int) -> int {
 	}
 	if is_digit(c) {
 		end = end + 1
-		for c != 48 and is_digit(byte_at(src, end)) {
-			end = end + 1
+		if c != 48 {
+			end = digits_end(src, end)
 		}
-		return end
+		return fraction_end(src, end)
 	}
 	if is_word(c) {
 		for is_word(byte_at(src, end)) {
@@ -241,6 +241,39 @@ fn token_end(src: str, pos: int) -> int {
 		refuse_operator(src, pos)
 	}
 	return pos + size
+}
+
+# The position after the digits at pos, of which there may be none.
+fn digits_end(src: str, pos: int) -> int {
+	mut end := pos
+	for end < len(src) and is_digit(byte_at(src, end)) {
+		end = end + 1
+	}
+	return end
+}
+
+# The position after the rest of the number whose digits end at pos: a FLOAT has a point, an
+# exponent or both. Without a digit after it, neither is part of the number.
+fn fraction_end(src: str, pos: int) -> int {
+	mut end := pos
+	if byte_at(src, end) == 46 and is_digit(byte_at(src, end + 1)) {
+		end = digits_end(src, end + 1)
+	}
+	if byte_at(src, end) == 101 {
+		mut digits := end + 1
+		if byte_at(src, digits) == 45 {
+			digits = digits + 1
+		}
+		if is_digit(byte_at(src, digits)) {
+			end = digits_end(src, digits)
+		}
+	}
+	return end
+}
+
+# Tells whether the number at pos is a FLOAT, and no INT.
+fn is_float(src: str, pos: int) -> bool {
+	return not is_hex(src, pos) and token_end(src, pos) != digits_end(src, pos)
 }
 
 # Refuses the character at pos, which starts no token. For a logic operator of other languages,
@@ -270,7 +303,7 @@ fn operator_size(src: str, pos: int) -> int {
 	if after == c and (c == 38 or c == 124) {
 		return 0
 	}
-	if c == 38 or c == 124 or c == 94 or c == 126 or c == 40 or c == 41 or c == 123 or c == 125 or c == 44 or c == 58 or c == 61 or c == 60 or c == 62 or c == 43 or c == 45 or c == 42 or c == 37 or c == 46 {
+	if c == 38 or c == 124 or c == 94 or c == 126 or c == 40 or c == 41 or c == 123 or c == 125 or c == 44 or c == 58 or c == 61 or c == 60 or c == 62 or c == 43 or c == 45 or c == 42 or c == 47 or c == 37 or c == 46 {
 		return 1
 	}
 	return 0
@@ -489,7 +522,7 @@ fn after_part(whole: str, part: str) -> int {
 # of its rule, returns the token after it, and refuses the first token that does not fit.
 # depth counts the levels around the rule; the C generator reads at depth 0.
 
-# NAME, INT, STR, RUNE, BYTE, NEWLINE, EOF, or the text of a keyword or an operator. Refuses a bad token.
+# NAME, INT, FLOAT, STR, RUNE, BYTE, NEWLINE, EOF, or the text of a keyword or an operator. Refuses a bad token.
 fn kind(src: str, pos: int) -> str {
 	if pos == len(src) {
 		return "EOF"
@@ -501,6 +534,9 @@ fn kind(src: str, pos: int) -> str {
 	end := token_end(src, pos)
 	if c == 34 {
 		return "STR"
+	}
+	if is_digit(c) and is_float(src, pos) {
+		return "FLOAT"
 	}
 	if is_digit(c) {
 		return "INT"
@@ -531,7 +567,7 @@ fn is_term(word: str) -> bool {
 }
 
 fn is_factor(word: str) -> bool {
-	return word == "*" or word == "//" or word == "%" or word == "&" or is_shift(word)
+	return word == "*" or word == "/" or word == "//" or word == "%" or word == "&" or is_shift(word)
 }
 
 fn is_shift(word: str) -> bool {
@@ -568,7 +604,7 @@ fn describe(k: str) -> str {
 fn expected(src: str, pos: int, wanted: str) {
 	k := kind(src, pos)
 	mut found := describe(k)
-	if k == "NAME" or k == "INT" {
+	if k == "NAME" or k == "INT" or k == "FLOAT" {
 		found = text(src, pos)
 	}
 	mut at := pos
@@ -787,7 +823,7 @@ fn read_power(src: str, pos: int, depth: int) -> int {
 
 fn read_primary(src: str, pos: int, depth: int) -> int {
 	k := kind(src, pos)
-	if k == "INT" or k == "STR" or k == "RUNE" or k == "BYTE" or k == "true" or k == "false" {
+	if k == "INT" or k == "FLOAT" or k == "STR" or k == "RUNE" or k == "BYTE" or k == "true" or k == "false" {
 		return next(src, pos)
 	}
 	if k == "NAME" {
@@ -1119,7 +1155,7 @@ fn check_type(src: str, pos: int) {
 }
 
 fn is_type(word: str) -> bool {
-	return is_integer(word) or word == "bool" or word == "str"
+	return is_integer(word) or word == "float" or word == "bool" or word == "str"
 }
 
 fn is_integer(word: str) -> bool {
@@ -1336,8 +1372,38 @@ fn known_as(src: str, pos: int, functions: str) -> str {
 # first error in the order of the source, and returns its type. On a source that check accepts,
 # they only tell the type.
 #
-# An expression made only of numbers has the type "number" until something beside it needs a type:
-# then settle gives it that one, and checks the size of each number in it.
+# An expression made only of INTs has no type until something beside it needs one: then settle gives
+# it that one, and checks the size of each number in it. Until then its type tells what it can be:
+#
+# "number"  any integer type, or a float
+# "signed"  an int or a float: it has a '-' with one side
+# "whole"   any integer type: it has an operator that gives no float
+#
+# What can only be an int is one at once. A FLOAT is a float from the start.
+
+fn is_open(typ: str) -> bool {
+	return typ == "number" or typ == "signed" or typ == "whole"
+}
+
+# What an expression can be that is both one and other, two types that are open.
+fn common_open(one: str, other: str) -> str {
+	if one == other or other == "number" {
+		return one
+	}
+	if one == "number" {
+		return other
+	}
+	return "int"
+}
+
+# The type that an expression of the open type typ gets where wanted is needed: int when it cannot
+# be that.
+fn settled(typ: str, wanted: str) -> str {
+	if (is_integer(wanted) and typ != "signed") or (wanted == "float" and typ != "whole") {
+		return wanted
+	}
+	return "int"
+}
 
 fn expr_type(src: str, pos: int, functions: str, variables: str) -> str {
 	typ := and_type(src, pos, functions, variables)
@@ -1385,11 +1451,11 @@ fn compare_type(src: str, pos: int, functions: str, variables: str) -> str {
 	}
 	right := add_type(src, next(src, op), functions, variables)
 	end := read_add(src, next(src, op), 0)
-	mut types := integers()
+	mut types := numbers()
 	if sign == "==" or sign == "!=" {
 		types = ":bool:str" + types
 	}
-	if same(src, pos, op, left, right, end, types) == "number" {
+	if is_open(same(src, pos, op, left, right, end, types)) {
 		check_numbers(src, pos, end, "int")
 	}
 	return "bool"
@@ -1403,9 +1469,9 @@ fn add_type(src: str, pos: int, functions: str, variables: str) -> str {
 		right := mul_type(src, at, functions, variables)
 		end := read_mul(src, at, 0)
 		if text(src, op) == "+" {
-			typ = same(src, pos, op, typ, right, end, ":str" + integers())
+			typ = same(src, pos, op, typ, right, end, ":str" + numbers())
 		} else {
-			typ = same(src, pos, op, typ, right, end, integers())
+			typ = same(src, pos, op, typ, right, end, numbers())
 		}
 		op = end
 	}
@@ -1421,8 +1487,18 @@ fn mul_type(src: str, pos: int, functions: str, variables: str) -> str {
 		end := read_unary(src, at, 0)
 		if is_shift(text(src, op)) {
 			check_shift(src, op, typ, right)
+			typ = only_whole(src, pos, op, typ)
 		} else {
-			typ = same(src, pos, op, typ, right, end, integers())
+			typ = same(src, pos, op, typ, right, end, numbers())
+		}
+		if text(src, op) == "/" {
+			if is_open(typ) {
+				check_numbers(src, pos, end, "int")
+			}
+			typ = "float"
+		}
+		if text(src, op) == "//" and typ == "float" {
+			typ = "int"
 		}
 		op = end
 	}
@@ -1433,10 +1509,28 @@ fn mul_type(src: str, pos: int, functions: str, variables: str) -> str {
 # int. The two sides need not have the same type.
 fn check_shift(src: str, op: int, left: str, right: str) {
 	check_bits(src, op, left, right)
-	if left != "number" and not is_integer(left) {
+	if not is_open(left) and not is_integer(left) {
 		refuse(src, op, text(src, op) + " cannot take " + left)
 	}
 	want_int(src, next(src, op), right)
+}
+
+# The type of the expression from pos up to end, of the type typ, once it is a side of an operator
+# that gives no float.
+fn only_whole(src: str, pos: int, end: int, typ: str) -> str {
+	if typ == "signed" {
+		check_numbers(src, pos, end, "int")
+	}
+	if is_open(typ) {
+		return common_open(typ, "whole")
+	}
+	return typ
+}
+
+# Tells whether an operator with two sides of one type takes only integers. A float has its own //,
+# but that gives an int, so no open type can become a float through it.
+fn is_whole(word: str) -> bool {
+	return word == "%" or word == "&" or word == "|" or word == "^"
 }
 
 # Refuses the operator at op when it is one on bits and a side of it is a bool: other languages
@@ -1463,38 +1557,56 @@ fn check_bits(src: str, op: int, left: str, right: str) {
 
 # Refuses the operand at pos, of the type typ, unless it is an int.
 fn want_int(src: str, pos: int, typ: str) {
-	if typ == "number" {
+	if is_open(typ) {
 		check_numbers(src, pos, read_unary(src, pos, 0), "int")
 	} else {
 		want(src, pos, typ, "int")
 	}
 }
 
-# Only an int has values below 0, so a '-' with one side takes and gives an int. A '~' takes any
-# integer, and keeps its type.
+# Only an int and a float have values below 0, so a '-' with one side takes and gives one of them. A
+# '~' takes any integer, and keeps its type.
 fn unary_type(src: str, pos: int, functions: str, variables: str) -> str {
 	if text(src, pos) == "-" {
 		at := next(src, pos)
-		want_int(src, at, unary_type(src, at, functions, variables))
-		return "int"
-	}
-	if text(src, pos) == "~" {
-		typ := unary_type(src, next(src, pos), functions, variables)
-		check_bits(src, pos, typ, typ)
-		if typ != "number" and not is_integer(typ) {
-			refuse(src, pos, "~ cannot take " + typ)
+		typ := unary_type(src, at, functions, variables)
+		if typ == "number" or typ == "signed" {
+			return "signed"
+		}
+		if typ != "float" {
+			want_int(src, at, typ)
+			return "int"
 		}
 		return typ
+	}
+	if text(src, pos) == "~" {
+		at := next(src, pos)
+		typ := unary_type(src, at, functions, variables)
+		check_bits(src, pos, typ, typ)
+		if not is_open(typ) and not is_integer(typ) {
+			refuse(src, pos, "~ cannot take " + typ)
+		}
+		return only_whole(src, at, read_unary(src, at, 0), typ)
 	}
 	return power_type(src, pos, functions, variables)
 }
 
+# The exponent has the type of the other side, but that of a float is an int. So a base without a type
+# can become a float whatever the exponent is, unless that is below 0: then it can be no uint, byte
+# or rune.
 fn power_type(src: str, pos: int, functions: str, variables: str) -> str {
 	typ := primary_type(src, pos, functions, variables)
 	op := read_primary(src, pos, 0)
 	if text(src, op) == "**" {
 		at := next(src, op)
 		right := unary_type(src, at, functions, variables)
+		if typ == "float" or right == "float" {
+			want_int(src, at, right)
+			return typ
+		}
+		if is_open(typ) and is_open(right) and right != "signed" {
+			return typ
+		}
 		return same(src, pos, op, typ, right, read_unary(src, at, 0), integers())
 	}
 	return typ
@@ -1505,6 +1617,10 @@ fn primary_type(src: str, pos: int, functions: str, variables: str) -> str {
 	c := byte_at(src, pos)
 	if word == "(" {
 		return expr_type(src, next(src, pos), functions, variables)
+	}
+	if is_digit(c) and is_float(src, pos) {
+		check_float(src, pos)
+		return "float"
 	}
 	if is_digit(c) {
 		return "number"
@@ -1570,8 +1686,8 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 	check_count(src, pos, 1)
 	at := next(src, next(src, pos))
 	mut found := expr_type(src, at, functions, variables)
-	if found == "number" {
-		found = settle(src, at, read_add(src, at, 0), word)
+	if is_open(found) {
+		found = settle(src, at, read_add(src, at, 0), found, word)
 	}
 	if word == "bool" {
 		refuse(src, pos, "there is no bool(x); compare instead, as in x != 0")
@@ -1579,8 +1695,11 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 	if found == "bool" {
 		refuse(src, pos, word + " cannot take bool; choose the value with an if")
 	}
-	if not is_integer(found) {
-		refuse(src, pos, word + " cannot take " + found)
+	if found == "float" and is_integer(word) {
+		refuse(src, pos, word + " cannot take float; round it down to an int with x // 1")
+	}
+	if found == "str" {
+		refuse(src, pos, word + " cannot take str")
 	}
 	return word
 }
@@ -1613,8 +1732,8 @@ fn count_args(src: str, pos: int) -> int {
 # part of it, so the place is the first token after them.
 fn want(src: str, pos: int, given: str, wanted: str) {
 	mut found := given
-	if found == "number" {
-		found = settle(src, pos, read_add(src, pos, 0), wanted)
+	if is_open(found) {
+		found = settle(src, pos, read_add(src, pos, 0), found, wanted)
 	}
 	if found != wanted {
 		mut at := pos
@@ -1628,8 +1747,8 @@ fn want(src: str, pos: int, given: str, wanted: str) {
 # The type of a value that nothing beside it gives a type.
 fn value_type(src: str, pos: int, functions: str, variables: str) -> str {
 	typ := expr_type(src, pos, functions, variables)
-	if typ == "number" {
-		return settle(src, pos, read_add(src, pos, 0), "int")
+	if is_open(typ) {
+		return settle(src, pos, read_add(src, pos, 0), typ, "int")
 	}
 	return typ
 }
@@ -1638,19 +1757,30 @@ fn value_type(src: str, pos: int, functions: str, variables: str) -> str {
 # that type. The left side starts at pos, and the right one ends at end.
 fn same(src: str, pos: int, op: int, left: str, right: str, end: int, types: str) -> str {
 	check_bits(src, op, left, right)
-	if left == "number" and right == "number" {
-		return left
+	sign := text(src, op)
+	if is_whole(sign) and (left == "float" or right == "float") {
+		refuse(src, op, sign + " cannot take float")
+	}
+	if is_open(left) and is_open(right) {
+		mut typ := common_open(left, right)
+		if is_whole(sign) or sign == "//" {
+			typ = common_open(typ, "whole")
+		}
+		if typ == "int" {
+			check_numbers(src, pos, end, typ)
+		}
+		return typ
 	}
 	mut one := left
-	if left == "number" {
-		one = settle(src, pos, op, right)
+	if is_open(left) {
+		one = settle(src, pos, op, left, right)
 	}
 	mut other := right
-	if right == "number" {
-		other = settle(src, next(src, op), end, left)
+	if is_open(right) {
+		other = settle(src, next(src, op), end, right, left)
 	}
 	if one != other or not has(types, one) {
-		refuse(src, op, text(src, op) + " cannot take " + one + " and " + other)
+		refuse(src, op, sign + " cannot take " + one + " and " + other)
 	}
 	return one
 }
@@ -1659,31 +1789,116 @@ fn integers() -> str {
 	return ":int:uint:byte:rune:"
 }
 
-# Gives the numbers from pos up to end the type wanted, or int when that is no integer, and
-# returns the type they get.
-fn settle(src: str, pos: int, end: int, wanted: str) -> str {
-	mut typ := wanted
-	if not is_integer(typ) {
-		typ = "int"
-	}
-	check_numbers(src, pos, end, typ)
-	return typ
+fn numbers() -> str {
+	return integers() + "float:"
+}
+
+# Gives the numbers from pos up to end, an expression of the open type typ, the type wanted if it can
+# be that, or else int, and returns the type they get.
+fn settle(src: str, pos: int, end: int, typ: str, wanted: str) -> str {
+	found := settled(typ, wanted)
+	check_numbers(src, pos, end, found)
+	return found
 }
 
 # Refuses the first number from pos up to end that is too large for typ. The count of a shift is
-# no part of it: it is an int, and is already checked.
+# no part of it: it is an int, and is already checked. The exponent of a float is an int too.
 fn check_numbers(src: str, pos: int, end: int, typ: str) {
 	mut at := pos
 	for at < end {
-		if is_digit(byte_at(src, at)) and not fits(text(src, at), typ) {
+		word := text(src, at)
+		if is_digit(byte_at(src, at)) and not fits(word, typ) {
 			refuse(src, at, "the number is too large for " + typ)
 		}
-		if is_shift(text(src, at)) {
+		if word == "**" and typ == "float" {
+			check_numbers(src, next(src, at), read_unary(src, next(src, at), 0), "int")
+		}
+		if is_shift(word) or (word == "**" and typ == "float") {
 			at = read_unary(src, next(src, at), 0)
 		} else {
 			at = next(src, at)
 		}
 	}
+}
+
+# Refuses the FLOAT at pos when no float is near it. One between two floats is the nearest of them.
+fn check_float(src: str, pos: int) {
+	size := float_size(text(src, pos))
+	if size > 0 {
+		refuse(src, pos, "the number is too large for float")
+	}
+	if size < 0 {
+		refuse(src, pos, "the number is too small for float")
+	}
+}
+
+# Tells whether a number in decimal is a value of float: 0 when it is, 1 from 1.7976931348623158e308
+# on, which is above the largest float, and -1 below 2.5e-324, which would be 0. A 0 itself is one.
+fn float_size(word: str) -> int {
+	mut digits := ""
+	mut point := 0
+	mut seen := false
+	mut at := 0
+	for at < len(word) and byte_at(word, at) != 101 {
+		c := byte_at(word, at)
+		if c == 46 {
+			seen = true
+		} else {
+			if digits != "" or c != 48 {
+				digits = digits + slice(word, at, at + 1)
+			}
+			if not seen and digits != "" {
+				point = point + 1
+			}
+			if seen and digits == "" {
+				point = point - 1
+			}
+		}
+		at = at + 1
+	}
+	if digits == "" {
+		return 0
+	}
+	# The number is 0.<digits> * 10 ** point.
+	if at < len(word) {
+		if byte_at(word, at + 1) == 45 {
+			point = point - exponent_size(slice(word, at + 2, len(word)))
+		} else {
+			point = point + exponent_size(slice(word, at + 1, len(word)))
+		}
+	}
+	if point > 309 or (point == 309 and not is_before(digits, "17976931348623158")) {
+		return 1
+	}
+	if point < 0 - 323 or (point == 0 - 323 and is_before(digits, "25")) {
+		return 0 - 1
+	}
+	return 0
+}
+
+# The exponent in digits, or a large one when an int cannot hold it: no source is long enough to make
+# up for it.
+fn exponent_size(digits: str) -> int {
+	size := without_zeros(digits)
+	if len(size) > 18 {
+		return 1000000000000000000
+	}
+	return number(size)
+}
+
+# Tells whether 0.<digits> is below 0.<limit>.
+fn is_before(digits: str, limit: str) -> bool {
+	mut i := 0
+	for i < len(limit) {
+		if i == len(digits) {
+			return true
+		}
+		if byte_at(digits, i) != byte_at(limit, i) {
+			return byte_at(digits, i) < byte_at(limit, i)
+		}
+		i = i + 1
+	}
+	return false
 }
 
 fn largest(typ: str) -> str {
@@ -1699,7 +1914,8 @@ fn largest(typ: str) -> str {
 	return "9223372036854775807"
 }
 
-# Tells whether an INT is a value of typ. Only one in hex has leading zeros.
+# Tells whether an INT is a value of typ. Only one in hex has leading zeros. It stands for bits, so
+# as a float it is no larger than a uint.
 fn fits(word: str, typ: str) -> bool {
 	if is_hex(word, 0) {
 		digits := hex_digits(word)
@@ -1709,7 +1925,10 @@ fn fits(word: str, typ: str) -> bool {
 		if typ == "rune" {
 			return len(digits) <= 8
 		}
-		return len(digits) < 16 or (len(digits) == 16 and (typ == "uint" or byte_at(digits, 0) < 56))
+		return len(digits) < 16 or (len(digits) == 16 and (typ == "uint" or typ == "float" or byte_at(digits, 0) < 56))
+	}
+	if typ == "float" {
+		return float_size(word) == 0
 	}
 	return at_most(word, largest(typ))
 }
@@ -1743,6 +1962,11 @@ fn hex_digits(word: str) -> str {
 # The value of a constant is worked out here, and each use of the constant becomes that value in C.
 # It is one str: an integer in decimal, as "-12", a rune and a byte as their number, a bool as "true"
 # or "false", and a str as the text that c_text gives. One value has one text, and none has a ':'.
+#
+# A float is the number as the source has it, as "-1.5", or an integer with ".0" after it. C reads it
+# as it reads that number in a function, so it is the same float. Nothing here rounds as IEEE-754
+# does, so an operator that needs the value of a float is refused: a constant never differs from what
+# the program would work out.
 
 # Returns functions with the value of the constant whose name is at pos, and before it those of the
 # constants it uses, so their order in the source does not matter. loading holds the constants
@@ -1837,11 +2061,14 @@ fn compare_value(src: str, pos: int, functions: str, typ: str) -> str {
 	}
 	at := next(src, op)
 	mut own := add_type(src, pos, functions, ":")
-	if own == "number" {
+	if is_open(own) {
 		own = add_type(src, at, functions, ":")
 	}
-	if own == "number" {
+	if is_open(own) {
 		own = "int"
+	}
+	if own == "float" {
+		refuse_float(src, op)
 	}
 	left := add_value(src, pos, functions, own)
 	right := add_value(src, at, functions, own)
@@ -1855,9 +2082,16 @@ fn compare_value(src: str, pos: int, functions: str, typ: str) -> str {
 	return truth(less == (sign == "<" or sign == "<="))
 }
 
+fn refuse_float(src: str, pos: int) {
+	refuse(src, pos, "a constant cannot compute with float; write the result as a number, or compute it in a function")
+}
+
 fn add_value(src: str, pos: int, functions: str, typ: str) -> str {
-	mut left := mul_value(src, pos, functions, typ)
 	mut op := read_mul(src, pos, 0)
+	if typ == "float" and is_term(text(src, op)) {
+		refuse_float(src, op)
+	}
+	mut left := mul_value(src, pos, functions, typ)
 	for is_term(text(src, op)) {
 		at := next(src, op)
 		right := mul_value(src, at, functions, typ)
@@ -1871,9 +2105,31 @@ fn add_value(src: str, pos: int, functions: str, typ: str) -> str {
 	return left
 }
 
+# Refuses the operators from the one at first, whose left side is at pos, when one of them takes or
+# gives a float. A '/' and a '//' have sides of another type than their result, so all are looked at
+# before a side is worked out.
+fn check_factors(src: str, pos: int, first: int, functions: str, typ: str) {
+	mut op := first
+	mut side := unary_type(src, pos, functions, ":")
+	for is_factor(text(src, op)) {
+		at := next(src, op)
+		if side != "float" {
+			side = unary_type(src, at, functions, ":")
+		}
+		if side == "float" or text(src, op) == "/" {
+			refuse_float(src, op)
+		}
+		op = read_unary(src, at, 0)
+	}
+	if op != first and typ == "float" {
+		refuse_float(src, first)
+	}
+}
+
 fn mul_value(src: str, pos: int, functions: str, typ: str) -> str {
-	mut left := unary_value(src, pos, functions, typ)
 	mut op := read_unary(src, pos, 0)
+	check_factors(src, pos, op, functions, typ)
+	mut left := unary_value(src, pos, functions, typ)
 	for is_factor(text(src, op)) {
 		at := next(src, op)
 		if is_shift(text(src, op)) {
@@ -1887,6 +2143,13 @@ fn mul_value(src: str, pos: int, functions: str, typ: str) -> str {
 }
 
 fn unary_value(src: str, pos: int, functions: str, typ: str) -> str {
+	if text(src, pos) == "-" and typ == "float" {
+		value := unary_value(src, next(src, pos), functions, typ)
+		if is_minus(value) {
+			return size_of(value)
+		}
+		return "-" + value
+	}
 	if text(src, pos) == "-" {
 		return calculate(src, pos, typ, "0", unary_value(src, next(src, pos), functions, typ))
 	}
@@ -1897,8 +2160,11 @@ fn unary_value(src: str, pos: int, functions: str, typ: str) -> str {
 }
 
 fn power_value(src: str, pos: int, functions: str, typ: str) -> str {
-	left := primary_value(src, pos, functions, typ)
 	op := read_primary(src, pos, 0)
+	if text(src, op) == "**" and typ == "float" {
+		refuse_float(src, op)
+	}
+	left := primary_value(src, pos, functions, typ)
 	if text(src, op) == "**" {
 		return calculate(src, op, typ, left, unary_value(src, next(src, op), functions, typ))
 	}
@@ -1917,8 +2183,11 @@ fn primary_value(src: str, pos: int, functions: str, typ: str) -> str {
 	if is_char(src, pos) {
 		return str(char_value(word))
 	}
-	if is_hex(src, pos) {
-		return hex_value(hex_digits(word))
+	if is_digit(c) and typ == "float" and not is_float(src, pos) {
+		return as_float(integer_value(word))
+	}
+	if is_digit(c) and not is_float(src, pos) {
+		return integer_value(word)
 	}
 	if is_digit(c) or word == "true" or word == "false" {
 		return word
@@ -1930,18 +2199,37 @@ fn primary_value(src: str, pos: int, functions: str, typ: str) -> str {
 	return slice(value, len(type_at(value, 0)) + 1, len(value))
 }
 
+# The value of an INT.
+fn integer_value(word: str) -> str {
+	if is_hex(word, 0) {
+		return hex_value(hex_digits(word))
+	}
+	return word
+}
+
+# The float that is nearest to the integer n, as a value.
+fn as_float(n: str) -> str {
+	return n + ".0"
+}
+
 # The value of the conversion T(x) at pos.
 fn conversion_value(src: str, pos: int, functions: str) -> str {
 	word := text(src, pos)
 	at := next(src, next(src, pos))
 	mut from := expr_type(src, at, functions, ":")
-	if from == "number" {
-		from = word
-		if word == "str" {
-			from = "int"
-		}
+	if is_open(from) {
+		from = settled(from, word)
+	}
+	if word == "str" and from == "float" {
+		refuse_float(src, pos)
 	}
 	value := or_value(src, at, functions, from)
+	if word == "float" and from != "float" {
+		return as_float(value)
+	}
+	if word == "float" {
+		return value
+	}
 	if word != "str" {
 		return in_range(src, pos, word, value)
 	}
@@ -2435,8 +2723,14 @@ fn c_type(typ: str) -> str {
 	if typ == "rune" {
 		return "uint32_t "
 	}
-	if typ == "number" {
+	if typ == "float" {
+		return "double "
+	}
+	if is_open(typ) {
 		return "number\t"
+	}
+	if typ == "exponent" {
+		return "exponent\t"
 	}
 	return "zg_str *"
 }
@@ -2570,10 +2864,10 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 # the C variable and all the C up to it, as "int:t12:<C>". A chain of operators becomes C that is
 # as deep as one step, however long the chain is.
 #
-# The steps of an expression made only of numbers have the type "number", and their C holds
-# "number\t" and "_number\t(" where it depends on the type: typed puts the type there once it is
-# known. No other C has a tab after a word, so the count of a shift, which may be any expression,
-# holds neither.
+# The steps of an expression made only of INTs have an open type, as in Types above, and their C has a
+# gap where it depends on the type: "number\t", "_number\t(" and "_number\t;". typed fills them once
+# the type is known. In an exponent they are named after "exponent", since that of a float is an int.
+# No other C has a tab after a word, so the count of a shift, which may be any expression, holds none.
 
 # The step at pos, after the C in code. Without a type it only runs value.
 fn step(typ: str, pos: int, code: str, value: str) -> str {
@@ -2596,13 +2890,35 @@ fn step_code(last: str) -> str {
 	return slice(last, len(step_type(last)) + len(step_name(last)) + 2, len(last))
 }
 
-# The step last, with the type typ when it is a number without one.
+# The step last where the type typ is needed: a step without a type gets the one that settled tells.
 fn typed(last: str, typ: str) -> str {
-	if step_type(last) != "number" or typ == "number" {
+	if not is_open(step_type(last)) or is_open(typ) {
 		return last
 	}
-	code := replace(step_code(last), "_number\t(", open_call(typ))
-	return typ + ":" + step_name(last) + ":" + replace(code, "number\t", c_type(typ))
+	found := settled(step_type(last), typ)
+	mut exponent := found
+	if found == "float" {
+		exponent = "int"
+	}
+	code := fill(fill(step_code(last), "number", found), "exponent", exponent)
+	return found + ":" + step_name(last) + ":" + code
+}
+
+# The C in code with the gaps named mark filled for typ, or renamed when that is "exponent".
+fn fill(code: str, mark: str, typ: str) -> str {
+	calls := replace(code, "_" + mark + "\t(", open_call(typ))
+	return replace(replace(calls, "_" + mark + "\t;", number_end(typ)), mark + "\t", c_type(typ))
+}
+
+# What ends a number in decimal in C.
+fn number_end(typ: str) -> str {
+	if typ == "exponent" {
+		return "_exponent\t;"
+	}
+	if typ == "float" {
+		return ".0;"
+	}
+	return "u;"
 }
 
 # whole with each part turned into other.
@@ -2630,8 +2946,14 @@ fn open_call(typ: str) -> str {
 	if typ == "int" {
 		return "("
 	}
-	if typ == "number" {
+	if typ == "float" {
+		return "_float("
+	}
+	if is_open(typ) {
 		return "_number\t("
+	}
+	if typ == "exponent" {
+		return "_exponent\t("
 	}
 	return "_unsigned(" + c_largest(typ) + ", "
 }
@@ -2692,7 +3014,7 @@ fn compare_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	}
 	second := add_expr(src, next(src, op), functions, variables)
 	mut typ := common(first, second)
-	if typ == "number" {
+	if is_open(typ) {
 		typ = "int"
 	}
 	left := typed(first, typ)
@@ -2712,36 +3034,79 @@ fn add_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	mut op := read_mul(src, pos, 0)
 	for is_term(text(src, op)) {
 		at := next(src, op)
-		left = binary(op, operation(text(src, op)), left, mul_expr(src, at, functions, variables))
+		left = binary(op, text(src, op), left, mul_expr(src, at, functions, variables))
 		op = read_mul(src, at, 0)
 	}
 	return left
 }
 
-# The type of two steps that belong together: a number takes the type of the other one.
+# The type of two steps that belong together: one without a type takes that of the other one.
 fn common(left: str, right: str) -> str {
-	if step_type(left) == "number" {
+	if is_open(step_type(left)) and is_open(step_type(right)) {
+		return common_open(step_type(left), step_type(right))
+	}
+	if is_open(step_type(left)) {
 		return step_type(right)
 	}
 	return step_type(left)
 }
 
-# The step of the operator at op, which run, an operation of the runtime, does. Only '+' takes a
-# str, and joins it.
-fn binary(op: int, run: str, left: str, right: str) -> str {
-	typ := common(left, right)
-	code := step_code(typed(left, typ)) + step_code(typed(right, typ))
-	mut start := "zg_join("
-	if typ != "str" {
-		start = run + open_call(typ)
+# The step of the operator at op, which is word. Only '+' takes a str, and joins it. The two sides of
+# a '/' become doubles as they are given to zg_quotient, as float(x) does it.
+fn binary(op: int, word: str, left: str, right: str) -> str {
+	mut typ := common(left, right)
+	if is_open(typ) and (is_whole(word) or word == "//") {
+		typ = common_open(typ, "whole")
 	}
-	return step(typ, op, code, start + step_name(left) + ", " + step_name(right) + ")")
+	if is_open(typ) and word == "/" {
+		typ = "int"
+	}
+	mut result := typ
+	mut start := operation(word) + open_call(typ)
+	if typ == "str" {
+		start = "zg_join("
+	}
+	if word == "//" and typ == "float" {
+		result = "int"
+	}
+	if word == "/" {
+		result = "float"
+		start = "zg_quotient("
+	}
+	code := step_code(typed(left, typ)) + step_code(typed(right, typ))
+	return step(result, op, code, start + step_name(left) + ", " + step_name(right) + ")")
+}
+
+# The step of the '**' at op.
+fn power_step(op: int, left: str, right: str) -> str {
+	typ := step_type(left)
+	mut exponent := typed(right, "int")
+	if typ != "float" {
+		if not is_open(typ) or not is_open(step_type(right)) or step_type(right) == "signed" {
+			return binary(op, "**", left, right)
+		}
+		exponent = right
+	}
+	code := step_code(left) + fill(step_code(exponent), "number", "exponent")
+	return step(typ, op, code, "zg_pow" + open_call(typ) + step_name(left) + ", " + step_name(exponent) + ")")
 }
 
 # The step of the shift at op, which run does. It has the type of its left side.
 fn shift(op: int, run: str, left: str, count: str) -> str {
-	typ := step_type(left)
-	return step(typ, op, step_code(left) + step_code(count), run + open_call(typ) + step_name(left) + ", " + step_name(count) + ")")
+	value := as_whole(left)
+	typ := step_type(value)
+	return step(typ, op, step_code(value) + step_code(count), run + open_call(typ) + step_name(value) + ", " + step_name(count) + ")")
+}
+
+# The step last as a side of an operator that gives no float.
+fn as_whole(last: str) -> str {
+	if step_type(last) == "signed" {
+		return typed(last, "int")
+	}
+	if step_type(last) == "number" {
+		return "whole" + slice(last, len("number"), len(last))
+	}
+	return last
 }
 
 # The operation of the runtime for an operator with two sides.
@@ -2788,7 +3153,7 @@ fn mul_expr(src: str, pos: int, functions: str, variables: str) -> str {
 		if is_shift(text(src, op)) {
 			left = shift(op, operation(text(src, op)), left, typed(right, "int"))
 		} else {
-			left = binary(op, operation(text(src, op)), left, right)
+			left = binary(op, text(src, op), left, right)
 		}
 		op = read_unary(src, at, 0)
 	}
@@ -2797,11 +3162,19 @@ fn mul_expr(src: str, pos: int, functions: str, variables: str) -> str {
 
 fn unary_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	if text(src, pos) == "-" {
-		value := typed(unary_expr(src, next(src, pos), functions, variables), "int")
-		return step("int", pos, step_code(value), "zg_sub(INT64_C(0), " + step_name(value) + ")")
+		mut value := unary_expr(src, next(src, pos), functions, variables)
+		mut typ := step_type(value)
+		if typ == "number" {
+			typ = "signed"
+		}
+		if typ == "whole" {
+			typ = "int"
+			value = typed(value, typ)
+		}
+		return step(typ, pos, step_code(value), "zg_neg" + open_call(typ) + step_name(value) + ")")
 	}
 	if text(src, pos) == "~" {
-		value := unary_expr(src, next(src, pos), functions, variables)
+		value := as_whole(unary_expr(src, next(src, pos), functions, variables))
 		typ := step_type(value)
 		return step(typ, pos, step_code(value), "zg_not" + open_call(typ) + step_name(value) + ")")
 	}
@@ -2812,7 +3185,7 @@ fn power_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	left := primary(src, pos, functions, variables)
 	op := read_primary(src, pos, 0)
 	if text(src, op) == "**" {
-		return binary(op, operation("**"), left, unary_expr(src, next(src, op), functions, variables))
+		return power_step(op, left, unary_expr(src, next(src, op), functions, variables))
 	}
 	return left
 }
@@ -2824,10 +3197,13 @@ fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 		return expr(src, next(src, pos), functions, variables)
 	}
 	if is_hex(src, pos) {
-		return step("number", pos, "", "UINT64_C(0x0" + hex_digits(word) + ")")
+		return step("number", pos, "", "(number\t)UINT64_C(0x0" + hex_digits(word) + ")")
+	}
+	if is_digit(c) and is_float(src, pos) {
+		return step("float", pos, "", word)
 	}
 	if is_digit(c) {
-		return step("number", pos, "", "UINT64_C(" + word + ")")
+		return step("number", pos, "", word + "_number\t")
 	}
 	if c == 34 {
 		return step("str", pos, literal(c_text(slice(word, 1, len(word) - 1)), str(pos)), "&l" + str(pos))
@@ -2862,7 +3238,7 @@ fn constant_step(pos: int, value: str) -> str {
 	if typ == "str" {
 		return step(typ, pos, literal(word, str(pos)), "&l" + str(pos))
 	}
-	if typ == "bool" {
+	if typ == "bool" or typ == "float" {
 		return step(typ, pos, "", word)
 	}
 	if is_minus(word) {
@@ -2901,20 +3277,16 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 # except that the str of a rune is its character.
 fn conversion(src: str, pos: int, functions: str, variables: str) -> str {
 	typ := text(src, pos)
-	given := expr(src, next(src, next(src, pos)), functions, variables)
-	mut value := typed(given, "int")
-	if typ != "str" {
-		value = typed(given, typ)
-	}
+	value := typed(expr(src, next(src, next(src, pos)), functions, variables), typ)
 	mut from := step_type(value)
 	if from == typ {
 		return value
 	}
-	if from != "int" and not (from == "rune" and typ == "str") {
+	if from != "int" and from != "float" and not (from == "rune" and typ == "str") {
 		from = "unsigned"
 	}
 	mut run := "zg_" + from + "_to_" + typ + "("
-	if typ != "int" and typ != "str" {
+	if is_integer(typ) and typ != "int" {
 		run = "zg_" + from + "_to" + open_call(typ)
 	}
 	return step(typ, pos, step_code(value), run + step_name(value) + ")")

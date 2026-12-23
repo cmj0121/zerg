@@ -29,9 +29,9 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 | Emit  | `emit.go`   | tree → one C file                                      |
 | Build | `main.go`   | C file and runtime → binary, with `cc -std=c17`        |
 
-`zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `**`, a `-` with one
-side, `import` and `pub` are in `GRAMMAR`, but not in `zerg0`. When `zerg.zg` starts to use a form, a builtin or an
-escape that differs in C, `zerg0` grows by it.
+`zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `**`, a `-` with one side, `import`,
+`const` and `pub` are in `GRAMMAR`, but not in `zerg0`. When `zerg.zg` starts to use a form, a builtin or an escape that
+differs in C, `zerg0` grows by it.
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it, for the type of a C variable and for what a `str` does.
@@ -70,8 +70,8 @@ only `\n` starts a line. Which error is the first follows from this order:
 3. When a whole file parses, its imports are checked in the order of the source. Then each file it imports goes
    through 1 to 3, in the same order, unless it already did.
 4. After every file of the program, the checker goes through them again, and a file comes after all that it imports. In
-   each it reads every signature, in the order of the source, then looks for `main` in the main file, and then reads
-   each function from its first token to its last.
+   each it reads every signature and the name of every constant, in the order of the source, then looks for `main` in
+   the main file, then works out each constant, and then reads each function from its first token to its last.
 
 The main file is the one `zerg` is given. `file` is its path as it was typed; for a module it is the folder of the main
 file, as it was typed, and the path of the module: `src/a/b.zg:3:5` for `zerg src/main.zg`.
@@ -120,32 +120,42 @@ its message of the lexer is given instead. `<found>` is the text of a NAME or an
 A NEWLINE is at the first `\n` of line breaks with only spaces and comments between them. A file that does not end
 with `\n` has one at its end, at the offset of the EOF.
 
-| `<wanted>`              | Rule                                    | Where                                            |
-| ----------------------- | --------------------------------------- | ------------------------------------------------ |
-| `a function`            | `program`                               | after the functions, a token that is not the EOF |
-| `'fn'`                  | `function`                              | after `pub`                                      |
-| `the end of the line`   | `program`, `block`                      | after an import, a function or a statement       |
-| `a string`              | `import_stmt`                           | after `import`                                   |
-| `a name`                | `import_stmt`, `call`                   | after `as`, or after the `.` of a call           |
-| `a name`                | `function`, `param`, `type`             | a function's name, a parameter after `,`, a type |
-| `'('`                   | `function`, `call`                      | after the name of a function                     |
-| `':'`                   | `param`                                 | after the name of a parameter                    |
-| `')'`                   | `function`, `primary_expr`, `call_args` | after parameters, `(` expr, or arguments         |
-| `'{'`                   | `block`                                 | after a signature, a condition, or `else`        |
-| `'}'`                   | `block`                                 | after `{` with no line break                     |
-| `':='`                  | `mut_stmt`                              | after `mut` and a name                           |
-| `':=', '=', '.' or '('` | `name_stmt`                             | after the name that starts a statement           |
-| `a statement or '}'`    | `stmt`                                  | at the start of a line in a block                |
-| `a value`               | `primary_expr`                          | where an operand starts                          |
+| `<wanted>`                 | Rule                                    | Where                                        |
+| -------------------------- | --------------------------------------- | -------------------------------------------- |
+| `a function or a constant` | `program`                               | after the imports or a definition            |
+| `'fn' or 'const'`          | `definition`                            | after `pub`                                  |
+| `the end of the line`      | `program`, `block`                      | after an import, a definition or a statement |
+| `a string`                 | `import_stmt`                           | after `import`                               |
+| `a name`                   | `import_stmt`, `call`, `primary_expr`   | after `as`, or after a `.`                   |
+| `a name`                   | `function`, `constant`, `param`, `type` | a definition's name, a parameter, a type     |
+| `'('`                      | `function`, `call`                      | after the name of a function                 |
+| `':'`                      | `param`                                 | after the name of a parameter                |
+| `')'`                      | `function`, `primary_expr`, `call_args` | after parameters, `(` expr, or arguments     |
+| `'{'`                      | `block`                                 | after a signature, a condition, or `else`    |
+| `'}'`                      | `block`                                 | after `{` with no line break                 |
+| `':='`                     | `mut_stmt`, `constant`                  | after `mut` or `const` and a name            |
+| `':=', '=', '.' or '('`    | `name_stmt`                             | after the name that starts a statement       |
+| `a statement or '}'`       | `stmt`                                  | at the start of a line in a block            |
+| `a value`                  | `primary_expr`                          | where an operand starts                      |
 
-`an import comes before every function` is at an `import` after a function.
+`an import comes before every function and constant` is at an `import` after a definition.
+
+Three refusals say what to write instead, each at the token that does not fit:
+
+| Message                                             | At          | When                                       |
+| --------------------------------------------------- | ----------- | ------------------------------------------ |
+| `a constant needs const; write const <name> := ...` | the name    | a name before `:=`, outside every function |
+| `mut is only for a variable of a function; ...`     | the `mut`   | outside every function                     |
+| `const is only for a constant of a file, ...`       | the `const` | at the start of a line in a block          |
+
+The first two are refused after `pub` too.
 
 `nested more than 100 levels deep` keeps the stack of `zerg` and of the C compiler small. A level is a block, an
 expression (the value of a statement, a condition, an argument, or one in parentheses), one `not`, one `-` with one
-side, or one `**`, whose level holds its right side. Each function starts at 0, and the 101st level is refused as it is
-entered, before its first token is read: at the first token of the expression, or at the `not`, the `-` or the `**`. A
-block is never the one refused: a function's body is at level 1, and any other block follows a condition at its own
-level, which is refused first. The depth error wins over any other error at its token, a bad token too.
+side, or one `**`, whose level holds its right side. Each function and each constant starts at 0, and the 101st level is
+refused as it is entered, before its first token is read: at the first token of the expression, or at the `not`, the `-`
+or the `**`. A block is never the one refused: a function's body is at level 1, and any other block follows a condition
+at its own level, which is refused first. The depth error wins over any other error at its token, a bad token too.
 
 ### The imports
 
@@ -183,49 +193,74 @@ checked in this order:
 ### The names, the signatures and the paths
 
 A syntax error or a wrong import anywhere comes before every error below. Each signature is checked in this order, and
-one signature is done before the next:
+one signature is done before the next. Of a constant, only the first three are checked here:
 
 | Message                      | At                  | When                                  |
 | ---------------------------- | ------------------- | ------------------------------------- |
-| `<name> is a builtin`        | the function's name | it is the name of a builtin or a type |
-| `<name> is already a module` | the function's name | an import of the file has the name    |
-| `<name> is already declared` | the function's name | a function before it has the name     |
+| `<name> is a builtin`        | the defined name    | it is the name of a builtin or a type |
+| `<name> is already a module` | the defined name    | an import of the file has the name    |
+| `<name> is already declared` | the defined name    | a definition before it has the name   |
 | `<name> is not a type`       | the type            | not one of the types; result last     |
 | `main cannot be pub`         | the `pub`           | `pub fn main`, in any file            |
 | `main takes no parameters`   | the first parameter | `main` has one                        |
 | `main returns nothing`       | the type            | `main` has a result                   |
 
-After every signature of the main file, `the program has no main` is at 1:1. Then each function is
-checked in the order of its source, its parameters first:
+After every signature of the main file, `the program has no main` is at 1:1. Then come [the constants](#the-constants).
+Then each function is checked in the order of its source, its parameters first:
 
-| Message                             | At                  | When                                             |
-| ----------------------------------- | ------------------- | ------------------------------------------------ |
-| `<name> is already a function`      | the declared name   | a function or a builtin has the name             |
-| `<name> is already a module`        | the declared name   | an import of the file has the name               |
-| `<name> is already declared`        | the declared name   | a variable of this block or one around it has it |
-| `<name> is not declared`            | the used name       | neither a function nor a variable has the name   |
-| `<name> is a function, not a value` | the used name       | a function without `(` after it, or assigned to  |
-| `<name> is a module; ...`           | the used name       | a module without `.` after it                    |
-| `<name> is not a function`          | the used name       | a variable with `(` after it                     |
-| `<name> is not mut`                 | the used name       | assigned to, but a parameter or without `mut`    |
-| `this is never reached`             | the statement       | the statement before it returns on every path    |
-| `<name> can end without a return`   | the function's name | it has a result, and a path without a `return`   |
+| Message                                   | At                  | When                                             |
+| ----------------------------------------- | ------------------- | ------------------------------------------------ |
+| `<name> is already a function`            | the declared name   | a function or a builtin has the name             |
+| `<name> is already a constant`            | the declared name   | a constant of the file has the name              |
+| `<name> is already a module`              | the declared name   | an import of the file has the name               |
+| `<name> is already declared`              | the declared name   | a variable of this block or one around it has it |
+| `<name> is not declared`                  | the used name       | no function, constant or variable has the name   |
+| `<name> is a function, not a value`       | the used name       | a function without `(` after it, or assigned to  |
+| `<name> is a module; ...`                 | the used name       | a module without `.` after it                    |
+| `<name> is not a function`                | the used name       | a variable or a constant with `(` after it       |
+| `<name> is a constant, and never changes` | the used name       | assigned to                                      |
+| `<name> is not mut`                       | the used name       | assigned to, but a parameter or without `mut`    |
+| `this is never reached`                   | the statement       | the statement before it returns on every path    |
+| `<name> can end without a return`         | the function's name | it has a result, and a path without a `return`   |
 
-In a call `b.f()`, these are checked in this order. The place of every error of its function, also of those below, is
-the `f`:
+In a call `b.f()`, and in the use `b.f` of a constant, these are checked in this order. The place of every error of the
+name, also of those below, is the `f`:
 
-| Message                                             | At      | When                                 |
-| --------------------------------------------------- | ------- | ------------------------------------ |
-| `b is not an imported module`                       | the `b` | the file has no import with the name |
-| `main cannot be called from another file`           | the `f` | `f` is `main`, and the file has one  |
-| `b.f is private; write pub before its fn in <file>` | the `f` | the function is not `pub`            |
-| `<file> has no function f`                          | the `f` | there is none, or it is a builtin    |
+| Message                                                | At      | When                                 |
+| ------------------------------------------------------ | ------- | ------------------------------------ |
+| `b is not an imported module`                          | the `b` | the file has no import with the name |
+| `main cannot be called from another file`              | the `f` | `f` is `main`, and the file has one  |
+| `b.f is private; write pub before its fn in <file>`    | the `f` | the function is not `pub`            |
+| `b.f is private; write pub before its const in <file>` | the `f` | the constant is not `pub`            |
+| `b.f is not a function`                                | the `f` | a constant with `(` after it         |
+| `b.f is a function, not a value`                       | the `f` | a function without `(` after it      |
+| `<file> has no function f`                             | the `f` | there is none, or it is a builtin    |
+| `<file> has no constant f`                             | the `f` | there is none, without `(` after it  |
 
 - The value of a declaration comes before the name it declares, so `a := a` is refused at the second `a`.
 - A type is not a function, so a variable may be named `str`. Where it is declared, `str(x)` is a call of the variable,
   and no conversion.
 - A variable ends with its block, and its name may then be declared again.
 - Only a `return`, or an `if` whose two blocks return, ends a path: a loop may run no time.
+
+### The constants
+
+`const TAB := 9` defines a constant of a file, and `pub const` one that other files use as `lexer.TAB`. Its value holds
+literals, operators, conversions `T(x)` and other constants. `zerg` works it out, exactly as the program would, so an
+import runs nothing, and an error in it is an error even when nothing uses the constant.
+
+The constants are worked out in the order of the source, but one that uses others comes after them, so the order of the
+definitions does not matter. In the value of a constant, from left to right:
+
+| Message                                               | At                  | When                               |
+| ----------------------------------------------------- | ------------------- | ---------------------------------- |
+| `a constant cannot call a function`                   | the function's name | a call that is no conversion       |
+| `the constants form a cycle: <name> -> ... -> <name>` | the used name       | it is, or waits for, this constant |
+
+Then its names and its types are checked, as below. A number that nothing gives a type is an `int`. At last it is worked
+out, and what would raise an exception in the program is refused with the same words, such as `int overflow`,
+`division by zero`, `negative exponent` or `invalid rune`, at the operator or at the type's name of the conversion. Only
+the sides of `and` and `or` that the program would run are worked out, but all are checked.
 
 ### The types
 
@@ -277,14 +312,15 @@ error comes only from the recognizer. The C generator refuses nothing.
 load(src: str, files: str, loading: str) -> str         # reads src and what it imports; returns files with them
 read_program(src: str)                                  # refuses the first syntax error, or returns
 read_import(src: str, pos: int) -> int                  # pos: the first token; returns the token after the rule
-read_function(src: str, pos: int) -> int
+read_definition(src: str, pos: int) -> int              # also read_function, for one without pub
 read_param(src: str, pos: int) -> int
 read_block(src: str, pos: int, depth: int) -> int       # depth: the levels outside the rule
 read_stmt(src: str, pos: int, depth: int) -> int
 read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and, read_not, read_compare,
 read_call(src: str, pos: int, depth: int) -> int        #   read_add, read_mul, read_unary, read_power and
 read_call_args(src: str, pos: int, depth: int) -> int   #   read_primary, with the same arguments
-check(src: str, known: str) -> str                      # refuses the first error of the checks, or returns the functions
+check(src: str, known: str) -> str                      # refuses the first error of the checks, or returns the names
+work_out(src: str, pos: int, functions: str, loading: str) -> str       # adds the value of the constant at pos
 expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns a type, or number
 kind(src: str, pos: int) -> str     # NAME, INT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
@@ -306,6 +342,11 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
   checks each number. The C generator writes such steps with a gap where the C depends on the type, and `typed` fills it.
 - Each file has functions of its own. `:import b:=a/b:` among them is the module `b`, `:a/b.f:=int(str,):` a `pub`
   function of `a/b.zg`, and `:private a/b.g:` one that is not. No name of Zerg has a space, a `/` or a `.` in it.
+- `:at C:=12:` is a constant of this file, whose name is at 12, and `:const C:=int 9:` is its value, which `work_out` adds.
+  `:const a/b.C:=int 9:` is a `pub` constant of `a/b.zg`, and `:private const a/b.D:` one that is not. A value is an
+  integer in decimal, `true` or `false`, or the text of a `str` in C, where a `:` is always an escape.
+- Integers are worked out as decimal digits, so no result is too large for `zerg` before its size is checked: `zerg.zg`
+  has only `int`, which cannot hold every `uint`.
 - `expr_type`, with one function for each level of an expression, works the type out from the source and keeps
   nothing. The C generator does not ask it: each step it writes carries its type, so no expression is typed twice.
 
@@ -357,6 +398,7 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 - The function `f` of the module `a/b` becomes `m1a1b_f`: `m`, each part of the path after its size, `_` and the name. A
   part never starts with a digit, so two functions never get one name. The name depends on nothing else, not on the
   file with the import or its `as`.
+- A constant has no name in C: each use of it is a step with its value.
 - Each step of an expression goes to a C variable of its own, with its type. In `zerg` it is named after the offset of
   its token, so no counter is needed. C leaves the order of arguments open; Zerg runs them from left to right.
 - `and` and `or` become an `if`, so the right side runs only when it is needed.

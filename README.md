@@ -28,6 +28,9 @@ only from the root of this repository. A `zerg0` of an earlier install stays, an
 A program may have several files. `import "pkg:a/b"` at the top of a file gives it the `pub` functions of `a/b.zg`, below
 the folder of `hello.zg`, as `b.f()`; `import "pkg:a/b" as c` gives them as `c.f()`.
 
+`const TAB := 9`, outside every function, names a value that the compiler works out. The whole file can use it, and with
+`pub const` other files too, as `b.TAB`.
+
 The command line is `zerg [build] <file.zg> -o <out>`. `zerg` checks every rule of the language, and replaces an
 existing `out` only when it is a program already. `zerg0` only builds `zerg1`: it checks nothing, knows only the forms
 that `src/compiler` uses, and `zerg0 -v` logs each step. When `src/compiler` has a mistake, `make build` fails and ends

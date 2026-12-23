@@ -34,15 +34,15 @@ syntax match zergConversion "\<\%(int\|uint\|byte\|rune\|str\)\>\ze\s*("
 
 " ---- Operators ----
 
-syntax match zergOperator "[-+*%<>=]\|//\|[=!<>:]="
+syntax match zergOperator "[-+*%<>=&|^~]\|//\|[=!<>:]="
 syntax match zergColon ":=\@!" skipwhite nextgroup=zergType
 syntax match zergArrow "->" skipwhite nextgroup=zergType
 
 " ---- Literals ----
 
-" A number has no leading zero, and no letter, digit or '_' directly after it.
+" A number has no leading zero, but in hex, and no letter, digit or '_' directly after it.
 syntax match zergNumberError "\<\d\w*"
-syntax match zergNumber "\<\%(0\|[1-9]\d*\)\>"
+syntax match zergNumber "\<\%(0\|[1-9]\d*\|0x\x\+\)\>"
 
 " A string ends on its line, and knows only the escapes \n, \t, \" and \\.
 syntax region zergString start=+"+ end=+"+ end=+$+ contains=zergEscapeError,zergEscape,@Spell

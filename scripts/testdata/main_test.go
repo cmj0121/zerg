@@ -174,6 +174,10 @@ func TestTokens(t *testing.T) {
 	if want := []span{{0, 1}, {1, 3}, {3, 4}, {4, 5}, {5, 7}, {7, 8}, {8, 9}, {9, 10}, {10, 11}, {11, 12}}; err != nil || !slices.Equal(spans, want) {
 		t.Errorf("tokens = %v, %v, want %v", spans, err, want)
 	}
+	spans, err = tokens("0xF<<a>>~b&c|d^e")
+	if want := []span{{0, 3}, {3, 5}, {5, 6}, {6, 8}, {8, 9}, {9, 10}, {10, 11}, {11, 12}, {12, 13}, {13, 14}, {14, 15}, {15, 16}}; err != nil || !slices.Equal(spans, want) {
+		t.Errorf("tokens = %v, %v, want %v", spans, err, want)
+	}
 	spans, err = tokens(`b 'a'b'\''`)
 	if want := []span{{0, 1}, {2, 5}, {5, 10}}; err != nil || !slices.Equal(spans, want) {
 		t.Errorf("tokens = %v, %v, want %v", spans, err, want)

@@ -51,7 +51,7 @@ The C has a `#line` for each line, so an error of `cc` names the line of `zerg.z
 
 ## The first zerg
 
-`zerg` is a dummy: it can do what its own source needs, and little more, such as the arithmetic of `int` and
+`zerg` is a dummy: it can do what its own source needs, and little more, such as the arithmetic of the integer types and
 `import`.
 
 - It turns the forms of `GRAMMAR` into C one by one, without a tree. A token is a position in the source, because
@@ -78,29 +78,33 @@ file, as it was typed, and the path of the module: `src/a/b.zg:3:5` for `zerg sr
 
 ### The lexer
 
-| Message                                                          | At       | When                                   |
-| ---------------------------------------------------------------- | -------- | -------------------------------------- |
-| `unexpected character <byte>`                                    | the byte | a byte that starts no token            |
-| `unexpected '<operator>'; use '<keyword>'`                       | it       | `&&`, `\|\|`, or `!` not before `=`    |
-| `a number cannot be followed by <byte>`                          | the byte | `[A-Za-z0-9_]` right after an INT      |
-| `the comment is not UTF-8`                                       | its `#`  | not UTF-8, up to `\n`, `\r` or EOF     |
-| `the string does not end on its line`                            | its `"`  | `\n`, `\r` or EOF before its end       |
-| `the string has an unknown escape; only \n, \t, \" and \\ exist` | its `"`  | `\` then not `n`, `t`, `"`, `\` or EOF |
-| `the string is not UTF-8`                                        | its `"`  | it ends, and is not UTF-8              |
+| Message                                                             | At        | When                               |
+| ------------------------------------------------------------------- | --------- | ---------------------------------- |
+| `unexpected character <byte>`                                       | the byte  | a byte that starts no token        |
+| `unexpected '<operator>'; use '<keyword>'`                          | it        | `&&`, `\|\|` or `!` not before `=` |
+| `a number cannot be followed by <byte>`                             | the byte  | `[A-Za-z0-9_]` right after an INT  |
+| `the comment is not UTF-8`                                          | its `#`   | not UTF-8, up to `\n`, `\r` or EOF |
+| `the string does not end on its line`                               | its `"`   | `\n`, `\r` or EOF before its end   |
+| `the string has an unknown escape; only \n, \t, \" and \\ exist`    | its `"`   | anything else, or EOF, after a `\` |
+| `the string is not UTF-8`                                           | its `"`   | it ends, and is not UTF-8          |
+| `the character has an unknown escape; only \n, \t, \' and \\ exist` | its start | anything else, or EOF, after a `\` |
+| `the character is not UTF-8`                                        | its start | no character after the `'`         |
+| `a byte holds only an ASCII character`                              | its `b`   | a character above 0x7f in a BYTE   |
+| `single quotes hold exactly one character`                          | its start | not one, or no `'` after it        |
 
-- A byte starts no token when it is not a letter, a digit, `_`, a space, a tab, `\n`, `#`, `"` or the start of an
+- A byte starts no token when it is not a letter, a digit, `_`, a space, a tab, `\n`, `#`, `"`, `'` or the start of an
   operator. `\r` is such a byte, also where it ends a comment.
 - `&&`, `||` and `!` start no token either, but the message names what Zerg writes instead: `and`, `or` and `not`. `!=`
   is an operator, and a single `&` or `|` is an unexpected character.
 - `0` is a whole INT, so `01` is refused at the `1`. The INT before the byte is a token, and the parser may refuse it
   first.
 - A string is read from left to right and its first problem wins, so only a string that ends is checked for UTF-8.
+- A character starts at its `'`, or at the `b` right before it. Its problems are looked for in the order of the table.
 
 `<byte>` is the first byte of what is refused, between single quotes:
 
 | Byte                                                     | Shown as                                        |
 | -------------------------------------------------------- | ----------------------------------------------- |
-| `'` (0x27)                                               | `'\''`                                          |
 | `\` (0x5c)                                               | `'\\'`                                          |
 | any other from 0x20 to 0x7e                              | itself, as `'$'`                                |
 | tab, `\n`, `\r` (0x09, 0x0a, 0x0d)                       | `'\t'`, `'\n'`, `'\r'`                          |
@@ -109,8 +113,9 @@ file, as it was typed, and the path of the module: `src/a/b.zg:3:5` for `zerg sr
 ### The parser
 
 Each refusal is `expected <wanted>, found <found>`, at the first byte of the found token. When that token is bad,
-its message of the lexer is given instead. `<found>` is the text of a NAME or an INT, `a string`, `the end of the
-line`, `the end of the file`, or a keyword or an operator in single quotes, as `'fn'` or `':='`.
+its message of the lexer is given instead. `<found>` is the text of a NAME or an INT, `a string`, `a rune`,
+`a byte`, `the end of the line`, `the end of the file`, or a keyword or an operator in single quotes, as `'fn'` or
+`':='`.
 
 A NEWLINE is at the first `\n` of line breaks with only spaces and comments between them. A file that does not end
 with `\n` has one at its end, at the offset of the EOF.
@@ -166,7 +171,7 @@ checked in this order:
 | `the imports form a cycle: <file> -> ... -> <file>`    | the path | the file waits for this one, or is this one     |
 | `<file> is already imported`                           | the path | an import before it has the path, whatever `as` |
 | `<name> is a builtin; name the module with as`         | the name | the module would have the name of a builtin     |
-| `<name> is a type; name the module with as`            | the name | the module would be `int`, `bool` or `str`      |
+| `<name> is a type; name the module with as`            | the name | the module would have the name of a type        |
 | `<name> is already a module; name this one with as`    | the name | an import before it has the name                |
 
 - `<file>` is the path from the folder of the main file, as `a/b.zg`. The name is the one after `as`, or else the path.
@@ -180,15 +185,15 @@ checked in this order:
 A syntax error or a wrong import anywhere comes before every error below. Each signature is checked in this order, and
 one signature is done before the next:
 
-| Message                      | At                  | When                                    |
-| ---------------------------- | ------------------- | --------------------------------------- |
-| `<name> is a builtin`        | the function's name | it is the name of a builtin             |
-| `<name> is already a module` | the function's name | an import of the file has the name      |
-| `<name> is already declared` | the function's name | a function before it has the name       |
-| `<name> is not a type`       | the type            | not `int`, `bool` or `str`; result last |
-| `main cannot be pub`         | the `pub`           | `pub fn main`, in any file              |
-| `main takes no parameters`   | the first parameter | `main` has one                          |
-| `main returns nothing`       | the type            | `main` has a result                     |
+| Message                      | At                  | When                                  |
+| ---------------------------- | ------------------- | ------------------------------------- |
+| `<name> is a builtin`        | the function's name | it is the name of a builtin or a type |
+| `<name> is already a module` | the function's name | an import of the file has the name    |
+| `<name> is already declared` | the function's name | a function before it has the name     |
+| `<name> is not a type`       | the type            | not one of the types; result last     |
+| `main cannot be pub`         | the `pub`           | `pub fn main`, in any file            |
+| `main takes no parameters`   | the first parameter | `main` has one                        |
+| `main returns nothing`       | the type            | `main` has a result                   |
 
 After every signature of the main file, `the program has no main` is at 1:1. Then each function is
 checked in the order of its source, its parameters first:
@@ -217,12 +222,15 @@ the `f`:
 | `<file> has no function f`                          | the `f` | there is none, or it is a builtin    |
 
 - The value of a declaration comes before the name it declares, so `a := a` is refused at the second `a`.
+- A type is not a function, so a variable may be named `str`. Where it is declared, `str(x)` is a call of the variable,
+  and no conversion.
 - A variable ends with its block, and its name may then be declared again.
 - Only a `return`, or an `if` whose two blocks return, ends a path: a loop may run no time.
 
 ### The types
 
-These checks run between those of the names, as the source is read. `<type>` is `int`, `bool` or `str`:
+These checks run between those of the names, as the source is read. `<type>` is `int`, `uint`, `byte`, `rune`,
+`bool` or `str`:
 
 | Message                                                | At                  | When                                 |
 | ------------------------------------------------------ | ------------------- | ------------------------------------ |
@@ -230,15 +238,26 @@ These checks run between those of the names, as the source is read. `<type>` is 
 | `<operator> cannot take <type> and <type>`             | the operator        | sides differ, or a type not taken    |
 | `arguments of <name>: expected <count>, found <count>` | the function's name | not one argument for each parameter  |
 | `<name> returns nothing`                               | the function's name | a call without a result, as a value  |
-| `the number is too large for int`                      | the number          | above 9223372036854775807            |
+| `the number is too large for <type>`                   | the number          | above the largest value of the type  |
+| `<type> cannot take <type>`                            | the type's name     | a conversion of a `str`              |
+| `<type> cannot take bool; choose the value with an if` | the type's name     | a conversion of a `bool`             |
+| `there is no bool(x); compare instead, as in x != 0`   | the `bool`          | `bool` with `(` after it             |
 | `this function returns nothing`                        | the `return`        | the function has no result           |
 | `the result of <name> is not used`                     | the function's name | a call with a result, as a statement |
 
+- A number in the source has no type of its own, and neither has an expression made only of numbers, `(` and operators with
+  two sides. Each number in it takes the type of the other side, of the parameter, of the variable or of the result it is
+  for, and the type `T` in `T(x)`. Where nothing gives a type, or a type that is no integer, it is an `int`. A number is
+  checked as soon as its type is known, so in `256 + b` that is after `b` is read.
+- Nothing else changes its type but `T(x)`: with `n := 1`, `n` is an `int`.
 - A number after a `-` is checked without it, so `-9223372036854775808` is refused at the number.
 - A condition, and each side of `and`, `or` and `not`, needs a `bool`; an argument needs the type of its parameter; the
   value of an assignment needs the type of its variable; the value of a `return` needs the type of the result.
-- `+` takes `int` or `str`; `-`, `*`, `//`, `%`, `**` and the order `<`, `<=`, `>`, `>=` take `int`; `==` and `!=` take
-  every type. A `-` with one side needs an `int`, and its error is at that side, as for `not`.
+- `+` takes the integer types and `str`; `-`, `*`, `//`, `%`, `**` and the order `<`, `<=`, `>`, `>=` take the integer
+  types; `==` and `!=` take every type. Both sides have the same type, and an arithmetic operator gives that type. A `-`
+  with one side needs an `int`, since no other integer type has values below 0; its error is at that side, as for `not`.
+- `int`, `uint`, `byte`, `rune` and `str` convert any integer. A conversion checks the number of its arguments, then the
+  argument, then the type of it.
 - The place of an expression is its first token after any `(`, so `(1) + 2` is at the `1`.
 - `and` and `or` check each side before they read the next one; any other operator checks both sides after both are
   read. A call checks its name, then the number of its arguments, then each argument from left to right.
@@ -266,7 +285,7 @@ read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and
 read_call(src: str, pos: int, depth: int) -> int        #   read_add, read_mul, read_unary, read_power and
 read_call_args(src: str, pos: int, depth: int) -> int   #   read_primary, with the same arguments
 check(src: str, known: str) -> str                      # refuses the first error of the checks, or returns the functions
-expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns int, bool or str
+expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns a type, or number
 kind(src: str, pos: int) -> str     # NAME, INT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
 nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token
@@ -283,6 +302,8 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
   `:a:=str:` is a variable, and `:a:=str mut:` is one that may change. `:return:=int:` among the variables is the result
   of the function they are in. No name holds a `:` or a `=`, and no name is a keyword, so there is no need for a list. A
   block gets the variables around it as a value, so its own end with it.
+- The type `number` is that of an expression made only of numbers. `settle` gives it the type of what is beside it, and
+  checks each number. The C generator writes such steps with a gap where the C depends on the type, and `typed` fills it.
 - Each file has functions of its own. `:import b:=a/b:` among them is the module `b`, `:a/b.f:=int(str,):` a `pub`
   function of `a/b.zg`, and `:private a/b.g:` one that is not. No name of Zerg has a space, a `/` or a `.` in it.
 - `expr_type`, with one function for each level of an expression, works the type out from the source and keeps
@@ -305,8 +326,8 @@ the two folders it takes the kinds or the tests to run, such as `run`, `run/a.zg
 `bin/testdata -cuts <zerg> <testdata>` cuts every `run/*.zg`, compiles each cut, and compares the answer with the one
 in `cuts/<name>.txt` of the tests. A test that is a folder is not cut.
 
-- A boundary is an offset where a token starts or ends, and every offset inside a string; 0 and the end of the file are
-  boundaries. A NEWLINE is its one `\n`; the NEWLINE and the EOF added at the end have no bytes.
+- A boundary is an offset where a token starts or ends, and every offset inside a string or a character; 0 and the end
+  of the file are boundaries. A NEWLINE is its one `\n`; the NEWLINE and the EOF added at the end have no bytes.
 - A cut is the source up to a boundary, or the source with the bytes of one token removed.
 - An answer is `ok`, or the place and the reason of the refusal. Anything else, such as C that `cc` refuses, fails.
 
@@ -343,13 +364,16 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 
 ## The runtime
 
-`src/runtime` holds `str`, checked `int` and the builtins. It is compiled into every binary.
+`src/runtime` holds `str`, the checked integer types, their conversions and the builtins. It is compiled into every binary.
 
-- `int` is a signed 64-bit number. An overflow raises a runtime exception, `int overflow`.
+- `int` is a signed 64-bit number. `uint` has 64 bits, `byte` 8 and `rune` 32, all three without a sign. A result or a
+  conversion that its type cannot hold raises a runtime exception, such as `int overflow` or `byte overflow`.
 - `a % b` is never negative, and `a // b` is the quotient that goes with it: `a` is `(a // b) * b + a % b`. So `-7 // 2`
   is `-4`, and `7 // -2` is `-3`. A `b` of 0 raises `division by zero`. The smallest `int` `// -1` is an overflow, and
   `% -1` is always 0.
 - `a ** b` raises `negative exponent` when `b` is below 0, and `0 ** 0` is 1.
+- `str(x)` is `x` in decimal, but for a `rune` it is the character in UTF-8. A `rune` may hold a number that is no
+  character, a surrogate or one above 0x10FFFF, and only `str(x)` raises `invalid rune`.
 - `str` is a run of bytes that never changes, with a count of its owners. A literal is never released.
 - One rule covers ownership: each step that gives a `str` owns it, and the step that uses it takes it over. A variable
   releases its `str` when it gets another value, when its block ends, and before a `return`.

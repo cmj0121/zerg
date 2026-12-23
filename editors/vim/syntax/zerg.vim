@@ -27,8 +27,10 @@ syntax match zergFunction "\<\h\w*\>" contained
 syntax match zergCall "\<\h\w*\>\ze\s*("
 syntax match zergBuiltin "\<\%(arg\|read_file\|file_exists\|len\|byte_at\|slice\|cc\|fail\|internal_error\)\>\ze\s*("
 
-" A type follows ':' or '->'. Anywhere else, 'str' is just a name.
-syntax match zergType "\<\%(int\|bool\|str\)\>" contained
+" A type follows ':' or '->', or converts a value, as in str(1). Anywhere else, 'str' is just a
+" name.
+syntax match zergType "\<\%(int\|uint\|byte\|rune\|bool\|str\)\>" contained
+syntax match zergConversion "\<\%(int\|uint\|byte\|rune\|str\)\>\ze\s*("
 
 " ---- Operators ----
 
@@ -47,6 +49,9 @@ syntax region zergString start=+"+ end=+"+ end=+$+ contains=zergEscapeError,zerg
 syntax match zergEscapeError "\\." contained
 syntax match zergEscape "\\[nt\"\\]" contained
 
+" A rune, as 'a', or a byte, as b'a', is one character or one of the escapes \n, \t, \' and \\.
+syntax match zergCharacter "\%(\<b\)\?'\%([^'\\]\|\\[nt'\\]\)'"
+
 " ---- Comments ----
 
 syntax keyword zergTodo TODO FIXME XXX contained
@@ -63,11 +68,13 @@ highlight default link zergFunction Function
 highlight default link zergCall Function
 highlight default link zergBuiltin Special
 highlight default link zergType Type
+highlight default link zergConversion Type
 highlight default link zergOperator Operator
 highlight default link zergColon Delimiter
 highlight default link zergArrow Operator
 highlight default link zergNumber Number
 highlight default link zergNumberError Error
+highlight default link zergCharacter Character
 highlight default link zergString String
 highlight default link zergEscape SpecialChar
 highlight default link zergEscapeError Error

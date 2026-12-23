@@ -174,8 +174,14 @@ func TestTokens(t *testing.T) {
 	if want := []span{{0, 1}, {1, 3}, {3, 4}, {4, 5}, {5, 7}, {7, 8}, {8, 9}, {9, 10}, {10, 11}, {11, 12}}; err != nil || !slices.Equal(spans, want) {
 		t.Errorf("tokens = %v, %v, want %v", spans, err, want)
 	}
-	if _, err := tokens("fn $"); err == nil {
-		t.Error("tokens of a bad byte: no error")
+	spans, err = tokens(`b 'a'b'\''`)
+	if want := []span{{0, 1}, {2, 5}, {5, 10}}; err != nil || !slices.Equal(spans, want) {
+		t.Errorf("tokens = %v, %v, want %v", spans, err, want)
+	}
+	for _, src := range []string{"fn $", "''", "b'ab'"} {
+		if _, err := tokens(src); err == nil {
+			t.Errorf("tokens of %q: no error", src)
+		}
 	}
 }
 
@@ -195,6 +201,9 @@ func TestCuts(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("cuts = %q, want %q", got, want)
+	}
+	if all, err := cuts("b'a'"); err != nil || len(all) != 6 {
+		t.Errorf("cuts of a character = %v, %v, want 5 places and 1 removal", all, err)
 	}
 	if all[3].what != "the first 3 bytes, up to 1:4" || all[11].what != `without "\"ab\"" at 1:3` {
 		t.Errorf("cuts are named %q and %q", all[3].what, all[11].what)

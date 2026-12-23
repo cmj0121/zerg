@@ -195,11 +195,11 @@ var (
 	quoted  = regexp.MustCompile("`([^`]+)`")
 	own     = regexp.MustCompile(`^(zg_|f_|ZG_)`)
 	hidden  = regexp.MustCompile(`^_[_A-Z]`)
-	made    = regexp.MustCompile(`^([fv]_\w+|m[0-9]\w+|[tlds][0-9]+|zg_(start|end|str|keep|drop|add|sub|mul|div|mod|pow|join|same))$`)
+	made    = regexp.MustCompile(`^([fv]_\w+|m[0-9]\w+|[tlds][0-9]+|zg_(start|end|str|keep|drop|join|same|(add|sub|mul|div|mod|pow)(_unsigned)?|(int|unsigned)_to_(int|unsigned|str)|rune_to_str))$`)
 )
 
 // keywords are the words of C and its types in generated C.
-var keywords = strings.Fields("bool break char const else false for if int int64_t return sizeof static true void")
+var keywords = strings.Fields("bool break char const else false for if int int64_t return sizeof static true uint8_t uint32_t uint64_t void")
 
 // checkNames refuses a name in generated C that could meet one of C or of its library.
 func checkNames(c string) error {
@@ -208,7 +208,7 @@ func checkNames(c string) error {
 			return fmt.Errorf("it includes %s, not only \"zerg.h\"", found[1])
 		}
 	}
-	allowed := append(strings.Fields("include line INT64_C ZG_LITERAL main argc argv"), keywords...)
+	allowed := append(strings.Fields("include line INT64_C UINT64_C UINT8_MAX UINT32_MAX UINT64_MAX ZG_LITERAL main argc argv"), keywords...)
 	var bad []string
 	for _, word := range name.FindAllString(noCode.ReplaceAllString(c, " "), -1) {
 		if !made.MatchString(word) && !slices.Contains(allowed, word) {

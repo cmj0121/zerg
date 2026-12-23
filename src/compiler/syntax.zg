@@ -251,7 +251,11 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 		return end
 	}
 	if k == "return" {
-		return read_expr(src, token.next(src, pos), depth)
+		end := read_expr(src, token.next(src, pos), depth)
+		if kind(src, end) == "if" {
+			return read_expr(src, token.next(src, end), depth)
+		}
+		return end
 	}
 	if k == "const" {
 		source.refuse(src, pos, "const is only for a constant of a file, outside every function; a variable is written without it")
@@ -542,6 +546,20 @@ pub fn declared(src: str, pos: int) -> int {
 		return pos
 	}
 	return 0 - 1
+}
+
+# The condition of the return at pos, or -1 when it has none.
+pub fn return_condition(src: str, pos: int) -> int {
+	end := read_expr(src, token.next(src, pos), 0)
+	if token.text(src, end) == "if" {
+		return token.next(src, end)
+	}
+	return 0 - 1
+}
+
+# Tells whether the statement at pos is a return without a condition, which ends its path.
+pub fn is_final(src: str, pos: int) -> bool {
+	return token.text(src, pos) == "return" and return_condition(src, pos) < 0
 }
 
 # The block of an if or a for at pos.

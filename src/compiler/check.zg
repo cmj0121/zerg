@@ -159,7 +159,7 @@ fn check_block(src: str, start: int, functions: str, around: str) -> bool {
 		if word == "if" or word == "for" {
 			done = check_branches(src, pos, functions, variables)
 		} else {
-			done = word == "return"
+			done = syntax.is_final(src, pos)
 			variables = check_stmt(src, pos, functions, variables)
 		}
 		pos = token.next(src, syntax.read_stmt(src, pos, 0))
@@ -193,6 +193,10 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 			source.refuse(src, pos, "this function returns nothing")
 		}
 		type.want(src, after, type.expr_type(src, after, functions, variables), result)
+		condition := syntax.return_condition(src, pos)
+		if condition >= 0 {
+			type.want(src, condition, type.expr_type(src, condition, functions, variables), "bool")
+		}
 		return variables
 	}
 	if word == "mut" {

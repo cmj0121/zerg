@@ -42,6 +42,7 @@ SPDX-FileCopyrightText: 2026 cmj
 | `v_<name>`             | Zerg 的變數                                             |
 | `v<n>_<name>`          | 在 `zerg` 中，shadow 其他變數的變數；`<n>` 是名稱的位移 |
 | `t<n>`                 | 運算式的一步；在 `zerg` 中，`<n>` 是它的 token 的位移   |
+| `c<n>`                 | 在 `zerg` 中，位移 `<n>` 處的情況的值是否符合           |
 | `l<n>`、`s<n>`、`d<n>` | `zerg` 的字面值、`zerg0` 的字面值，以及長字面值的位元組 |
 | `zg_<name>`            | runtime                                                 |
 | `ZG_<NAME>`            | runtime 的巨集                                          |

@@ -30,8 +30,8 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 | Build | `main.go`   | C file and runtime → binary, with `cc -std=c17`        |
 
 `zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `*`, `//`, `%`, `**`, a `-` with one
-side, `import` and `pub` are in `GRAMMAR`, but not in `zerg0`. When `zerg.zg` starts to use a form, a builtin or an
-escape that differs in C, `zerg0` grows by it.
+side, the operators on bits, a number in hex, `import` and `pub` are in `GRAMMAR`, but not in `zerg0`. When `zerg.zg`
+starts to use a form, a builtin or an escape that differs in C, `zerg0` grows by it.
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it, for the type of a C variable and for what a `str` does.
@@ -95,9 +95,9 @@ file, as it was typed, and the path of the module: `src/a/b.zg:3:5` for `zerg sr
 - A byte starts no token when it is not a letter, a digit, `_`, a space, a tab, `\n`, `#`, `"`, `'` or the start of an
   operator. `\r` is such a byte, also where it ends a comment.
 - `&&`, `||` and `!` start no token either, but the message names what Zerg writes instead: `and`, `or` and `not`. `!=`
-  is an operator, and a single `&` or `|` is an unexpected character.
-- `0` is a whole INT, so `01` is refused at the `1`. The INT before the byte is a token, and the parser may refuse it
-  first.
+  is an operator, and so is a single `&` or `|`. No program has two of them in a row, so they are free for the message.
+- `0` is a whole INT, so `01` is refused at the `1`, and `0x` without a digit in hex, or `0X`, at the `x`. The INT
+  before the byte is a token, and the parser may refuse it first.
 - A string is read from left to right and its first problem wins, so only a string that ends is checked for UTF-8.
 - A character starts at its `'`, or at the `b` right before it. Its problems are looked for in the order of the table.
 
@@ -141,11 +141,11 @@ with `\n` has one at its end, at the offset of the EOF.
 `an import comes before every function` is at an `import` after a function.
 
 `nested more than 100 levels deep` keeps the stack of `zerg` and of the C compiler small. A level is a block, an
-expression (the value of a statement, a condition, an argument, or one in parentheses), one `not`, one `-` with one
-side, or one `**`, whose level holds its right side. Each function starts at 0, and the 101st level is refused as it is
-entered, before its first token is read: at the first token of the expression, or at the `not`, the `-` or the `**`. A
-block is never the one refused: a function's body is at level 1, and any other block follows a condition at its own
-level, which is refused first. The depth error wins over any other error at its token, a bad token too.
+expression (the value of a statement, a condition, an argument, or one in parentheses), one `not`, one `-` or `~` with
+one side, or one `**`, whose level holds its right side. Each function starts at 0, and the 101st level is refused as it
+is entered, before its first token is read: at the first token of the expression, or at the `not`, the `-`, the `~` or
+the `**`. A block is never the one refused: a function's body is at level 1, and any other block follows a condition at
+its own level, which is refused first. The depth error wins over any other error at its token, a bad token too.
 
 ### The imports
 
@@ -236,6 +236,8 @@ These checks run between those of the names, as the source is read. `<type>` is 
 | ------------------------------------------------------ | ------------------- | ------------------------------------ |
 | `expected <type>, found <type>`                        | the expression      | not the type its place needs         |
 | `<operator> cannot take <type> and <type>`             | the operator        | sides differ, or a type not taken    |
+| `<operator> cannot take <type>`                        | the operator        | a `~`, `<<` or `>>` of a `str`       |
+| `<operator> cannot take bool; use <keywords>`          | the operator        | an operator on bits beside a `bool`  |
 | `arguments of <name>: expected <count>, found <count>` | the function's name | not one argument for each parameter  |
 | `<name> returns nothing`                               | the function's name | a call without a result, as a value  |
 | `the number is too large for <type>`                   | the number          | above the largest value of the type  |
@@ -245,17 +247,24 @@ These checks run between those of the names, as the source is read. `<type>` is 
 | `this function returns nothing`                        | the `return`        | the function has no result           |
 | `the result of <name> is not used`                     | the function's name | a call with a result, as a statement |
 
-- A number in the source has no type of its own, and neither has an expression made only of numbers, `(` and operators with
-  two sides. Each number in it takes the type of the other side, of the parameter, of the variable or of the result it is
-  for, and the type `T` in `T(x)`. Where nothing gives a type, or a type that is no integer, it is an `int`. A number is
-  checked as soon as its type is known, so in `256 + b` that is after `b` is read.
+- A number in the source has no type of its own, and neither has an expression made only of numbers, `(`, `~` and
+  operators with two sides. Each number in it takes the type of the other side, of the parameter, of the variable or of
+  the result it is for, and the type `T` in `T(x)`. Where nothing gives a type, or a type that is no integer, it is an
+  `int`. A number is checked as soon as its type is known, so in `256 + b` that is after `b` is read.
 - Nothing else changes its type but `T(x)`: with `n := 1`, `n` is an `int`.
+- The type of a shift is that of its left side, so in `b | 1 << n` the `1` takes the type of `b`. The count is always an
+  `int`, as an argument is, and takes no part in this.
+- A number in hex is a number like any other: `0xFFFFFFFFFFFFFFFF` is too large for `int`, and is not `-1`.
 - A number after a `-` is checked without it, so `-9223372036854775808` is refused at the number.
 - A condition, and each side of `and`, `or` and `not`, needs a `bool`; an argument needs the type of its parameter; the
   value of an assignment needs the type of its variable; the value of a `return` needs the type of the result.
 - `+` takes the integer types and `str`; `-`, `*`, `//`, `%`, `**` and the order `<`, `<=`, `>`, `>=` take the integer
   types; `==` and `!=` take every type. Both sides have the same type, and an arithmetic operator gives that type. A `-`
   with one side needs an `int`, since no other integer type has values below 0; its error is at that side, as for `not`.
+- `&`, `|` and `^` take two sides of the same integer type, `<<` and `>>` an integer and an `int`, and `~` any integer.
+  Each gives the type of its left side, or of its only one. Beside a `bool`, the message names what Zerg writes instead:
+  `'and'` for `&`, `'or'` for `|`, `'not'` for `~`, and all three for the others. A `bool` is looked for before anything
+  else is wrong with the two sides.
 - `int`, `uint`, `byte`, `rune` and `str` convert any integer. A conversion checks the number of its arguments, then the
   argument, then the type of it.
 - The place of an expression is its first token after any `(`, so `(1) + 2` is at the `1`.
@@ -371,6 +380,9 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 - `a % b` is never negative, and `a // b` is the quotient that goes with it: `a` is `(a // b) * b + a % b`. So `-7 // 2`
   is `-4`, and `7 // -2` is `-3`. A `b` of 0 raises `division by zero`. The smallest `int` `// -1` is an overflow, and
   `% -1` is always 0.
+- The bits of an `int` are its two's complement. `a << n` loses the bits that it moves out, and never overflows. `a >> n`
+  keeps the sign of an `int`, so it rounds down as `//` does, and moves in a 0 for the other types. Both raise
+  `shift count out of range` when `n` is below 0, or not below the number of bits of the type of `a`.
 - `a ** b` raises `negative exponent` when `b` is below 0, and `0 ** 0` is 1.
 - `str(x)` is `x` in decimal, but for a `rune` it is the character in UTF-8. A `rune` may hold a number that is no
   character, a surrogate or one above 0x10FFFF, and only `str(x)` raises `invalid rune`.

@@ -113,14 +113,9 @@ fn sized(src: str) -> str {
 
 # The file whose size is at pos.
 fn file_at(files: str, pos: int) -> str {
-	mut size := 0
-	mut at := pos
-	for byte_at(files, at) != 58 {
-		five := size + size + size + size + size
-		size = five + five + byte_at(files, at) - 48
-		at = at + 1
-	}
-	return slice(files, at + 1, at + 1 + size)
+	size := up_to(files, pos, 58)
+	start := pos + len(size) + 1
+	return slice(files, start, start + number(size))
 }
 
 # The path of the module that src is, or "" for the file zerg is given.
@@ -432,16 +427,11 @@ fn kind(src: str, pos: int) -> str {
 }
 
 fn is_keyword(word: str) -> bool {
-	return word == "and" or word == "as" or word == "else" or word == "false" or word == "fn" or word == "for" or word == "if" or word == "import" or word == "mut" or word == "not" or word == "or" or word == "pub" or word == "return" or word == "true"
+	return word == "and" or word == "as" or word == "const" or word == "else" or word == "false" or word == "fn" or word == "for" or word == "if" or word == "import" or word == "mut" or word == "not" or word == "or" or word == "pub" or word == "return" or word == "true"
 }
 
 fn is_compare(word: str) -> bool {
 	return word == "==" or word == "!=" or word == "<" or word == "<=" or word == ">" or word == ">="
-}
-
-# Tells whether a name before word is called.
-fn is_call(word: str) -> bool {
-	return word == "(" or word == "."
 }
 
 fn is_sign(word: str) -> bool {
@@ -506,14 +496,30 @@ fn read_program(src: str) {
 	for kind(src, pos) == "import" {
 		pos = take(src, read_import(src, pos), "NEWLINE")
 	}
-	for kind(src, pos) == "fn" or kind(src, pos) == "pub" {
-		pos = take(src, read_function(src, pos), "NEWLINE")
+	for kind(src, pos) == "fn" or kind(src, pos) == "const" or kind(src, pos) == "pub" {
+		pos = take(src, read_definition(src, pos), "NEWLINE")
 	}
 	if kind(src, pos) == "import" {
-		refuse(src, pos, "an import comes before every function")
+		refuse(src, pos, "an import comes before every function and constant")
 	}
 	if kind(src, pos) != "EOF" {
-		expected(src, pos, "a function")
+		refuse_variable(src, pos, "")
+		expected(src, pos, "a function or a constant")
+	}
+}
+
+# Refuses a variable at pos, where a file has only functions and constants. public is what the
+# source has before it, "pub " or nothing.
+fn refuse_variable(src: str, pos: int, public: str) {
+	k := kind(src, pos)
+	if k == "mut" {
+		refuse(src, pos, "mut is only for a variable of a function; a file has only constants, and they never change")
+	}
+	if k == "NAME" {
+		at := next(src, pos)
+		if byte_at(src, at) == 58 and byte_at(src, at + 1) == 61 {
+			refuse(src, pos, "a constant needs const; write " + public + "const " + text(src, pos) + " := ...")
+		}
 	}
 }
 
@@ -525,12 +531,23 @@ fn read_import(src: str, pos: int) -> int {
 	return at
 }
 
-fn read_function(src: str, pos: int) -> int {
+fn read_definition(src: str, pos: int) -> int {
 	mut at := pos
 	if kind(src, at) == "pub" {
 		at = next(src, at)
+		if kind(src, at) != "fn" and kind(src, at) != "const" {
+			refuse_variable(src, at, "pub ")
+			expected(src, at, "'fn' or 'const'")
+		}
 	}
-	at = take(src, take(src, take(src, at, "fn"), "NAME"), "(")
+	if kind(src, at) == "const" {
+		return read_expr(src, take(src, take(src, next(src, at), "NAME"), ":="), 0)
+	}
+	return read_function(src, at)
+}
+
+fn read_function(src: str, pos: int) -> int {
+	mut at := take(src, take(src, take(src, pos, "fn"), "NAME"), "(")
 	if kind(src, at) == "NAME" {
 		at = read_param(src, at)
 		for kind(src, at) == "," {
@@ -571,7 +588,7 @@ fn read_stmt(src: str, pos: int, depth: int) -> int {
 		if after == ":=" or after == "=" {
 			return read_expr(src, next(src, at), depth)
 		}
-		if is_call(after) {
+		if after == "(" or after == "." {
 			return read_call(src, at, depth)
 		}
 		expected(src, at, "':=', '=', '.' or '('")
@@ -585,6 +602,9 @@ fn read_stmt(src: str, pos: int, depth: int) -> int {
 	}
 	if k == "return" {
 		return read_expr(src, next(src, pos), depth)
+	}
+	if k == "const" {
+		refuse(src, pos, "const is only for a constant of a file, outside every function; a variable is written without it")
 	}
 	expected(src, pos, "a statement or '}'")
 	return pos
@@ -665,9 +685,12 @@ fn read_primary(src: str, pos: int, depth: int) -> int {
 		return next(src, pos)
 	}
 	if k == "NAME" {
-		at := next(src, pos)
-		if is_call(kind(src, at)) {
-			return read_call(src, at, depth)
+		mut at := next(src, pos)
+		if kind(src, at) == "." {
+			at = take(src, next(src, at), "NAME")
+		}
+		if kind(src, at) == "(" {
+			return read_call_args(src, at, depth)
 		}
 		return at
 	}
@@ -823,8 +846,8 @@ fn import_entry(src: str, pos: int) -> str {
 
 # ---- Names ----
 #
-# The checks run in this order: every signature, then main, then each function from its
-# first token to its last. The names declared so far are one str, each with its type after a '=':
+# The checks run in this order: every signature and every name of a constant, then main, then the
+# value of each constant, then each function from its first token to its last. The names declared so far are one str, each with its type after a '=':
 # ":f:=int(str,):" is fn f(a: str) -> int, and ":a:=str:" is a variable; ":a:=str mut:" is
 # one that may change. ":return:=int:" among the variables is the result of the function they are
 # in: no variable has the name of a keyword. No name holds a ':' or a '='. A block gets the names
@@ -832,10 +855,12 @@ fn import_entry(src: str, pos: int) -> str {
 #
 # Among the functions, ":import b:=a/b:" is the module b of this file, whose path is a/b,
 # ":a/b.f:=int(str,):" is a function that a/b.zg makes public, and ":private a/b.g:" is one it
-# keeps. A name with a space, a '/' or a '.' in it is no name of Zerg, so none of them hides one.
+# keeps. ":at C:=12:" is a constant of this file, whose name is at 12, and ":const C:=int 9:" is its
+# value, once it is known. ":const a/b.C:=int 9:" is a constant that a/b.zg makes public, and
+# ":private const a/b.D:" is one it keeps. A name with a space, a '/' or a '.' in it is no name of Zerg, so none of them hides one.
 
-# Refuses the first thing in a file that has no meaning, and returns the functions it can call.
-# known holds the builtins and the functions of the files before it.
+# Refuses the first thing in a file that has no meaning, and returns the functions and the
+# constants it can use. known holds the builtins and what the files before it define.
 fn check(src: str, known: str) -> str {
 	mut functions := known
 	mut pos := first_token(src)
@@ -844,33 +869,55 @@ fn check(src: str, known: str) -> str {
 		pos = next(src, read_import(src, pos))
 	}
 	for pos < len(src) {
-		functions = check_signature(src, pos, functions)
-		pos = next(src, read_function(src, pos))
+		if is_constant(src, pos) {
+			name := name_of(src, pos)
+			check_new(src, name, functions)
+			functions = functions + "at " + text(src, name) + ":=" + digits(name) + ":"
+		} else {
+			functions = check_signature(src, pos, functions)
+		}
+		pos = next(src, read_definition(src, pos))
 	}
 	if module(src) == "" and not has(functions, "main") {
 		refuse(src, 1, "the program has no main")
 	}
-	pos = first_function(src)
+	pos = first_definition(src)
 	for pos < len(src) {
-		check_function(src, pos, functions)
-		pos = next(src, read_function(src, pos))
+		if is_constant(src, pos) {
+			functions = settle(src, name_of(src, pos), functions, "//")
+		}
+		pos = next(src, read_definition(src, pos))
+	}
+	pos = first_definition(src)
+	for pos < len(src) {
+		if not is_constant(src, pos) {
+			check_function(src, pos, functions)
+		}
+		pos = next(src, read_definition(src, pos))
 	}
 	return functions
 }
 
-# The functions of src, as other files know them.
+# The functions and the constants of src, as other files know them.
 fn exports(src: str, functions: str) -> str {
 	mut names := ""
-	mut pos := first_function(src)
+	mut pos := first_definition(src)
 	for pos < len(src) {
 		word := text(src, name_of(src, pos))
-		path := module(src) + "." + word
+		mut path := module(src) + "." + word
+		mut meaning := ""
+		if is_constant(src, pos) {
+			path = "const " + path
+			meaning = constant(functions, word)
+		} else {
+			meaning = type_of(functions, word) + "(" + param_types(functions, word)
+		}
 		if text(src, pos) == "pub" {
-			names = names + path + ":=" + type_of(functions, word) + "(" + param_types(functions, word) + ":"
+			names = names + path + ":=" + meaning + ":"
 		} else {
 			names = names + "private " + path + ":"
 		}
-		pos = next(src, read_function(src, pos))
+		pos = next(src, read_definition(src, pos))
 	}
 	return names
 }
@@ -907,19 +954,25 @@ fn param_types(functions: str, word: str) -> str {
 	return slice(functions, from, end + 1)
 }
 
+# Refuses the name at pos of a function or a constant when the file has it already.
+fn check_new(src: str, pos: int, functions: str) {
+	word := text(src, pos)
+	if has(builtins(), word) {
+		refuse(src, pos, word + " is a builtin")
+	}
+	if has(functions, "import " + word) {
+		refuse(src, pos, word + " is already a module")
+	}
+	if has(functions, word) or has(functions, "at " + word) {
+		refuse(src, pos, word + " is already declared")
+	}
+}
+
 # Returns functions with the one at pos.
 fn check_signature(src: str, pos: int, functions: str) -> str {
 	name := name_of(src, pos)
 	word := text(src, name)
-	if has(builtins(), word) {
-		refuse(src, name, word + " is a builtin")
-	}
-	if has(functions, "import " + word) {
-		refuse(src, name, word + " is already a module")
-	}
-	if has(functions, word) {
-		refuse(src, name, word + " is already declared")
-	}
+	check_new(src, name, functions)
 	first := next(src, params(src, pos))
 	end := params_end(src, pos)
 	mut types := ""
@@ -982,6 +1035,9 @@ fn declare(src: str, pos: int, typ: str, functions: str, variables: str) -> str 
 	word := text(src, pos)
 	if has(functions, word) {
 		refuse(src, pos, word + " is already a function")
+	}
+	if has(functions, "at " + word) {
+		refuse(src, pos, word + " is already a constant")
 	}
 	if has(functions, "import " + word) {
 		refuse(src, pos, word + " is already a module")
@@ -1052,6 +1108,9 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 	}
 	if text(src, after) == "=" {
 		check_name(src, pos, false, functions, variables)
+		if has(functions, "at " + word) {
+			refuse(src, pos, word + " is a constant, and never changes")
+		}
 		typ := type_of(variables, word)
 		if not has(variables, word + ":=" + typ + " mut") {
 			refuse(src, pos, word + " is not mut")
@@ -1073,9 +1132,9 @@ fn check_name(src: str, pos: int, called: bool, functions: str, variables: str) 
 		}
 	} else {
 		if has(functions, "import " + word) {
-			refuse(src, pos, word + " is a module; only its functions can be used")
+			refuse(src, pos, word + " is a module; only its functions and constants can be used")
 		}
-		if not has(variables, word) {
+		if not has(variables, word) and not has(functions, "at " + word) {
 			refuse(src, pos, word + " is not declared")
 		}
 		if called {
@@ -1084,24 +1143,38 @@ fn check_name(src: str, pos: int, called: bool, functions: str, variables: str) 
 	}
 }
 
-# Refuses the function of the call at pos, unless this file can call it.
-fn check_called(src: str, pos: int, functions: str, variables: str) {
+# Refuses the name at pos, of this file or of a module, unless it is a function that this file can
+# call, or a value it can use when called is false.
+fn check_used(src: str, pos: int, called: bool, functions: str, variables: str) {
 	name := called_name(src, pos)
 	if name == pos {
-		check_name(src, pos, true, functions, variables)
+		check_name(src, pos, called, functions, variables)
 	} else {
 		if not has(functions, "import " + text(src, pos)) {
 			refuse(src, pos, text(src, pos) + " is not an imported module")
 		}
 		path := path_of(functions, text(src, pos))
-		if has(functions, "private " + path + "." + text(src, name)) {
+		word := known_as(src, pos, functions)
+		if has(functions, "private " + word) {
 			if text(src, name) == "main" {
 				refuse(src, name, "main cannot be called from another file")
 			}
 			refuse(src, name, shown(src, pos) + " is private; write pub before its fn in " + path + ".zg")
 		}
-		if not has(functions, path + "." + text(src, name)) {
+		if has(functions, "private const " + word) {
+			refuse(src, name, shown(src, pos) + " is private; write pub before its const in " + path + ".zg")
+		}
+		if called and has(functions, "const " + word) {
+			refuse(src, name, shown(src, pos) + " is not a function")
+		}
+		if not called and has(functions, word) {
+			refuse(src, name, shown(src, pos) + " is a function, not a value")
+		}
+		if called and not has(functions, word) {
 			refuse(src, name, path + ".zg has no function " + text(src, name))
+		}
+		if not called and not has(functions, "const " + word) {
+			refuse(src, name, path + ".zg has no constant " + text(src, name))
 		}
 	}
 }
@@ -1111,7 +1184,7 @@ fn path_of(functions: str, word: str) -> str {
 	return up_to(functions, after_part(functions, ":import " + word + ":="), 58)
 }
 
-# The name of the function in the call at pos: the f of f() and of b.f().
+# The name that is used at pos: the f of f and f(), and of b.f and b.f().
 fn called_name(src: str, pos: int) -> int {
 	if text(src, next(src, pos)) == "." {
 		return next(src, next(src, pos))
@@ -1119,7 +1192,12 @@ fn called_name(src: str, pos: int) -> int {
 	return pos
 }
 
-# The function in the call at pos as the source names it, but without spaces: f or b.f
+# Tells whether the name used at pos is called.
+fn is_call(src: str, pos: int) -> bool {
+	return text(src, next(src, called_name(src, pos))) == "("
+}
+
+# The name used at pos as the source has it, but without spaces: f or b.f
 fn shown(src: str, pos: int) -> str {
 	name := called_name(src, pos)
 	if name == pos {
@@ -1128,7 +1206,7 @@ fn shown(src: str, pos: int) -> str {
 	return text(src, pos) + "." + text(src, name)
 }
 
-# The function in the call at pos as functions names it: f or a/b.f
+# The name used at pos as functions has it: f or a/b.f
 fn known_as(src: str, pos: int, functions: str) -> str {
 	name := called_name(src, pos)
 	if name == pos {
@@ -1260,20 +1338,24 @@ fn primary_type(src: str, pos: int, functions: str, variables: str) -> str {
 	if word == "true" or word == "false" {
 		return "bool"
 	}
-	if is_call(text(src, next(src, pos))) {
+	if is_call(src, pos) {
 		typ := call_type(src, pos, functions, variables)
 		if typ == "" {
 			refuse(src, called_name(src, pos), shown(src, pos) + " returns nothing")
 		}
 		return typ
 	}
-	check_name(src, pos, false, functions, variables)
+	check_used(src, pos, false, functions, variables)
+	name := "const " + known_as(src, pos, functions)
+	if has(functions, name) {
+		return type_of(functions, name)
+	}
 	return type_of(variables, word)
 }
 
 # Checks the call at pos, and returns the type of its result, or "" when it has none.
 fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
-	check_called(src, pos, functions, variables)
+	check_used(src, pos, true, functions, variables)
 	word := known_as(src, pos, functions)
 	types := param_types(functions, word)
 	mut wanted := 0
@@ -1351,6 +1433,303 @@ fn fits_int(word: str) -> bool {
 	return true
 }
 
+# ---- Constants ----
+#
+# The value of a constant is worked out here, and each use of the constant becomes that value in C.
+# It is one str: an int as "-12", a bool as "true" or "false", and a str as in the source, with its
+# quotes, but always with \t for a tab, so one str has one form. The names hold it, so it has a line
+# end for each ':'; no token of a str has a line end.
+
+# Returns functions with the value of the constant whose name is at pos, and before it those of the
+# constants it uses, so their order in the source does not matter. loading holds the constants
+# that wait for this one, as "//A//B//".
+fn settle(src: str, pos: int, functions: str, loading: str) -> str {
+	word := text(src, pos)
+	if has(functions, "const " + word) {
+		return functions
+	}
+	waiting := loading + word + "//"
+	start := next(src, next(src, pos))
+	end := read_expr(src, start, 0)
+	mut all := functions
+	mut at := start
+	for at < end {
+		if kind(src, at) == "NAME" {
+			name := called_name(src, at)
+			if is_call(src, at) {
+				refuse(src, name, "a constant cannot call a function")
+			}
+			used := text(src, at)
+			if name == at and has(functions, "at " + used) {
+				if after_part(waiting, "//" + used + "//") >= 0 {
+					refuse(src, at, "the constants form a cycle: " + cycle(waiting, used))
+				}
+				all = settle(src, number(up_to(functions, after_part(functions, ":at " + used + ":="), 58)), all, waiting)
+			}
+			at = name
+		}
+		at = next(src, at)
+	}
+	typ := expr_type(src, start, all, ":")
+	return all + "const " + word + ":=" + typ + " " + or_value(src, start, all) + ":"
+}
+
+# The type and the value of a constant whose value is known, as "int 9".
+fn constant(functions: str, word: str) -> str {
+	return up_to(functions, after_part(functions, ":const " + word + ":="), 58)
+}
+
+# Each function below returns the value of the expression that starts at pos, as in Expressions
+# below. The types are right. Like the program, they work out only the sides of 'and' and 'or' that
+# are needed, and what raises an exception in the program is refused.
+
+fn or_value(src: str, pos: int, functions: str) -> str {
+	mut left := and_value(src, pos, functions)
+	mut op := read_and(src, pos, 0)
+	for text(src, op) == "or" {
+		at := next(src, op)
+		if left == "false" {
+			left = and_value(src, at, functions)
+		}
+		op = read_and(src, at, 0)
+	}
+	return left
+}
+
+fn and_value(src: str, pos: int, functions: str) -> str {
+	mut left := not_value(src, pos, functions)
+	mut op := read_not(src, pos, 0)
+	for text(src, op) == "and" {
+		at := next(src, op)
+		if left == "true" {
+			left = not_value(src, at, functions)
+		}
+		op = read_not(src, at, 0)
+	}
+	return left
+}
+
+fn not_value(src: str, pos: int, functions: str) -> str {
+	if text(src, pos) == "not" {
+		return truth(not_value(src, next(src, pos), functions) == "false")
+	}
+	return compare_value(src, pos, functions)
+}
+
+fn truth(b: bool) -> str {
+	if b {
+		return "true"
+	}
+	return "false"
+}
+
+fn compare_value(src: str, pos: int, functions: str) -> str {
+	left := add_value(src, pos, functions)
+	op := read_add(src, pos, 0)
+	sign := text(src, op)
+	if not is_compare(sign) {
+		return left
+	}
+	right := add_value(src, next(src, op), functions)
+	if sign == "==" {
+		return truth(left == right)
+	}
+	if sign == "!=" {
+		return truth(left != right)
+	}
+	a := number(left)
+	b := number(right)
+	return truth((a < b and (sign == "<" or sign == "<=")) or (a > b and (sign == ">" or sign == ">=")) or (a == b and (sign == "<=" or sign == ">=")))
+}
+
+fn add_value(src: str, pos: int, functions: str) -> str {
+	mut left := mul_value(src, pos, functions)
+	mut op := read_mul(src, pos, 0)
+	for is_sign(text(src, op)) {
+		at := next(src, op)
+		right := mul_value(src, at, functions)
+		if byte_at(left, 0) == 34 {
+			left = slice(left, 0, len(left) - 1) + slice(right, 1, len(right))
+		} else {
+			left = calculate(src, op, left, right)
+		}
+		op = read_mul(src, at, 0)
+	}
+	return left
+}
+
+fn mul_value(src: str, pos: int, functions: str) -> str {
+	mut left := unary_value(src, pos, functions)
+	mut op := read_unary(src, pos, 0)
+	for is_factor(text(src, op)) {
+		at := next(src, op)
+		left = calculate(src, op, left, unary_value(src, at, functions))
+		op = read_unary(src, at, 0)
+	}
+	return left
+}
+
+fn unary_value(src: str, pos: int, functions: str) -> str {
+	if text(src, pos) == "-" {
+		return calculate(src, pos, "0", unary_value(src, next(src, pos), functions))
+	}
+	return power_value(src, pos, functions)
+}
+
+fn power_value(src: str, pos: int, functions: str) -> str {
+	left := primary_value(src, pos, functions)
+	op := read_primary(src, pos, 0)
+	if text(src, op) == "**" {
+		return calculate(src, op, left, unary_value(src, next(src, op), functions))
+	}
+	return left
+}
+
+fn primary_value(src: str, pos: int, functions: str) -> str {
+	word := text(src, pos)
+	c := byte_at(src, pos)
+	if word == "(" {
+		return or_value(src, next(src, pos), functions)
+	}
+	if c == 34 {
+		return replace(replace(word, "\t", "\\t"), ":", "\n")
+	}
+	if is_digit(c) or word == "true" or word == "false" {
+		return word
+	}
+	value := constant(functions, known_as(src, pos, functions))
+	return slice(value, len(type_at(value, 0)) + 1, len(value))
+}
+
+# Returns whole with other in place of each part.
+fn replace(whole: str, part: str, other: str) -> str {
+	mut done := ""
+	mut rest := whole
+	mut end := after_part(rest, part)
+	for end >= 0 {
+		done = done + slice(rest, 0, end - len(part)) + other
+		rest = slice(rest, end, len(rest))
+		end = after_part(rest, part)
+	}
+	return done + rest
+}
+
+# The int of the operator at op, exactly as the runtime works it out. Its own int is the one of the
+# program, so an overflow is refused before it happens.
+fn calculate(src: str, op: int, left: str, right: str) -> str {
+	sign := text(src, op)
+	a := number(left)
+	b := number(right)
+	if sign == "+" {
+		if (b > 0 and a > largest() - b) or (b < 0 and a < smallest() - b) {
+			refuse(src, op, "int overflow")
+		}
+		return signed(a + b)
+	}
+	if sign == "-" {
+		if (b < 0 and a > largest() + b) or (b > 0 and a < smallest() + b) {
+			refuse(src, op, "int overflow")
+		}
+		return signed(a - b)
+	}
+	if sign == "*" {
+		return signed(times(src, op, a, b))
+	}
+	if sign == "**" {
+		return signed(power(src, op, a, b))
+	}
+	if b == 0 {
+		refuse(src, op, "division by zero")
+	}
+	if sign == "%" {
+		return signed(a % b)
+	}
+	if a == smallest() and b == 0 - 1 {
+		refuse(src, op, "int overflow")
+	}
+	return signed(a // b)
+}
+
+fn times(src: str, op: int, a: int, b: int) -> int {
+	if not fits_product(a, b) {
+		refuse(src, op, "int overflow")
+	}
+	return a * b
+}
+
+# a // b rounds down when b is above 0, and up when b is below 0.
+fn fits_product(a: int, b: int) -> bool {
+	if a == 0 or b == 0 {
+		return true
+	}
+	if a > 0 and b > 0 {
+		return a <= largest() // b
+	}
+	if a < 0 and b < 0 {
+		return b >= largest() // a
+	}
+	if a < 0 {
+		return fits_product(b, a)
+	}
+	return b > smallest() // a or (b == smallest() // a and smallest() % a == 0)
+}
+
+fn power(src: str, op: int, a: int, b: int) -> int {
+	if b < 0 {
+		refuse(src, op, "negative exponent")
+	}
+	mut result := 1
+	mut square := a
+	mut left := b
+	for left > 0 {
+		if left % 2 == 1 {
+			result = times(src, op, result, square)
+		}
+		left = left // 2
+		if left > 0 {
+			square = times(src, op, square, square)
+		}
+	}
+	return result
+}
+
+fn largest() -> int {
+	return 9223372036854775807
+}
+
+fn smallest() -> int {
+	return 0 - largest() - 1
+}
+
+# The int in word, which may start with a '-'. The smallest int has no positive one, so the int is
+# made below 0 first.
+fn number(word: str) -> int {
+	negative := byte_at(word, 0) == 45
+	mut i := 0
+	if negative {
+		i = 1
+	}
+	mut below := 0
+	for i < len(word) {
+		below = below * 10 - (byte_at(word, i) - 48)
+		i = i + 1
+	}
+	if negative {
+		return below
+	}
+	return 0 - below
+}
+
+fn signed(n: int) -> str {
+	if n == smallest() {
+		return "-9223372036854775808"
+	}
+	if n < 0 {
+		return "-" + digits(0 - n)
+	}
+	return digits(n)
+}
+
 # ---- Program ----
 #
 # The C is made only from a source that read_program and check accept, and the read_ functions
@@ -1366,11 +1745,13 @@ fn program() -> str {
 	for at < len(files) {
 		src := file_at(files, at)
 		functions := check(src, known)
-		mut pos := first_function(src)
+		mut pos := first_definition(src)
 		for pos < len(src) {
-			head = head + signature(src, pos) + ";\n"
-			body = body + "\n" + function(src, pos, functions)
-			pos = next(src, read_function(src, pos))
+			if not is_constant(src, pos) {
+				head = head + signature(src, pos) + ";\n"
+				body = body + "\n" + function(src, pos, functions)
+			}
+			pos = next(src, read_definition(src, pos))
 		}
 		known = known + exports(src, functions)
 		at = at + len(sized(src))
@@ -1387,8 +1768,8 @@ fn first_token(src: str) -> int {
 	return pos
 }
 
-# The first token of the first function, or the end of the file.
-fn first_function(src: str) -> int {
+# The first token of the first function or constant, or the end of the file.
+fn first_definition(src: str) -> int {
 	mut pos := first_token(src)
 	for text(src, pos) == "import" {
 		pos = next(src, read_import(src, pos))
@@ -1396,7 +1777,12 @@ fn first_function(src: str) -> int {
 	return pos
 }
 
-# The name in the signature at pos.
+# Tells whether the definition at pos is a constant, and not a function.
+fn is_constant(src: str, pos: int) -> bool {
+	return text(src, pos) == "const" or text(src, next(src, pos)) == "const"
+}
+
+# The name that the definition at pos defines.
 fn name_of(src: str, pos: int) -> int {
 	if text(src, pos) == "pub" {
 		return next(src, next(src, pos))
@@ -1784,14 +2170,37 @@ fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 	if word == "true" or word == "false" {
 		return step("bool", pos, "", word)
 	}
-	if is_call(text(src, next(src, pos))) {
+	if is_call(src, pos) {
 		return call(src, pos, functions, variables)
+	}
+	name := known_as(src, pos, functions)
+	if has(functions, "const " + name) {
+		return constant_step(pos, constant(functions, name))
 	}
 	typ := type_of(variables, word)
 	if typ == "str" {
 		return step(typ, pos, "", "zg_keep(v_" + word + ")")
 	}
 	return step(typ, pos, "", "v_" + word)
+}
+
+# The step of a constant used at pos: value is its type and its value, as in Constants above.
+fn constant_step(pos: int, value: str) -> str {
+	typ := type_at(value, 0)
+	word := slice(value, len(typ) + 1, len(value))
+	if typ == "str" {
+		return step(typ, pos, literal(replace(word, "\n", ":"), digits(pos)), "&l" + digits(pos))
+	}
+	if typ == "bool" {
+		return step(typ, pos, "", word)
+	}
+	if number(word) == smallest() {
+		return step(typ, pos, "", "-INT64_C(9223372036854775807) - 1")
+	}
+	if byte_at(word, 0) == 45 {
+		return step(typ, pos, "", "-INT64_C(" + slice(word, 1, len(word)) + ")")
+	}
+	return step(typ, pos, "", "INT64_C(" + word + ")")
 }
 
 fn call(src: str, pos: int, functions: str, variables: str) -> str {

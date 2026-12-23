@@ -106,7 +106,7 @@ pub fn function(src: str, pos: int, functions: str) -> str {
 		own = release("v_" + word, typ) + own
 		at = syntax.next_param(src, at)
 	}
-	return code + block(src, syntax.signature_end(src, pos), functions, variables, "", own)
+	return code + block(src, syntax.signature_end(src, pos), functions, variables, "", own, "")
 }
 
 # What the variable whose name is at pos means here: its type, and pos when it shadows another one.
@@ -142,16 +142,18 @@ fn release(name: str, typ: str) -> str {
 
 # ---- Statements ----
 
-# The C of a block after its '{'. A block releases its own variables at its end, and every
+# The C of a block, or of the only statement of a case, after its '{'. A block releases its own variables at its end, and every
 # variable before a return: live releases those of the blocks around it. own releases what the
 # block starts with, and around holds the names as in scope.zg, each with its meaning.
-fn block(src: str, start: int, functions: str, around: str, live: str, own: str) -> str {
+# leave comes last, unless the block ends in a return.
+fn block(src: str, start: int, functions: str, around: str, live: str, own: str, leave: str) -> str {
 	mut pos := syntax.first_stmt(src, start)
 	mut code := ""
 	mut variables := around
 	mut mine := own
 	mut returned := false
-	for token.text(src, pos) != "}" {
+	mut more := token.text(src, pos) != "}"
+	for more {
 		name := syntax.declared(src, pos)
 		if name < 0 {
 			code = code + stmt(src, pos, functions, variables, mine + live)
@@ -164,13 +166,14 @@ fn block(src: str, start: int, functions: str, around: str, live: str, own: str)
 			code = code + step_code(value) + c_type(typ) + variable + " = " + step_name(value) + ";\n" + unused(variable)
 			mine = release(variable, typ) + mine
 		}
-		returned = token.text(src, pos) == "return"
+		returned = syntax.is_final(src, pos)
 		pos = token.next(src, syntax.read_stmt(src, pos, 0))
+		more = token.text(src, start) == "{" and token.text(src, pos) != "}"
 	}
 	if returned {
 		return code + "}\n"
 	}
-	return code + mine + "}\n"
+	return code + mine + leave + "}\n"
 }
 
 # A statement that declares nothing. C may take a loop with a condition for one that ends, so a
@@ -181,20 +184,29 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 	if word == "if" or word == "for" {
 		start := syntax.block_of(src, pos)
 		value := expr(src, after, functions, variables)
-		body := block(src, start, functions, variables, live, "")
+		body := block(src, start, functions, variables, live, "", "")
 		if word == "for" {
 			return "for (;;) {\n" + step_code(value) + "if (!" + step_name(value) + ") {\nbreak;\n}\n" + body
 		}
 		code := step_code(value) + "if (" + step_name(value) + ") {\n" + body
 		end := syntax.read_block(src, start, 0)
 		if token.text(src, end) == "else" {
-			return code + "else {\n" + block(src, token.next(src, end), functions, variables, live, "")
+			return code + "else {\n" + block(src, token.next(src, end), functions, variables, live, "", "")
 		}
 		return code
 	}
+	if word == "match" {
+		return match_cases(src, pos, functions, variables, live)
+	}
 	if word == "return" {
 		value := typed(expr(src, after, functions, variables), scope.type_of(variables, "return"))
-		return step_code(value) + live + "return " + step_name(value) + ";\n"
+		code := step_code(value) + live + "return " + step_name(value) + ";\n"
+		condition := syntax.return_condition(src, pos)
+		if condition < 0 {
+			return code
+		}
+		decided := expr(src, condition, functions, variables)
+		return step_code(decided) + "if (" + step_name(decided) + ") {\n" + code + "}\n"
 	}
 	if token.text(src, after) == "=" {
 		value := typed(expr(src, token.next(src, after), functions, variables), scope.type_of(variables, word))
@@ -202,6 +214,78 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 		return step_code(value) + release(variable, step_type(value)) + variable + " = " + step_name(value) + ";\n"
 	}
 	return step_code(call(src, pos, functions, variables))
+}
+
+# The C of the match at pos. Each case is an if that ends with a break, in a loop that runs once: so
+# the C is not deeper when there are more cases. The value is worked out once, and is released before the
+# statements of the case that runs. Once the cases cover every value, the last one needs no if.
+fn match_cases(src: str, pos: int, functions: str, variables: str, live: str) -> str {
+	value := typed(expr(src, token.next(src, pos), functions, variables), "int")
+	name := step_name(value)
+	typ := step_type(value)
+	mut code := step_code(value) + unused(name) + "for (;;) {\n"
+	mut seen := ":"
+	mut at := syntax.first_case(src, pos)
+	for token.text(src, at) != "}" {
+		condition := syntax.case_condition(src, at)
+		if condition < 0 {
+			seen = seen + case_values(src, at, functions, typ)
+		}
+		body := "{\n" + release(name, typ) + block(src, syntax.case_body(src, at), functions, variables, live, "", "break;\n")
+		if condition < 0 and (token.text(src, at) == "_" or constant.is_every_bool(typ, seen)) {
+			return code + body + "}\n"
+		}
+		decided := case_step(src, at, name, typ, functions, variables)
+		code = code + step_code(decided) + "if (" + step_name(decided) + ") " + body
+		at = token.next(src, syntax.read_case(src, at, 0))
+	}
+	return code + release(name, typ) + "break;\n}\n"
+}
+
+# The values of the case at pos, as "true:false:", or "" for a '_'.
+fn case_values(src: str, pos: int, functions: str, typ: str) -> str {
+	if token.text(src, pos) == "_" {
+		return ""
+	}
+	mut at := pos
+	mut values := constant.unary_value(src, at, functions, typ) + ":"
+	at = syntax.read_case_value(src, at)
+	for token.text(src, at) == "|" {
+		values = values + constant.unary_value(src, token.next(src, at), functions, typ) + ":"
+		at = syntax.read_case_value(src, token.next(src, at))
+	}
+	return values
+}
+
+# The step that tells whether the case at pos runs, for the value in the C variable name. It is no
+# '_' without a condition.
+fn case_step(src: str, pos: int, name: str, typ: str, functions: str, variables: str) -> str {
+	condition := syntax.case_condition(src, pos)
+	if token.text(src, pos) == "_" {
+		return expr(src, condition, functions, variables)
+	}
+	mut left := equal_step(src, pos, name, typ, functions, variables)
+	mut op := syntax.read_case_value(src, pos)
+	for token.text(src, op) == "|" {
+		at := token.next(src, op)
+		left = decide(op, left, "!", equal_step(src, at, name, typ, functions, variables))
+		op = syntax.read_case_value(src, at)
+	}
+	if condition >= 0 {
+		return decide(op, left, "", expr(src, condition, functions, variables))
+	}
+	return left
+}
+
+# The step that compares the C variable name with the value at pos of a case. The value has a step at
+# pos too, so this one is c<pos>. The variable keeps its str for the next case.
+fn equal_step(src: str, pos: int, name: str, typ: str, functions: str, variables: str) -> str {
+	value := typed(unary_expr(src, pos, functions, variables), typ)
+	mut equal := name + " == " + step_name(value)
+	if typ == "str" {
+		equal = "zg_same(zg_keep(" + name + "), " + step_name(value) + ")"
+	}
+	return "bool:c" + str(pos) + ":" + step_code(value) + "bool c" + str(pos) + " = " + equal + ";\n"
 }
 
 # ---- Expressions ----

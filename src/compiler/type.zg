@@ -387,6 +387,22 @@ pub fn want(src: str, pos: int, given: str, wanted: str) {
 	}
 }
 
+# Refuses the value at pos of a case when it does not have the type wanted, that of the match. A name
+# is always a constant, and never a new variable.
+pub fn check_case(src: str, pos: int, wanted: str, functions: str, variables: str) {
+	word := token.text(src, pos)
+	if syntax.called_name(src, pos) == pos and scope.has(variables, word) {
+		source.refuse(src, pos, word + " is a variable; a case takes only a constant")
+	}
+	mut found := unary_type(src, pos, functions, variables)
+	if is_open(found) {
+		found = settle(src, pos, syntax.read_case_value(src, pos), found, wanted)
+	}
+	if found != wanted {
+		source.refuse(src, pos, "expected " + wanted + ", found " + found)
+	}
+}
+
 # The type of a value that nothing beside it gives a type.
 pub fn value_type(src: str, pos: int, functions: str, variables: str) -> str {
 	typ := expr_type(src, pos, functions, variables)

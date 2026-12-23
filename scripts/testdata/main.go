@@ -306,7 +306,7 @@ type cut struct {
 type span struct{ start, end int }
 
 // Longer operators come first, so the longest one is taken.
-var operators = []string{":=", "->", "==", "!=", "<=", ">=", "**", "//", "<<", ">>", "/", "(", ")", "{", "}", ",", ":", "=", "<", ">", "+", "-", "*", "%", ".", "&", "|", "^", "~"}
+var operators = []string{":=", "->", "=>", "==", "!=", "<=", ">=", "**", "//", "<<", ">>", "/", "(", ")", "{", "}", ",", ":", "=", "<", ">", "+", "-", "*", "%", ".", "&", "|", "^", "~"}
 
 // The tokens of GRAMMAR that are more than one fixed text, and how a RUNE or a BYTE starts.
 var (

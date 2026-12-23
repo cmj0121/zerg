@@ -640,15 +640,7 @@ bool zg_same(zg_str *a, zg_str *b) {
 	return same;
 }
 
-zg_str *f_arg(int64_t i) {
-	// The first one of C is the name of the program.
-	if (i < 0 || i >= (int64_t)arg_count - 1) {
-		return copy("", 0);
-	}
-	return copy(arg_values[i + 1], strlen(arg_values[i + 1]));
-}
-
-zg_str *f_read_file(zg_str *path) {
+zg_str *zg_read_file(zg_str *path) {
 	FILE *file = fopen(path_of(path), "rb");
 	if (!file) {
 		raise_about(path, strerror(errno));
@@ -674,6 +666,14 @@ zg_str *f_read_file(zg_str *path) {
 	free(text);
 	zg_drop(path);
 	return s;
+}
+
+zg_str *f_arg(int64_t i) {
+	// The first one of C is the name of the program.
+	if (i < 0 || i >= (int64_t)arg_count - 1) {
+		return copy("", 0);
+	}
+	return copy(arg_values[i + 1], strlen(arg_values[i + 1]));
 }
 
 // lists tells whether a folder holds a name, byte for byte: a file system may take another case of

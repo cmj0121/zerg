@@ -30,6 +30,9 @@ bin/zerg hello.zg -o hello          # 把 hello.zg 編譯成程式 hello
 有 `mod.zg` 的資料夾是一個模組：`import "pkg:parser"` 讀取 `parser/mod.zg`，資料夾外的檔案不能引入其中的其他檔案。
 `mod.zg` 中的 `pub import "pkg:parser/expr"` 會公開該檔案，外面以 `parser.expr.f()` 使用。
 
+沒有 `pkg:` 的 `import "io"` 是標準函式庫的模組，標準函式庫以 Zerg 寫成，放在 `src/std`：
+`io.read_file(path)` 取得 `path` 的整個檔案，無法讀取時程式以錯誤結束。
+
 在所有函式之外寫 `const TAB := 9`，就為編譯器算好的一個值取了名稱。整個檔案都能使用它；寫成 `pub const` 時，
 其他檔案也能以 `b.TAB` 使用。
 
@@ -40,22 +43,22 @@ bin/zerg hello.zg -o hello          # 把 hello.zg 編譯成程式 hello
 運作方式見 [docs/architecture.zh-TW.md](docs/architecture.zh-TW.md)，
 它們寫出的 C 見 [docs/c-contract.zh-TW.md](docs/c-contract.zh-TW.md)，Vim 語法見 [editors/vim](editors/vim/README.md)。
 
-| 指令            | 作用                                                                       |
-| --------------- | -------------------------------------------------------------------------- |
-| `make build`    | 建出 `bin/zerg0`，再以它建出 `bin/zerg1`，再以 `bin/zerg1` 建出 `bin/zerg` |
-| `make test`     | 執行以下所有檢查，不含 `record` 與 `install`                               |
-| `make lint`     | 對所有檔案執行 `pre-commit` hooks，並執行 `go vet`                         |
-| `make grammar`  | 證明 [`GRAMMAR`](GRAMMAR) 只有一種讀法                                     |
-| `make testdata` | 執行以 Zerg 寫成的測試；未取得 `testdata` submodule 時略過                 |
-| `make record`   | 記錄 `zerg` 對執行類測試的每個切割結果的回答                               |
-| `make same`     | 證明 `zerg1` 與 `zerg` 的行為與產生的 C 都相同                             |
-| `make selfhost` | 證明 `zerg` 能編譯自己，且結果逐位元組相同                                 |
-| `make anywhere` | 證明 `zerg` 在任何資料夾都找得到 runtime                                   |
-| `make failures` | 證明 C compiler 失敗時 `zerg` 的回報，以及它隱藏 `cc` 的訊息               |
-| `make why`      | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因                     |
-| `make contract` | 證明產生的 C 與 runtime 都遵循 [C 契約](docs/c-contract.zh-TW.md)          |
-| `make programs` | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試                             |
-| `make install`  | 把 `zerg` 與其 runtime 安裝到 `PREFIX`（`~/.local`）下，並安裝 Vim 語法    |
+| 指令            | 作用                                                                               |
+| --------------- | ---------------------------------------------------------------------------------- |
+| `make build`    | 建出 `bin/zerg0`，再以它建出 `bin/zerg1`，再以 `bin/zerg1` 建出 `bin/zerg`         |
+| `make test`     | 執行以下所有檢查，不含 `record` 與 `install`                                       |
+| `make lint`     | 對所有檔案執行 `pre-commit` hooks，並執行 `go vet`                                 |
+| `make grammar`  | 證明 [`GRAMMAR`](GRAMMAR) 只有一種讀法                                             |
+| `make testdata` | 執行以 Zerg 寫成的測試；未取得 `testdata` submodule 時略過                         |
+| `make record`   | 記錄 `zerg` 對執行類測試的每個切割結果的回答                                       |
+| `make same`     | 證明 `zerg1` 與 `zerg` 的行為與產生的 C 都相同                                     |
+| `make selfhost` | 證明 `zerg` 能編譯自己，且結果逐位元組相同                                         |
+| `make anywhere` | 證明 `zerg` 在任何資料夾都找得到 runtime 與標準函式庫                              |
+| `make failures` | 證明 C compiler 失敗時 `zerg` 的回報，以及它隱藏 `cc` 的訊息                       |
+| `make why`      | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因                             |
+| `make contract` | 證明產生的 C 與 runtime 都遵循 [C 契約](docs/c-contract.zh-TW.md)                  |
+| `make programs` | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試                                     |
+| `make install`  | 把 `zerg`、其 runtime 與標準函式庫安裝到 `PREFIX`（`~/.local`）下，並安裝 Vim 語法 |
 
 `testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 與 macOS 上以 GCC 與 Clang
 執行 `make build selfhost anywhere failures contract`。`zerg-testdata` 的 CI 每週以相同的 compiler 執行這些測試。

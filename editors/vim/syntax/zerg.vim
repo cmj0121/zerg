@@ -25,7 +25,7 @@ syntax keyword zergBoolean true false
 " stand out only where they are called.
 syntax match zergFunction "\<\h\w*\>" contained
 syntax match zergCall "\<\h\w*\>\ze\s*("
-syntax match zergBuiltin "\<\%(arg\|read_file\|program_folder\|file_exists\|len\|byte_at\|slice\|cc\|fail\|internal_error\)\>\ze\s*("
+syntax match zergBuiltin "\<\%(arg\|program_folder\|file_exists\|len\|byte_at\|slice\|cc\|fail\|internal_error\)\>\ze\s*("
 
 " A type follows ':' or '->', or converts a value, as in str(1). Anywhere else, 'str' is just a
 " name.

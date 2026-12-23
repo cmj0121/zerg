@@ -34,14 +34,18 @@ pub fn signature(src: str, pos: int) -> str {
 	return result + c_name(source.module(src), token.text(src, syntax.name_of(src, pos))) + "(" + list + ")"
 }
 
-# The C name of a function: f_f in the file zerg is given, and m1a1b_f in a/b.zg. Each part of the
-# path comes after its size, so no two functions get one name.
+# The C name of a function: f_f in the file zerg is given, m1a1b_f in a/b.zg, and std2io_f in io.zg of
+# the standard library. Each part of the path comes after its size, so no two functions get one name.
 fn c_name(path: str, word: str) -> str {
 	if path == "" {
 		return "f_" + word
 	}
 	mut code := "m"
 	mut at := 0
+	if source.is_std(path) {
+		code = "std"
+		at = 1
+	}
 	for at < len(path) {
 		part := bytes.up_to(path, at, 47)
 		code = code + str(len(part)) + part
@@ -59,6 +63,9 @@ fn c_called(src: str, pos: int, functions: str) -> str {
 	}
 	if scope.has(scope.BUILTINS, word) {
 		return "f_" + word
+	}
+	if source.is_std(source.module(src)) and scope.has(scope.RUNTIME, word) {
+		return word
 	}
 	return c_name(source.module(src), word)
 }

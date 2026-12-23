@@ -178,6 +178,45 @@ int64_t zg_pow(int64_t a, int64_t b) {
 	}
 }
 
+// The int with these bits. C leaves it to the compiler what a cast gives above the largest int.
+static int64_t from_bits(uint64_t bits) {
+	return bits <= INT64_MAX ? (int64_t)bits : -1 - (int64_t)(UINT64_MAX - bits);
+}
+
+int64_t zg_and(int64_t a, int64_t b) {
+	return from_bits((uint64_t)a & (uint64_t)b);
+}
+
+int64_t zg_or(int64_t a, int64_t b) {
+	return from_bits((uint64_t)a | (uint64_t)b);
+}
+
+int64_t zg_xor(int64_t a, int64_t b) {
+	return from_bits((uint64_t)a ^ (uint64_t)b);
+}
+
+int64_t zg_not(int64_t a) {
+	return -1 - a;
+}
+
+// C leaves a shift by any other count undefined.
+static void check_count(int64_t count, int64_t bits) {
+	if (count < 0 || count >= bits) {
+		raise_error("shift count out of range");
+	}
+}
+
+int64_t zg_shl(int64_t a, int64_t count) {
+	check_count(count, 64);
+	return from_bits((uint64_t)a << count);
+}
+
+// C leaves it to the compiler what moves into a negative number, so only others are shifted.
+int64_t zg_shr(int64_t a, int64_t count) {
+	check_count(count, 64);
+	return a >= 0 ? a >> count : -1 - ((-1 - a) >> count);
+}
+
 static _Noreturn void raise_overflow(uint64_t max) {
 	raise_error(max == UINT8_MAX ? "byte overflow" : max == UINT32_MAX ? "rune overflow" : "uint overflow");
 }
@@ -232,6 +271,40 @@ uint64_t zg_pow_unsigned(uint64_t max, uint64_t a, uint64_t b) {
 		}
 		a = zg_mul_unsigned(max, a, a); // as in zg_pow
 	}
+}
+
+// No bit is above those of a and b, so max is not needed.
+uint64_t zg_and_unsigned(uint64_t max, uint64_t a, uint64_t b) {
+	(void)max;
+	return a & b;
+}
+
+uint64_t zg_or_unsigned(uint64_t max, uint64_t a, uint64_t b) {
+	(void)max;
+	return a | b;
+}
+
+uint64_t zg_xor_unsigned(uint64_t max, uint64_t a, uint64_t b) {
+	(void)max;
+	return a ^ b;
+}
+
+uint64_t zg_not_unsigned(uint64_t max, uint64_t a) {
+	return max - a;
+}
+
+static int64_t bits_of(uint64_t max) {
+	return max == UINT8_MAX ? 8 : max == UINT32_MAX ? 32 : 64;
+}
+
+uint64_t zg_shl_unsigned(uint64_t max, uint64_t a, int64_t count) {
+	check_count(count, bits_of(max));
+	return (a << count) & max;
+}
+
+uint64_t zg_shr_unsigned(uint64_t max, uint64_t a, int64_t count) {
+	check_count(count, bits_of(max));
+	return a >> count;
 }
 
 int64_t zg_unsigned_to_int(uint64_t n) {

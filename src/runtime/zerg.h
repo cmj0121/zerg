@@ -36,6 +36,15 @@ int64_t zg_div(int64_t a, int64_t b); // rounds so that zg_mod is never negative
 int64_t zg_mod(int64_t a, int64_t b);
 int64_t zg_pow(int64_t a, int64_t b);
 
+// The bits of an int are its two's complement. A shift raises unless count is from 0 up to, but not
+// including, the number of bits of the type; what zg_shl moves out is lost.
+int64_t zg_and(int64_t a, int64_t b);
+int64_t zg_or(int64_t a, int64_t b);
+int64_t zg_xor(int64_t a, int64_t b);
+int64_t zg_not(int64_t a);
+int64_t zg_shl(int64_t a, int64_t count);
+int64_t zg_shr(int64_t a, int64_t count); // keeps the sign
+
 // The same for a uint, a byte or a rune: max is the largest value of the type, and tells which
 // one it is.
 uint64_t zg_add_unsigned(uint64_t max, uint64_t a, uint64_t b);
@@ -44,6 +53,12 @@ uint64_t zg_mul_unsigned(uint64_t max, uint64_t a, uint64_t b);
 uint64_t zg_div_unsigned(uint64_t max, uint64_t a, uint64_t b);
 uint64_t zg_mod_unsigned(uint64_t max, uint64_t a, uint64_t b);
 uint64_t zg_pow_unsigned(uint64_t max, uint64_t a, uint64_t b);
+uint64_t zg_and_unsigned(uint64_t max, uint64_t a, uint64_t b);
+uint64_t zg_or_unsigned(uint64_t max, uint64_t a, uint64_t b);
+uint64_t zg_xor_unsigned(uint64_t max, uint64_t a, uint64_t b);
+uint64_t zg_not_unsigned(uint64_t max, uint64_t a);
+uint64_t zg_shl_unsigned(uint64_t max, uint64_t a, int64_t count);
+uint64_t zg_shr_unsigned(uint64_t max, uint64_t a, int64_t count);
 
 // The conversions. A value that the new type cannot hold is an overflow of that type.
 int64_t zg_unsigned_to_int(uint64_t n);

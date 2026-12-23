@@ -105,6 +105,8 @@ What C leaves open is never left to it:
 - **Order.** Each step of an expression is a statement of its own, so the steps run from left to right.
 - **Overflow** of an integer is checked before it happens. The unsigned types are computed in 64 bits, so C never turns
   a `uint8_t` into an `int` in the middle of a sum.
+- **A shift** by a count that C does not define raises. The bits of an `int` are moved without its sign, so no result
+  depends on how a compiler shifts or converts a negative number.
 - **A `char` may be signed.** A byte is read as an `unsigned char`, and written as an octal escape when it is not
   printable ASCII.
 - **A loop without an end** is `for (;;)`, which C may not take for one that ends.

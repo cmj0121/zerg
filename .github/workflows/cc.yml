@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest] # macos-latest waits too long for a runner for now: put it back when it does not
     steps:
       - uses: actions/checkout@v7
         with:

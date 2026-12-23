@@ -91,6 +91,12 @@ fn not_value(src: str, pos: int, functions: str, typ: str) -> str {
 	return compare_value(src, pos, functions, typ)
 }
 
+# Tells whether values, as ":true:false:", holds every value of the type typ. Only a bool has so few
+# that a match can name them all.
+pub fn is_every_bool(typ: str, values: str) -> bool {
+	return typ == "bool" and scope.has(values, "true") and scope.has(values, "false")
+}
+
 fn truth(b: bool) -> str {
 	if b {
 		return "true"
@@ -188,7 +194,8 @@ fn mul_value(src: str, pos: int, functions: str, typ: str) -> str {
 	return left
 }
 
-fn unary_value(src: str, pos: int, functions: str, typ: str) -> str {
+# The value of a case is worked out here too.
+pub fn unary_value(src: str, pos: int, functions: str, typ: str) -> str {
 	if token.text(src, pos) == "-" and typ == "float" {
 		value := unary_value(src, token.next(src, pos), functions, typ)
 		if integer.is_minus(value) {

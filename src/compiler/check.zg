@@ -149,26 +149,88 @@ fn declare(src: str, pos: int, typ: str, functions: str, variables: str) -> str 
 	return scope.declare(variables, word, typ)
 }
 
-# Tells whether every path through the block at start ends in a return; around holds the
-# variables of the blocks around it.
+# Tells whether every path through the block at start, or through the only statement of a case, ends
+# in a return; around holds the variables of the blocks around it.
 fn check_block(src: str, start: int, functions: str, around: str) -> bool {
 	mut variables := around
 	mut done := false
 	mut pos := syntax.first_stmt(src, start)
-	for token.text(src, pos) != "}" {
+	mut more := token.text(src, pos) != "}"
+	for more {
 		if done {
 			source.refuse(src, pos, "this is never reached")
 		}
 		word := token.text(src, pos)
 		if word == "if" or word == "for" {
 			done = check_branches(src, pos, functions, variables)
-		} else {
+		}
+		if word == "match" {
+			done = check_match(src, pos, functions, variables)
+		}
+		if word != "if" and word != "for" and word != "match" {
 			done = syntax.is_final(src, pos)
 			variables = check_stmt(src, pos, functions, variables)
 		}
 		pos = token.next(src, syntax.read_stmt(src, pos, 0))
+		more = token.text(src, start) == "{" and token.text(src, pos) != "}"
 	}
 	return done
+}
+
+# Checks the match at pos. Like an if without an else, it may do nothing, unless its cases cover
+# every value. The values of the cases without a condition are in seen, as ":9:10:".
+fn check_match(src: str, pos: int, functions: str, variables: str) -> bool {
+	typ := type.value_type(src, token.next(src, pos), functions, variables)
+	if typ == "float" {
+		source.refuse(src, pos, "match cannot take float; compare it with an if")
+	}
+	mut seen := ":"
+	mut covered := false
+	mut done := true
+	mut at := syntax.first_case(src, pos)
+	for token.text(src, at) != "}" {
+		if covered {
+			source.refuse(src, at, "this is never reached")
+		}
+		mut values := seen
+		if token.text(src, at) != "_" {
+			values = check_values(src, at, typ, seen, functions, variables)
+		}
+		condition := syntax.case_condition(src, at)
+		if condition >= 0 {
+			type.want(src, condition, type.expr_type(src, condition, functions, variables), "bool")
+		} else {
+			seen = values
+			covered = token.text(src, at) == "_"
+		}
+		if not check_block(src, syntax.case_body(src, at), functions, variables) {
+			done = false
+		}
+		at = token.next(src, syntax.read_case(src, at, 0))
+	}
+	return done and (covered or constant.is_every_bool(typ, seen))
+}
+
+# Checks the values of the case at pos, and returns seen with them. Two values are the same when they
+# are equal, however the source writes them.
+fn check_values(src: str, pos: int, typ: str, seen: str, functions: str, variables: str) -> str {
+	mut values := seen
+	mut at := pos
+	mut more := true
+	for more {
+		type.check_case(src, at, typ, functions, variables)
+		value := constant.unary_value(src, at, functions, typ)
+		if scope.has(values, value) {
+			source.refuse(src, at, "this value already has a case")
+		}
+		values = values + value + ":"
+		at = syntax.read_case_value(src, at)
+		more = token.text(src, at) == "|"
+		if more {
+			at = token.next(src, at)
+		}
+	}
+	return values
 }
 
 # Checks the if or the for at pos. A loop may run no time, so only an if whose two blocks

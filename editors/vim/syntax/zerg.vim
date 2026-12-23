@@ -13,7 +13,7 @@ endif
 syntax keyword zergKeyword mut pub const
 syntax keyword zergInclude import as
 syntax keyword zergKeyword fn skipwhite nextgroup=zergFunction
-syntax keyword zergConditional if else
+syntax keyword zergConditional if else match _
 syntax keyword zergRepeat for
 syntax keyword zergStatement return
 syntax keyword zergWordOperator and or not
@@ -34,7 +34,7 @@ syntax match zergConversion "\<\%(int\|uint\|byte\|rune\|float\|str\)\>\ze\s*("
 
 " ---- Operators ----
 
-syntax match zergOperator "[-+*/%<>=&|^~]\|//\|[=!<>:]="
+syntax match zergOperator "[-+*/%<>=&|^~]\|//\|=>\|[=!<>:]="
 syntax match zergColon ":=\@!" skipwhite nextgroup=zergType
 syntax match zergArrow "->" skipwhite nextgroup=zergType
 

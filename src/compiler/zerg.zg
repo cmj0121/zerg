@@ -186,6 +186,15 @@ fn is_digit(c: int) -> bool {
 	return c >= 48 and c <= 57
 }
 
+fn is_hex_digit(c: int) -> bool {
+	return is_digit(c) or (c >= 97 and c <= 102) or (c >= 65 and c <= 70)
+}
+
+# Tells whether an INT in hex starts at pos. A 0x without a digit is a 0 before an x.
+fn is_hex(src: str, pos: int) -> bool {
+	return pos + 2 < len(src) and byte_at(src, pos) == 48 and byte_at(src, pos + 1) == 120 and is_hex_digit(byte_at(src, pos + 2))
+}
+
 # The position after a token. Empty lines belong to the line end before them.
 fn token_end(src: str, pos: int) -> int {
 	if pos == len(src) {
@@ -211,6 +220,13 @@ fn token_end(src: str, pos: int) -> int {
 	}
 	if is_char(src, pos) {
 		return char_end(src, pos)
+	}
+	if is_hex(src, pos) {
+		end = end + 2
+		for is_hex_digit(byte_at(src, end)) {
+			end = end + 1
+		}
+		return end
 	}
 	if is_digit(c) {
 		end = end + 1
@@ -1511,7 +1527,7 @@ fn settle(src: str, pos: int, end: int, wanted: str) -> str {
 fn check_numbers(src: str, pos: int, end: int, typ: str) {
 	mut at := pos
 	for at < end {
-		if is_digit(byte_at(src, at)) and not fits(text(src, at), largest(typ)) {
+		if is_digit(byte_at(src, at)) and not fits(text(src, at), typ) {
 			refuse(src, at, "the number is too large for " + typ)
 		}
 		at = next(src, at)
@@ -1531,8 +1547,19 @@ fn largest(typ: str) -> str {
 	return "9223372036854775807"
 }
 
-# Tells whether an INT is at most max. Neither has a leading zero.
-fn fits(word: str, max: str) -> bool {
+# Tells whether an INT is a value of typ. Only one in hex has leading zeros.
+fn fits(word: str, typ: str) -> bool {
+	if is_hex(word, 0) {
+		digits := hex_digits(word)
+		if typ == "byte" {
+			return len(digits) <= 2
+		}
+		if typ == "rune" {
+			return len(digits) <= 8
+		}
+		return len(digits) < 16 or (len(digits) == 16 and (typ == "uint" or byte_at(digits, 0) < 56))
+	}
+	max := largest(typ)
 	if len(word) != len(max) {
 		return len(word) < len(max)
 	}
@@ -1544,6 +1571,15 @@ fn fits(word: str, max: str) -> bool {
 		i = i + 1
 	}
 	return true
+}
+
+# The digits of an INT in hex, without leading zeros, so none for 0.
+fn hex_digits(word: str) -> str {
+	mut start := 2
+	for start < len(word) and byte_at(word, start) == 48 {
+		start = start + 1
+	}
+	return slice(word, start, len(word))
 }
 
 # ---- Program ----
@@ -2050,6 +2086,9 @@ fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 	c := byte_at(src, pos)
 	if word == "(" {
 		return expr(src, next(src, pos), functions, variables)
+	}
+	if is_hex(src, pos) {
+		return step("number", pos, "", "UINT64_C(0x0" + hex_digits(word) + ")")
 	}
 	if is_digit(c) {
 		return step("number", pos, "", "UINT64_C(" + word + ")")

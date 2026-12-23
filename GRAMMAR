@@ -39,13 +39,17 @@ SPACE   ::= [ \t] [ \t]*
 COMMENT ::= '#' [^\n\r]*
 
 # ---- Program ----
+#
+# Every 'import' comes before the first function. A name with a '.' is only for the call of a
+# function of an imported file.
 
-program  ::= NEWLINE? ( function NEWLINE )* EOF
-function ::= 'fn' NAME '(' params? ')' ( '->' type )? block
-params   ::= param ( ',' param )*
-param    ::= NAME ':' type
-type     ::= NAME
-block    ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
+program     ::= NEWLINE? ( import_stmt NEWLINE )* ( function NEWLINE )* EOF
+import_stmt ::= 'import' STR ( 'as' NAME )?
+function    ::= 'pub'? 'fn' NAME '(' params? ')' ( '->' type )? block
+params      ::= param ( ',' param )*
+param       ::= NAME ':' type
+type        ::= NAME
+block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 
 # ---- Statements ----
 #
@@ -54,7 +58,7 @@ block    ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 
 stmt        ::= mut_stmt | name_stmt | if_stmt | for_stmt | return_stmt
 mut_stmt    ::= 'mut' NAME ':=' expr
-name_stmt   ::= NAME ( ':=' expr | '=' expr | call_args )
+name_stmt   ::= NAME ( ':=' expr | '=' expr | call )
 if_stmt     ::= 'if' expr block ( 'else' block )?
 for_stmt    ::= 'for' expr block
 return_stmt ::= 'return' expr
@@ -74,5 +78,6 @@ add_expr     ::= mul_expr ( ( '+' | '-' ) mul_expr )*
 mul_expr     ::= unary_expr ( ( '*' | '//' | '%' ) unary_expr )*
 unary_expr   ::= '-' unary_expr | power_expr
 power_expr   ::= primary_expr ( '**' unary_expr )?
-primary_expr ::= INT | STR | RUNE | BYTE | 'true' | 'false' | NAME call_args? | '(' expr ')'
+primary_expr ::= INT | STR | RUNE | BYTE | 'true' | 'false' | NAME call? | '(' expr ')'
+call         ::= ( '.' NAME )? call_args
 call_args    ::= '(' ( expr ( ',' expr )* )? ')'

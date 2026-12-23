@@ -41,7 +41,7 @@ type emitter struct {
 func Emit(program []*Function, path string) string {
 	e := &emitter{path: path, results: map[string]string{ // the builtins
 		"arg": Str, "read_file": Str, "len": Int, "byte_at": Int, "slice": Str, "cc": Int, "fail": Nothing,
-		"internal_error": Nothing, "str": Str,
+		"internal_error": Nothing, "file_exists": Bool, "str": Str,
 	}}
 	e.code.WriteString("#include \"zerg.h\"\n\n")
 	for _, f := range program {

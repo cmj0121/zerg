@@ -29,9 +29,9 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 | Emit  | `emit.go`   | tree → one C file                                      |
 | Build | `main.go`   | C file and runtime → binary, with `cc -std=c17`        |
 
-`zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `*`, `//`, `%`, `**` and a `-` with
-one side are in `GRAMMAR`, but not in `zerg0`. When `zerg.zg` starts to use a form, a builtin or an escape that differs
-in C, `zerg0` grows by it.
+`zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `*`, `//`, `%`, `**`, a `-` with one
+side, `import` and `pub` are in `GRAMMAR`, but not in `zerg0`. When `zerg.zg` starts to use a form, a builtin or an
+escape that differs in C, `zerg0` grows by it.
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it, for the type of a C variable and for what a `str` does.
@@ -51,7 +51,8 @@ The C has a `#line` for each line, so an error of `cc` names the line of `zerg.z
 
 ## The first zerg
 
-`zerg` is a dummy: it can do what its own source needs, and little more, such as the arithmetic of the integer types.
+`zerg` is a dummy: it can do what its own source needs, and little more, such as the arithmetic of the integer types and
+`import`.
 
 - It turns the forms of `GRAMMAR` into C one by one, without a tree. A token is a position in the source, because
   there is no list yet.
@@ -66,14 +67,21 @@ only `\n` starts a line. Which error is the first follows from this order:
 1. The lexer reads the source up to its first bad token, and stops there. A bad token is reported only when the parser
    reaches it, so an error of the parser before it wins.
 2. The parser reads the tokens. It looks only at the next token, and refuses at the first one that does not fit.
-3. After the whole program parses, the checker reads every signature, in the order of the source, then looks for
-   `main`, and then reads each function from its first token to its last.
+3. When a whole file parses, its imports are checked in the order of the source. Then each file it imports goes
+   through 1 to 3, in the same order, unless it already did.
+4. After every file of the program, the checker goes through them again, and a file comes after all that it imports. In
+   each it reads every signature, in the order of the source, then looks for `main` in the main file, and then reads
+   each function from its first token to its last.
+
+The main file is the one `zerg` is given. `file` is its path as it was typed; for a module it is the folder of the main
+file, as it was typed, and the path of the module: `src/a/b.zg:3:5` for `zerg src/main.zg`.
 
 ### The lexer
 
 | Message                                                             | At        | When                               |
 | ------------------------------------------------------------------- | --------- | ---------------------------------- |
 | `unexpected character <byte>`                                       | the byte  | a byte that starts no token        |
+| `unexpected '<operator>'; use '<keyword>'`                          | it        | `&&`, `\|\|` or `!` not before `=` |
 | `a number cannot be followed by <byte>`                             | the byte  | `[A-Za-z0-9_]` right after an INT  |
 | `the comment is not UTF-8`                                          | its `#`   | not UTF-8, up to `\n`, `\r` or EOF |
 | `the string does not end on its line`                               | its `"`   | `\n`, `\r` or EOF before its end   |
@@ -85,7 +93,9 @@ only `\n` starts a line. Which error is the first follows from this order:
 | `single quotes hold exactly one character`                          | its start | not one, or no `'` after it        |
 
 - A byte starts no token when it is not a letter, a digit, `_`, a space, a tab, `\n`, `#`, `"`, `'` or the start of an
-  operator. `\r` is such a byte, also where it ends a comment, and so is `!` before anything but `=`.
+  operator. `\r` is such a byte, also where it ends a comment.
+- `&&`, `||` and `!` start no token either, but the message names what Zerg writes instead: `and`, `or` and `not`. `!=`
+  is an operator, and a single `&` or `|` is an unexpected character.
 - `0` is a whole INT, so `01` is refused at the `1`. The INT before the byte is a token, and the parser may refuse it
   first.
 - A string is read from left to right and its first problem wins, so only a string that ends is checked for UTF-8.
@@ -110,20 +120,25 @@ its message of the lexer is given instead. `<found>` is the text of a NAME or an
 A NEWLINE is at the first `\n` of line breaks with only spaces and comments between them. A file that does not end
 with `\n` has one at its end, at the offset of the EOF.
 
-| `<wanted>`            | Rule                                    | Where                                            |
-| --------------------- | --------------------------------------- | ------------------------------------------------ |
-| `a function`          | `program`                               | after the functions, a token that is not the EOF |
-| `the end of the line` | `program`, `block`                      | after a function, or after a statement           |
-| `a name`              | `function`, `param`, `type`             | a function's name, a parameter after `,`, a type |
-| `'('`                 | `function`                              | after the name of a function                     |
-| `':'`                 | `param`                                 | after the name of a parameter                    |
-| `')'`                 | `function`, `primary_expr`, `call_args` | after parameters, `(` expr, or arguments         |
-| `'{'`                 | `block`                                 | after a signature, a condition, or `else`        |
-| `'}'`                 | `block`                                 | after `{` with no line break                     |
-| `':='`                | `mut_stmt`                              | after `mut` and a name                           |
-| `':=', '=' or '('`    | `name_stmt`                             | after the name that starts a statement           |
-| `a statement or '}'`  | `stmt`                                  | at the start of a line in a block                |
-| `a value`             | `primary_expr`                          | where an operand starts                          |
+| `<wanted>`              | Rule                                    | Where                                            |
+| ----------------------- | --------------------------------------- | ------------------------------------------------ |
+| `a function`            | `program`                               | after the functions, a token that is not the EOF |
+| `'fn'`                  | `function`                              | after `pub`                                      |
+| `the end of the line`   | `program`, `block`                      | after an import, a function or a statement       |
+| `a string`              | `import_stmt`                           | after `import`                                   |
+| `a name`                | `import_stmt`, `call`                   | after `as`, or after the `.` of a call           |
+| `a name`                | `function`, `param`, `type`             | a function's name, a parameter after `,`, a type |
+| `'('`                   | `function`, `call`                      | after the name of a function                     |
+| `':'`                   | `param`                                 | after the name of a parameter                    |
+| `')'`                   | `function`, `primary_expr`, `call_args` | after parameters, `(` expr, or arguments         |
+| `'{'`                   | `block`                                 | after a signature, a condition, or `else`        |
+| `'}'`                   | `block`                                 | after `{` with no line break                     |
+| `':='`                  | `mut_stmt`                              | after `mut` and a name                           |
+| `':=', '=', '.' or '('` | `name_stmt`                             | after the name that starts a statement           |
+| `a statement or '}'`    | `stmt`                                  | at the start of a line in a block                |
+| `a value`               | `primary_expr`                          | where an operand starts                          |
+
+`an import comes before every function` is at an `import` after a function.
 
 `nested more than 100 levels deep` keeps the stack of `zerg` and of the C compiler small. A level is a block, an
 expression (the value of a statement, a condition, an argument, or one in parentheses), one `not`, one `-` with one
@@ -132,32 +147,79 @@ entered, before its first token is read: at the first token of the expression, o
 block is never the one refused: a function's body is at level 1, and any other block follows a condition at its own
 level, which is refused first. The depth error wins over any other error at its token, a bad token too.
 
+### The imports
+
+Only the text of a path tells where a module is from, and never what is on the disk:
+
+| The path                               | The source                                             |
+| -------------------------------------- | ------------------------------------------------------ |
+| starts with `pkg:`                     | this package: a file below the folder of the main file |
+| otherwise, has a `.` in its first part | a remote repository, which `zerg` cannot read yet      |
+| any other                              | the standard library, which has no module yet          |
+
+`import "pkg:a/b"` names the module `b`, and `import "pkg:a/b" as c` names it `c`. Each import is
+checked in this order:
+
+| Message                                                | At       | When                                            |
+| ------------------------------------------------------ | -------- | ----------------------------------------------- |
+| `a path is never relative; ...`                        | the path | its first part is `.` or `..`                   |
+| `a module of a remote repository is not supported yet` | the path | see above                                       |
+| `the standard library has no such module; ...`         | the path | see above                                       |
+| `<part> is a keyword, not a name`                      | the path | a part after `pkg:` is a keyword                |
+| `a path of this package is names with ...`             | the path | a part is not a NAME, also an empty one         |
+| `there is no file <file>, in this exact case`          | the path | not a file, or its case differs on the disk     |
+| `the imports form a cycle: <file> -> ... -> <file>`    | the path | the file waits for this one, or is this one     |
+| `<file> is already imported`                           | the path | an import before it has the path, whatever `as` |
+| `<name> is a builtin; name the module with as`         | the name | the module would have the name of a builtin     |
+| `<name> is a type; name the module with as`            | the name | the module would have the name of a type        |
+| `<name> is already a module; name this one with as`    | the name | an import before it has the name                |
+
+- `<file>` is the path from the folder of the main file, as `a/b.zg`. The name is the one after `as`, or else the path.
+- `file_exists` reads the names in each folder, so the wrong case is refused on macOS as on Linux. How the path of the
+  main file was typed does not matter.
+- A file that is imported needs no `main`. It may have one, which does not run.
+- Only the file with the import has the module: it is not passed on.
+
 ### The names, the signatures and the paths
 
-A syntax error anywhere comes before every error below. Each signature is checked in this order, and one signature is
-done before the next:
+A syntax error or a wrong import anywhere comes before every error below. Each signature is checked in this order, and
+one signature is done before the next:
 
 | Message                      | At                  | When                                  |
 | ---------------------------- | ------------------- | ------------------------------------- |
 | `<name> is a builtin`        | the function's name | it is the name of a builtin or a type |
+| `<name> is already a module` | the function's name | an import of the file has the name    |
 | `<name> is already declared` | the function's name | a function before it has the name     |
 | `<name> is not a type`       | the type            | not one of the types; result last     |
+| `main cannot be pub`         | the `pub`           | `pub fn main`, in any file            |
 | `main takes no parameters`   | the first parameter | `main` has one                        |
 | `main returns nothing`       | the type            | `main` has a result                   |
 
-After every signature, `the program has no main` is at 1:1. Then each function is checked in the order of its source,
-its parameters first:
+After every signature of the main file, `the program has no main` is at 1:1. Then each function is
+checked in the order of its source, its parameters first:
 
 | Message                             | At                  | When                                             |
 | ----------------------------------- | ------------------- | ------------------------------------------------ |
 | `<name> is already a function`      | the declared name   | a function or a builtin has the name             |
+| `<name> is already a module`        | the declared name   | an import of the file has the name               |
 | `<name> is already declared`        | the declared name   | a variable of this block or one around it has it |
 | `<name> is not declared`            | the used name       | neither a function nor a variable has the name   |
 | `<name> is a function, not a value` | the used name       | a function without `(` after it, or assigned to  |
+| `<name> is a module; ...`           | the used name       | a module without `.` after it                    |
 | `<name> is not a function`          | the used name       | a variable with `(` after it                     |
 | `<name> is not mut`                 | the used name       | assigned to, but a parameter or without `mut`    |
 | `this is never reached`             | the statement       | the statement before it returns on every path    |
 | `<name> can end without a return`   | the function's name | it has a result, and a path without a `return`   |
+
+In a call `b.f()`, these are checked in this order. The place of every error of its function, also of those below, is
+the `f`:
+
+| Message                                             | At      | When                                 |
+| --------------------------------------------------- | ------- | ------------------------------------ |
+| `b is not an imported module`                       | the `b` | the file has no import with the name |
+| `main cannot be called from another file`           | the `f` | `f` is `main`, and the file has one  |
+| `b.f is private; write pub before its fn in <file>` | the `f` | the function is not `pub`            |
+| `<file> has no function f`                          | the `f` | there is none, or it is a builtin    |
 
 - The value of a declaration comes before the name it declares, so `a := a` is refused at the second `a`.
 - A type is not a function, so a variable may be named `str`. Where it is declared, `str(x)` is a call of the variable,
@@ -205,22 +267,24 @@ These checks run between those of the names, as the source is read. `<type>` is 
 
 ### How zerg finds the first error
 
-`zerg` reads the source three times: a recognizer, one function for each rule of `GRAMMAR`, then
+`zerg` reads each file three times: a recognizer, one function for each rule of `GRAMMAR`, then
 the checks of the tables above, then the C generator. A token is its offset, and is
 lexed when a rule asks for it, so a bad token is refused only when it is reached. The checks and the C generator have no
 reader of their own: they find where a statement, a block or an expression ends with the `read_` functions, so a syntax
 error comes only from the recognizer. The C generator refuses nothing.
 
 ```text
+load(src: str, files: str, loading: str) -> str         # reads src and what it imports; returns files with them
 read_program(src: str)                                  # refuses the first syntax error, or returns
-read_function(src: str, pos: int) -> int                # pos: the first token; returns the token after the rule
+read_import(src: str, pos: int) -> int                  # pos: the first token; returns the token after the rule
+read_function(src: str, pos: int) -> int
 read_param(src: str, pos: int) -> int
 read_block(src: str, pos: int, depth: int) -> int       # depth: the levels outside the rule
 read_stmt(src: str, pos: int, depth: int) -> int
 read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and, read_not, read_compare,
-read_call_args(src: str, pos: int, depth: int) -> int   #   read_add, read_mul, read_unary, read_power and
-                                                        #   read_primary, with the same arguments
-check(src: str) -> str                                  # refuses the first error of the checks, or returns the functions
+read_call(src: str, pos: int, depth: int) -> int        #   read_add, read_mul, read_unary, read_power and
+read_call_args(src: str, pos: int, depth: int) -> int   #   read_primary, with the same arguments
+check(src: str, known: str) -> str                      # refuses the first error of the checks, or returns the functions
 expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns a type, or number
 kind(src: str, pos: int) -> str     # NAME, INT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
@@ -228,6 +292,10 @@ nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the dept
 expected(src: str, pos: int, wanted: str)               # refuses expected <wanted>, found <found>
 ```
 
+- Every `src` starts with the path of its module and a `:`, as `a/b:`, or with only the `:` for the main file. So a
+  position is enough for a message to name its file, and no function needs the file as one more argument.
+- `load` gives every file once, as one `str`, each after its size and after the files it imports. `loading` holds the
+  files that wait for `src`, which is how a cycle is found.
 - A token that starts right after a letter, a digit or `_` is the bad token of `a number cannot be followed by`.
 - The checks and the C generator call the same `read_` functions at depth 0, on a source that `read_program` accepted.
 - The names declared so far are one `str`, each with its type after a `=`: `:f:=int(str,):` is `fn f(a: str) -> int`,
@@ -236,13 +304,27 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
   block gets the variables around it as a value, so its own end with it.
 - The type `number` is that of an expression made only of numbers. `settle` gives it the type of what is beside it, and
   checks each number. The C generator writes such steps with a gap where the C depends on the type, and `typed` fills it.
+- Each file has functions of its own. `:import b:=a/b:` among them is the module `b`, `:a/b.f:=int(str,):` a `pub`
+  function of `a/b.zg`, and `:private a/b.g:` one that is not. No name of Zerg has a space, a `/` or a `.` in it.
 - `expr_type`, with one function for each level of an expression, works the type out from the source and keeps
   nothing. The C generator does not ask it: each step it writes carries its type, so no expression is typed twice.
+
+### The tests
+
+`bin/testdata <zerg> <testdata>` builds and runs every test in `run`, `run-fail` and `compile-fail` of the tests. After
+the two folders it takes the kinds or the tests to run, such as `run`, `run/a.zg` or `run/two_files`.
+
+- A test is a file `<kind>/<name>.zg`, or a folder `<kind>/<name>/` for a program of several files. Only the `main.zg` of
+  a folder is built; no other `.zg` in it is a test. `<kind>/<name>.err` is beside either one.
+- In `compile-fail`, the `.err` of a file starts with the line. That of a folder starts with the path of the wrong file
+  from the folder on, such as `a/b.zg:3:5: reason`.
+- What would never run, or could be read in two ways, fails: a folder without a `main.zg`, a `.err` without a test or
+  inside a folder, and a file and a folder with the same name.
 
 ### The cuts
 
 `bin/testdata -cuts <zerg> <testdata>` cuts every `run/*.zg`, compiles each cut, and compares the answer with the one
-in `cuts/<name>.txt` of the tests.
+in `cuts/<name>.txt` of the tests. A test that is a folder is not cut.
 
 - A boundary is an offset where a token starts or ends, and every offset inside a string or a character; 0 and the end
   of the file are boundaries. A NEWLINE is its one `\n`; the NEWLINE and the EOF added at the end have no bytes.
@@ -260,7 +342,8 @@ compile `zerg.zg`.
 
 `bin/testdata -same <zerg1> <zerg> <folder>...` builds every `.zg` below the folders with both compilers. Both give the
 same exit code and output, hand `cc` the same C, and build programs that do the same. The C is taken on its way: a `cc`
-that comes first in `PATH` keeps its standard input, and calls the real one.
+that comes first in `PATH` keeps its standard input, and calls the real one. Of a test that is a folder, only the
+`main.zg` is built.
 
 `make same` runs it on the tests and on `src/compiler`. A difference means that the C of `zerg0` and the C of `zerg` do
 not do the same with one source.
@@ -271,6 +354,9 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 
 - A program is one C file, which includes `zerg.h`. A function `f` becomes `f_f`, and a variable `v` becomes `v_v`,
   so no name of Zerg meets a name of C or of the runtime.
+- The function `f` of the module `a/b` becomes `m1a1b_f`: `m`, each part of the path after its size, `_` and the name. A
+  part never starts with a digit, so two functions never get one name. The name depends on nothing else, not on the
+  file with the import or its `as`.
 - Each step of an expression goes to a C variable of its own, with its type. In `zerg` it is named after the offset of
   its token, so no counter is needed. C leaves the order of arguments open; Zerg runs them from left to right.
 - `and` and `or` become an `if`, so the right side runs only when it is needed.
@@ -299,6 +385,7 @@ The builtins are what the source of `zerg` needs and Zerg cannot express:
 | ---------------------------------------------- | ------------------------------------------------------------------ |
 | `arg(i: int) -> str`                           | an argument of the program, from 0; empty when there are fewer     |
 | `read_file(path: str) -> str`                  | the whole file                                                     |
+| `file_exists(folder: str, path: str) -> bool`  | a file below `folder`, by its exact case; `folder` may be empty    |
 | `len(s: str) -> int`                           | the number of bytes                                                |
 | `byte_at(s: str, i: int) -> int`               | one byte                                                           |
 | `slice(s: str, from: int, to: int) -> str`     | the bytes from `from` up to, but not including, `to`               |

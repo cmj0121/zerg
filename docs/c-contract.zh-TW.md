@@ -37,7 +37,8 @@ SPDX-FileCopyrightText: 2026 cmj
 
 | 在 C 中                | 代表                                                    |
 | ---------------------- | ------------------------------------------------------- |
-| `f_<name>`             | Zerg 的函式，或 builtin                                 |
+| `f_<name>`             | 主檔案的函式，或 builtin                                |
+| `m<n><part>_<name>`    | 模組的函式：路徑的每一段都寫在它的大小 `<n>` 之後       |
 | `v_<name>`             | Zerg 的變數                                             |
 | `t<n>`                 | 運算式的一步；在 `zerg` 中，`<n>` 是它的 token 的位移   |
 | `l<n>`、`s<n>`、`d<n>` | `zerg` 的字面值、`zerg0` 的字面值，以及長字面值的位元組 |
@@ -73,10 +74,12 @@ SPDX-FileCopyrightText: 2026 cmj
 | `<signal.h>`    | `SIGCHLD`                                                     | 它的結束碼           |
 | `<stdio.h>`     | `fileno`                                                      | `cc` 的 stdin 與輸出 |
 | `<unistd.h>`    | `access`、`R_OK`、`X_OK`、`link`、`rmdir`、`unlink`           | 尋找與放置檔案       |
+| `<dirent.h>`    | `opendir`、`readdir`、`closedir`                              | 讀取檔案的確切名稱   |
 | `<sys/stat.h>`  | `stat`、`lstat`、`S_ISREG`                                    | 判斷檔案是什麼       |
 | `<stdlib.h>`    | `mkdtemp`、`realpath`                                         | 新資料夾、路徑       |
 | `<sys/types.h>` | `pid_t`                                                       | process 的型別       |
 | `<errno.h>`     | `EEXIST`、`EINTR`、`ENOENT`、`ENOTSUP`、`EOPNOTSUPP`、`EPERM` | 呼叫失敗的原因       |
+| `<errno.h>`     | `ENOTDIR`                                                     | 路徑的一段是檔案     |
 
 `run()` 還不存在。它會需要 `fork`、`waitpid` 與 `execvp`，到時再把 `execvp` 加進這裡。
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -16,6 +17,8 @@ func TestCheckNames(t *testing.T) {
 		{"what zerg writes", "#include \"zerg.h\"\nint64_t f_printf(bool v_while) {\nZG_LITERAL(l1, \"malloc\");\n" +
 			"int64_t t12 = INT64_C(1);\nreturn t12;\n}\n", ""},
 		{"what zerg0 writes", "#line 3 \"a.zg\"\nint64_t t1 = INT64_C(1);\n", ""},
+		{"a function of a module", "int64_t t1 = m1a1b_f();\n", ""},
+		{"a name without a size", "mab_f();\n", "mab_f"},
 		{"the arithmetic", "int64_t t3 = zg_pow(zg_mul(t1, t2), zg_mod(t1, zg_div(t1, t2)));", ""},
 		{"the unsigned types", "uint8_t t3 = zg_add_unsigned(UINT8_MAX, t1, t2);\nuint32_t t4 = UINT64_C(5);\n" +
 			"uint64_t t5 = zg_int_to_unsigned(UINT64_MAX, t1);\nzg_str *t6 = zg_rune_to_str(t4);", ""},
@@ -62,6 +65,28 @@ func TestCompile(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(t, test.name, compile(cc, source, filepath.Join(dir, "a.o")), test.says)
+	}
+}
+
+func TestAccepted(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{
+		"run/a.zg", "run/b/main.zg", "run/b/other.zg", "run/b/c/main.zg", "run-fail/d/main.zg", "compile-fail/e.zg",
+	} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var want []string
+	for _, name := range []string{"run/a.zg", "run/b/main.zg", "run-fail/d/main.zg"} {
+		want = append(want, filepath.Join(root, name))
+	}
+	if got, err := accepted(root); err != nil || !slices.Equal(got, want) {
+		t.Errorf("accepted = %q, %v; want %q", got, err, want)
 	}
 }
 

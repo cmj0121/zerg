@@ -24,6 +24,9 @@ bin/zerg hello.zg -o hello          # 把 hello.zg 編譯成程式 hello
 把該 `bin` 加入 `PATH` 後，在任何資料夾都能執行 `zerg hello.zg -o hello`。`zerg0` 不會被安裝：它只能在本 repository
 的根目錄執行。先前安裝的 `zerg0` 會保留，可以自行移除。
 
+程式可以由多個檔案組成。在檔案開頭寫 `import "pkg:a/b"`，就能以 `b.f()` 使用 `a/b.zg` 的 `pub` 函式，路徑從
+`hello.zg` 的資料夾算起；寫成 `import "pkg:a/b" as c` 則用 `c.f()`。
+
 命令列是 `zerg [build] <file.zg> -o <out>`。`zerg` 檢查語言的所有規則，並只在既有的 `out` 已經是程式時才會取代它。
 `zerg0` 只負責建出 `zerg1`：它不做任何檢查，只認得 `src/compiler` 用到的語法形式；`zerg0 -v` 會記錄每個步驟。
 `src/compiler` 有錯誤時，`make build` 會失敗，並在最後顯示由 `zerg1` 指出該錯誤的訊息。

@@ -8,6 +8,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <float.h>
 #include <inttypes.h>
 #include <signal.h>
 #include <stdio.h>
@@ -17,6 +18,11 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+// A float is the same on every platform only when a double is the binary64 of IEEE-754, and is not
+// computed with more bits than it holds.
+_Static_assert(FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024, "a double is not a binary64");
+_Static_assert(FLT_EVAL_METHOD == 0, "a double is computed with more bits than it holds");
 
 static int arg_count;
 static char **arg_values;
@@ -178,6 +184,10 @@ int64_t zg_pow(int64_t a, int64_t b) {
 	}
 }
 
+int64_t zg_neg(int64_t a) {
+	return zg_sub(0, a);
+}
+
 // The int with these bits. C leaves it to the compiler what a cast gives above the largest int.
 static int64_t from_bits(uint64_t bits) {
 	return bits <= INT64_MAX ? (int64_t)bits : -1 - (int64_t)(UINT64_MAX - bits);
@@ -307,6 +317,78 @@ uint64_t zg_shr_unsigned(uint64_t max, uint64_t a, int64_t count) {
 	return a >> count;
 }
 
+double zg_add_float(double a, double b) {
+	return a + b;
+}
+
+double zg_sub_float(double a, double b) {
+	return a - b;
+}
+
+double zg_mul_float(double a, double b) {
+	return a * b;
+}
+
+double zg_quotient(double a, double b) {
+	return a / b;
+}
+
+// C leaves the cast of a double undefined when the int cannot hold it. Both limits are powers of 2,
+// so they are exact.
+int64_t zg_div_float(double a, double b) {
+	if (b == 0) {
+		raise_error("division by zero");
+	}
+	double quotient = a / b;
+	if (quotient != quotient) {
+		raise_error("NaN is not an int");
+	}
+	if (quotient < -0x1p63 || quotient >= 0x1p63) {
+		raise_error("int overflow");
+	}
+	int64_t whole = (int64_t)quotient; // toward zero; one with a fraction is far from the limits
+	if (b > 0) {
+		return (double)whole > quotient ? whole - 1 : whole;
+	}
+	return (double)whole < quotient ? whole + 1 : whole;
+}
+
+static double power(double a, uint64_t b) {
+	double result = 1;
+	for (;;) {
+		if (b % 2 == 1) {
+			result *= a;
+		}
+		b /= 2;
+		if (b == 0) {
+			return result;
+		}
+		a *= a;
+	}
+}
+
+double zg_pow_float(double a, int64_t b) {
+	if (b >= 0) {
+		return power(a, (uint64_t)b);
+	}
+	uint64_t size = 0 - (uint64_t)b;
+	double whole = power(a, size);
+	// The power may be too large for a double when one divided by it is not too small.
+	return whole > DBL_MAX || whole < -DBL_MAX ? power(1 / a, size) : 1 / whole;
+}
+
+double zg_neg_float(double a) {
+	return -a;
+}
+
+double zg_int_to_float(int64_t n) {
+	return (double)n;
+}
+
+double zg_unsigned_to_float(uint64_t n) {
+	return (double)n;
+}
+
 int64_t zg_unsigned_to_int(uint64_t n) {
 	if (n > INT64_MAX) {
 		raise_error("int overflow");
@@ -348,6 +430,178 @@ zg_str *zg_int_to_str(int64_t n) {
 
 zg_str *zg_unsigned_to_str(uint64_t n) {
 	return decimal(n, false);
+}
+
+// A natural number, its lowest 32 bits first. The largest one below is less than 2 ** 1140: ten
+// times the scale of the smallest double, 2 ** 1076, or of the largest one.
+enum { WORDS = 36 };
+typedef struct {
+	uint32_t words[WORDS];
+} big;
+
+static void big_scale(big *a, uint32_t by) {
+	uint64_t carry = 0;
+	for (size_t i = 0; i < WORDS; i++) {
+		carry += (uint64_t)a->words[i] * by;
+		a->words[i] = (uint32_t)(carry & UINT32_MAX);
+		carry >>= 32;
+	}
+}
+
+// n * 2 ** shift
+static big big_of(uint64_t n, int shift) {
+	big a = {{(uint32_t)(n & UINT32_MAX), (uint32_t)(n >> 32)}};
+	for (; shift >= 31; shift -= 31) {
+		big_scale(&a, (uint32_t)1 << 31);
+	}
+	big_scale(&a, (uint32_t)1 << shift);
+	return a;
+}
+
+static big big_sum(const big *a, const big *b) {
+	big sum;
+	uint64_t carry = 0;
+	for (size_t i = 0; i < WORDS; i++) {
+		carry += (uint64_t)a->words[i] + b->words[i];
+		sum.words[i] = (uint32_t)(carry & UINT32_MAX);
+		carry >>= 32;
+	}
+	return sum;
+}
+
+// Takes b, which is not larger, from a.
+static void big_take(big *a, const big *b) {
+	uint64_t borrow = 0;
+	for (size_t i = 0; i < WORDS; i++) {
+		uint64_t taken = b->words[i] + borrow;
+		borrow = a->words[i] < taken;
+		a->words[i] = (uint32_t)((a->words[i] + (borrow << 32) - taken) & UINT32_MAX);
+	}
+}
+
+// Below 0, 0 or above 0, as a is less than, equal to or larger than b.
+static int big_compare(const big *a, const big *b) {
+	for (size_t i = WORDS; i > 0; i--) {
+		if (a->words[i - 1] != b->words[i - 1]) {
+			return a->words[i - 1] < b->words[i - 1] ? -1 : 1;
+		}
+	}
+	return 0;
+}
+
+// shortest writes the fewest digits that are read as fraction * 2 ** exponent again, the nearest
+// ones if there are more. It gives their number, and in point how many are before the point; that
+// is below 0 when zeros follow the point. This is the free-format algorithm of Steele and White:
+// with whole numbers only, so no step rounds.
+static int shortest(uint64_t fraction, int exponent, char digits[17], int *point) {
+	// The value is rest / scale. Whatever is nearer to it than below or above, both also over
+	// scale, is read as it; a distance of exactly that is too when the fraction is even.
+	bool even = fraction % 2 == 0;
+	// At a power of 2, the double below is half as far away as the one above.
+	bool near = fraction == UINT64_C(1) << 52 && exponent > -1074;
+	int up = exponent > 0 ? exponent : 0;
+	big rest = big_of(fraction * 4, up);
+	big scale = big_of(4, up - exponent);
+	big below = big_of(near ? 1 : 2, up);
+	big above = big_of(2, up);
+
+	*point = 0;
+	for (;;) { // until the value, or what is read as it, is below 1
+		big top = big_sum(&rest, &above);
+		if (big_compare(&top, &scale) < (even ? 0 : 1)) {
+			break;
+		}
+		big_scale(&scale, 10);
+		++*point;
+	}
+	for (;;) { // until ten times that is not
+		big top = big_sum(&rest, &above);
+		big_scale(&top, 10);
+		if (big_compare(&top, &scale) >= (even ? 0 : 1)) {
+			break;
+		}
+		big_scale(&rest, 10);
+		big_scale(&below, 10);
+		big_scale(&above, 10);
+		--*point;
+	}
+
+	int count = 0;
+	for (;;) {
+		big_scale(&rest, 10);
+		big_scale(&below, 10);
+		big_scale(&above, 10);
+		int digit = 0;
+		while (big_compare(&rest, &scale) >= 0) {
+			big_take(&rest, &scale);
+			digit++;
+		}
+		big top = big_sum(&rest, &above);
+		bool low = big_compare(&rest, &below) < (even ? 1 : 0);
+		bool high = big_compare(&top, &scale) >= (even ? 0 : 1);
+		if (low || high) {
+			big twice = big_sum(&rest, &rest);
+			int half = big_compare(&twice, &scale);
+			bool more = low && high ? half > 0 || (half == 0 && digit % 2 == 1) : high;
+			digits[count++] = (char)('0' + digit + more);
+			return count;
+		}
+		digits[count++] = (char)('0' + digit);
+	}
+}
+
+// The text is a FLOAT of Zerg, so there is always a point or an exponent. The exponent comes where
+// a value has more digits before the point than a double can tell apart, or many zeros after it.
+zg_str *zg_float_to_str(double x) {
+	if (x != x) {
+		return copy("NaN", 3); // the sign of a NaN differs between processors
+	}
+	uint64_t bits;
+	memcpy(&bits, &x, sizeof bits);
+	char text[32]; // the longest one is as -1.2345678901234567e-100
+	size_t len = 0;
+	if (bits >> 63) {
+		text[len++] = '-';
+	}
+	uint64_t fraction = bits & ((UINT64_C(1) << 52) - 1);
+	int exponent = (int)(bits >> 52 & 0x7FF);
+	if (exponent == 0x7FF) {
+		memcpy(text + len, "Inf", 3);
+		return copy(text, len + 3);
+	}
+	char digits[17] = "0";
+	int count = 1, point = 1;
+	if (exponent > 0) {
+		count = shortest(fraction | UINT64_C(1) << 52, exponent - 1075, digits, &point);
+	} else if (fraction > 0) {
+		count = shortest(fraction, -1074, digits, &point);
+	}
+
+	bool plain = point > -4 && point <= 16;
+	int before = plain ? point : 1; // the digits before the point
+	if (before <= 0) {
+		text[len++] = '0';
+	}
+	for (int i = 0; i < before; i++) {
+		text[len++] = i < count ? digits[i] : '0';
+	}
+	if (plain || count > 1) {
+		text[len++] = '.';
+		for (int i = before; i < 0; i++) {
+			text[len++] = '0';
+		}
+		for (int i = before > 0 ? before : 0; i < count; i++) {
+			text[len++] = digits[i];
+		}
+		if (count <= before) {
+			text[len++] = '0';
+		}
+	}
+	if (plain) {
+		return copy(text, len);
+	}
+	text[len++] = 'e';
+	return zg_join(copy(text, len), zg_int_to_str(point - 1));
 }
 
 zg_str *zg_rune_to_str(uint32_t c) {

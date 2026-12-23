@@ -35,6 +35,7 @@ int64_t zg_mul(int64_t a, int64_t b);
 int64_t zg_div(int64_t a, int64_t b); // rounds so that zg_mod is never negative
 int64_t zg_mod(int64_t a, int64_t b);
 int64_t zg_pow(int64_t a, int64_t b);
+int64_t zg_neg(int64_t a);
 
 // The bits of an int are its two's complement. A shift raises unless count is from 0 up to, but not
 // including, the number of bits of the type; what zg_shl moves out is lost.
@@ -60,12 +61,25 @@ uint64_t zg_not_unsigned(uint64_t max, uint64_t a);
 uint64_t zg_shl_unsigned(uint64_t max, uint64_t a, int64_t count);
 uint64_t zg_shr_unsigned(uint64_t max, uint64_t a, int64_t count);
 
+// A float is a double, and its arithmetic is that of IEEE-754, so it never raises. Only the int of
+// zg_div_float may not exist.
+double zg_add_float(double a, double b);
+double zg_sub_float(double a, double b);
+double zg_mul_float(double a, double b);
+double zg_quotient(double a, double b);
+int64_t zg_div_float(double a, double b); // zg_quotient, rounded in the direction of zg_div
+double zg_pow_float(double a, int64_t b);
+double zg_neg_float(double a);
+
 // The conversions. A value that the new type cannot hold is an overflow of that type.
 int64_t zg_unsigned_to_int(uint64_t n);
 uint64_t zg_int_to_unsigned(uint64_t max, int64_t n);
 uint64_t zg_unsigned_to_unsigned(uint64_t max, uint64_t n);
+double zg_int_to_float(int64_t n); // the nearest one
+double zg_unsigned_to_float(uint64_t n);
 zg_str *zg_int_to_str(int64_t n); // in decimal
 zg_str *zg_unsigned_to_str(uint64_t n);
+zg_str *zg_float_to_str(double x); // the fewest digits that no other float is nearer to
 zg_str *zg_rune_to_str(uint32_t c); // the character itself, in UTF-8
 
 zg_str *zg_join(zg_str *a, zg_str *b);

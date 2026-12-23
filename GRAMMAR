@@ -40,12 +40,14 @@ COMMENT ::= '#' [^\n\r]*
 
 # ---- Program ----
 #
-# Every 'import' comes before the first function. A name with a '.' is only for the call of a
-# function of an imported file.
+# Every 'import' comes before the first function or constant. A name with a '.' is one of an
+# imported file.
 
-program     ::= NEWLINE? ( import_stmt NEWLINE )* ( function NEWLINE )* EOF
+program     ::= NEWLINE? ( import_stmt NEWLINE )* ( definition NEWLINE )* EOF
 import_stmt ::= 'import' STR ( 'as' NAME )?
-function    ::= 'pub'? 'fn' NAME '(' params? ')' ( '->' type )? block
+definition  ::= 'pub'? ( constant | function )
+constant    ::= 'const' NAME ':=' expr
+function    ::= 'fn' NAME '(' params? ')' ( '->' type )? block
 params      ::= param ( ',' param )*
 param       ::= NAME ':' type
 type        ::= NAME
@@ -79,6 +81,6 @@ add_expr     ::= mul_expr ( ( '+' | '-' | '|' | '^' ) mul_expr )*
 mul_expr     ::= unary_expr ( ( '*' | '//' | '%' | '<<' | '>>' | '&' ) unary_expr )*
 unary_expr   ::= ( '-' | '~' ) unary_expr | power_expr
 power_expr   ::= primary_expr ( '**' unary_expr )?
-primary_expr ::= INT | STR | RUNE | BYTE | 'true' | 'false' | NAME call? | '(' expr ')'
+primary_expr ::= INT | STR | RUNE | BYTE | 'true' | 'false' | NAME ( '.' NAME )? call_args? | '(' expr ')'
 call         ::= ( '.' NAME )? call_args
 call_args    ::= '(' ( expr ( ',' expr )* )? ')'

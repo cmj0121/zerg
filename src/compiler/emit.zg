@@ -57,7 +57,7 @@ fn c_called(src: str, pos: int, functions: str) -> str {
 	if name != pos {
 		return c_name(scope.path_of(functions, token.text(src, pos)), word)
 	}
-	if scope.has(scope.builtins(), word) {
+	if scope.has(scope.BUILTINS, word) {
 		return "f_" + word
 	}
 	return c_name(source.module(src), word)

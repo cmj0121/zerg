@@ -81,7 +81,7 @@ fn check_import(src: str, pos: int, names: str, loading: str) {
 	}
 	name := syntax.import_name(src, pos)
 	word := syntax.import_word(src, pos)
-	if scope.has(scope.builtins(), word) {
+	if scope.has(scope.BUILTINS, word) {
 		source.refuse(src, name, word + " is a builtin; name the module with as")
 	}
 	if scope.is_type(word) {

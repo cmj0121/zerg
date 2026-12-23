@@ -93,7 +93,7 @@ fn compare_type(src: str, pos: int, functions: str, variables: str) -> str {
 	}
 	right := add_type(src, token.next(src, op), functions, variables)
 	end := syntax.read_add(src, token.next(src, op), 0)
-	mut types := numbers()
+	mut types := NUMBERS
 	if sign == "==" or sign == "!=" {
 		types = ":bool:str" + types
 	}
@@ -111,9 +111,9 @@ pub fn add_type(src: str, pos: int, functions: str, variables: str) -> str {
 		right := mul_type(src, at, functions, variables)
 		end := syntax.read_mul(src, at, 0)
 		if token.text(src, op) == "+" {
-			typ = same(src, pos, op, typ, right, end, ":str" + numbers())
+			typ = same(src, pos, op, typ, right, end, ":str" + NUMBERS)
 		} else {
-			typ = same(src, pos, op, typ, right, end, numbers())
+			typ = same(src, pos, op, typ, right, end, NUMBERS)
 		}
 		op = end
 	}
@@ -131,7 +131,7 @@ fn mul_type(src: str, pos: int, functions: str, variables: str) -> str {
 			check_shift(src, op, typ, right)
 			typ = only_whole(src, pos, op, typ)
 		} else {
-			typ = same(src, pos, op, typ, right, end, numbers())
+			typ = same(src, pos, op, typ, right, end, NUMBERS)
 		}
 		if token.text(src, op) == "/" {
 			if is_open(typ) {
@@ -249,7 +249,7 @@ fn power_type(src: str, pos: int, functions: str, variables: str) -> str {
 		if is_open(typ) and is_open(right) and right != "signed" {
 			return typ
 		}
-		return same(src, pos, op, typ, right, syntax.read_unary(src, at, 0), integers())
+		return same(src, pos, op, typ, right, syntax.read_unary(src, at, 0), INTEGERS)
 	}
 	return typ
 }
@@ -427,13 +427,9 @@ fn same(src: str, pos: int, op: int, left: str, right: str, end: int, types: str
 	return one
 }
 
-fn integers() -> str {
-	return ":int:uint:byte:rune:"
-}
+const INTEGERS := ":int:uint:byte:rune:"
 
-fn numbers() -> str {
-	return integers() + "float:"
-}
+const NUMBERS := INTEGERS + "float:"
 
 # Gives the numbers from pos up to end, an expression of the open type typ, the type wanted if it can
 # be that, or else int, and returns the type they get.

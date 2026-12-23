@@ -55,7 +55,7 @@ pub fn check(src: str, known: str) -> str {
 # Refuses the name at pos of a function or a constant when the file has it already.
 fn check_new(src: str, pos: int, functions: str) {
 	word := token.text(src, pos)
-	if scope.has(scope.builtins(), word) or scope.is_type(word) {
+	if scope.has(scope.BUILTINS, word) or scope.is_type(word) {
 		source.refuse(src, pos, word + " is a builtin")
 	}
 	if scope.has(functions, "import " + word) {

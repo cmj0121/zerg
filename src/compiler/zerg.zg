@@ -45,7 +45,7 @@ fn build(code: str, out: str) -> int {
 fn program() -> str {
 	name := slice(source.source(), len(source.folder()), len(source.source()))
 	files := package.load(":" + read_file(source.source()) + "\n", "", "//" + name + "//")
-	mut known := scope.builtins()
+	mut known := scope.BUILTINS
 	mut head := "#include \"zerg.h\"\n\n"
 	mut body := ""
 	mut at := 0

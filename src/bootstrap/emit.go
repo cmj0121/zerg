@@ -29,6 +29,7 @@ var cTypes = map[string]string{Int: "int64_t ", Bool: "bool ", Str: "zg_str *", 
 // different things with a str and an int.
 type emitter struct {
 	code    strings.Builder
+	files   map[string]*File  // by the name of the module
 	file    *File             // the one that becomes C now
 	at      int               // the line of the source that becomes C now
 	results map[string]string // the type that each function gives, by its name in C
@@ -45,12 +46,13 @@ var builtins = map[string]string{
 
 // Emit writes a program as C. The program is right, or zerg is about to refuse it.
 func Emit(program []*File) string {
-	e := &emitter{results: map[string]string{}}
+	e := &emitter{files: map[string]*File{}, results: map[string]string{}}
 	for name, result := range builtins {
 		e.results[cName("", name)] = result
 	}
 	e.code.WriteString("#include \"zerg.h\"\n\n")
 	for _, file := range program {
+		e.files[file.Module] = file
 		for _, f := range file.Functions {
 			if f.Return != nil {
 				e.results[cName(file.Module, f.Name.Text)] = f.Return.Text
@@ -208,6 +210,14 @@ func (e *emitter) expr(x *Expr) (value, typ string) {
 	case "true", "false":
 		return e.step(Bool, "%s", text)
 	case "NAME":
+		if constant, file := e.constant(x); constant != nil {
+			// Each use works the value out again, as if it were written in the file of the constant.
+			usedIn, usedAt := e.file, e.at
+			e.file, e.at = file, constant.Token.Line
+			value, typ = e.expr(constant)
+			e.file, e.at = usedIn, usedAt
+			return value, typ
+		}
 		if e.vars[text] == Str {
 			return e.step(Str, "zg_keep(v_%s)", text)
 		}
@@ -250,6 +260,19 @@ func (e *emitter) expr(x *Expr) (value, typ string) {
 		return e.step(Bool, "!zg_same(%s, %s)", left, right)
 	}
 	return e.step(Bool, "%s %s %s", left, text, right)
+}
+
+// constant is the value of the constant that a name means, and its file, or nil for a variable. No
+// variable has the name of a constant of its file.
+func (e *emitter) constant(x *Expr) (*Expr, *File) {
+	file := e.file
+	if x.Module != "" {
+		file = e.files[x.Module]
+	}
+	if file == nil {
+		return nil, nil
+	}
+	return file.Constants[x.Token.Text], file
 }
 
 // call writes the arguments of a call, and returns the call itself.

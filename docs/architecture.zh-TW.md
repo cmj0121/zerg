@@ -31,7 +31,7 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 | Build | `main.go`   | C 檔與 runtime → 執行檔，使用 `cc -std=c17`      |
 
 `zerg0` 只讀取 `zerg.zg` 用到的語法形式：寫在同一行的 `{}`、`not not a`、`/`、`**`、一元 `-`、位元運算子、
-十六進位數字、FLOAT、`const`，以及帶有 `as` 或引入其他資料夾檔案的 `import` 在 `GRAMMAR` 中，但 `zerg0` 沒有。
+十六進位數字、FLOAT，以及帶有 `as` 或引入其他資料夾檔案的 `import` 在 `GRAMMAR` 中，但 `zerg0` 沒有。
 `zerg.zg` 開始使用新的形式、builtin，或在 C 中意義不同的跳脫字元時，`zerg0` 才隨之增加。
 
 `zerg0` 不做任何檢查，因此錯誤的程式它也會建置：所有錯誤都由 `zerg` 找出。它只在 C 取決於型別時才求出型別，

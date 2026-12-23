@@ -67,9 +67,10 @@ import 不能形成循環，因此每個檔案只引入表中在它上面的檔�
 | 檔案          | 內容                                                       |
 | ------------- | ---------------------------------------------------------- |
 | `bytes.zg`    | 如何尋找、取代與分辨 `str` 的位元組                        |
+| `scan.zg`     | 每個 token 在哪裡開始與結束，以及壞 token 壞在哪裡         |
 | `source.zg`   | 一個檔案的原始碼、它的名稱，以及 `refuse`                  |
 | `integer.zg`  | 任意大小的整數，以十進位數字表示                           |
-| `token.zg`    | 每個 token 在哪裡結束，以及它的內容                        |
+| `token.zg`    | 每個 token 的內容，以及拒絕壞 token                        |
 | `syntax.zg`   | `read_` 函式，`GRAMMAR` 的每條規則各一個，以及各部分的位置 |
 | `scope.zg`    | 到目前為止宣告的名稱，包括 builtin，以及各自的意義         |
 | `package.zg`  | 程式的所有檔案，以及它們之間的 import                      |
@@ -439,6 +440,7 @@ work_out(src: str, pos: int, functions: str, loading: str) -> str       # adds t
 expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns a type, or number
 kind(src: str, pos: int) -> str     # NAME, INT, FLOAT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
+end_of(src: str, pos: int) -> int   # the offset after the token at pos, or below 0 for why it is bad; refuses nothing
 nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token
 expected(src: str, pos: int, wanted: str)               # refuses expected <wanted>, found <found>
 ```

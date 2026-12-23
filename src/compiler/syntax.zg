@@ -6,6 +6,7 @@
 # depth counts the levels around the rule; the other files read at depth 0.
 
 import "pkg:bytes"
+import "pkg:scan"
 import "pkg:source"
 import "pkg:token"
 
@@ -22,7 +23,7 @@ pub fn kind(src: str, pos: int) -> str {
 	if c == 34 {
 		return "STR"
 	}
-	if bytes.is_digit(c) and token.is_float(src, pos) {
+	if bytes.is_digit(c) and scan.is_float(src, pos) {
 		return "FLOAT"
 	}
 	if bytes.is_digit(c) {
@@ -31,7 +32,7 @@ pub fn kind(src: str, pos: int) -> str {
 	if c == 39 {
 		return "RUNE"
 	}
-	if token.is_char(src, pos) {
+	if scan.is_char(src, pos) {
 		return "BYTE"
 	}
 	word := slice(src, pos, end)
@@ -118,7 +119,7 @@ fn nest(src: str, pos: int, depth: int) -> int {
 }
 
 pub fn read_program(src: str) {
-	mut pos := token.skip(src, len(source.module(src)) + 1)
+	mut pos := scan.skip(src, len(source.module(src)) + 1)
 	if kind(src, pos) == "NEWLINE" {
 		pos = token.next(src, pos)
 	}
@@ -454,7 +455,7 @@ pub fn shown_to(src: str, pos: int, last: int) -> str {
 
 # The first token that is not a line end.
 pub fn first_token(src: str) -> int {
-	pos := token.skip(src, len(source.module(src)) + 1)
+	pos := scan.skip(src, len(source.module(src)) + 1)
 	if token.text(src, pos) == "\n" {
 		return token.next(src, pos)
 	}

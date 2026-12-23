@@ -69,9 +69,10 @@ A file imports only files above it here, since imports never form a cycle:
 | File          | What it holds                                                                   |
 | ------------- | ------------------------------------------------------------------------------- |
 | `bytes.zg`    | how to find, to replace and to tell the bytes of a `str`                        |
+| `scan.zg`     | where each token starts and ends, and why a bad one is bad                      |
 | `source.zg`   | the source of one file, its name, and `refuse`                                  |
 | `integer.zg`  | integers of any size, as decimal digits                                         |
-| `token.zg`    | where each token ends, and what it says                                         |
+| `token.zg`    | what each token says, and the refusal of a bad one                              |
 | `syntax.zg`   | the `read_` functions, one for each rule of `GRAMMAR`, and where its parts are  |
 | `scope.zg`    | the names declared so far, the builtins among them, and what each one means     |
 | `package.zg`  | the files of a program, and the imports between them                            |
@@ -465,6 +466,7 @@ work_out(src: str, pos: int, functions: str, loading: str) -> str       # adds t
 expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns a type, or number
 kind(src: str, pos: int) -> str     # NAME, INT, FLOAT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
+end_of(src: str, pos: int) -> int   # the offset after the token at pos, or below 0 for why it is bad; refuses nothing
 nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token
 expected(src: str, pos: int, wanted: str)               # refuses expected <wanted>, found <found>
 ```

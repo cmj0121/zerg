@@ -255,6 +255,15 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 `shift count out of range` 或 `invalid rune`，位於該運算子，或轉型的型別名稱。
 `and` 與 `or` 只計算程式會執行的那一側，但兩側都會檢查。
 
+常數可以是 `float`：一個數字、它前面的 `-`、另一個常數，或整數的 `float(x)`。`zerg` 不會像 IEEE-754 那樣捨入，
+因此無法讓 `float` 的其他運算得到與程式相同的結果。程式會執行到的這種運算都會被拒絕：
+
+| 訊息                                        | 位置                           |
+| ------------------------------------------- | ------------------------------ |
+| `a constant cannot compute with float; ...` | 該運算子，或 `str(x)` 的 `str` |
+
+它們是每個 `/`、一元 `-` 以外任何一側或結果是 `float` 的運算子，以及 `float` 的 `str(x)`。
+
 ### 型別
 
 這些檢查依讀取原始碼的順序，穿插在名稱的檢查之間。`<type>` 是 `int`、`uint`、`byte`、`rune`、`float`、`bool` 或 `str`：
@@ -352,7 +361,7 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
   `:private a/b.g:` 則是沒有 `pub` 的。Zerg 的名稱不含空格、`/` 或 `.`。
 - `:at C:=12:` 是這個檔案的常數，名稱位於 12；`:const C:=int 9:` 是它的值，由 `work_out` 加入。
   `:const a/b.C:=int 9:` 是 `a/b.zg` 的 `pub` 常數，`:private const a/b.D:` 則是沒有 `pub` 的。值是十進位整數、
-  `true` 或 `false`，或 `str` 在 C 中的文字，其中的 `:` 一律寫成跳脫字元。
+  原始碼中的 `float`、`true` 或 `false`，或 `str` 在 C 中的文字，其中的 `:` 一律寫成跳脫字元。
 - 整數以十進位數字計算，因此在檢查大小之前，沒有結果會大到 `zerg` 放不下：`zerg.zg` 只有 `int`，放不下每個 `uint`。
 - `expr_type` 為運算式的每一層各有一個函式，從原始碼求出型別，不保存任何東西。C 產生器不詢問它：
   產生器寫出的每一步都帶著型別，因此沒有運算式會求兩次型別。

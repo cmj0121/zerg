@@ -1962,6 +1962,11 @@ fn hex_digits(word: str) -> str {
 # The value of a constant is worked out here, and each use of the constant becomes that value in C.
 # It is one str: an integer in decimal, as "-12", a rune and a byte as their number, a bool as "true"
 # or "false", and a str as the text that c_text gives. One value has one text, and none has a ':'.
+#
+# A float is the number as the source has it, as "-1.5", or an integer with ".0" after it. C reads it
+# as it reads that number in a function, so it is the same float. Nothing here rounds as IEEE-754
+# does, so an operator that needs the value of a float is refused: a constant never differs from what
+# the program would work out.
 
 # Returns functions with the value of the constant whose name is at pos, and before it those of the
 # constants it uses, so their order in the source does not matter. loading holds the constants
@@ -2062,6 +2067,9 @@ fn compare_value(src: str, pos: int, functions: str, typ: str) -> str {
 	if is_open(own) {
 		own = "int"
 	}
+	if own == "float" {
+		refuse_float(src, op)
+	}
 	left := add_value(src, pos, functions, own)
 	right := add_value(src, at, functions, own)
 	if left == right {
@@ -2074,9 +2082,16 @@ fn compare_value(src: str, pos: int, functions: str, typ: str) -> str {
 	return truth(less == (sign == "<" or sign == "<="))
 }
 
+fn refuse_float(src: str, pos: int) {
+	refuse(src, pos, "a constant cannot compute with float; write the result as a number, or compute it in a function")
+}
+
 fn add_value(src: str, pos: int, functions: str, typ: str) -> str {
-	mut left := mul_value(src, pos, functions, typ)
 	mut op := read_mul(src, pos, 0)
+	if typ == "float" and is_term(text(src, op)) {
+		refuse_float(src, op)
+	}
+	mut left := mul_value(src, pos, functions, typ)
 	for is_term(text(src, op)) {
 		at := next(src, op)
 		right := mul_value(src, at, functions, typ)
@@ -2090,9 +2105,31 @@ fn add_value(src: str, pos: int, functions: str, typ: str) -> str {
 	return left
 }
 
+# Refuses the operators from the one at first, whose left side is at pos, when one of them takes or
+# gives a float. A '/' and a '//' have sides of another type than their result, so all are looked at
+# before a side is worked out.
+fn check_factors(src: str, pos: int, first: int, functions: str, typ: str) {
+	mut op := first
+	mut side := unary_type(src, pos, functions, ":")
+	for is_factor(text(src, op)) {
+		at := next(src, op)
+		if side != "float" {
+			side = unary_type(src, at, functions, ":")
+		}
+		if side == "float" or text(src, op) == "/" {
+			refuse_float(src, op)
+		}
+		op = read_unary(src, at, 0)
+	}
+	if op != first and typ == "float" {
+		refuse_float(src, first)
+	}
+}
+
 fn mul_value(src: str, pos: int, functions: str, typ: str) -> str {
-	mut left := unary_value(src, pos, functions, typ)
 	mut op := read_unary(src, pos, 0)
+	check_factors(src, pos, op, functions, typ)
+	mut left := unary_value(src, pos, functions, typ)
 	for is_factor(text(src, op)) {
 		at := next(src, op)
 		if is_shift(text(src, op)) {
@@ -2106,6 +2143,13 @@ fn mul_value(src: str, pos: int, functions: str, typ: str) -> str {
 }
 
 fn unary_value(src: str, pos: int, functions: str, typ: str) -> str {
+	if text(src, pos) == "-" and typ == "float" {
+		value := unary_value(src, next(src, pos), functions, typ)
+		if is_minus(value) {
+			return size_of(value)
+		}
+		return "-" + value
+	}
 	if text(src, pos) == "-" {
 		return calculate(src, pos, typ, "0", unary_value(src, next(src, pos), functions, typ))
 	}
@@ -2116,8 +2160,11 @@ fn unary_value(src: str, pos: int, functions: str, typ: str) -> str {
 }
 
 fn power_value(src: str, pos: int, functions: str, typ: str) -> str {
-	left := primary_value(src, pos, functions, typ)
 	op := read_primary(src, pos, 0)
+	if text(src, op) == "**" and typ == "float" {
+		refuse_float(src, op)
+	}
+	left := primary_value(src, pos, functions, typ)
 	if text(src, op) == "**" {
 		return calculate(src, op, typ, left, unary_value(src, next(src, op), functions, typ))
 	}
@@ -2136,8 +2183,11 @@ fn primary_value(src: str, pos: int, functions: str, typ: str) -> str {
 	if is_char(src, pos) {
 		return str(char_value(word))
 	}
-	if is_hex(src, pos) {
-		return hex_value(hex_digits(word))
+	if is_digit(c) and typ == "float" and not is_float(src, pos) {
+		return as_float(integer_value(word))
+	}
+	if is_digit(c) and not is_float(src, pos) {
+		return integer_value(word)
 	}
 	if is_digit(c) or word == "true" or word == "false" {
 		return word
@@ -2149,6 +2199,19 @@ fn primary_value(src: str, pos: int, functions: str, typ: str) -> str {
 	return slice(value, len(type_at(value, 0)) + 1, len(value))
 }
 
+# The value of an INT.
+fn integer_value(word: str) -> str {
+	if is_hex(word, 0) {
+		return hex_value(hex_digits(word))
+	}
+	return word
+}
+
+# The float that is nearest to the integer n, as a value.
+fn as_float(n: str) -> str {
+	return n + ".0"
+}
+
 # The value of the conversion T(x) at pos.
 fn conversion_value(src: str, pos: int, functions: str) -> str {
 	word := text(src, pos)
@@ -2157,7 +2220,16 @@ fn conversion_value(src: str, pos: int, functions: str) -> str {
 	if is_open(from) {
 		from = settled(from, word)
 	}
+	if word == "str" and from == "float" {
+		refuse_float(src, pos)
+	}
 	value := or_value(src, at, functions, from)
+	if word == "float" and from != "float" {
+		return as_float(value)
+	}
+	if word == "float" {
+		return value
+	}
 	if word != "str" {
 		return in_range(src, pos, word, value)
 	}
@@ -3166,7 +3238,7 @@ fn constant_step(pos: int, value: str) -> str {
 	if typ == "str" {
 		return step(typ, pos, literal(word, str(pos)), "&l" + str(pos))
 	}
-	if typ == "bool" {
+	if typ == "bool" or typ == "float" {
 		return step(typ, pos, "", word)
 	}
 	if is_minus(word) {

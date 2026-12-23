@@ -265,6 +265,17 @@ out, and what would raise an exception in the program is refused with the same w
 by zero`, `negative exponent`, `shift count out of range` or `invalid rune`, at the operator or at the type's name of
 the conversion. Only the sides of `and` and `or` that the program would run are worked out, but all are checked.
 
+A constant may be a `float`: a number, a `-` before it, another constant, or `float(x)` of an integer. `zerg` does not
+round as IEEE-754 does, so it cannot work out any other operation of a `float` with the same result as the program. It
+refuses each one that the program would run:
+
+| Message                                     | At                                     |
+| ------------------------------------------- | -------------------------------------- |
+| `a constant cannot compute with float; ...` | the operator, or the `str` of `str(x)` |
+
+These are every `/`, every operator that has a `float` on a side or as its result but for a `-` with one side, and the
+`str(x)` of a `float`.
+
 ### The types
 
 These checks run between those of the names, as the source is read. `<type>` is `int`, `uint`, `byte`, `rune`,
@@ -374,7 +385,8 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
   function of `a/b.zg`, and `:private a/b.g:` one that is not. No name of Zerg has a space, a `/` or a `.` in it.
 - `:at C:=12:` is a constant of this file, whose name is at 12, and `:const C:=int 9:` is its value, which `work_out` adds.
   `:const a/b.C:=int 9:` is a `pub` constant of `a/b.zg`, and `:private const a/b.D:` one that is not. A value is an
-  integer in decimal, `true` or `false`, or the text of a `str` in C, where a `:` is always an escape.
+  integer in decimal, a `float` as the source has it, `true` or `false`, or the text of a `str` in C, where a `:` is
+  always an escape.
 - Integers are worked out as decimal digits, so no result is too large for `zerg` before its size is checked: `zerg.zg`
   has only `int`, which cannot hold every `uint`.
 - `expr_type`, with one function for each level of an expression, works the type out from the source and keeps

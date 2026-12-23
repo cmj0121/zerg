@@ -38,6 +38,7 @@ One warning is about the program and not its C: Clang warns about a function tha
 | `f_<name>`             | a function of the main file, or a builtin                                  |
 | `m<n><part>_<name>`    | a function of a module: each part of its path comes after its size, `<n>`  |
 | `v_<name>`             | a variable of Zerg                                                         |
+| `v<n>_<name>`          | in `zerg`, one that shadows another; `<n>` is the offset of its name       |
 | `t<n>`                 | a step of an expression; in `zerg`, `<n>` is the offset of its token       |
 | `l<n>`, `s<n>`, `d<n>` | a literal of `zerg`, a literal of `zerg0`, and the bytes of a long literal |
 | `zg_<name>`            | the runtime                                                                |

@@ -32,6 +32,7 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 
 `zerg0` 只讀取 `zerg.zg` 用到的語法形式：寫在同一行的 `{}`、`not not a`、`/`、`**`、一元 `-`、位元運算子、
 十六進位數字、FLOAT，帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，以及有兩個 `.` 的名稱在 `GRAMMAR` 中，但 `zerg0` 沒有。
+`zerg0` 也沒有 [shadow](#shadow)。
 `zerg.zg` 開始使用新的形式、builtin，或在 C 中意義不同的跳脫字元時，`zerg0` 才隨之增加。
 
 `zerg0` 不做任何檢查，因此錯誤的程式它也會建置：所有錯誤都由 `zerg` 找出。它只在 C 取決於型別時才求出型別，
@@ -272,7 +273,8 @@ fn main() {
 | `<name> is already a function`            | 宣告的名稱 | 某個函式或 builtin 已有這個名稱       |
 | `<name> is already a constant`            | 宣告的名稱 | 該檔案的某個常數已有這個名稱          |
 | `<name> is already a module`              | 宣告的名稱 | 該檔案的某個 import 已有這個名稱      |
-| `<name> is already declared`              | 宣告的名稱 | 本區塊或外層區塊的變數已有這個名稱    |
+| `<name> is already declared`              | 宣告的名稱 | 在它之前的參數已有這個名稱            |
+| `<name> is already a mut variable; ...`   | 宣告的名稱 | scope 內的某個 `mut` 變數已有這個名稱 |
 | `<name> is not declared`                  | 使用的名稱 | 沒有任何函式、常數或變數有這個名稱    |
 | `<name> is a function, not a value`       | 使用的名稱 | 函式之後沒有 `(`，或是指派給函式      |
 | `<name> is a module; ...`                 | 使用的名稱 | 模組之後沒有 `.`                      |
@@ -299,10 +301,39 @@ fn main() {
 | `<file> has no function f`                             | 該 `f` | 沒有這個函式，或它是 builtin        |
 | `<file> has no constant f`                             | 該 `f` | 沒有這個名稱，且之後沒有 `(`        |
 
-- 宣告的值先於它宣告的名稱，因此 `a := a` 在第二個 `a` 處被拒絕。
+- 宣告的值先於它宣告的名稱，因此 scope 內沒有其他 `a` 時，`a := a` 在第二個 `a` 處被拒絕。
 - 型別不是函式，因此變數可以叫 `str`。在它的範圍內，`str(x)` 是呼叫該變數，而不是轉型。
 - 變數隨它的區塊結束，之後可以再次宣告同一個名稱。
 - 只有 `return`，或兩個區塊都會 return 的 `if`，才會結束一條路徑：迴圈可能一次也不執行。
+
+#### Shadow
+
+scope 內的名稱若永不改變，就可以再次宣告。新的變數會 shadow 舊的變數：
+
+| scope 內的名稱            | 能否被 shadow                                |
+| ------------------------- | -------------------------------------------- |
+| 沒有 `mut` 的變數，或參數 | 可以，在同一個區塊或內層區塊                 |
+| `mut` 變數                | 不行，在內層區塊也不行                       |
+| 常數、函式、模組、builtin | 不行，不論檔案在哪裡定義它，包括在該變數之後 |
+
+```zerg
+fn show(n: int) -> str {
+    n := n + 1          # 右邊的 n 是參數
+    if n > 9 {
+        n := "many"     # 另一種型別，直到這個區塊結束
+        return n
+    }
+    return str(n)       # 又是 int
+}
+```
+
+- 新的變數可以有不同的型別，也可以是 `mut`，例如 `mut x := x`。從那裡開始，`x` 是 `mut` 變數，
+  因此在它的 scope 內再寫一次 `x := ...` 是錯誤。
+- 區塊可以先使用外層的變數，之後再 shadow 它。迴圈的每一輪都重新從迴圈外的變數開始。
+- `mut` 變數受到保護，因為迴圈中的 `i := i + 1` 多半是想寫 `i = i + 1`：這個迴圈將永遠不會結束。
+  訊息會說明：`i is already a mut variable; write i = ... to change it`。它的 scope 結束後，名稱可以再次使用。
+- 同一個函式的兩個參數不能同名。
+- 舊的變數一直存在到它自己的區塊結束，它的 `str` 也是。
 
 ### 常數
 
@@ -420,6 +451,7 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 - 檢查與 C 產生器以深度 0 呼叫同樣的 `read_` 函式，處理的是 `read_program` 已接受的原始碼。
 - 目前已宣告的名稱是一個 `str`，每個名稱在 `=` 之後帶有型別：`:f:=int(str,):` 是 `fn f(a: str) -> int`，
   `:a:=str:` 是變數，`:a:=str mut:` 是可以改變的變數。變數之中的 `:return:=int:` 是所在函式的結果。
+  最新的變數排在最前面，因此找到的一定是它。
   名稱不含 `:` 或 `=`，也不會是關鍵字，因此不需要 list。區塊以值的形式取得外層的變數，所以它自己的變數會隨它結束。
 - 型別 `number`、`signed` 與 `whole` 屬於還沒有型別的運算式，說明它能成為什麼：任何數字型別、只有 `int` 或 `float`，
   或只有整數。`settle` 讓它取得旁邊的型別，不能是該型別時則是 `int`，並檢查每個數字。C 產生器寫出這些步驟時，
@@ -476,7 +508,8 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 `zerg` 的 C，以及 `zerg0` 為 `zerg.zg` 寫出的 C，都遵循 [C 契約](c-contract.zh-TW.md)。
 
 - 一個程式就是一個 C 檔，並 include `zerg.h`。函式 `f` 變成 `f_f`，變數 `v` 變成 `v_v`，
-  因此 Zerg 的名稱不會撞上 C 或 runtime 的名稱。
+  因此 Zerg 的名稱不會撞上 C 或 runtime 的名稱。在 `zerg` 中，shadow 其他變數的 `v` 變成 `v57_v`，數字是它的名稱的位移：
+  兩者可能同時存在於一個區塊，而 C 在同一個區塊中不允許兩個同名的變數。
 - 模組 `a/b` 的函式 `f` 變成 `m1a1b_f`：`m`、路徑的每一段並在前面寫上它的大小、`_` 與名稱。每一段都不以數字開頭，
   因此兩個函式不會得到同一個名稱。這個名稱不取決於其他東西，包括寫 import 的檔案與它的 `as`。
   `a/mod.zg` 的函式屬於模組 `a`：`m1a_f`。

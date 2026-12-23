@@ -28,8 +28,8 @@ type outcome struct {
 	program  result // empty when there is no program
 }
 
-// sameAll builds every source below the folders with two compilers, and returns the exit code of
-// the command: both say the same, give cc the same C, and build programs that do the same.
+// sameAll builds every source below the folders with two compilers, where a file stands for itself,
+// and returns the exit code of the command: both say the same, give cc the same C, and build programs that do the same.
 func sameAll(w io.Writer, one, two string, folders []string) int {
 	compilers := []string{one, two}
 	for i := range compilers {
@@ -83,8 +83,8 @@ func sameAll(w io.Writer, one, two string, folders []string) int {
 	return 0
 }
 
-// sourcesOf returns the sources below a folder. Of a test that is a folder, only its entrance is
-// a program.
+// sourcesOf returns the sources below a folder, or the one file it is given. Of a test that is a
+// folder, only its entrance is a program.
 func sourcesOf(folder string) (sources []string, err error) {
 	err = filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || filepath.Ext(path) != ".zg" {

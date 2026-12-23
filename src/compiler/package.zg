@@ -1,0 +1,143 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 cmj
+
+# The files of a program, and the imports between them.
+#
+# The files are one str, each after its size: "7:a/b:..." There is one of each, and it comes after
+# the files it imports.
+
+import "pkg:bytes"
+import "pkg:integer"
+import "pkg:scope"
+import "pkg:source"
+import "pkg:syntax"
+import "pkg:token"
+
+# Reads the syntax and the imports of src, then those of each file it imports, and returns files
+# with all of them. loading holds the files that wait for this one, from the first to src itself,
+# as "//main.zg//a/b.zg//": no path has an empty part.
+pub fn load(src: str, files: str, loading: str) -> str {
+	syntax.read_program(src)
+	check_imports(src, loading)
+	mut all := files
+	mut pos := syntax.first_token(src)
+	for token.text(src, pos) == "import" {
+		path := syntax.import_path(src, pos)
+		if not is_loaded(all, path) {
+			all = load(path + ":" + read_file(source.folder() + path + ".zg") + "\n", all, loading + path + ".zg//")
+		}
+		pos = token.next(src, syntax.read_import(src, pos))
+	}
+	return all + sized(src)
+}
+
+fn is_loaded(files: str, path: str) -> bool {
+	mut at := 0
+	for at < len(files) {
+		src := file_at(files, at)
+		if source.module(src) == path {
+			return true
+		}
+		at = at + len(sized(src))
+	}
+	return false
+}
+
+pub fn sized(src: str) -> str {
+	return str(len(src)) + ":" + src
+}
+
+# The file whose size is at pos.
+pub fn file_at(files: str, pos: int) -> str {
+	size := bytes.up_to(files, pos, 58)
+	start := pos + len(size) + 1
+	return slice(files, start, start + integer.number(size))
+}
+
+# Refuses the first import of src that is wrong. loading is as in load.
+fn check_imports(src: str, loading: str) {
+	mut names := ":"
+	mut pos := syntax.first_token(src)
+	for token.text(src, pos) == "import" {
+		check_import(src, pos, names, loading)
+		names = names + scope.import_entry(src, pos)
+		pos = token.next(src, syntax.read_import(src, pos))
+	}
+}
+
+# names holds the imports before the one at pos.
+fn check_import(src: str, pos: int, names: str, loading: str) {
+	at := token.next(src, pos)
+	check_path(src, at)
+	path := syntax.import_path(src, pos)
+	if not file_exists(source.folder(), path + ".zg") {
+		source.refuse(src, at, "there is no file " + path + ".zg, in this exact case")
+	}
+	if bytes.after_part(loading, "//" + path + ".zg//") >= 0 {
+		source.refuse(src, at, "the imports form a cycle: " + cycle(loading, path + ".zg"))
+	}
+	if bytes.after_part(names, ":=" + path + ":") >= 0 {
+		source.refuse(src, at, path + ".zg is already imported")
+	}
+	name := syntax.import_name(src, pos)
+	word := syntax.import_word(src, pos)
+	if scope.has(scope.builtins(), word) {
+		source.refuse(src, name, word + " is a builtin; name the module with as")
+	}
+	if scope.is_type(word) {
+		source.refuse(src, name, word + " is a type; name the module with as")
+	}
+	if scope.has(names, "import " + word) {
+		source.refuse(src, name, word + " is already a module; name this one with as")
+	}
+}
+
+# Refuses the string at pos unless it is the path of a module of this package. Only the text of a
+# path tells where the module is from.
+fn check_path(src: str, pos: int) {
+	path := slice(token.text(src, pos), 1, len(token.text(src, pos)) - 1)
+	first := bytes.up_to(path, 0, 47)
+	if bytes.up_to(path, 0, 58) != "pkg" or path == "pkg" {
+		if first == "." or first == ".." {
+			source.refuse(src, pos, "a path is never relative; a file of this package is \"pkg:\" and its path from the folder of the main file")
+		}
+		if bytes.up_to(first, 0, 46) != first {
+			source.refuse(src, pos, "a module of a remote repository is not supported yet")
+		}
+		source.refuse(src, pos, "the standard library has no such module; a file of this package starts with \"pkg:\"")
+	}
+	mut at := 4
+	for at <= len(path) {
+		part := bytes.up_to(path, at, 47)
+		if syntax.is_keyword(part) {
+			source.refuse(src, pos, part + " is a keyword, not a name")
+		}
+		if not is_name(part) {
+			source.refuse(src, pos, "a path of this package is names with '/' between them, without .zg, as \"pkg:a/b\"")
+		}
+		at = at + len(part) + 1
+	}
+}
+
+fn is_name(word: str) -> bool {
+	mut i := 0
+	for i < len(word) {
+		if not bytes.is_word(byte_at(word, i)) {
+			return false
+		}
+		i = i + 1
+	}
+	return word != "" and not bytes.is_digit(byte_at(word, 0))
+}
+
+# The files from the one that is loading already back to it, as "a.zg -> b.zg -> a.zg".
+pub fn cycle(loading: str, again: str) -> str {
+	mut list := ""
+	mut rest := slice(loading, bytes.after_part(loading, "//" + again + "//"), len(loading))
+	for rest != "" {
+		end := bytes.after_part(rest, "//")
+		list = list + slice(rest, 0, end - 2) + " -> "
+		rest = slice(rest, end, len(rest))
+	}
+	return again + " -> " + list + again
+}

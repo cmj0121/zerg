@@ -1,0 +1,626 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 cmj
+
+# The C of a function. It is made only from a source that read_program and check accept, and the
+# read_ functions find where each part of it ends. It keeps the rules of docs/c-contract.md.
+
+import "pkg:bytes"
+import "pkg:constant"
+import "pkg:integer"
+import "pkg:scope"
+import "pkg:source"
+import "pkg:syntax"
+import "pkg:token"
+import "pkg:type"
+
+pub fn signature(src: str, pos: int) -> str {
+	end := syntax.params_end(src, pos)
+	mut list := ""
+	mut at := token.next(src, syntax.params(src, pos))
+	for at < end {
+		list = list + c_type(syntax.param_type(src, at)) + "v_" + token.text(src, at)
+		at = syntax.next_param(src, at)
+		if at < end {
+			list = list + ", "
+		}
+	}
+	if list == "" {
+		list = "void"
+	}
+	mut result := "void "
+	if token.text(src, token.next(src, end)) == "->" {
+		result = c_type(token.text(src, token.next(src, token.next(src, end))))
+	}
+	return result + c_name(source.module(src), token.text(src, syntax.name_of(src, pos))) + "(" + list + ")"
+}
+
+# The C name of a function: f_f in the file zerg is given, and m1a1b_f in a/b.zg. Each part of the
+# path comes after its size, so no two functions get one name.
+fn c_name(path: str, word: str) -> str {
+	if path == "" {
+		return "f_" + word
+	}
+	mut code := "m"
+	mut at := 0
+	for at < len(path) {
+		part := bytes.up_to(path, at, 47)
+		code = code + str(len(part)) + part
+		at = at + len(part) + 1
+	}
+	return code + "_" + word
+}
+
+# The C name of the function in the call at pos.
+fn c_called(src: str, pos: int, functions: str) -> str {
+	name := syntax.called_name(src, pos)
+	word := token.text(src, name)
+	if name != pos {
+		return c_name(scope.path_of(functions, token.text(src, pos)), word)
+	}
+	if scope.has(scope.builtins(), word) {
+		return "f_" + word
+	}
+	return c_name(source.module(src), word)
+}
+
+fn c_type(typ: str) -> str {
+	if typ == "int" {
+		return "int64_t "
+	}
+	if typ == "bool" {
+		return "bool "
+	}
+	if typ == "uint" {
+		return "uint64_t "
+	}
+	if typ == "byte" {
+		return "uint8_t "
+	}
+	if typ == "rune" {
+		return "uint32_t "
+	}
+	if typ == "float" {
+		return "double "
+	}
+	if type.is_open(typ) {
+		return "number\t"
+	}
+	if typ == "exponent" {
+		return "exponent\t"
+	}
+	return "zg_str *"
+}
+
+pub fn function(src: str, pos: int, functions: str) -> str {
+	end := syntax.params_end(src, pos)
+	mut code := signature(src, pos) + " {\n"
+	mut variables := ":return:=" + scope.type_of(functions, token.text(src, syntax.name_of(src, pos))) + ":"
+	mut own := ""
+	mut at := token.next(src, syntax.params(src, pos))
+	for at < end {
+		word := token.text(src, at)
+		typ := syntax.param_type(src, at)
+		code = code + unused(word)
+		variables = variables + word + ":=" + typ + ":"
+		own = release(word, typ) + own
+		at = syntax.next_param(src, at)
+	}
+	return code + block(src, syntax.signature_end(src, pos), functions, variables, "", own)
+}
+
+# C must not warn about a variable that is never used.
+fn unused(word: str) -> str {
+	return "(void)v_" + word + ";\n"
+}
+
+# The C that releases a variable: only a str has owners.
+fn release(word: str, typ: str) -> str {
+	if typ == "str" {
+		return "zg_drop(v_" + word + ");\n"
+	}
+	return ""
+}
+
+# ---- Statements ----
+
+# The C of a block after its '{'. A block releases its own variables at its end, and every
+# variable before a return: live releases those of the blocks around it. own releases what the
+# block starts with, and around holds the names, with their types, as in scope.zg.
+fn block(src: str, start: int, functions: str, around: str, live: str, own: str) -> str {
+	mut pos := syntax.first_stmt(src, start)
+	mut code := ""
+	mut variables := around
+	mut mine := own
+	mut returned := false
+	for token.text(src, pos) != "}" {
+		name := syntax.declared(src, pos)
+		if name < 0 {
+			code = code + stmt(src, pos, functions, variables, mine + live)
+		} else {
+			value := typed(expr(src, token.next(src, token.next(src, name)), functions, variables), "int")
+			word := token.text(src, name)
+			typ := step_type(value)
+			code = code + step_code(value) + c_type(typ) + "v_" + word + " = " + step_name(value) + ";\n" + unused(word)
+			variables = variables + word + ":=" + typ + ":"
+			mine = release(word, typ) + mine
+		}
+		returned = token.text(src, pos) == "return"
+		pos = token.next(src, syntax.read_stmt(src, pos, 0))
+	}
+	if returned {
+		return code + "}\n"
+	}
+	return code + mine + "}\n"
+}
+
+# A statement that declares nothing. C may take a loop with a condition for one that ends, so a
+# loop has none, and leaves with a break.
+fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
+	word := token.text(src, pos)
+	after := token.next(src, pos)
+	if word == "if" or word == "for" {
+		start := syntax.block_of(src, pos)
+		value := expr(src, after, functions, variables)
+		body := block(src, start, functions, variables, live, "")
+		if word == "for" {
+			return "for (;;) {\n" + step_code(value) + "if (!" + step_name(value) + ") {\nbreak;\n}\n" + body
+		}
+		code := step_code(value) + "if (" + step_name(value) + ") {\n" + body
+		end := syntax.read_block(src, start, 0)
+		if token.text(src, end) == "else" {
+			return code + "else {\n" + block(src, token.next(src, end), functions, variables, live, "")
+		}
+		return code
+	}
+	if word == "return" {
+		value := typed(expr(src, after, functions, variables), scope.type_of(variables, "return"))
+		return step_code(value) + live + "return " + step_name(value) + ";\n"
+	}
+	if token.text(src, after) == "=" {
+		value := typed(expr(src, token.next(src, after), functions, variables), scope.type_of(variables, word))
+		return step_code(value) + release(word, step_type(value)) + "v_" + word + " = " + step_name(value) + ";\n"
+	}
+	return step_code(call(src, pos, functions, variables))
+}
+
+# ---- Expressions ----
+#
+# Every step of an expression goes to a C variable of its own, so the steps run from left to
+# right, and each has a type that C is told. The variable of the step at the token pos is t<pos>,
+# so no two steps share one. A step that gives a str owns it, and the step that uses it takes it
+# over.
+#
+# Each function takes the expression that starts at pos, and returns its last step: the type,
+# the C variable and all the C up to it, as "int:t12:<C>". A chain of operators becomes C that is
+# as deep as one step, however long the chain is.
+#
+# The steps of an expression made only of INTs have an open type, as in type.zg, and their C has a
+# gap where it depends on the type: "number\t", "_number\t(" and "_number\t;". typed fills them once
+# the type is known. In an exponent they are named after "exponent", since that of a float is an int.
+# No other C has a tab after a word, so the count of a shift, which may be any expression, holds none.
+
+# The step at pos, after the C in code. Without a type it only runs value.
+fn step(typ: str, pos: int, code: str, value: str) -> str {
+	name := "t" + str(pos)
+	if typ == "" {
+		return ":" + name + ":" + code + value + ";\n"
+	}
+	return typ + ":" + name + ":" + code + c_type(typ) + name + " = " + value + ";\n"
+}
+
+fn step_type(last: str) -> str {
+	return scope.type_at(last, 0)
+}
+
+fn step_name(last: str) -> str {
+	return scope.type_at(last, len(step_type(last)) + 1)
+}
+
+fn step_code(last: str) -> str {
+	return slice(last, len(step_type(last)) + len(step_name(last)) + 2, len(last))
+}
+
+# The step last where the type typ is needed: a step without a type gets the one that settled tells.
+fn typed(last: str, typ: str) -> str {
+	if not type.is_open(step_type(last)) or type.is_open(typ) {
+		return last
+	}
+	found := type.settled(step_type(last), typ)
+	mut exponent := found
+	if found == "float" {
+		exponent = "int"
+	}
+	code := fill(fill(step_code(last), "number", found), "exponent", exponent)
+	return found + ":" + step_name(last) + ":" + code
+}
+
+# The C in code with the gaps named mark filled for typ, or renamed when that is "exponent".
+fn fill(code: str, mark: str, typ: str) -> str {
+	calls := bytes.replace(code, "_" + mark + "\t(", open_call(typ))
+	return bytes.replace(bytes.replace(calls, "_" + mark + "\t;", number_end(typ)), mark + "\t", c_type(typ))
+}
+
+# What ends a number in decimal in C.
+fn number_end(typ: str) -> str {
+	if typ == "exponent" {
+		return "_exponent\t;"
+	}
+	if typ == "float" {
+		return ".0;"
+	}
+	return "u;"
+}
+
+# What follows the name of an operation of the runtime, such as zg_add, for one type: the
+# unsigned types share a function, which takes the largest value of the type first.
+fn open_call(typ: str) -> str {
+	if typ == "int" {
+		return "("
+	}
+	if typ == "float" {
+		return "_float("
+	}
+	if type.is_open(typ) {
+		return "_number\t("
+	}
+	if typ == "exponent" {
+		return "_exponent\t("
+	}
+	return "_unsigned(" + c_largest(typ) + ", "
+}
+
+fn c_largest(typ: str) -> str {
+	if typ == "byte" {
+		return "UINT8_MAX"
+	}
+	if typ == "rune" {
+		return "UINT32_MAX"
+	}
+	return "UINT64_MAX"
+}
+
+fn expr(src: str, pos: int, functions: str, variables: str) -> str {
+	mut left := and_expr(src, pos, functions, variables)
+	mut op := syntax.read_and(src, pos, 0)
+	for token.text(src, op) == "or" {
+		at := token.next(src, op)
+		left = decide(op, left, "!", and_expr(src, at, functions, variables))
+		op = syntax.read_and(src, at, 0)
+	}
+	return left
+}
+
+fn and_expr(src: str, pos: int, functions: str, variables: str) -> str {
+	mut left := not_expr(src, pos, functions, variables)
+	mut op := syntax.read_not(src, pos, 0)
+	for token.text(src, op) == "and" {
+		at := token.next(src, op)
+		left = decide(op, left, "", not_expr(src, at, functions, variables))
+		op = syntax.read_not(src, at, 0)
+	}
+	return left
+}
+
+# The step of the 'and' or the 'or' at op. The right side runs only when the left one does not
+# decide: sign is "!" when false leaves it open.
+fn decide(op: int, left: str, sign: str, right: str) -> str {
+	name := "t" + str(op)
+	return step("bool", op, step_code(left), step_name(left)) + "if (" + sign + name + ") {\n" + step_code(right) + name + " = " + step_name(right) + ";\n}\n"
+}
+
+fn not_expr(src: str, pos: int, functions: str, variables: str) -> str {
+	if token.text(src, pos) == "not" {
+		value := not_expr(src, token.next(src, pos), functions, variables)
+		return step("bool", pos, step_code(value), "!" + step_name(value))
+	}
+	return compare_expr(src, pos, functions, variables)
+}
+
+fn compare_expr(src: str, pos: int, functions: str, variables: str) -> str {
+	first := add_expr(src, pos, functions, variables)
+	op := syntax.read_add(src, pos, 0)
+	sign := token.text(src, op)
+	if not syntax.is_compare(sign) {
+		return first
+	}
+	second := add_expr(src, token.next(src, op), functions, variables)
+	mut typ := common(first, second)
+	if type.is_open(typ) {
+		typ = "int"
+	}
+	left := typed(first, typ)
+	right := typed(second, typ)
+	mut value := step_name(left) + " " + sign + " " + step_name(right)
+	if typ == "str" {
+		value = "zg_same(" + step_name(left) + ", " + step_name(right) + ")"
+		if sign == "!=" {
+			value = "!" + value
+		}
+	}
+	return step("bool", op, step_code(left) + step_code(right), value)
+}
+
+fn add_expr(src: str, pos: int, functions: str, variables: str) -> str {
+	mut left := mul_expr(src, pos, functions, variables)
+	mut op := syntax.read_mul(src, pos, 0)
+	for syntax.is_term(token.text(src, op)) {
+		at := token.next(src, op)
+		left = binary(op, token.text(src, op), left, mul_expr(src, at, functions, variables))
+		op = syntax.read_mul(src, at, 0)
+	}
+	return left
+}
+
+# The type of two steps that belong together: one without a type takes that of the other one.
+fn common(left: str, right: str) -> str {
+	if type.is_open(step_type(left)) and type.is_open(step_type(right)) {
+		return type.common_open(step_type(left), step_type(right))
+	}
+	if type.is_open(step_type(left)) {
+		return step_type(right)
+	}
+	return step_type(left)
+}
+
+# The step of the operator at op, which is word. Only '+' takes a str, and joins it. The two sides of
+# a '/' become doubles as they are given to zg_quotient, as float(x) does it.
+fn binary(op: int, word: str, left: str, right: str) -> str {
+	mut typ := common(left, right)
+	if type.is_open(typ) and (type.is_whole(word) or word == "//") {
+		typ = type.common_open(typ, "whole")
+	}
+	if type.is_open(typ) and word == "/" {
+		typ = "int"
+	}
+	mut result := typ
+	mut start := operation(word) + open_call(typ)
+	if typ == "str" {
+		start = "zg_join("
+	}
+	if word == "//" and typ == "float" {
+		result = "int"
+	}
+	if word == "/" {
+		result = "float"
+		start = "zg_quotient("
+	}
+	code := step_code(typed(left, typ)) + step_code(typed(right, typ))
+	return step(result, op, code, start + step_name(left) + ", " + step_name(right) + ")")
+}
+
+# The step of the '**' at op.
+fn power_step(op: int, left: str, right: str) -> str {
+	typ := step_type(left)
+	mut exponent := typed(right, "int")
+	if typ != "float" {
+		if not type.is_open(typ) or not type.is_open(step_type(right)) or step_type(right) == "signed" {
+			return binary(op, "**", left, right)
+		}
+		exponent = right
+	}
+	code := step_code(left) + fill(step_code(exponent), "number", "exponent")
+	return step(typ, op, code, "zg_pow" + open_call(typ) + step_name(left) + ", " + step_name(exponent) + ")")
+}
+
+# The step of the shift at op, which run does. It has the type of its left side.
+fn shift(op: int, run: str, left: str, count: str) -> str {
+	value := as_whole(left)
+	typ := step_type(value)
+	return step(typ, op, step_code(value) + step_code(count), run + open_call(typ) + step_name(value) + ", " + step_name(count) + ")")
+}
+
+# The step last as a side of an operator that gives no float.
+fn as_whole(last: str) -> str {
+	if step_type(last) == "signed" {
+		return typed(last, "int")
+	}
+	if step_type(last) == "number" {
+		return "whole" + slice(last, len("number"), len(last))
+	}
+	return last
+}
+
+# The operation of the runtime for an operator with two sides.
+fn operation(word: str) -> str {
+	if word == "+" {
+		return "zg_add"
+	}
+	if word == "-" {
+		return "zg_sub"
+	}
+	if word == "*" {
+		return "zg_mul"
+	}
+	if word == "//" {
+		return "zg_div"
+	}
+	if word == "%" {
+		return "zg_mod"
+	}
+	if word == "**" {
+		return "zg_pow"
+	}
+	if word == "&" {
+		return "zg_and"
+	}
+	if word == "|" {
+		return "zg_or"
+	}
+	if word == "^" {
+		return "zg_xor"
+	}
+	if word == "<<" {
+		return "zg_shl"
+	}
+	return "zg_shr"
+}
+
+fn mul_expr(src: str, pos: int, functions: str, variables: str) -> str {
+	mut left := unary_expr(src, pos, functions, variables)
+	mut op := syntax.read_unary(src, pos, 0)
+	for syntax.is_factor(token.text(src, op)) {
+		at := token.next(src, op)
+		right := unary_expr(src, at, functions, variables)
+		if syntax.is_shift(token.text(src, op)) {
+			left = shift(op, operation(token.text(src, op)), left, typed(right, "int"))
+		} else {
+			left = binary(op, token.text(src, op), left, right)
+		}
+		op = syntax.read_unary(src, at, 0)
+	}
+	return left
+}
+
+fn unary_expr(src: str, pos: int, functions: str, variables: str) -> str {
+	if token.text(src, pos) == "-" {
+		mut value := unary_expr(src, token.next(src, pos), functions, variables)
+		mut typ := step_type(value)
+		if typ == "number" {
+			typ = "signed"
+		}
+		if typ == "whole" {
+			typ = "int"
+			value = typed(value, typ)
+		}
+		return step(typ, pos, step_code(value), "zg_neg" + open_call(typ) + step_name(value) + ")")
+	}
+	if token.text(src, pos) == "~" {
+		value := as_whole(unary_expr(src, token.next(src, pos), functions, variables))
+		typ := step_type(value)
+		return step(typ, pos, step_code(value), "zg_not" + open_call(typ) + step_name(value) + ")")
+	}
+	return power_expr(src, pos, functions, variables)
+}
+
+fn power_expr(src: str, pos: int, functions: str, variables: str) -> str {
+	left := primary(src, pos, functions, variables)
+	op := syntax.read_primary(src, pos, 0)
+	if token.text(src, op) == "**" {
+		return power_step(op, left, unary_expr(src, token.next(src, op), functions, variables))
+	}
+	return left
+}
+
+fn primary(src: str, pos: int, functions: str, variables: str) -> str {
+	word := token.text(src, pos)
+	c := byte_at(src, pos)
+	if word == "(" {
+		return expr(src, token.next(src, pos), functions, variables)
+	}
+	if token.is_hex(src, pos) {
+		return step("number", pos, "", "(number\t)UINT64_C(0x0" + integer.hex_digits(word) + ")")
+	}
+	if bytes.is_digit(c) and token.is_float(src, pos) {
+		return step("float", pos, "", word)
+	}
+	if bytes.is_digit(c) {
+		return step("number", pos, "", word + "_number\t")
+	}
+	if c == 34 {
+		return step("str", pos, literal(constant.c_text(slice(word, 1, len(word) - 1)), str(pos)), "&l" + str(pos))
+	}
+	if c == 39 {
+		return step("rune", pos, "", str(token.char_value(word)))
+	}
+	if token.is_char(src, pos) {
+		return step("byte", pos, "", str(token.char_value(word)))
+	}
+	if word == "true" or word == "false" {
+		return step("bool", pos, "", word)
+	}
+	if syntax.is_call(src, pos) {
+		return call(src, pos, functions, variables)
+	}
+	name := scope.known_as(src, pos, functions)
+	if scope.has(functions, "const " + name) {
+		return constant_step(pos, scope.constant(functions, name))
+	}
+	typ := scope.type_of(variables, word)
+	if typ == "str" {
+		return step(typ, pos, "", "zg_keep(v_" + word + ")")
+	}
+	return step(typ, pos, "", "v_" + word)
+}
+
+# The step of a constant used at pos: value is its type and its value, as in constant.zg.
+fn constant_step(pos: int, value: str) -> str {
+	typ := scope.type_at(value, 0)
+	word := slice(value, len(typ) + 1, len(value))
+	if typ == "str" {
+		return step(typ, pos, literal(word, str(pos)), "&l" + str(pos))
+	}
+	if typ == "bool" or typ == "float" {
+		return step(typ, pos, "", word)
+	}
+	if integer.is_minus(word) {
+		# C has no literal below 0, and the smallest int without its sign is too large for one.
+		return step(typ, pos, "", "-INT64_C(" + integer.size_of(integer.sum(word, "1")) + ") - 1")
+	}
+	return step(typ, pos, "", "UINT64_C(" + word + ")")
+}
+
+fn call(src: str, pos: int, functions: str, variables: str) -> str {
+	if scope.is_type(token.text(src, pos)) {
+		return conversion(src, pos, functions, variables)
+	}
+	word := scope.known_as(src, pos, functions)
+	types := scope.param_types(functions, word)
+	mut code := ""
+	mut list := ""
+	mut i := 0
+	mut at := token.next(src, token.next(src, syntax.called_name(src, pos)))
+	for token.text(src, at) != ")" {
+		typ := scope.type_at(types, i)
+		i = i + len(typ) + 1
+		value := typed(expr(src, at, functions, variables), typ)
+		code = code + step_code(value)
+		list = list + step_name(value)
+		at = syntax.read_expr(src, at, 0)
+		if token.text(src, at) == "," {
+			list = list + ", "
+			at = token.next(src, at)
+		}
+	}
+	return step(scope.type_of(functions, word), pos, code, c_called(src, pos, functions) + "(" + list + ")")
+}
+
+# The step of the conversion T(x) at pos. A uint, a byte and a rune are the same to the runtime,
+# except that the str of a rune is its character.
+fn conversion(src: str, pos: int, functions: str, variables: str) -> str {
+	typ := token.text(src, pos)
+	value := typed(expr(src, token.next(src, token.next(src, pos)), functions, variables), typ)
+	mut from := step_type(value)
+	if from == typ {
+		return value
+	}
+	if from != "int" and from != "float" and not (from == "rune" and typ == "str") {
+		from = "unsigned"
+	}
+	mut run := "zg_" + from + "_to_" + typ + "("
+	if scope.is_integer(typ) and typ != "int" {
+		run = "zg_" + from + "_to" + open_call(typ)
+	}
+	return step(typ, pos, step_code(value), run + step_name(value) + ")")
+}
+
+# Declares the literal l<id> of a str, whose text c_text gives. A C compiler need not take a string of
+# more than 4095 bytes, so a longer one is an array of its characters.
+fn literal(chars: str, id: str) -> str {
+	if len(chars) <= 4095 {
+		return "ZG_LITERAL(l" + id + ", \"" + chars + "\");\n"
+	}
+	mut list := ""
+	mut i := 0
+	for i < len(chars) {
+		mut size := 1
+		if byte_at(chars, i) == 92 {
+			size = 2
+			if bytes.is_digit(byte_at(chars, i + 1)) {
+				size = 4
+			}
+		}
+		list = list + "'" + slice(chars, i, i + size) + "', "
+		i = i + size
+	}
+	return "static const char d" + id + "[] = {" + list + "0};\nZG_LITERAL(l" + id + ", d" + id + ");\n"
+}

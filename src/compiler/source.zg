@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 cmj
+
+# The source of one file, and how zerg refuses a place in it.
+#
+# There is no list yet, so there is no list of tokens: a token is the position where it starts
+# in the source, and src always ends with a line end. It starts with the module it is, before a
+# ':', so every position knows its file: "a/b:" for a/b.zg, and ":" for the file zerg is given.
+
+import "pkg:bytes"
+
+# The word build may be left out.
+pub fn first_arg() -> int {
+	if arg(0) == "build" {
+		return 1
+	}
+	return 0
+}
+
+pub fn source() -> str {
+	return arg(first_arg())
+}
+
+pub fn refuse(src: str, pos: int, why: str) {
+	mut line := 1
+	mut start := len(module(src)) + 1
+	mut i := start
+	for i < pos {
+		if byte_at(src, i) == 10 {
+			line = line + 1
+			start = i + 1
+		}
+		i = i + 1
+	}
+	fail(file(src) + ":" + str(line) + ":" + str(pos - start + 1) + ": " + why)
+}
+
+# The path of the module that src is, or "" for the file zerg is given.
+pub fn module(src: str) -> str {
+	return bytes.up_to(src, 0, 58)
+}
+
+# The name of the file of src, from the current folder.
+fn file(src: str) -> str {
+	path := module(src)
+	if path == "" {
+		return source()
+	}
+	return folder() + path + ".zg"
+}
+
+# The folder of the file zerg is given, with its '/', or "" for the current one. Every path of a
+# module starts there.
+pub fn folder() -> str {
+	mut end := len(source())
+	for end > 0 and byte_at(source(), end - 1) != 47 {
+		end = end - 1
+	}
+	return slice(source(), 0, end)
+}

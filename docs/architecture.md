@@ -11,7 +11,8 @@ Zerg has two compilers, and both turn Zerg into C and call `cc`:
 
 - `zerg0` in `src/bootstrap` is the seed, written in Go. It only builds `zerg1`, the first build of `zerg.zg`, and is
   as small as that allows.
-- `zerg` in `src/compiler` is written in Zerg, and compiles itself.
+- `zerg` in `src/compiler` is written in Zerg, and compiles itself. `zerg.zg` is its main file, and stands here for
+  [all of them](#the-files-of-zerg).
 
 ```text
 zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
@@ -43,11 +44,12 @@ A mistake gives C that `cc` refuses, or a `zerg1` with the mistake in it. That `
 also crash, blame a line that is right, or never end, so `make build` stops it after a minute.
 
 So when a step of `make build` fails, `scripts/why.sh` builds `zerg1` again, from the last commit that builds, and has
-it read the `zerg.zg` of now. Its message comes last, after the words `zerg1 of <commit>, the last commit that builds,
-says:`, and is the one to trust. A mistake that is already committed is found the same way, up to 10 commits back.
-`scripts/why.sh` stops each `zerg1` after 10 seconds, so one that never ends does not hold `make build`.
+it read the `src/compiler` of now. Its message names the file with the mistake. It comes last, after the words `zerg1 of
+<commit>, the last commit that builds, says:`, and is the one to trust. A mistake that is already committed is found the
+same way, up to 10 commits back. `scripts/why.sh` stops each `zerg1` after 10 seconds, so one that never ends does not
+hold `make build`.
 
-The C has a `#line` for each line, so an error of `cc` names the line of `zerg.zg` too. `make` sets
+The C has a `#line` for each line, so an error of `cc` names the file and the line of `src/compiler` too. `make` sets
 `ZERG_DEBUG_CC`, so `zerg1` shows [what `cc` says](#when-the-c-compiler-fails).
 
 ## The first zerg
@@ -59,6 +61,25 @@ of `float`, and `import`.
   there is no list yet.
 - It refuses every program that has an error: see the contract below.
 - Its C is C17 without extensions, as the [C contract](c-contract.md) says.
+
+### The files of zerg
+
+A file imports only files above it here, since imports never form a cycle:
+
+| File          | What it holds                                                                   |
+| ------------- | ------------------------------------------------------------------------------- |
+| `bytes.zg`    | how to find, to replace and to tell the bytes of a `str`                        |
+| `source.zg`   | the source of one file, its name, and `refuse`                                  |
+| `integer.zg`  | integers of any size, as decimal digits                                         |
+| `token.zg`    | where each token ends, and what it says                                         |
+| `syntax.zg`   | the `read_` functions, one for each rule of `GRAMMAR`, and where its parts are  |
+| `scope.zg`    | the names declared so far, the builtins among them, and what each one means     |
+| `package.zg`  | the files of a program, and the imports between them                            |
+| `type.zg`     | the types of expressions                                                        |
+| `constant.zg` | the values of constants                                                         |
+| `check.zg`    | the checks of a file, from its signatures to its statements                     |
+| `emit.zg`     | the C of a function                                                             |
+| `zerg.zg`     | `main`: the command line, the order of the work, and the call of the C compiler |
 
 ## The contract of every refusal
 
@@ -424,13 +445,13 @@ compile `zerg.zg`.
 
 ### zerg1 and zerg do the same
 
-`bin/testdata -same <zerg1> <zerg> <folder>...` builds every `.zg` below the folders with both compilers. Both give the
-same exit code and output, hand `cc` the same C, and build programs that do the same. The C is taken on its way: a `cc`
-that comes first in `PATH` keeps its standard input, and calls the real one. Of a test that is a folder, only the
-`main.zg` is built.
+`bin/testdata -same <zerg1> <zerg> <folder>...` builds every `.zg` below the folders with both compilers; a file may
+stand in for a folder. Both give the same exit code and output, hand `cc` the same C, and build programs that do the
+same. The C is taken on its way: a `cc` that comes first in `PATH` keeps its standard input, and calls the real one. Of
+a test that is a folder, only the `main.zg` is built.
 
-`make same` runs it on the tests and on `src/compiler`. A difference means that the C of `zerg0` and the C of `zerg` do
-not do the same with one source.
+`make same` runs it on the tests and on `src/compiler/zerg.zg`. A difference means that the C of `zerg0` and the C of
+`zerg` do not do the same with one source.
 
 ## The C that both write
 

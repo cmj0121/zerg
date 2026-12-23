@@ -1,0 +1,491 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 cmj
+
+# The value of a constant is worked out here, and each use of the constant becomes that value in C.
+# It is one str: an integer in decimal, as "-12", a rune and a byte as their number, a bool as "true"
+# or "false", and a str as the text that c_text gives. One value has one text, and none has a ':'.
+#
+# A float is the number as the source has it, as "-1.5", or an integer with ".0" after it. C reads it
+# as it reads that number in a function, so it is the same float. Nothing here rounds as IEEE-754
+# does, so an operator that needs the value of a float is refused: a constant never differs from what
+# the program would work out.
+
+import "pkg:bytes"
+import "pkg:integer"
+import "pkg:package"
+import "pkg:scope"
+import "pkg:source"
+import "pkg:syntax"
+import "pkg:token"
+import "pkg:type"
+
+# Returns functions with the value of the constant whose name is at pos, and before it those of the
+# constants it uses, so their order in the source does not matter. loading holds the constants
+# that wait for this one, as "//A//B//".
+pub fn work_out(src: str, pos: int, functions: str, loading: str) -> str {
+	word := token.text(src, pos)
+	if scope.has(functions, "const " + word) {
+		return functions
+	}
+	waiting := loading + word + "//"
+	start := token.next(src, token.next(src, pos))
+	end := syntax.read_expr(src, start, 0)
+	mut all := functions
+	mut at := start
+	for at < end {
+		if syntax.kind(src, at) == "NAME" {
+			name := syntax.called_name(src, at)
+			if syntax.is_call(src, at) and not scope.is_type(token.text(src, at)) {
+				source.refuse(src, name, "a constant cannot call a function")
+			}
+			used := token.text(src, at)
+			if name == at and scope.has(functions, "at " + used) {
+				if bytes.after_part(waiting, "//" + used + "//") >= 0 {
+					source.refuse(src, at, "the constants form a cycle: " + package.cycle(waiting, used))
+				}
+				all = work_out(src, integer.number(bytes.up_to(functions, bytes.after_part(functions, ":at " + used + ":="), 58)), all, waiting)
+			}
+			at = name
+		}
+		at = token.next(src, at)
+	}
+	typ := type.value_type(src, start, all, ":")
+	return all + "const " + word + ":=" + typ + " " + or_value(src, start, all, typ) + ":"
+}
+
+# Each function below returns the value of the expression that starts at pos, as in emit.zg.
+# The types are right, and typ is the one that a number in the expression has. Like the
+# program, they work out only the sides of 'and' and 'or' that are needed, and what raises an
+# exception in the program is refused.
+
+fn or_value(src: str, pos: int, functions: str, typ: str) -> str {
+	mut left := and_value(src, pos, functions, typ)
+	mut op := syntax.read_and(src, pos, 0)
+	for token.text(src, op) == "or" {
+		at := token.next(src, op)
+		if left == "false" {
+			left = and_value(src, at, functions, typ)
+		}
+		op = syntax.read_and(src, at, 0)
+	}
+	return left
+}
+
+fn and_value(src: str, pos: int, functions: str, typ: str) -> str {
+	mut left := not_value(src, pos, functions, typ)
+	mut op := syntax.read_not(src, pos, 0)
+	for token.text(src, op) == "and" {
+		at := token.next(src, op)
+		if left == "true" {
+			left = not_value(src, at, functions, typ)
+		}
+		op = syntax.read_not(src, at, 0)
+	}
+	return left
+}
+
+fn not_value(src: str, pos: int, functions: str, typ: str) -> str {
+	if token.text(src, pos) == "not" {
+		return truth(not_value(src, token.next(src, pos), functions, typ) == "false")
+	}
+	return compare_value(src, pos, functions, typ)
+}
+
+fn truth(b: bool) -> str {
+	if b {
+		return "true"
+	}
+	return "false"
+}
+
+# The two sides of a comparison have a type of their own.
+fn compare_value(src: str, pos: int, functions: str, typ: str) -> str {
+	op := syntax.read_add(src, pos, 0)
+	sign := token.text(src, op)
+	if not syntax.is_compare(sign) {
+		return add_value(src, pos, functions, typ)
+	}
+	at := token.next(src, op)
+	mut own := type.add_type(src, pos, functions, ":")
+	if type.is_open(own) {
+		own = type.add_type(src, at, functions, ":")
+	}
+	if type.is_open(own) {
+		own = "int"
+	}
+	if own == "float" {
+		refuse_float(src, op)
+	}
+	left := add_value(src, pos, functions, own)
+	right := add_value(src, at, functions, own)
+	if left == right {
+		return truth(sign == "==" or sign == "<=" or sign == ">=")
+	}
+	if sign == "==" or sign == "!=" {
+		return truth(sign == "!=")
+	}
+	less := integer.is_minus(integer.sum(left, integer.negated(right)))
+	return truth(less == (sign == "<" or sign == "<="))
+}
+
+fn refuse_float(src: str, pos: int) {
+	source.refuse(src, pos, "a constant cannot compute with float; write the result as a number, or compute it in a function")
+}
+
+fn add_value(src: str, pos: int, functions: str, typ: str) -> str {
+	mut op := syntax.read_mul(src, pos, 0)
+	if typ == "float" and syntax.is_term(token.text(src, op)) {
+		refuse_float(src, op)
+	}
+	mut left := mul_value(src, pos, functions, typ)
+	for syntax.is_term(token.text(src, op)) {
+		at := token.next(src, op)
+		right := mul_value(src, at, functions, typ)
+		if typ == "str" {
+			left = left + right
+		} else {
+			left = calculate(src, op, typ, left, right)
+		}
+		op = syntax.read_mul(src, at, 0)
+	}
+	return left
+}
+
+# Refuses the operators from the one at first, whose left side is at pos, when one of them takes or
+# gives a float. A '/' and a '//' have sides of another type than their result, so all are looked at
+# before a side is worked out.
+fn check_factors(src: str, pos: int, first: int, functions: str, typ: str) {
+	mut op := first
+	mut side := type.unary_type(src, pos, functions, ":")
+	for syntax.is_factor(token.text(src, op)) {
+		at := token.next(src, op)
+		if side != "float" {
+			side = type.unary_type(src, at, functions, ":")
+		}
+		if side == "float" or token.text(src, op) == "/" {
+			refuse_float(src, op)
+		}
+		op = syntax.read_unary(src, at, 0)
+	}
+	if op != first and typ == "float" {
+		refuse_float(src, first)
+	}
+}
+
+fn mul_value(src: str, pos: int, functions: str, typ: str) -> str {
+	mut op := syntax.read_unary(src, pos, 0)
+	check_factors(src, pos, op, functions, typ)
+	mut left := unary_value(src, pos, functions, typ)
+	for syntax.is_factor(token.text(src, op)) {
+		at := token.next(src, op)
+		if syntax.is_shift(token.text(src, op)) {
+			left = shifted(src, op, typ, left, unary_value(src, at, functions, "int"))
+		} else {
+			left = calculate(src, op, typ, left, unary_value(src, at, functions, typ))
+		}
+		op = syntax.read_unary(src, at, 0)
+	}
+	return left
+}
+
+fn unary_value(src: str, pos: int, functions: str, typ: str) -> str {
+	if token.text(src, pos) == "-" and typ == "float" {
+		value := unary_value(src, token.next(src, pos), functions, typ)
+		if integer.is_minus(value) {
+			return integer.size_of(value)
+		}
+		return "-" + value
+	}
+	if token.text(src, pos) == "-" {
+		return calculate(src, pos, typ, "0", unary_value(src, token.next(src, pos), functions, typ))
+	}
+	if token.text(src, pos) == "~" {
+		return integer.sum(all_bits(typ), integer.negated(unary_value(src, token.next(src, pos), functions, typ)))
+	}
+	return power_value(src, pos, functions, typ)
+}
+
+fn power_value(src: str, pos: int, functions: str, typ: str) -> str {
+	op := syntax.read_primary(src, pos, 0)
+	if token.text(src, op) == "**" and typ == "float" {
+		refuse_float(src, op)
+	}
+	left := primary_value(src, pos, functions, typ)
+	if token.text(src, op) == "**" {
+		return calculate(src, op, typ, left, unary_value(src, token.next(src, op), functions, typ))
+	}
+	return left
+}
+
+fn primary_value(src: str, pos: int, functions: str, typ: str) -> str {
+	word := token.text(src, pos)
+	c := byte_at(src, pos)
+	if word == "(" {
+		return or_value(src, token.next(src, pos), functions, typ)
+	}
+	if c == 34 {
+		return c_text(slice(word, 1, len(word) - 1))
+	}
+	if token.is_char(src, pos) {
+		return str(token.char_value(word))
+	}
+	if bytes.is_digit(c) and typ == "float" and not token.is_float(src, pos) {
+		return as_float(integer_value(word))
+	}
+	if bytes.is_digit(c) and not token.is_float(src, pos) {
+		return integer_value(word)
+	}
+	if bytes.is_digit(c) or word == "true" or word == "false" {
+		return word
+	}
+	if syntax.is_call(src, pos) {
+		return conversion_value(src, pos, functions)
+	}
+	value := scope.constant(functions, scope.known_as(src, pos, functions))
+	return slice(value, len(scope.type_at(value, 0)) + 1, len(value))
+}
+
+# The value of an INT.
+fn integer_value(word: str) -> str {
+	if token.is_hex(word, 0) {
+		return integer.hex_value(integer.hex_digits(word))
+	}
+	return word
+}
+
+# The float that is nearest to the integer n, as a value.
+fn as_float(n: str) -> str {
+	return n + ".0"
+}
+
+# The value of the conversion T(x) at pos.
+fn conversion_value(src: str, pos: int, functions: str) -> str {
+	word := token.text(src, pos)
+	at := token.next(src, token.next(src, pos))
+	mut from := type.expr_type(src, at, functions, ":")
+	if type.is_open(from) {
+		from = type.settled(from, word)
+	}
+	if word == "str" and from == "float" {
+		refuse_float(src, pos)
+	}
+	value := or_value(src, at, functions, from)
+	if word == "float" and from != "float" {
+		return as_float(value)
+	}
+	if word == "float" {
+		return value
+	}
+	if word != "str" {
+		return in_range(src, pos, word, value)
+	}
+	if from == "rune" {
+		return rune_text(src, pos, integer.number(value))
+	}
+	return value
+}
+
+# The str that holds only the character c, as a value.
+fn rune_text(src: str, pos: int, c: int) -> str {
+	if c > 1114111 or (c >= 55296 and c <= 57343) {
+		source.refuse(src, pos, "invalid rune")
+	}
+	if c == 10 {
+		return "\\n"
+	}
+	if c == 9 {
+		return "\\t"
+	}
+	if c >= 32 and c <= 126 {
+		ascii := " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+		char := slice(ascii, c - 32, c - 31)
+		if c == 34 or c == 92 {
+			return "\\" + char
+		}
+		return c_text(char)
+	}
+	if c < 128 {
+		return octal(c)
+	}
+	if c < 2048 {
+		return octal(192 + c // 64) + octal(128 + c % 64)
+	}
+	if c < 65536 {
+		return octal(224 + c // 4096) + octal(128 + c // 64 % 64) + octal(128 + c % 64)
+	}
+	return octal(240 + c // 262144) + octal(128 + c // 4096 % 64) + octal(128 + c // 64 % 64) + octal(128 + c % 64)
+}
+
+# The result of the operator at op, for two integers of the type typ, as the runtime works it out.
+fn calculate(src: str, op: int, typ: str, left: str, right: str) -> str {
+	sign := token.text(src, op)
+	if sign == "+" {
+		return in_range(src, op, typ, integer.sum(left, right))
+	}
+	if sign == "-" {
+		return in_range(src, op, typ, integer.sum(left, integer.negated(right)))
+	}
+	if sign == "*" {
+		return in_range(src, op, typ, integer.product(left, right))
+	}
+	if sign == "**" {
+		return power(src, op, typ, left, right)
+	}
+	if sign == "&" or sign == "|" or sign == "^" {
+		return combined(sign, left, right)
+	}
+	if right == "0" {
+		source.refuse(src, op, "division by zero")
+	}
+	if sign == "%" {
+		return integer.remainder(left, right)
+	}
+	return in_range(src, op, typ, integer.divided(left, right))
+}
+
+# The result of the shift at op, for a left side of the type typ. What moves out on the left is
+# lost, and a shift to the right rounds down.
+fn shifted(src: str, op: int, typ: str, left: str, count: str) -> str {
+	mut width := 64
+	if typ == "byte" {
+		width = 8
+	}
+	if typ == "rune" {
+		width = 32
+	}
+	if integer.is_minus(count) or not integer.at_most(count, str(width - 1)) {
+		source.refuse(src, op, "shift count out of range")
+	}
+	times := integer.two_to(integer.number(count))
+	if token.text(src, op) == ">>" {
+		return integer.divided(left, times)
+	}
+	return from_bits(typ, integer.remainder(integer.product(left, times), integer.two_to(width)))
+}
+
+# The integer of the type typ whose bits are all 1.
+fn all_bits(typ: str) -> str {
+	if typ == "int" {
+		return "-1"
+	}
+	return type.largest(typ)
+}
+
+# The value of the type typ with these bits, given as an integer that is not below 0.
+fn from_bits(typ: str, bits: str) -> str {
+	if type.fits(bits, typ) {
+		return bits
+	}
+	return integer.sum(bits, "-" + integer.two_to(64))
+}
+
+# The '&', '|' or '^' of two integers. Every bit is in the sum of the two once for each side that
+# has it, so the bits that both have give the other two. Only an int is below 0.
+fn combined(sign: str, left: str, right: str) -> str {
+	half := integer.two_to(32)
+	a := integer.remainder(left, integer.two_to(64))
+	b := integer.remainder(right, integer.two_to(64))
+	high := common_bits(integer.number(integer.quotient(a, half)), integer.number(integer.quotient(b, half)))
+	low := common_bits(integer.number(integer.remainder(a, half)), integer.number(integer.remainder(b, half)))
+	mut both := integer.sum(integer.product(str(high), half), str(low))
+	if integer.is_minus(left) and integer.is_minus(right) {
+		both = from_bits("int", both)
+	}
+	if sign == "&" {
+		return both
+	}
+	either := integer.sum(integer.sum(left, right), integer.negated(both))
+	if sign == "|" {
+		return either
+	}
+	return integer.sum(either, integer.negated(both))
+}
+
+# The bits that a and b both have, for two ints that are not below 0.
+fn common_bits(a: int, b: int) -> int {
+	mut result := 0
+	mut one := a
+	mut two := b
+	mut bit := 1
+	for one > 0 and two > 0 {
+		result = result + one % 2 * (two % 2) * bit
+		one = one // 2
+		two = two // 2
+		bit = bit * 2
+	}
+	return result
+}
+
+# Squares as the runtime does, so a square overflows only when the result does too.
+fn power(src: str, op: int, typ: str, base: str, exponent: str) -> str {
+	if integer.is_minus(exponent) {
+		source.refuse(src, op, "negative exponent")
+	}
+	mut result := "1"
+	mut square := base
+	mut left := exponent
+	for left != "0" {
+		if integer.remainder(left, "2") == "1" {
+			result = in_range(src, op, typ, integer.product(result, square))
+		}
+		left = integer.quotient(left, "2")
+		if left != "0" {
+			square = in_range(src, op, typ, integer.product(square, square))
+		}
+	}
+	return result
+}
+
+# Refuses the operator or the conversion at pos when typ cannot hold its result n.
+fn in_range(src: str, pos: int, typ: str, n: str) -> str {
+	mut fit := type.fits(integer.size_of(n), typ)
+	if integer.is_minus(n) {
+		fit = typ == "int" and integer.at_most(integer.size_of(n), "9223372036854775808")
+	}
+	if not fit {
+		source.refuse(src, pos, typ + " overflow")
+	}
+	return n
+}
+
+# The characters of a string, for C between either quotes: the escapes of Zerg mean the same
+# there. C reads "??/" and the like as one character, and other compilers may not read every
+# byte, so any byte that is not printable ASCII is an octal escape. So is a ':', which would end a
+# value among the names. Two texts of one str are the same.
+pub fn c_text(chars: str) -> str {
+	mut code := ""
+	mut i := 0
+	for i < len(chars) {
+		c := byte_at(chars, i)
+		if c < 32 or c > 126 or c == 58 {
+			if c == 9 {
+				code = code + "\\t"
+			} else {
+				code = code + octal(c)
+			}
+		} else {
+			if c == 63 or c == 39 {
+				code = code + "\\"
+			}
+			code = code + slice(chars, i, i + 1)
+		}
+		i = i + 1
+	}
+	return code
+}
+
+fn octal(c: int) -> str {
+	mut high := 0
+	mut low := c
+	for low >= 64 {
+		low = low - 64
+		high = high + 1
+	}
+	mut middle := 0
+	for low >= 8 {
+		low = low - 8
+		middle = middle + 1
+	}
+	eight := "01234567"
+	return "\\" + slice(eight, high, high + 1) + slice(eight, middle, middle + 1) + slice(eight, low, low + 1)
+}

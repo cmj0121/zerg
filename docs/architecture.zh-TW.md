@@ -12,7 +12,7 @@ SPDX-FileCopyrightText: 2026 cmj
 Zerg 有兩個編譯器，兩者都把 Zerg 轉成 C，再呼叫 `cc`：
 
 - `src/bootstrap` 中的 `zerg0` 是種子，以 Go 寫成。它只負責建出 `zerg1`，即 `zerg.zg` 的第一次建置，並在此前提下保持最小。
-- `src/compiler` 中的 `zerg` 以 Zerg 寫成，並能編譯自己。
+- `src/compiler` 中的 `zerg` 以 Zerg 寫成，並能編譯自己。`zerg.zg` 是它的主檔案，在這裡代表[所有檔案](#zerg-的檔案)。
 
 ```text
 zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
@@ -43,11 +43,12 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 指責正確的一行，或永遠不結束，因此 `make build` 會在一分鐘後停止它。
 
 所以 `make build` 的任一步失敗時，`scripts/why.sh` 會以最後一個能建置的 commit 再建出 `zerg1`，讓它讀取目前的
-`zerg.zg`。它的訊息在最後，接在 `zerg1 of <commit>, the last commit that builds, says:` 之後，應以它為準。
+`src/compiler`。它的訊息會指出有錯誤的檔案，並出現在最後，
+接在 `zerg1 of <commit>, the last commit that builds, says:` 之後，應以它為準。
 已經 commit 的錯誤也以相同方式找出，最多往回 10 個 commit。
 `scripts/why.sh` 會在 10 秒後停止每個 `zerg1`，因此不會結束的 `zerg1` 不會卡住 `make build`。
 
-C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `zerg.zg` 的行。`make` 會設定 `ZERG_DEBUG_CC`，
+C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `src/compiler` 的檔案與行。`make` 會設定 `ZERG_DEBUG_CC`，
 因此 `zerg1` 會顯示 [`cc` 的訊息](#c-編譯器失敗時)。
 
 ## 第一個 zerg
@@ -57,6 +58,25 @@ C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `zerg.zg` �
 - 它不建樹，逐一把 `GRAMMAR` 的語法形式轉成 C。token 是原始碼中的一個位置，因為還沒有 list。
 - 它拒絕所有有錯誤的程式：見下方的約定。
 - 它的 C 是沒有擴充的 C17，如 [C 契約](c-contract.zh-TW.md)所述。
+
+### zerg 的檔案
+
+import 不能形成循環，因此每個檔案只引入表中在它上面的檔案：
+
+| 檔案          | 內容                                                       |
+| ------------- | ---------------------------------------------------------- |
+| `bytes.zg`    | 如何尋找、取代與分辨 `str` 的位元組                        |
+| `source.zg`   | 一個檔案的原始碼、它的名稱，以及 `refuse`                  |
+| `integer.zg`  | 任意大小的整數，以十進位數字表示                           |
+| `token.zg`    | 每個 token 在哪裡結束，以及它的內容                        |
+| `syntax.zg`   | `read_` 函式，`GRAMMAR` 的每條規則各一個，以及各部分的位置 |
+| `scope.zg`    | 到目前為止宣告的名稱，包括 builtin，以及各自的意義         |
+| `package.zg`  | 程式的所有檔案，以及它們之間的 import                      |
+| `type.zg`     | 運算式的型別                                               |
+| `constant.zg` | 常數的值                                                   |
+| `check.zg`    | 一個檔案的檢查，從簽章到述句                               |
+| `emit.zg`     | 函式的 C                                                   |
+| `zerg.zg`     | `main`：命令列、工作的順序，以及呼叫 C 編譯器              |
 
 ## 所有拒絕的約定
 
@@ -396,11 +416,12 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
 
 ### zerg1 與 zerg 的行為相同
 
-`bin/testdata -same <zerg1> <zerg> <folder>...` 以兩個編譯器建置各資料夾下的每個 `.zg`。兩者給出相同的結束碼與輸出、
+`bin/testdata -same <zerg1> <zerg> <folder>...` 以兩個編譯器建置各資料夾下的每個 `.zg`；檔案可以代替資料夾。
+兩者給出相同的結束碼與輸出、
 交給 `cc` 相同的 C，建出的程式行為也相同。C 是在途中取得的：`PATH` 最前面的 `cc` 保留它的標準輸入，再呼叫真正的 `cc`。
 資料夾測試只建置其中的 `main.zg`。
 
-`make same` 對測試與 `src/compiler` 執行它。出現差異，表示同一份原始碼由 `zerg0` 產生的 C 與由 `zerg` 產生的 C 行為不同。
+`make same` 對測試與 `src/compiler/zerg.zg` 執行它。出現差異，表示同一份原始碼由 `zerg0` 產生的 C 與由 `zerg` 產生的 C 行為不同。
 
 ## 兩者寫出的 C
 

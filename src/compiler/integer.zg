@@ -1,0 +1,181 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 cmj
+
+# An integer of any size is a str of decimal digits, without a leading zero, and with a '-' when it
+# is below 0. An int of zerg could not hold every uint, nor a result that overflows. A size is
+# an integer without its sign.
+
+import "pkg:bytes"
+
+# Tells whether a is at most b, for two numbers in decimal without a sign or a leading zero.
+pub fn at_most(a: str, b: str) -> bool {
+	if len(a) != len(b) {
+		return len(a) < len(b)
+	}
+	mut i := 0
+	for i < len(b) {
+		if byte_at(a, i) != byte_at(b, i) {
+			return byte_at(a, i) < byte_at(b, i)
+		}
+		i = i + 1
+	}
+	return true
+}
+
+# The digits of an INT in hex, without leading zeros, so none for 0.
+pub fn hex_digits(word: str) -> str {
+	mut start := 2
+	for start < len(word) and byte_at(word, start) == 48 {
+		start = start + 1
+	}
+	return slice(word, start, len(word))
+}
+
+pub fn is_minus(n: str) -> bool {
+	return byte_at(n, 0) == 45
+}
+
+pub fn size_of(n: str) -> str {
+	if is_minus(n) {
+		return slice(n, 1, len(n))
+	}
+	return n
+}
+
+fn signed(size: str, minus: bool) -> str {
+	if minus and size != "0" {
+		return "-" + size
+	}
+	return size
+}
+
+pub fn negated(n: str) -> str {
+	return signed(size_of(n), not is_minus(n))
+}
+
+pub fn sum(a: str, b: str) -> str {
+	one := size_of(a)
+	two := size_of(b)
+	if is_minus(a) == is_minus(b) {
+		return signed(add_sizes(one, two, 1), is_minus(a))
+	}
+	if at_most(one, two) {
+		return signed(add_sizes(two, one, 0 - 1), is_minus(b))
+	}
+	return signed(add_sizes(one, two, 0 - 1), is_minus(a))
+}
+
+pub fn product(a: str, b: str) -> str {
+	one := size_of(a)
+	two := size_of(b)
+	mut size := "0"
+	mut i := 0
+	for i < len(two) {
+		size = add_sizes(without_zeros(size + "0"), one, byte_at(two, i) - 48)
+		i = i + 1
+	}
+	return signed(size, is_minus(a) != is_minus(b))
+}
+
+# a % b, which is never below 0.
+pub fn remainder(a: str, b: str) -> str {
+	size := size_of(b)
+	mut rest := size_of(a)
+	rest = add_sizes(rest, product(quotient(rest, size), size), 0 - 1)
+	if is_minus(a) and rest != "0" {
+		return add_sizes(size, rest, 0 - 1)
+	}
+	return rest
+}
+
+# a // b. Without its remainder, a is a multiple of b.
+pub fn divided(a: str, b: str) -> str {
+	whole := sum(a, negated(remainder(a, b)))
+	return signed(quotient(size_of(whole), size_of(b)), is_minus(a) != is_minus(b))
+}
+
+# The quotient of two sizes, digit by digit.
+pub fn quotient(a: str, b: str) -> str {
+	mut result := ""
+	mut rest := "0"
+	mut i := 0
+	for i < len(a) {
+		rest = without_zeros(rest + slice(a, i, i + 1))
+		mut digit := 0
+		for at_most(b, rest) {
+			rest = add_sizes(rest, b, 0 - 1)
+			digit = digit + 1
+		}
+		result = result + str(digit)
+		i = i + 1
+	}
+	return without_zeros(result)
+}
+
+# a + b * times, for two sizes and times from -1 to 9. The result is not below 0.
+fn add_sizes(a: str, b: str, times: int) -> str {
+	mut result := ""
+	mut carry := 0
+	mut i := 1
+	for i <= len(a) or i <= len(b) or carry > 0 {
+		column := digit_at(a, i) + digit_at(b, i) * times + carry
+		result = str(column % 10) + result
+		carry = column // 10
+		i = i + 1
+	}
+	return without_zeros(result)
+}
+
+# The digit of a size at i, counted from 1 at its end, or 0 when it has fewer.
+fn digit_at(size: str, i: int) -> int {
+	if i > len(size) {
+		return 0
+	}
+	return byte_at(size, len(size) - i) - 48
+}
+
+pub fn without_zeros(digits: str) -> str {
+	mut start := 0
+	for start < len(digits) - 1 and byte_at(digits, start) == 48 {
+		start = start + 1
+	}
+	return slice(digits, start, len(digits))
+}
+
+# 2 ** n, for an n that is not below 0.
+pub fn two_to(n: int) -> str {
+	mut result := "1"
+	mut i := 0
+	for i < n {
+		result = add_sizes(result, result, 1)
+		i = i + 1
+	}
+	return result
+}
+
+# The size with these digits in hex.
+pub fn hex_value(digits: str) -> str {
+	mut result := "0"
+	mut i := 0
+	for i < len(digits) {
+		c := byte_at(digits, i)
+		mut digit := c - 48
+		if not bytes.is_digit(c) {
+			digit = c % 32 + 9
+		}
+		result = add_sizes(product(result, "16"), str(digit), 1)
+		i = i + 1
+	}
+	return result
+}
+
+# The int in a str of digits.
+pub fn number(digits: str) -> int {
+	mut n := 0
+	mut i := 0
+	for i < len(digits) {
+		n = n * 10 + byte_at(digits, i) - 48
+		i = i + 1
+	}
+	return n
+}

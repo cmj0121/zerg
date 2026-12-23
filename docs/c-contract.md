@@ -45,8 +45,8 @@ One warning is about the program and not its C: Clang warns about a function tha
 | `main`, `argc`, `argv` | the start of the program                                                   |
 
 The prefix is always there, so the function `printf` of a program is `f_printf`, and its variable `while` is
-`v_while`. No name starts with `_`. `zerg0` also writes `#line`, so an error of the C compiler names the line of
-`zerg.zg`. Generated C includes only `zerg.h`, which includes only `<stdbool.h>` and `<stdint.h>`.
+`v_while`. No name starts with `_`. `zerg0` also writes `#line`, so an error of the C compiler names the file and
+the line of `src/compiler`. Generated C includes only `zerg.h`, which includes only `<stdbool.h>` and `<stdint.h>`.
 
 ## What the runtime may use
 

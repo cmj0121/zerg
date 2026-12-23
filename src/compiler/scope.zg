@@ -1,0 +1,167 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 cmj
+
+# The names declared so far, and what each one means.
+#
+# They are one str, each with its type after a '=': ":f:=int(str,):" is fn f(a: str) -> int, and
+# ":a:=str:" is a variable; ":a:=str mut:" is one that may change. ":return:=int:" among the
+# variables is the result of the function they are in: no variable has the name of a keyword. No
+# name holds a ':' or a '='. A block gets the names around it as a value, so its own names end with
+# it.
+#
+# Among the functions, ":import b:=a/b:" is the module b of this file, whose path is a/b,
+# ":a/b.f:=int(str,):" is a function that a/b.zg makes public, and ":private a/b.g:" is one it
+# keeps. ":at C:=12:" is a constant of this file, whose name is at 12, and ":const C:=int 9:" is its
+# value, once it is known. ":const a/b.C:=int 9:" is a constant that a/b.zg makes public, and
+# ":private const a/b.D:" is one it keeps. A name with a space, a '/' or a '.' in it is no name of
+# Zerg, so none of them hides one.
+
+import "pkg:bytes"
+import "pkg:source"
+import "pkg:syntax"
+import "pkg:token"
+
+# The import at pos, among the names.
+pub fn import_entry(src: str, pos: int) -> str {
+	return "import " + syntax.import_word(src, pos) + ":=" + syntax.import_path(src, pos) + ":"
+}
+
+# The functions and the constants of src, as other files know them.
+pub fn exports(src: str, functions: str) -> str {
+	mut names := ""
+	mut pos := syntax.first_definition(src)
+	for pos < len(src) {
+		word := token.text(src, syntax.name_of(src, pos))
+		mut path := source.module(src) + "." + word
+		mut meaning := ""
+		if syntax.is_constant(src, pos) {
+			path = "const " + path
+			meaning = constant(functions, word)
+		} else {
+			meaning = type_of(functions, word) + "(" + param_types(functions, word)
+		}
+		if token.text(src, pos) == "pub" {
+			names = names + path + ":=" + meaning + ":"
+		} else {
+			names = names + "private " + path + ":"
+		}
+		pos = token.next(src, syntax.read_definition(src, pos))
+	}
+	return names
+}
+
+# The functions of the runtime.
+pub fn builtins() -> str {
+	return ":arg:=str(int,):read_file:=str(str,):file_exists:=bool(str,str,):len:=int(str,):byte_at:=int(str,int,):slice:=str(str,int,int,):cc:=int(str,str,str,):fail:=(str,):internal_error:=(str,):"
+}
+
+pub fn has(names: str, word: str) -> bool {
+	return bytes.after_part(names, ":" + word + ":") >= 0
+}
+
+# The type of a variable, or of the result of a function: empty when it returns nothing.
+pub fn type_of(names: str, word: str) -> str {
+	return type_at(names, bytes.after_part(names, ":" + word + ":="))
+}
+
+pub fn type_at(names: str, pos: int) -> str {
+	mut end := pos
+	for bytes.is_word(byte_at(names, end)) {
+		end = end + 1
+	}
+	return slice(names, pos, end)
+}
+
+# The types of the parameters of a function, as "str,int,)".
+pub fn param_types(functions: str, word: str) -> str {
+	from := bytes.after_part(functions, ":" + word + ":=") + len(type_of(functions, word)) + 1
+	mut end := from
+	for byte_at(functions, end) != 41 {
+		end = end + 1
+	}
+	return slice(functions, from, end + 1)
+}
+
+pub fn is_type(word: str) -> bool {
+	return is_integer(word) or word == "float" or word == "bool" or word == "str"
+}
+
+pub fn is_integer(word: str) -> bool {
+	return word == "int" or word == "uint" or word == "byte" or word == "rune"
+}
+
+pub fn check_name(src: str, pos: int, called: bool, functions: str, variables: str) {
+	word := token.text(src, pos)
+	if has(functions, word) {
+		if not called {
+			source.refuse(src, pos, word + " is a function, not a value")
+		}
+	}
+	if has(functions, "import " + word) {
+		source.refuse(src, pos, word + " is a module; only its functions and constants can be used")
+	}
+	# A type is no function, so a variable may have its name, and then T(x) is no conversion.
+	if not has(functions, word) and not (called and is_type(word) and not has(variables, word)) {
+		if not has(variables, word) and not has(functions, "at " + word) {
+			source.refuse(src, pos, word + " is not declared")
+		}
+		if called {
+			source.refuse(src, pos, word + " is not a function")
+		}
+	}
+}
+
+# Refuses the name at pos, of this file or of a module, unless it is a function that this file can
+# call, or a value it can use when called is false.
+pub fn check_used(src: str, pos: int, called: bool, functions: str, variables: str) {
+	name := syntax.called_name(src, pos)
+	if name == pos {
+		check_name(src, pos, called, functions, variables)
+	} else {
+		if not has(functions, "import " + token.text(src, pos)) {
+			source.refuse(src, pos, token.text(src, pos) + " is not an imported module")
+		}
+		path := path_of(functions, token.text(src, pos))
+		word := known_as(src, pos, functions)
+		if has(functions, "private " + word) {
+			if token.text(src, name) == "main" {
+				source.refuse(src, name, "main cannot be called from another file")
+			}
+			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its fn in " + path + ".zg")
+		}
+		if has(functions, "private const " + word) {
+			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its const in " + path + ".zg")
+		}
+		if called and has(functions, "const " + word) {
+			source.refuse(src, name, syntax.shown(src, pos) + " is not a function")
+		}
+		if not called and has(functions, word) {
+			source.refuse(src, name, syntax.shown(src, pos) + " is a function, not a value")
+		}
+		if called and not has(functions, word) {
+			source.refuse(src, name, path + ".zg has no function " + token.text(src, name))
+		}
+		if not called and not has(functions, "const " + word) {
+			source.refuse(src, name, path + ".zg has no constant " + token.text(src, name))
+		}
+	}
+}
+
+# The path of an imported module.
+pub fn path_of(functions: str, word: str) -> str {
+	return bytes.up_to(functions, bytes.after_part(functions, ":import " + word + ":="), 58)
+}
+
+# The name used at pos as functions has it: f or a/b.f
+pub fn known_as(src: str, pos: int, functions: str) -> str {
+	name := syntax.called_name(src, pos)
+	if name == pos {
+		return token.text(src, pos)
+	}
+	return path_of(functions, token.text(src, pos)) + "." + token.text(src, name)
+}
+
+# The type and the value of a constant whose value is known, as "int 9".
+pub fn constant(functions: str, word: str) -> str {
+	return bytes.up_to(functions, bytes.after_part(functions, ":const " + word + ":="), 58)
+}

@@ -30,8 +30,8 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 | Emit  | `emit.go`   | 樹 → 一個 C 檔                                   |
 | Build | `main.go`   | C 檔與 runtime → 執行檔，使用 `cc -std=c17`      |
 
-`zerg0` 只讀取 `zerg.zg` 用到的語法形式：寫在同一行的 `{}`、`not not a`、`*`、`//`、`%`、`**`、一元 `-`、
-位元運算子、十六進位數字、FLOAT、`/`、`import` 與 `pub` 在 `GRAMMAR` 中，但 `zerg0` 沒有。
+`zerg0` 只讀取 `zerg.zg` 用到的語法形式：寫在同一行的 `{}`、`not not a`、`/`、`**`、一元 `-`、位元運算子、
+十六進位數字、FLOAT、`import`、`const` 與 `pub` 在 `GRAMMAR` 中，但 `zerg0` 沒有。
 `zerg.zg` 開始使用新的形式、builtin，或在 C 中意義不同的跳脫字元時，`zerg0` 才隨之增加。
 
 `zerg0` 不做任何檢查，因此錯誤的程式它也會建置：所有錯誤都由 `zerg` 找出。它只在 C 取決於型別時才求出型別，
@@ -69,7 +69,8 @@ C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `zerg.zg` �
 3. 一個檔案整份剖析完成後，依原始碼順序檢查它的 import。接著依同樣的順序，讓它引入的每個檔案經過 1 到 3，
    已經檢查過的檔案除外。
 4. 程式的所有檔案都完成後，checker 再逐一檢查它們，每個檔案都排在它引入的檔案之後。在每個檔案中，它依原始碼順序讀取
-   每個 signature，在主檔案中接著尋找 `main`，然後從第一個 token 到最後一個，逐一讀取每個函式。
+   每個 signature 與每個常數的名稱，在主檔案中接著尋找 `main`，再計算每個常數，然後從第一個 token 到最後一個，
+   逐一讀取每個函式。
 
 主檔案是交給 `zerg` 的那個檔案，它的 `file` 就是輸入的路徑。模組的 `file` 是輸入的主檔案資料夾加上模組的路徑：
 執行 `zerg src/main.zg` 時是 `src/a/b.zg:3:5`。
@@ -119,29 +120,37 @@ C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `zerg.zg` �
 NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格與註解。檔案不以 `\n` 結尾時，結尾會有一個 NEWLINE，
 位於 EOF 的位移。
 
-| `<wanted>`              | 規則                                    | 位置                             |
-| ----------------------- | --------------------------------------- | -------------------------------- |
-| `a function`            | `program`                               | 函式之後，不是 EOF 的 token      |
-| `'fn'`                  | `function`                              | `pub` 之後                       |
-| `the end of the line`   | `program`、`block`                      | import、函式或述句之後           |
-| `a string`              | `import_stmt`                           | `import` 之後                    |
-| `a name`                | `import_stmt`、`call`                   | `as` 之後，或呼叫的 `.` 之後     |
-| `a name`                | `function`、`param`、`type`             | 函式的名稱、`,` 之後的參數、型別 |
-| `'('`                   | `function`、`call`                      | 函式名稱之後                     |
-| `':'`                   | `param`                                 | 參數名稱之後                     |
-| `')'`                   | `function`、`primary_expr`、`call_args` | 參數、`(` expr 或引數之後        |
-| `'{'`                   | `block`                                 | signature、條件或 `else` 之後    |
-| `'}'`                   | `block`                                 | `{` 之後沒有換行                 |
-| `':='`                  | `mut_stmt`                              | `mut` 與名稱之後                 |
-| `':=', '=', '.' or '('` | `name_stmt`                             | 開始述句的名稱之後               |
-| `a statement or '}'`    | `stmt`                                  | 區塊中一行的開頭                 |
-| `a value`               | `primary_expr`                          | 運算元開始的位置                 |
+| `<wanted>`                 | 規則                                    | 位置                                 |
+| -------------------------- | --------------------------------------- | ------------------------------------ |
+| `a function or a constant` | `program`                               | import 或定義之後，不是 EOF 的 token |
+| `'fn' or 'const'`          | `definition`                            | `pub` 之後                           |
+| `the end of the line`      | `program`、`block`                      | import、定義或述句之後               |
+| `a string`                 | `import_stmt`                           | `import` 之後                        |
+| `a name`                   | `import_stmt`、`call`、`primary_expr`   | `as` 或 `.` 之後                     |
+| `a name`                   | `function`、`constant`、`param`、`type` | 定義的名稱、`,` 之後的參數、型別     |
+| `'('`                      | `function`、`call`                      | 函式名稱之後                         |
+| `':'`                      | `param`                                 | 參數名稱之後                         |
+| `')'`                      | `function`、`primary_expr`、`call_args` | 參數、`(` expr 或引數之後            |
+| `'{'`                      | `block`                                 | signature、條件或 `else` 之後        |
+| `'}'`                      | `block`                                 | `{` 之後沒有換行                     |
+| `':='`                     | `mut_stmt`、`constant`                  | `mut` 或 `const` 與名稱之後          |
+| `':=', '=', '.' or '('`    | `name_stmt`                             | 開始述句的名稱之後                   |
+| `a statement or '}'`       | `stmt`                                  | 區塊中一行的開頭                     |
+| `a value`                  | `primary_expr`                          | 運算元開始的位置                     |
 
-`an import comes before every function` 位於函式之後的 `import`。
+`an import comes before every function and constant` 位於定義之後的 `import`。
+
+有三種拒絕會說出該怎麼寫，位置都在不符合的 token：
+
+| 訊息                                                | 位置       | 時機                                             |
+| --------------------------------------------------- | ---------- | ------------------------------------------------ |
+| `a constant needs const; write const <name> := ...` | 該名稱     | 在所有函式之外，`:=` 之前的名稱，包括 `pub` 之後 |
+| `mut is only for a variable of a function; ...`     | 該 `mut`   | 在所有函式之外，包括 `pub` 之後                  |
+| `const is only for a constant of a file, ...`       | 該 `const` | 區塊中一行的開頭                                 |
 
 `nested more than 100 levels deep` 讓 `zerg` 與 C 編譯器的 stack 保持很小。一層是一個區塊、一個運算式
 （述句的值、條件、引數，或括號中的運算式）、一個 `not`、一個一元 `-` 或 `~`，或一個 `**`（它的右側在這一層裡）。
-每個函式從 0 開始，第 101 層在進入時、讀取其第一個 token 之前就被拒絕：位於運算式的第一個 token，
+每個函式與每個常數都從 0 開始，第 101 層在進入時、讀取其第一個 token 之前就被拒絕：位於運算式的第一個 token，
 或位於 `not`、`-`、`~` 或 `**`。被拒絕的永遠不會是區塊：
 函式本體位於第 1 層，其他區塊都跟在同一層的條件之後，而條件會先被拒絕。深度錯誤優先於該 token 上的
 任何其他錯誤，壞 token 也一樣。
@@ -179,46 +188,72 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 
 ### 名稱、signature 與路徑
 
-任何位置的語法錯誤與錯誤的 import 都優先於以下的所有錯誤。每個 signature 依此順序檢查，檢查完一個才換下一個：
+任何位置的語法錯誤與錯誤的 import 都優先於以下的所有錯誤。每個 signature 依此順序檢查，檢查完一個才換下一個。
+常數在這裡只檢查前三項：
 
 | 訊息                         | 位置       | 時機                             |
 | ---------------------------- | ---------- | -------------------------------- |
-| `<name> is a builtin`        | 函式的名稱 | 它是某個 builtin 或型別的名稱    |
-| `<name> is already a module` | 函式的名稱 | 該檔案的某個 import 已有這個名稱 |
-| `<name> is already declared` | 函式的名稱 | 在它之前的函式已有這個名稱       |
+| `<name> is a builtin`        | 定義的名稱 | 它是某個 builtin 或型別的名稱    |
+| `<name> is already a module` | 定義的名稱 | 該檔案的某個 import 已有這個名稱 |
+| `<name> is already declared` | 定義的名稱 | 在它之前的定義已有這個名稱       |
 | `<name> is not a type`       | 該型別     | 不是任何一種型別；結果最後       |
 | `main cannot be pub`         | 該 `pub`   | 任何檔案中的 `pub fn main`       |
 | `main takes no parameters`   | 第一個參數 | `main` 有參數                    |
 | `main returns nothing`       | 該型別     | `main` 有結果                    |
 
-主檔案的所有 signature 之後，`the program has no main` 位於 1:1。接著依原始碼順序檢查每個函式，先檢查參數：
+主檔案的所有 signature 之後，`the program has no main` 位於 1:1。接著是[常數](#常數)。
+然後依原始碼順序檢查每個函式，先檢查參數：
 
-| 訊息                                | 位置       | 時機                                  |
-| ----------------------------------- | ---------- | ------------------------------------- |
-| `<name> is already a function`      | 宣告的名稱 | 某個函式或 builtin 已有這個名稱       |
-| `<name> is already a module`        | 宣告的名稱 | 該檔案的某個 import 已有這個名稱      |
-| `<name> is already declared`        | 宣告的名稱 | 本區塊或外層區塊的變數已有這個名稱    |
-| `<name> is not declared`            | 使用的名稱 | 沒有任何函式或變數有這個名稱          |
-| `<name> is a function, not a value` | 使用的名稱 | 函式之後沒有 `(`，或是指派給函式      |
-| `<name> is a module; ...`           | 使用的名稱 | 模組之後沒有 `.`                      |
-| `<name> is not a function`          | 使用的名稱 | 變數之後有 `(`                        |
-| `<name> is not mut`                 | 使用的名稱 | 指派給參數，或宣告時沒有 `mut` 的變數 |
-| `this is never reached`             | 該述句     | 它之前的述句在每條路徑上都會 return   |
-| `<name> can end without a return`   | 函式的名稱 | 它有結果，且有一條路徑沒有 `return`   |
+| 訊息                                      | 位置       | 時機                                  |
+| ----------------------------------------- | ---------- | ------------------------------------- |
+| `<name> is already a function`            | 宣告的名稱 | 某個函式或 builtin 已有這個名稱       |
+| `<name> is already a constant`            | 宣告的名稱 | 該檔案的某個常數已有這個名稱          |
+| `<name> is already a module`              | 宣告的名稱 | 該檔案的某個 import 已有這個名稱      |
+| `<name> is already declared`              | 宣告的名稱 | 本區塊或外層區塊的變數已有這個名稱    |
+| `<name> is not declared`                  | 使用的名稱 | 沒有任何函式、常數或變數有這個名稱    |
+| `<name> is a function, not a value`       | 使用的名稱 | 函式之後沒有 `(`，或是指派給函式      |
+| `<name> is a module; ...`                 | 使用的名稱 | 模組之後沒有 `.`                      |
+| `<name> is not a function`                | 使用的名稱 | 變數或常數之後有 `(`                  |
+| `<name> is a constant, and never changes` | 使用的名稱 | 指派給常數                            |
+| `<name> is not mut`                       | 使用的名稱 | 指派給參數，或宣告時沒有 `mut` 的變數 |
+| `this is never reached`                   | 該述句     | 它之前的述句在每條路徑上都會 return   |
+| `<name> can end without a return`         | 函式的名稱 | 它有結果，且有一條路徑沒有 `return`   |
 
-呼叫 `b.f()` 依此順序檢查。與其函式有關的錯誤，包括下方的，位置都在 `f`：
+呼叫 `b.f()` 與使用常數 `b.f` 都依此順序檢查。與該名稱有關的錯誤，包括下方的，位置都在 `f`：
 
-| 訊息                                                | 位置   | 時機                         |
-| --------------------------------------------------- | ------ | ---------------------------- |
-| `b is not an imported module`                       | 該 `b` | 該檔案沒有這個名稱的 import  |
-| `main cannot be called from another file`           | 該 `f` | `f` 是 `main`，且該檔案有它  |
-| `b.f is private; write pub before its fn in <file>` | 該 `f` | 該函式沒有 `pub`             |
-| `<file> has no function f`                          | 該 `f` | 沒有這個函式，或它是 builtin |
+| 訊息                                                   | 位置   | 時機                         |
+| ------------------------------------------------------ | ------ | ---------------------------- |
+| `b is not an imported module`                          | 該 `b` | 該檔案沒有這個名稱的 import  |
+| `main cannot be called from another file`              | 該 `f` | `f` 是 `main`，且該檔案有它  |
+| `b.f is private; write pub before its fn in <file>`    | 該 `f` | 該函式沒有 `pub`             |
+| `b.f is private; write pub before its const in <file>` | 該 `f` | 該常數沒有 `pub`             |
+| `b.f is not a function`                                | 該 `f` | 常數之後有 `(`               |
+| `b.f is a function, not a value`                       | 該 `f` | 函式之後沒有 `(`             |
+| `<file> has no function f`                             | 該 `f` | 沒有這個函式，或它是 builtin |
+| `<file> has no constant f`                             | 該 `f` | 沒有這個名稱，且之後沒有 `(` |
 
 - 宣告的值先於它宣告的名稱，因此 `a := a` 在第二個 `a` 處被拒絕。
 - 型別不是函式，因此變數可以叫 `str`。在它的範圍內，`str(x)` 是呼叫該變數，而不是轉型。
 - 變數隨它的區塊結束，之後可以再次宣告同一個名稱。
 - 只有 `return`，或兩個區塊都會 return 的 `if`，才會結束一條路徑：迴圈可能一次也不執行。
+
+### 常數
+
+`const TAB := 9` 定義檔案的常數，加上 `pub` 後，其他檔案以 `lexer.TAB` 使用它。它的值由字面值、運算子、轉型 `T(x)`
+與其他常數組成。`zerg` 會算出它，結果與程式執行時完全相同，因此 import 不執行任何東西；
+即使沒有任何地方使用該常數，其中的錯誤仍是錯誤。
+
+常數依原始碼順序計算，但用到其他常數的會排在那些常數之後，因此定義的順序沒有影響。在常數的值中，由左到右檢查：
+
+| 訊息                                                  | 位置       | 時機                                   |
+| ----------------------------------------------------- | ---------- | -------------------------------------- |
+| `a constant cannot call a function`                   | 函式的名稱 | 不是轉型的呼叫                         |
+| `the constants form a cycle: <name> -> ... -> <name>` | 使用的名稱 | 該常數正在等待這個常數，或就是這個常數 |
+
+接著如下檢查它的名稱與型別；沒有東西決定型別的數字是 `int`。最後才計算，程式執行時會引發 exception 的運算，以相同的文字
+被拒絕，例如 `int overflow`、`division by zero`、`negative exponent`、
+`shift count out of range` 或 `invalid rune`，位於該運算子，或轉型的型別名稱。
+`and` 與 `or` 只計算程式會執行的那一側，但兩側都會檢查。
 
 ### 型別
 
@@ -285,14 +320,15 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 load(src: str, files: str, loading: str) -> str         # reads src and what it imports; returns files with them
 read_program(src: str)                                  # refuses the first syntax error, or returns
 read_import(src: str, pos: int) -> int                  # pos: the first token; returns the token after the rule
-read_function(src: str, pos: int) -> int
+read_definition(src: str, pos: int) -> int              # also read_function, for one without pub
 read_param(src: str, pos: int) -> int
 read_block(src: str, pos: int, depth: int) -> int       # depth: the levels outside the rule
 read_stmt(src: str, pos: int, depth: int) -> int
 read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and, read_not, read_compare,
 read_call(src: str, pos: int, depth: int) -> int        #   read_add, read_mul, read_unary, read_power and
 read_call_args(src: str, pos: int, depth: int) -> int   #   read_primary, with the same arguments
-check(src: str, known: str) -> str                      # refuses the first error of the checks, or returns the functions
+check(src: str, known: str) -> str                      # refuses the first error of the checks, or returns the names
+work_out(src: str, pos: int, functions: str, loading: str) -> str       # adds the value of the constant at pos
 expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns a type, or number
 kind(src: str, pos: int) -> str     # NAME, INT, FLOAT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
@@ -314,6 +350,10 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
   在 C 取決於型別的地方留下空格，由 `typed` 填入。
 - 每個檔案有自己的函式。其中 `:import b:=a/b:` 是模組 `b`，`:a/b.f:=int(str,):` 是 `a/b.zg` 的 `pub` 函式，
   `:private a/b.g:` 則是沒有 `pub` 的。Zerg 的名稱不含空格、`/` 或 `.`。
+- `:at C:=12:` 是這個檔案的常數，名稱位於 12；`:const C:=int 9:` 是它的值，由 `work_out` 加入。
+  `:const a/b.C:=int 9:` 是 `a/b.zg` 的 `pub` 常數，`:private const a/b.D:` 則是沒有 `pub` 的。值是十進位整數、
+  `true` 或 `false`，或 `str` 在 C 中的文字，其中的 `:` 一律寫成跳脫字元。
+- 整數以十進位數字計算，因此在檢查大小之前，沒有結果會大到 `zerg` 放不下：`zerg.zg` 只有 `int`，放不下每個 `uint`。
 - `expr_type` 為運算式的每一層各有一個函式，從原始碼求出型別，不保存任何東西。C 產生器不詢問它：
   產生器寫出的每一步都帶著型別，因此沒有運算式會求兩次型別。
 
@@ -361,6 +401,7 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
   因此 Zerg 的名稱不會撞上 C 或 runtime 的名稱。
 - 模組 `a/b` 的函式 `f` 變成 `m1a1b_f`：`m`、路徑的每一段並在前面寫上它的大小、`_` 與名稱。每一段都不以數字開頭，
   因此兩個函式不會得到同一個名稱。這個名稱不取決於其他東西，包括寫 import 的檔案與它的 `as`。
+- 常數在 C 中沒有名稱：每個使用處都是帶著它的值的一步。
 - 運算式的每一步都放進自己的 C 變數，並帶有型別。在 `zerg` 中，變數以 token 的位移命名，因此不需要計數器。
   C 不規定引數的求值順序；Zerg 由左到右執行。
 - `and` 與 `or` 變成 `if`，所以右側只在需要時才執行。

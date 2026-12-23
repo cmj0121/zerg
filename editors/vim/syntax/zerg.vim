@@ -10,7 +10,7 @@ endif
 
 " ---- Keywords ----
 
-syntax keyword zergKeyword mut pub
+syntax keyword zergKeyword mut pub const
 syntax keyword zergInclude import as
 syntax keyword zergKeyword fn skipwhite nextgroup=zergFunction
 syntax keyword zergConditional if else

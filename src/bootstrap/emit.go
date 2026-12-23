@@ -219,6 +219,12 @@ func (e *emitter) expr(x *Expr) (value, typ string) {
 		return e.step(Int, "zg_add(%s, %s)", left, right)
 	case text == "-":
 		return e.step(Int, "zg_sub(%s, %s)", left, right)
+	case text == "*":
+		return e.step(Int, "zg_mul(%s, %s)", left, right)
+	case text == "//":
+		return e.step(Int, "zg_div(%s, %s)", left, right)
+	case text == "%":
+		return e.step(Int, "zg_mod(%s, %s)", left, right)
 	case text == "==" && typ == Str:
 		return e.step(Bool, "zg_same(%s, %s)", left, right)
 	case text == "!=" && typ == Str:

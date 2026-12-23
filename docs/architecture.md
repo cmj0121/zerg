@@ -31,9 +31,9 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 | Build | `main.go`   | C file and runtime → binary, with `cc -std=c17`        |
 
 `zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `/`, `**`, a `-` with one side, the
-operators on bits, a number in hex, a FLOAT, an `import` with `as` or `pub` or of a file in another folder, and a name
-with two `.` are in `GRAMMAR`, but not in `zerg0`. Neither is [shadowing](#shadowing). When `zerg.zg` starts to use a
-form, a builtin or an escape that differs in C, `zerg0` grows by it.
+operators on bits, a number in hex, a FLOAT, an `import` with `as` or `pub` or of a file in another folder, a name with
+two `.`, and [sugar](#the-sugar) are in `GRAMMAR`, but not in `zerg0`. Neither is [shadowing](#shadowing). When
+`zerg.zg` starts to use a form, a builtin or an escape that differs in C, `zerg0` grows by it.
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it, for the type of a C variable and for what a `str` does.
@@ -316,7 +316,7 @@ name, also of those below, is the `f`. In `a.b.f` the module is `a.b`, and each 
 - A type is not a function, so a variable may be named `str`. Where it is declared, `str(x)` is a call of the variable,
   and no conversion.
 - A variable ends with its block, and its name may then be declared again.
-- Only a `return`, or an `if` whose two blocks return, ends a path: a loop may run no time.
+- Only a `return` without an `if`, or an `if` whose two blocks return, ends a path: a loop may run no time.
 
 #### Shadowing
 
@@ -438,8 +438,8 @@ These checks run between those of the names, as the source is read. `<type>` is 
 - `and` and `or` check each side before they read the next one; any other operator checks both sides after both are
   read. A call checks its name, then the number of its arguments, then each argument from left to right.
 - An assignment checks its variable, then that it is `mut`, then the value, then the type. A `return` checks that the
-  function has a result, then the value, then the type. A call as a statement checks the whole call, then that it has no
-  result. A condition comes before its block.
+  function has a result, then the value, then its type, then the condition after an `if`. A call as a
+  statement checks the whole call, then that it has no result. A condition comes before its block.
 
 ### How zerg finds the first error
 
@@ -534,6 +534,26 @@ a test that is a folder, only the `main.zg` is built.
 
 `make same` runs it on the tests and on `src/compiler/zerg.zg`. A difference means that the C of `zerg0` and the C of
 `zerg` do not do the same with one source.
+
+## The sugar
+
+Sugar is a shorter way to write what Zerg can already say:
+
+| Sugar           | The same as         |
+| --------------- | ------------------- |
+| `return x if c` | `if c { return x }` |
+
+- `return x if c` runs `c` first, and `x` only when `c` is true. The function goes on when it is false, so this never
+  ends a path.
+- The `if` belongs to the `return`, and is no part of an expression: after any other statement, as in `x := a if c`, it
+  is a syntax error. It has no `else`.
+- Errors come in the order of the source, so one in `x` comes before one in `c`.
+
+A new sugar is added only when all of these hold, and the change that adds it puts it in the table:
+
+1. It is the same as one longer form that Zerg already has.
+2. It does exactly what that form does: the same parts run, in the same order.
+3. Real programs write the longer form again and again.
 
 ## The C that both write
 

@@ -28,6 +28,9 @@ only from the root of this repository. A `zerg0` of an earlier install stays, an
 A program may have several files. `import "pkg:a/b"` at the top of a file gives it the `pub` functions of `a/b.zg`, below
 the folder of `hello.zg`, as `b.f()`; `import "pkg:a/b" as c` gives them as `c.f()`.
 
+A folder with a file `mod.zg` is one module: `import "pkg:parser"` reads `parser/mod.zg`, and no file outside the folder
+can import another file of it. `pub import "pkg:parser/expr"` in `mod.zg` makes that file public, as `parser.expr.f()`.
+
 `const TAB := 9`, outside every function, names a value that the compiler works out. The whole file can use it, and with
 `pub const` other files too, as `b.TAB`.
 

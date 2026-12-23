@@ -31,7 +31,7 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 | Build | `main.go`   | C 檔與 runtime → 執行檔，使用 `cc -std=c17`      |
 
 `zerg0` 只讀取 `zerg.zg` 用到的語法形式：寫在同一行的 `{}`、`not not a`、`/`、`**`、一元 `-`、位元運算子、
-十六進位數字、FLOAT，以及帶有 `as` 或引入其他資料夾檔案的 `import` 在 `GRAMMAR` 中，但 `zerg0` 沒有。
+十六進位數字、FLOAT，帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，以及有兩個 `.` 的名稱在 `GRAMMAR` 中，但 `zerg0` 沒有。
 `zerg.zg` 開始使用新的形式、builtin，或在 C 中意義不同的跳脫字元時，`zerg0` 才隨之增加。
 
 `zerg0` 不做任何檢查，因此錯誤的程式它也會建置：所有錯誤都由 `zerg` 找出。它只在 C 取決於型別時才求出型別，
@@ -142,10 +142,10 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 
 | `<wanted>`                 | 規則                                    | 位置                                 |
 | -------------------------- | --------------------------------------- | ------------------------------------ |
-| `a function or a constant` | `program`                               | import 或定義之後，不是 EOF 的 token |
+| `a function or a constant` | `head`、`body`                          | import 或定義之後，不是 EOF 的 token |
 | `'fn' or 'const'`          | `definition`                            | `pub` 之後                           |
-| `the end of the line`      | `program`、`block`                      | import、定義或述句之後               |
-| `a string`                 | `import_stmt`                           | `import` 之後                        |
+| `the end of the line`      | `head`、`body`、`block`                 | import、定義或述句之後               |
+| `a string`                 | `import_stmt`、`pub_import`             | `import` 之後                        |
 | `a name`                   | `import_stmt`、`call`、`primary_expr`   | `as` 或 `.` 之後                     |
 | `a name`                   | `function`、`constant`、`param`、`type` | 定義的名稱、`,` 之後的參數、型別     |
 | `'('`                      | `function`、`call`                      | 函式名稱之後                         |
@@ -158,7 +158,8 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `a statement or '}'`       | `stmt`                                  | 區塊中一行的開頭                     |
 | `a value`                  | `primary_expr`                          | 運算元開始的位置                     |
 
-`an import comes before every function and constant` 位於定義之後的 `import`。
+`an import comes before every function and constant` 位於定義之後的 `import`，前面有 `pub` 時也一樣。
+`pub import keeps the name of the module; write it without as` 位於該 `as`。
 
 有三種拒絕會說出該怎麼寫，位置都在不符合的 token：
 
@@ -185,26 +186,68 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | 不是上者，且第一段含有 `.` | 遠端 repo，`zerg` 目前還無法讀取       |
 | 其他                       | 標準函式庫，目前還沒有任何模組         |
 
-`import "pkg:a/b"` 的模組名稱是 `b`，`import "pkg:a/b" as c` 的是 `c`。每個 import 依此順序檢查：
+`import "pkg:a/b"` 的模組名稱是 `b`，`import "pkg:a/b" as c` 的是 `c`。
+模組是檔案 `a/b.zg`；[資料夾](#有-modzg-的資料夾) `a/b` 有 `mod.zg` 時，則是 `a/b/mod.zg`。每個 import 依此順序檢查：
 
-| 訊息                                                   | 位置   | 時機                                       |
-| ------------------------------------------------------ | ------ | ------------------------------------------ |
-| `a path is never relative; ...`                        | 該路徑 | 第一段是 `.` 或 `..`                       |
-| `a module of a remote repository is not supported yet` | 該路徑 | 見上方                                     |
-| `the standard library has no such module; ...`         | 該路徑 | 見上方                                     |
-| `<part> is a keyword, not a name`                      | 該路徑 | `pkg:` 之後的某一段是關鍵字                |
-| `a path of this package is names with ...`             | 該路徑 | 某一段不是 NAME，包括空的一段              |
-| `there is no file <file>, in this exact case`          | 該路徑 | 不是檔案，或大小寫與磁碟上的不同           |
-| `the imports form a cycle: <file> -> ... -> <file>`    | 該路徑 | 該檔案正在等待這個檔案，或就是這個檔案     |
-| `<file> is already imported`                           | 該路徑 | 之前的 import 已有這個路徑，不論 `as` 為何 |
-| `<name> is a builtin; name the module with as`         | 該名稱 | 模組會與 builtin 同名                      |
-| `<name> is a type; name the module with as`            | 該名稱 | 模組會與型別同名                           |
-| `<name> is already a module; name this one with as`    | 該名稱 | 之前的 import 已有這個名稱                 |
+| 訊息                                                   | 位置     | 時機                                       |
+| ------------------------------------------------------ | -------- | ------------------------------------------ |
+| `only a mod.zg makes a module public; ...`             | 該 `pub` | 其他檔案中的 `pub import`                  |
+| `a path is never relative; ...`                        | 該路徑   | 第一段是 `.` 或 `..`                       |
+| `a module of a remote repository is not supported yet` | 該路徑   | 見上方                                     |
+| `the standard library has no such module; ...`         | 該路徑   | 見上方                                     |
+| `<part> is a keyword, not a name`                      | 該路徑   | `pkg:` 之後的某一段是關鍵字                |
+| `a path of this package is names with ...`             | 該路徑   | 某一段不是 NAME，包括空的一段              |
+| `the mod.zg beside the main file is ...`               | 該路徑   | 它是 `pkg:mod`                             |
+| `mod.zg is the module of its folder; write "<path>"`   | 該路徑   | 最後一段是 `mod`                           |
+| `only the files in <folder> can import this, ...`      | 該路徑   | 它進入對這個檔案封閉的資料夾               |
+| `there is no file <file>, in this exact case`          | 該路徑   | 不是檔案，或大小寫與磁碟上的不同           |
+| `<file> and <file> are the same module; ...`           | 該路徑   | `a/b.zg` 與 `a/b/mod.zg` 同時存在          |
+| `the imports form a cycle: <file> -> ... -> <file>`    | 該路徑   | 該檔案正在等待這個檔案，或就是這個檔案     |
+| `<file> is already imported`                           | 該路徑   | 之前的 import 已有這個路徑，不論 `as` 為何 |
+| `<name> is a builtin; name the module with as`         | 該名稱   | 模組會與 builtin 同名                      |
+| `<name> is a type; name the module with as`            | 該名稱   | 模組會與型別同名                           |
+| `<name> is already a module; name this one with as`    | 該名稱   | 之前的 import 已有這個名稱                 |
 
-- `<file>` 是從主檔案的資料夾算起的路徑，例如 `a/b.zg`。名稱是 `as` 之後的那一個，沒有 `as` 時是該路徑。
+- `<file>` 是從主檔案的資料夾算起的路徑，例如 `a/b.zg` 或 `a/b/mod.zg`。名稱是 `as` 之後的那一個，沒有 `as` 時是該路徑。
+- 在 `pub import` 中，最後三個訊息的結尾是 `rename its file, since pub import keeps the name`。
 - `file_exists` 會讀取每一層資料夾中的名稱，因此大小寫錯誤在 macOS 與 Linux 都會被拒絕。主檔案的路徑怎麼輸入都沒有影響。
 - 被引入的檔案不需要 `main`；它可以有，但不會執行。
-- 只有寫了 import 的檔案能使用該模組：import 不會傳遞。
+- 只有寫了 import 的檔案能使用該模組：除了 `pub import`，import 不會傳遞。
+
+#### 有 mod.zg 的資料夾
+
+`mod.zg` 讓它的資料夾成為一個模組，並決定這個資料夾對外公開什麼：
+
+```zerg
+# parser/mod.zg
+pub import "pkg:parser/expr"
+
+pub fn parse(src: str) -> int {
+    return expr.read(src)
+}
+
+# main.zg
+import "pkg:parser"
+
+fn main() {
+    a := parser.parse("1 + 2")
+    b := parser.expr.read("1 + 2")
+}
+```
+
+- 模組的路徑就是資料夾的路徑 `parser`，而且只有這一種寫法。沒有路徑以 `mod` 結尾。
+- 資料夾是封閉的：外面的檔案只能引入資料夾本身。在該資料夾之下任何一層的檔案都算在裡面，`mod.zg` 也是。
+  裡面的檔案互相引入的方式與一般資料夾相同；不形成循環時，也能引入 `pkg:parser`。
+- 裡面的資料夾可以有自己的 `mod.zg`，這時它對 `parser` 的其他檔案也是封閉的。訊息指出對該檔案封閉的最外層資料夾，
+  因為那才是該檔案能引入的。
+- 主檔案的資料夾就是 package，所有檔案都在裡面。因此那裡的 `mod.zg` 不封閉任何東西，也沒有檔案能引入它。
+  它可以是主檔案，這時也能使用 `pub import`。
+- `pub import` 與 `import` 一樣讓 `mod.zg` 能使用該模組，並以模組自己的名稱公開它。它不接受 `as`，因此從
+  `parser.expr` 的名稱一定看得出是哪個模組。`mod.zg` 能引入的模組都能公開，包括資料夾外的，以及裡面有 `mod.zg`
+  的資料夾：這時可以寫 `parser.deep.leaf.f()`。
+- 公開的模組與 `mod.zg` 的定義共用名稱，因此 `pub import "pkg:parser/expr"` 與 `fn expr` 並存是錯誤，與任何檔案相同。
+- `parser.expr` 之中能使用的，是 `expr.zg` 中 `pub` 的函式與常數。
+- 沒有 `mod.zg` 的資料夾只是路徑的一段。
 
 ### 名稱、signature 與路徑
 
@@ -239,18 +282,22 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `this is never reached`                   | 該述句     | 它之前的述句在每條路徑上都會 return   |
 | `<name> can end without a return`         | 函式的名稱 | 它有結果，且有一條路徑沒有 `return`   |
 
-呼叫 `b.f()` 與使用常數 `b.f` 都依此順序檢查。與該名稱有關的錯誤，包括下方的，位置都在 `f`：
+呼叫 `b.f()` 與使用常數 `b.f` 都依此順序檢查。與該名稱有關的錯誤，包括下方的，位置都在 `f`。
+在 `a.b.f` 中，模組是 `a.b`，每個 `.b` 都在 `f` 之前檢查：
 
-| 訊息                                                   | 位置   | 時機                         |
-| ------------------------------------------------------ | ------ | ---------------------------- |
-| `b is not an imported module`                          | 該 `b` | 該檔案沒有這個名稱的 import  |
-| `main cannot be called from another file`              | 該 `f` | `f` 是 `main`，且該檔案有它  |
-| `b.f is private; write pub before its fn in <file>`    | 該 `f` | 該函式沒有 `pub`             |
-| `b.f is private; write pub before its const in <file>` | 該 `f` | 該常數沒有 `pub`             |
-| `b.f is not a function`                                | 該 `f` | 常數之後有 `(`               |
-| `b.f is a function, not a value`                       | 該 `f` | 函式之後沒有 `(`             |
-| `<file> has no function f`                             | 該 `f` | 沒有這個函式，或它是 builtin |
-| `<file> has no constant f`                             | 該 `f` | 沒有這個名稱，且之後沒有 `(` |
+| 訊息                                                   | 位置   | 時機                                |
+| ------------------------------------------------------ | ------ | ----------------------------------- |
+| `b is not an imported module`                          | 該 `b` | 該檔案沒有這個名稱的 import         |
+| `a.b is private; write pub before its import in ...`   | 該 `b` | `a` 的 `mod.zg` 在那裡沒有寫 `pub`  |
+| `<file> has no public module b`                        | 該 `b` | 沒有這個模組，或該檔案不是 `mod.zg` |
+| `main cannot be called from another file`              | 該 `f` | `f` 是 `main`，且該檔案有它         |
+| `b.f is private; write pub before its fn in <file>`    | 該 `f` | 該函式沒有 `pub`                    |
+| `b.f is private; write pub before its const in <file>` | 該 `f` | 該常數沒有 `pub`                    |
+| `b.f is not a function`                                | 該 `f` | 常數之後有 `(`                      |
+| `b.f is a function, not a value`                       | 該 `f` | 函式之後沒有 `(`                    |
+| `a.b is a module; ...`                                 | 該 `b` | 模組之後沒有 `.`                    |
+| `<file> has no function f`                             | 該 `f` | 沒有這個函式，或它是 builtin        |
+| `<file> has no constant f`                             | 該 `f` | 沒有這個名稱，且之後沒有 `(`        |
 
 - 宣告的值先於它宣告的名稱，因此 `a := a` 在第二個 `a` 處被拒絕。
 - 型別不是函式，因此變數可以叫 `str`。在它的範圍內，`str(x)` 是呼叫該變數，而不是轉型。
@@ -378,7 +425,8 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
   或只有整數。`settle` 讓它取得旁邊的型別，不能是該型別時則是 `int`，並檢查每個數字。C 產生器寫出這些步驟時，
   在 C 取決於型別的地方留下空格，由 `typed` 填入。
 - 每個檔案有自己的函式。其中 `:import b:=a/b:` 是模組 `b`，`:a/b.f:=int(str,):` 是 `a/b.zg` 的 `pub` 函式，
-  `:private a/b.g:` 則是沒有 `pub` 的。Zerg 的名稱不含空格、`/` 或 `.`。
+  `:private a/b.g:` 則是沒有 `pub` 的。`:module a.b:=a/b:` 是 `a/mod.zg` 公開的模組 `b`，
+  `:private module a.c:` 則是沒有公開的。Zerg 的名稱不含空格、`/` 或 `.`。
 - `:at C:=12:` 是這個檔案的常數，名稱位於 12；`:const C:=int 9:` 是它的值，由 `work_out` 加入。
   `:const a/b.C:=int 9:` 是 `a/b.zg` 的 `pub` 常數，`:private const a/b.D:` 則是沒有 `pub` 的。值是十進位整數、
   原始碼中的 `float`、`true` 或 `false`，或 `str` 在 C 中的文字，其中的 `:` 一律寫成跳脫字元。
@@ -431,6 +479,7 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
   因此 Zerg 的名稱不會撞上 C 或 runtime 的名稱。
 - 模組 `a/b` 的函式 `f` 變成 `m1a1b_f`：`m`、路徑的每一段並在前面寫上它的大小、`_` 與名稱。每一段都不以數字開頭，
   因此兩個函式不會得到同一個名稱。這個名稱不取決於其他東西，包括寫 import 的檔案與它的 `as`。
+  `a/mod.zg` 的函式屬於模組 `a`：`m1a_f`。
 - 常數在 C 中沒有名稱：每個使用處都是帶著它的值的一步。
 - 運算式的每一步都放進自己的 C 變數，並帶有型別。在 `zerg` 中，變數以 token 的位移命名，因此不需要計數器。
   C 不規定引數的求值順序；Zerg 由左到右執行。

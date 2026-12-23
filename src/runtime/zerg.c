@@ -6,6 +6,7 @@
 
 #include "zerg.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <signal.h>
@@ -231,6 +232,48 @@ zg_str *f_read_file(zg_str *path) {
 	free(text);
 	zg_drop(path);
 	return s;
+}
+
+// lists tells whether a folder holds a name, byte for byte: a file system may take another case of
+// a letter for the same name, but it still lists the name as it is.
+static bool lists(zg_str *folder, const char *name, size_t len) {
+	DIR *dir = opendir(folder->data);
+	if (!dir && (errno == ENOENT || errno == ENOTDIR)) {
+		return false;
+	}
+	if (!dir) {
+		raise_about(folder, strerror(errno));
+	}
+	bool found = false;
+	struct dirent *entry;
+	errno = 0;
+	while (!found && (entry = readdir(dir))) {
+		found = strlen(entry->d_name) == len && memcmp(entry->d_name, name, len) == 0;
+	}
+	if (!found && errno != 0) {
+		raise_about(folder, strerror(errno));
+	}
+	closedir(dir);
+	return found;
+}
+
+bool f_file_exists(zg_str *folder, zg_str *path) {
+	zg_str *at = *path_of(folder) ? zg_keep(folder) : copy(".", 1);
+	const char *part = path_of(path);
+	bool found = true;
+	while (found && part) {
+		const char *end = strchr(part, '/');
+		size_t len = end ? (size_t)(end - part) : strlen(part);
+		found = lists(at, part, len);
+		at = zg_join(zg_join(at, copy("/", 1)), copy(part, len));
+		part = end ? end + 1 : NULL;
+	}
+	struct stat st;
+	found = found && stat(at->data, &st) == 0 && S_ISREG(st.st_mode);
+	zg_drop(at);
+	zg_drop(folder);
+	zg_drop(path);
+	return found;
 }
 
 int64_t f_len(zg_str *s) {

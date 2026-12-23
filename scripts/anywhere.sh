@@ -3,7 +3,8 @@
 # Copyright (c) 2026 cmj
 
 # Proves that zerg finds its runtime from any folder, also when scripts/install.sh installed it,
-# and says so when there is none. It runs from the root of the repository, after make build.
+# and says so when there is none, and that an import starts at the folder of the source. It runs
+# from the root of the repository, after make build.
 set -eu
 unset ZERG_DEBUG_CC # as a user runs zerg
 
@@ -39,6 +40,32 @@ refuses() {
 }
 
 builds "the zerg of the repository" "$root/bin/zerg"
+
+# The folder of the source is where an import starts, however its path is typed.
+imports() {
+	rm -f main
+	"$root/bin/zerg" "$1" -o main || fail "import from $1: zerg does not compile"
+	./main || fail "import from $1: the program exits $?"
+	code=0
+	"$root/bin/zerg" "$2" -o main >said 2>&1 || code=$?
+	[ "$code" = 1 ] || fail "import from $2: zerg exits $code"
+	[ "$(cat said)" = "$3a/wrong.zg:1:1: expected a function, found wrong" ] || fail "import from $2: zerg says: $(cat said)"
+	echo "ok    import from $1"
+}
+mkdir -p "The src:2/a"
+printf 'import "pkg:a/b"\n\nfn main() {\n\tb.f()\n}\n' >"The src:2/good"
+printf 'import "pkg:a/wrong"\n\nfn main() {}\n' >"The src:2/bad"
+echo 'pub fn f() {}' >"The src:2/a/b.zg"
+echo 'wrong' >"The src:2/a/wrong.zg"
+imports "The src:2/good" "The src:2/bad" "The src:2/"
+imports "$dir/The src:2/good" "$dir/The src:2/bad" "$dir/The src:2/"
+if [ -e "THE SRC:2" ]; then # the file system takes a name in any case
+	imports "THE SRC:2/GOOD" "THE SRC:2/BAD" "THE SRC:2/"
+fi
+cp -R "The src:2/." .
+imports good bad ""
+imports ./good ./bad ./
+rm -r a
 
 ln -s "$root/bin/zerg" link
 builds "a link to zerg" ./link

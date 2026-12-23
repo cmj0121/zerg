@@ -10,7 +10,8 @@ endif
 
 " ---- Keywords ----
 
-syntax keyword zergKeyword mut
+syntax keyword zergKeyword mut pub
+syntax keyword zergInclude import as
 syntax keyword zergKeyword fn skipwhite nextgroup=zergFunction
 syntax keyword zergConditional if else
 syntax keyword zergRepeat for
@@ -24,7 +25,7 @@ syntax keyword zergBoolean true false
 " stand out only where they are called.
 syntax match zergFunction "\<\h\w*\>" contained
 syntax match zergCall "\<\h\w*\>\ze\s*("
-syntax match zergBuiltin "\<\%(arg\|read_file\|len\|byte_at\|slice\|cc\|fail\|internal_error\)\>\ze\s*("
+syntax match zergBuiltin "\<\%(arg\|read_file\|file_exists\|len\|byte_at\|slice\|cc\|fail\|internal_error\)\>\ze\s*("
 
 " A type follows ':' or '->'. Anywhere else, 'str' is just a name.
 syntax match zergType "\<\%(int\|bool\|str\)\>" contained
@@ -52,6 +53,7 @@ syntax keyword zergTodo TODO FIXME XXX contained
 syntax match zergComment "#.*" contains=zergTodo,@Spell
 
 highlight default link zergKeyword Keyword
+highlight default link zergInclude Include
 highlight default link zergConditional Conditional
 highlight default link zergRepeat Repeat
 highlight default link zergStatement Statement

@@ -7,7 +7,7 @@ place for them. `CLAUDE.md` only imports it, so change this file and never add a
 
 | File                                         | What it tells                                                   |
 | -------------------------------------------- | --------------------------------------------------------------- |
-| [README.md](README.md)                       | what Zerg is, and the `make` commands                           |
+| [README.md](README.md)                       | what Zerg is, and how to start                                  |
 | [GRAMMAR](GRAMMAR)                           | the syntax                                                      |
 | [docs/architecture.md](docs/architecture.md) | the compilers, the checks, every error message, and the runtime |
 | [docs/c-contract.md](docs/c-contract.md)     | the C that the compiler and the runtime may use                 |

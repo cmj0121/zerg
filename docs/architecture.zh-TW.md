@@ -559,6 +559,10 @@ refuse(src: str, pos: int, message: str, why: str, help: str)           # refuse
 | `make contract` | 證明產生的 C 與 runtime 都遵循 [C 契約](c-contract.zh-TW.md) |
 | `make programs` | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試               |
 
+`testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
+執行 `make build selfhost anywhere failures files print contract`。`zerg-testdata` 的 CI 每週以相同的 compiler
+執行這些測試，也包括 macOS。`scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
+
 ### 測試
 
 `bin/testdata <zerg> <testdata>` 建置並執行測試中 `run`、`run-fail` 與 `compile-fail` 的每個測試。
@@ -800,9 +804,10 @@ fn size(path: str) -> int {
 
 ## 呼叫 C 編譯器
 
-兩者都呼叫在 `PATH` 中找到的 `cc`。
+兩者都呼叫在 `PATH` 中找到的 `cc`。命令列是 `zerg [build] <file.zg> -o <out>`；`zerg0 -v` 會記錄每個步驟。
 
 `zerg0` 從本 repository 的根目錄找到 runtime，因此只能在那裡執行，`make install` 也不安裝它。
+`make install PREFIX=<folder>` 把 `zerg` 安裝到 `~/.local` 以外的地方。
 
 `zerg` 可以在任何資料夾執行。它不記住任何路徑，因此每次建出的 `zerg` 都相同：它從執行中的 `zerg` 所在的資料夾
 （解開連結之後）先找 `../lib/zerg`，也就是 `make install` 放置 runtime 的位置，再找 `../src/runtime`。

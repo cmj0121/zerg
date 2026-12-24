@@ -6,8 +6,36 @@
 
 Zerg 是一門**編譯式、通用型程式語言**。編譯器把你的原始碼轉譯成 **C**，再交給 C 編譯器（`cc`）做出原生執行檔。
 
+## Hello, world
+
+```zerg
+fn main() {
+    print "Hello, Zerg!"
+}
+```
+
+```sh
+zerg hello.zg -o hello && ./hello
+```
+
+## 特色
+
+- **只有一種寫法。** 每個概念只有一種形式，[文法](GRAMMAR)也只有一種讀法。
+- **會教人的錯誤訊息。** 每個錯誤都顯示出錯的那一行、說明原因，並常附上修正方式。
+- **預設就安全。** 型別是靜態的，由編譯器推導，而且不會自動轉換。變數只有加上 `mut` 才能改變。
+  `int` 溢位時程式會結束，不會悄悄繞回。
+- **小而可攜。** 程式先轉成 C17，再由 GCC 或 Clang 編譯成原生執行檔。
+- **以自己寫成。** 編譯器本身就是 Zerg 程式，重新編譯自己的結果逐位元組相同。
+
+錯誤訊息的樣子：
+
 ```text
-hello.zg → lexer → parser → type check → C codegen → C17 → cc → ./hello
+demo.zg:3:5: count is not mut
+  |
+3 |     count = count + 1
+  |     ^^^^^
+  why: only a variable declared with mut can change, and line 2 declares count without it
+  help: declare it as mut count := ...
 ```
 
 ## 開始使用
@@ -15,50 +43,17 @@ hello.zg → lexer → parser → type check → C codegen → C17 → cc → ./
 需要 Go 1.27、`make`，以及在 `PATH` 中名為 `cc` 的 GCC 或 Clang。
 
 ```sh
-make build                          # bin/zerg0（種子編譯器）、由它建出的 bin/zerg1，以及由 bin/zerg1 建出的 bin/zerg
-bin/zerg hello.zg -o hello          # 把 hello.zg 編譯成程式 hello
-./hello
+make build      # bin/zerg
+make install    # ~/.local/bin/zerg
 ```
 
-`make install` 會建出 `zerg` 並安裝為 `~/.local/bin/zerg`；`make install PREFIX=<folder>` 則安裝到別處。
-把該 `bin` 加入 `PATH` 後，在任何資料夾都能執行 `zerg hello.zg -o hello`。`zerg0` 不會被安裝：它只能在本 repository
-的根目錄執行。先前安裝的 `zerg0` 會保留，可以自行移除。
+`make help` 會列出其他指令。
 
-程式可以由多個檔案組成。在檔案開頭寫 `import "pkg:a/b"`，就能以 `b.f()` 使用 `a/b.zg` 的 `pub` 函式，路徑從
-`hello.zg` 的資料夾算起；寫成 `import "pkg:a/b" as c` 則用 `c.f()`。
+## 延伸閱讀
 
-有 `mod.zg` 的資料夾是一個模組：`import "pkg:parser"` 讀取 `parser/mod.zg`，資料夾外的檔案不能引入其中的其他檔案。
-`mod.zg` 中的 `pub import "pkg:parser/expr"` 會公開該檔案，外面以 `parser.expr.f()` 使用。
-
-沒有 `pkg:` 的 `import "io"` 是標準函式庫的模組，標準函式庫以 Zerg 寫成，放在 `src/std`：
-`io.read_file(path)` 取得 `path` 的整個檔案，`io.write_file(path, s)` 把整個檔案的內容換成 `s`。
-任一個失敗時程式以錯誤結束；無法寫入的檔案保持原樣。
-
-在所有函式之外寫 `const TAB := 9`，就為編譯器算好的一個值取了名稱。整個檔案都能使用它；寫成 `pub const` 時，
-其他檔案也能以 `b.TAB` 使用。
-
-命令列是 `zerg [build] <file.zg> -o <out>`。`zerg` 檢查語言的所有規則，並只在既有的 `out` 已經是程式時才會取代它。
-`zerg0` 只負責建出 `zerg1`：它不做任何檢查，只認得 `src/compiler` 用到的語法形式；`zerg0 -v` 會記錄每個步驟。
-`src/compiler` 有錯誤時，`make build` 會失敗，並在最後顯示由 `zerg1` 指出該錯誤的訊息。
-`ZERG_DEBUG_CC=1` 讓 `zerg` 顯示 C compiler 的訊息。
-運作方式見 [docs/architecture.zh-TW.md](docs/architecture.zh-TW.md)，
-它們寫出的 C 見 [docs/c-contract.zh-TW.md](docs/c-contract.zh-TW.md)，Vim 語法見 [editors/vim](editors/vim/README.md)。
-
-| 指令           | 作用                                                                               |
-| -------------- | ---------------------------------------------------------------------------------- |
-| `make build`   | 建出 `bin/zerg0`，再以它建出 `bin/zerg1`，再以 `bin/zerg1` 建出 `bin/zerg`         |
-| `make test`    | 執行 linter 與所有測試                                                             |
-| `make install` | 把 `zerg`、其 runtime 與標準函式庫安裝到 `PREFIX`（`~/.local`）下，並安裝 Vim 語法 |
-| `make clean`   | 移除 `bin` 與 Vim 的 swap 檔                                                       |
-| `make help`    | 顯示這些指令                                                                       |
-
-單獨執行 `make` 會設定 `git` hooks 與 commit template。`make test` 的每個步驟也能單獨執行，
-清單見 [docs/architecture.zh-TW.md](docs/architecture.zh-TW.md#make-test-執行的檢查)。
-
-`testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
-執行 `make build selfhost anywhere failures files print contract`。`zerg-testdata` 的 CI 每週以相同的 compiler
-執行這些測試，也包括 macOS。
-`scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
+- [docs/architecture.zh-TW.md](docs/architecture.zh-TW.md)：編譯器如何運作，以及所有錯誤訊息
+- [docs/c-contract.zh-TW.md](docs/c-contract.zh-TW.md)：它寫出的 C
+- [editors/vim](editors/vim/README.md)：Vim 與 Neovim 的語法
 
 ## DDD (Dream-Driven Development)
 

@@ -1142,6 +1142,11 @@ Each step is a target of its own, and `make help` leaves it out:
 | `make contract` | prove that generated C and the runtime keep the [C contract](c-contract.md)        |
 | `make programs` | run the tests written in Zerg, built with the flags of the C contract              |
 
+The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
+`make build selfhost anywhere failures files print contract`, with GCC and Clang on Linux. The CI of `zerg-testdata` runs
+the tests with the same compilers once a week, also on macOS. `scripts/with-cc.sh gcc make programs` runs a command with
+one C compiler as `cc`.
+
 ### The tests
 
 `bin/testdata <zerg> <testdata>` builds and runs every test in `run`, `run-fail` and `compile-fail` of the tests. After
@@ -1407,10 +1412,10 @@ fn size(path: str) -> int {
 
 ## The call to the C compiler
 
-Both call `cc`, found in `PATH`.
+Both call `cc`, found in `PATH`. The command line is `zerg [build] <file.zg> -o <out>`, and `zerg0 -v` logs each step.
 
 `zerg0` finds the runtime from the root of this repository, so it runs only there, and `make install` does not
-install it.
+install it. `make install PREFIX=<folder>` installs `zerg` in another place than `~/.local`.
 
 `zerg` runs from any folder. It holds no path of its own, so every build of it is the same: it looks for the runtime in
 `../lib/zerg`, where `make install` puts it, and then in `../src/runtime`, both from the folder of the `zerg` that runs,

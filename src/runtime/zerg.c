@@ -787,7 +787,7 @@ zg_list *zg_list_of(const zg_items *items, int64_t len, const void *from) {
 	if (len > 0) {
 		memcpy(data, from, (size_t)(len * items->size));
 	}
-	*list = (zg_list){1, len, items, data};
+	*list = (zg_list){1, len, len, items, data};
 	live++;
 	return list;
 }
@@ -832,7 +832,8 @@ void *zg_item(const zg_list *list, int64_t i) {
 	return list->data + i * list->items->size;
 }
 
-void *zg_change(zg_list **list, int64_t i) {
+// own makes *list a list with only one owner, and returns it.
+static zg_list *own(zg_list **list) {
 	zg_list *old = *list;
 	if (old->refs > 1) {
 		*list = zg_list_of(old->items, old->len, old->data);
@@ -841,7 +842,56 @@ void *zg_change(zg_list **list, int64_t i) {
 		}
 		old->refs--;
 	}
-	return zg_item(*list, i);
+	return *list;
+}
+
+void *zg_change(zg_list **list, int64_t i) {
+	return zg_item(own(list), i);
+}
+
+void zg_append(zg_list **list, const void *from) {
+	zg_insert(list, (*list)->len, from);
+}
+
+// The room doubles, so the time of n calls of zg_append grows only with n.
+void zg_insert(zg_list **list, int64_t i, const void *from) {
+	if (i < 0 || i > (*list)->len) {
+		raise_error("list index out of range");
+	}
+	zg_list *mine = own(list);
+	int64_t size = mine->items->size;
+	if (mine->len == mine->room) {
+		int64_t room = mine->room > 0 ? mine->room : 2;
+		if ((uint64_t)room > SIZE_MAX / 4 / (uint64_t)size) {
+			raise_error("list too long");
+		}
+		char *data = realloc(mine->data, (size_t)(2 * room * size));
+		if (!data) {
+			raise_error("out of memory");
+		}
+		mine->data = data;
+		mine->room = 2 * room;
+	}
+	char *place = mine->data + i * size;
+	memmove(place + size, place, (size_t)((mine->len - i) * size));
+	memcpy(place, from, (size_t)size);
+	mine->len++;
+}
+
+void zg_pop(zg_list **list, void *to) {
+	if ((*list)->len == 0) {
+		raise_error("pop from an empty list");
+	}
+	zg_remove(list, (*list)->len - 1, to);
+}
+
+void zg_remove(zg_list **list, int64_t i, void *to) {
+	zg_list *mine = own(list);
+	int64_t size = mine->items->size;
+	char *place = zg_item(mine, i);
+	memcpy(to, place, (size_t)size);
+	mine->len--;
+	memmove(place, place + size, (size_t)((mine->len - i) * size));
 }
 
 // Adds the len bytes at from to the *used ones at data, which has room for *room, and gives the new place

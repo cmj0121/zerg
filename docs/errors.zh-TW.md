@@ -68,9 +68,8 @@ demo.zg:3:5: i is not mut
 - 只有清楚知道該寫什麼時才有 `help`，內容是要寫的程式碼或要做的修改。修法不只一種時沒有 `help`，
   例如 `expected bool, found int`。
 - `source.refuse` 同時接收兩者，沒有 `help` 時是 `""`。測試或切割檢查中的拒絕缺少 `why` 時，`make testdata` 會失敗。
-  因此新的拒絕需要 `why`、一個顯示它的測試，以及列表中的一行。
-- 每個訊息的 `why` 與 `help` 都是英文，完整列表只在英文版：
-  [The why of every message](errors.md#the-why-of-every-message)。
+  因此新的拒絕需要 `why`、一個顯示它的測試，以及下方表格中的一行。
+- 每個訊息的 `why` 與 `help` 都是英文。
 
 ## lexer
 

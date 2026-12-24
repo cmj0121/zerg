@@ -1,7 +1,9 @@
 SUBDIR :=
 PREFIX ?= $(HOME)/.local
 
-STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_leaks=0
+# The sanitizer keeps the last 4 calls of each stack that allocates. With its usual 30, a long compile fills its first
+# block of them, and on macOS a fork whose child needs the next block dies there, before it runs cc.
+STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_leaks=0:malloc_context_size=4
 
 # Who runs make works on the compiler, and a test must not miss a warning: zerg shows what cc says.
 export ZERG_DEBUG_CC := 1

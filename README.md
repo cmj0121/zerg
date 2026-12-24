@@ -45,24 +45,16 @@ with the message of a `zerg1` that names it. `ZERG_DEBUG_CC=1` makes `zerg` show
 See [docs/architecture.md](docs/architecture.md) for how they work, [docs/c-contract.md](docs/c-contract.md) for the C
 they write, and [editors/vim](editors/vim/README.md) for the Vim syntax.
 
-| Command         | What it does                                                                       |
-| --------------- | ---------------------------------------------------------------------------------- |
-| `make build`    | build `bin/zerg0`, then `bin/zerg1` with it, then `bin/zerg` with `bin/zerg1`      |
-| `make test`     | run every check below: all but `record` and `install`                              |
-| `make lint`     | run the `pre-commit` hooks on all files, and `go vet`                              |
-| `make grammar`  | prove that [`GRAMMAR`](GRAMMAR) has only one reading                               |
-| `make testdata` | run the tests written in Zerg; skipped without the `testdata` submodule            |
-| `make record`   | write down what `zerg` says about every cut of the tests that run                  |
-| `make same`     | prove that `zerg1` and `zerg` do the same, and write the same C                    |
-| `make selfhost` | prove that `zerg` builds itself, byte for byte                                     |
-| `make anywhere` | prove that `zerg` finds its runtime and the standard library from any folder       |
-| `make failures` | prove what `zerg` says when the C compiler fails, and that it hides what `cc` says |
-| `make files`    | prove that `io.write_file` writes a whole file or changes nothing                  |
-| `make print`    | prove that `print` writes a value of each type, and that no text is lost           |
-| `make why`      | prove that `make build` says why when a mistake keeps `zerg1` from ending          |
-| `make contract` | prove that generated C and the runtime keep the [C contract](docs/c-contract.md)   |
-| `make programs` | run the tests written in Zerg, built with the flags of the C contract              |
-| `make install`  | install `zerg` and all it needs below `PREFIX` (`~/.local`), and the Vim syntax    |
+| Command        | What it does                                                                    |
+| -------------- | ------------------------------------------------------------------------------- |
+| `make build`   | build `bin/zerg0`, then `bin/zerg1` with it, then `bin/zerg` with `bin/zerg1`   |
+| `make test`    | run the linters and every test                                                  |
+| `make install` | install `zerg` and all it needs below `PREFIX` (`~/.local`), and the Vim syntax |
+| `make clean`   | remove `bin`, and the swap files of Vim                                         |
+| `make help`    | show these commands                                                             |
+
+`make` alone sets up the `git` hooks and the commit template. Each step of `make test` also runs alone:
+[docs/architecture.md](docs/architecture.md#what-make-test-runs) lists them.
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
 `make build selfhost anywhere failures files print contract`, with GCC and Clang on Linux. The CI of `zerg-testdata` runs

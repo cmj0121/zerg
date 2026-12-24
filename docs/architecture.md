@@ -1123,6 +1123,25 @@ refuse(src: str, pos: int, message: str, why: str, help: str)           # refuse
 - `expr_type`, with one function for each level of an expression, works the type out from the source and keeps
   nothing. The C generator does not ask it: each step it writes carries its type, so no expression is typed twice.
 
+### What make test runs
+
+Each step is a target of its own, and `make help` leaves it out:
+
+| Command         | What it does                                                                       |
+| --------------- | ---------------------------------------------------------------------------------- |
+| `make lint`     | run the `pre-commit` hooks on all files, and `go vet`                              |
+| `make grammar`  | prove that [`GRAMMAR`](../GRAMMAR) has only one reading                            |
+| `make testdata` | run the tests written in Zerg; skipped without the `testdata` submodule            |
+| `make same`     | prove that `zerg1` and `zerg` do the same, and write the same C                    |
+| `make selfhost` | prove that `zerg` builds itself, byte for byte                                     |
+| `make anywhere` | prove that `zerg` finds its runtime and the standard library from any folder       |
+| `make failures` | prove what `zerg` says when the C compiler fails, and that it hides what `cc` says |
+| `make files`    | prove that `io.write_file` writes a whole file or changes nothing                  |
+| `make print`    | prove that `print` writes a value of each type, and that no text is lost           |
+| `make why`      | prove that `make build` says why when a mistake keeps `zerg1` from ending          |
+| `make contract` | prove that generated C and the runtime keep the [C contract](c-contract.md)        |
+| `make programs` | run the tests written in Zerg, built with the flags of the C contract              |
+
 ### The tests
 
 `bin/testdata <zerg> <testdata>` builds and runs every test in `run`, `run-fail` and `compile-fail` of the tests. After

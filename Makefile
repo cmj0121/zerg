@@ -8,17 +8,17 @@ STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_le
 # Who runs make works on the compiler, and a test must not miss a warning: zerg shows what cc says.
 export ZERG_DEBUG_CC := 1
 
-.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures files print why contract programs run build install upgrade help $(SUBDIR)
+.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures files print why contract programs build install upgrade help $(SUBDIR)
 
-all: $(SUBDIR) 		# default action
+all: $(SUBDIR) 		# set up the git hooks and the commit template
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
 	@git config commit.template .git-commit-template
 
-clean: $(SUBDIR)	# clean-up environment
+clean: $(SUBDIR)	## clean-up environment
 	@find . -name '*.sw[po]' -delete
 	@rm -rf bin
 
-test: lint grammar testdata same selfhost anywhere failures files print why contract programs	# run the linters and the tests
+test: lint grammar testdata same selfhost anywhere failures files print why contract programs	## run the linters and the tests
 
 lint:				# run the pre-commit hooks on all files, and go vet
 	pre-commit run --all-files
@@ -78,25 +78,26 @@ contract: build			# prove that generated C and the runtime keep docs/c-contract.
 programs: build bin/testdata	# run the tests written in Zerg, built with the flags of docs/c-contract.md
 	PATH="$(CURDIR)/scripts/testdata/contract:$$PATH" bin/testdata bin/zerg testdata
 
-run:				# run in the local environment
-
 # A mistake in src/compiler is in zerg1 too, and may keep it from ending: it gets a minute.
-build:				# build zerg0, then zerg1 from zerg0, then zerg from zerg1
+build:				## build zerg0, then zerg1 from zerg0, then zerg from zerg1
 	go -C src/bootstrap build -o ../../bin/zerg0 .
 	bin/zerg0 src/compiler/zerg.zg -o bin/zerg1 || scripts/why.sh
 	perl -e 'alarm 60; exec @ARGV' bin/zerg1 src/compiler/zerg.zg -o bin/zerg || scripts/why.sh
 
-install: build			# install zerg below PREFIX (~/.local), and the syntax for Vim and Neovim
+install: build			## install zerg below PREFIX (~/.local), and the syntax for Vim and Neovim
 	scripts/install.sh "$(PREFIX)"
 
 upgrade:			# upgrade all the necessary packages
 	pre-commit autoupdate
 
-help:				# show this message
+# make help shows only the targets with ##. docs/architecture.md tells what the checks behind make test prove.
+help:				## show this message
 	@printf "Usage: make [OPTION]\n"
 	@printf "\n"
-	@perl -nle 'print $$& if m{^[\w-]+:.*?#.*$$}' $(MAKEFILE_LIST) | \
-		awk 'BEGIN {FS = ":.*?#"} {printf "    %-18s %s\n", $$1, $$2}'
+	@printf "Without an option, make sets up the git hooks and the commit template.\n"
+	@printf "\n"
+	@perl -nle 'print $$& if m{^[\w-]+:.*?##.*$$}' $(MAKEFILE_LIST) | \
+		awk 'BEGIN {FS = ":.*?##"} {printf "    %-18s %s\n", $$1, $$2}'
 
 $(SUBDIR):
 	$(MAKE) -C $@ $(MAKECMDGOALS)

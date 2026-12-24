@@ -97,6 +97,21 @@ fn half(b: byte) -> float {
 
 關鍵字不能當成名稱。`struct`、`enum`、`impl`、`spec` 與 `in` 是保留給未來語法的關鍵字，因此程式還不能寫出它們。
 
+### 變數的型別
+
+`x := v` 宣告的變數，型別由值決定。`x: T = v` 宣告型別是 `T` 的變數，適用於所有型別：
+
+```zerg
+fn main() {
+    n: uint = 1             # 1 是 uint
+    mut total: float = 0    # 0 是 float
+    total = total + 1.5
+}
+```
+
+- 不會轉型：`v` 的型別必須是 `T`，其中的數字會成為 `T`，與其他地方相同。
+- 其他規則都與 `:=` 相同：一定要有值，只有 `mut` 變數才能改變。
+
 ### Shadow
 
 scope 內的名稱若永不改變，就可以再次宣告。新的變數會 shadow 舊的變數：

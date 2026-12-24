@@ -165,7 +165,11 @@ fn block(src: str, start: int, functions: str, around: str, live: str, own: str,
 		if name < 0 {
 			code = code + stmt(src, pos, functions, variables, mine + live)
 		} else {
-			value := typed(expr(src, token.next(src, token.next(src, name)), functions, variables), "int")
+			mut wanted := "int"
+			if syntax.declared_type(src, name) >= 0 {
+				wanted = token.text(src, syntax.declared_type(src, name))
+			}
+			value := typed(expr(src, syntax.declared_value(src, name), functions, variables), wanted)
 			word := token.text(src, name)
 			typ := step_type(value)
 			variables = scope.declare(variables, word, meaning(src, name, typ, variables))

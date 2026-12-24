@@ -129,42 +129,44 @@ message of the lexer is given instead. `<found>` is the text of a NAME, an INT o
 A NEWLINE is at the first `\n` of line breaks with only spaces and comments between them. A file that does not end
 with `\n` has one at its end, at the offset of the EOF.
 
-| `<wanted>`                 | Rule                                    | Where                                        |
-| -------------------------- | --------------------------------------- | -------------------------------------------- |
-| `a function or a constant` | `head`, `body`                          | after the imports or a definition            |
-| `'fn' or 'const'`          | `definition`                            | after `pub`                                  |
-| `the end of the line`      | `head`, `body`, `block`                 | after an import, a definition or a statement |
-| `a string`                 | `import_stmt`, `pub_import`             | after `import`                               |
-| `a name`                   | `import_stmt`, `call`, `primary_expr`   | after `as`, or after a `.`                   |
-| `a name`                   | `function`, `constant`, `param`, `type` | a definition's name, a parameter, a type     |
-| `'('`                      | `function`, `call`                      | after the name of a function                 |
-| `':'`                      | `param`                                 | after the name of a parameter                |
-| `')'`                      | `function`, `primary_expr`, `call_args` | after parameters, `(` expr, or arguments     |
-| `'{'`                      | `block`                                 | after a signature, a condition, or `else`    |
-| `'{'`                      | `match_stmt`                            | after the value of a `match`                 |
-| `'}'`                      | `block`                                 | after `{` with no line break                 |
-| `'}'`                      | FSTR                                    | after the value in a `{}` of an f-string     |
-| `':='`                     | `mut_stmt`, `constant`                  | after `mut` or `const` and a name            |
-| `':=', '=', '.' or '('`    | `name_stmt`                             | after the name that starts a statement       |
-| `a statement or '}'`       | `stmt`                                  | at the start of a line in a block            |
-| `a value`                  | `primary_expr`                          | where an operand starts                      |
-| `a case`                   | `match_stmt`                            | the first line of a `match`                  |
-| `a case or '}'`            | `match_stmt`                            | at the start of any other line of a `match`  |
-| `a value of a case`        | `case_value`                            | after a `\|` in a case                       |
-| `an integer`               | `case_value`                            | after the `-` in a case                      |
-| `'=>'`                     | `match_case`                            | after the values or the condition of a case  |
-| `a statement or '{'`       | `match_case`                            | after `=>`                                   |
+| `<wanted>`                   | Rule                                    | Where                                       |
+| ---------------------------- | --------------------------------------- | ------------------------------------------- |
+| `a function or a constant`   | `head`, `body`                          | after the imports or a definition           |
+| `'fn' or 'const'`            | `definition`                            | after `pub`                                 |
+| `the end of the line`        | `head`, `body`, `block`                 | after an import, a definition, a statement  |
+| `a string`                   | `import_stmt`, `pub_import`             | after `import`                              |
+| `a name`                     | `import_stmt`, `call`, `primary_expr`   | after `as`, or after a `.`                  |
+| `a name`                     | `function`, `constant`, `param`, `type` | a definition's name, a parameter, a type    |
+| `'('`                        | `function`, `call`                      | after the name of a function                |
+| `':'`                        | `param`                                 | after the name of a parameter               |
+| `')'`                        | `function`, `primary_expr`, `call_args` | after parameters, `(` expr, or arguments    |
+| `'{'`                        | `block`                                 | after a signature, a condition, or `else`   |
+| `'{'`                        | `match_stmt`                            | after the value of a `match`                |
+| `'}'`                        | `block`                                 | after `{` with no line break                |
+| `'}'`                        | FSTR                                    | after the value in a `{}` of an f-string    |
+| `':='`                       | `constant`                              | after `const` and a name                    |
+| `':=' or ':'`                | `mut_stmt`                              | after `mut` and a name                      |
+| `':=', ':', '=', '.' or '('` | `name_stmt`                             | after the name that starts a statement      |
+| `'='`                        | `declare`                               | after the type of a variable                |
+| `a statement or '}'`         | `stmt`                                  | at the start of a line in a block           |
+| `a value`                    | `primary_expr`                          | where an operand starts                     |
+| `a case`                     | `match_stmt`                            | the first line of a `match`                 |
+| `a case or '}'`              | `match_stmt`                            | at the start of any other line of a `match` |
+| `a value of a case`          | `case_value`                            | after a `\|` in a case                      |
+| `an integer`                 | `case_value`                            | after the `-` in a case                     |
+| `'=>'`                       | `match_case`                            | after the values or the condition of a case |
+| `a statement or '{'`         | `match_case`                            | after `=>`                                  |
 
 `an import comes before every function and constant` is at an `import` after a definition, also at one with a `pub`
 before it. `pub import keeps the name of the module; write it without as` is at the `as`.
 
 Three refusals say what to write instead, each at the token that does not fit:
 
-| Message                                             | At          | When                                       |
-| --------------------------------------------------- | ----------- | ------------------------------------------ |
-| `a constant needs const; write const <name> := ...` | the name    | a name before `:=`, outside every function |
-| `mut is only for a variable of a function; ...`     | the `mut`   | outside every function                     |
-| `const is only for a constant of a file, ...`       | the `const` | at the start of a line in a block          |
+| Message                                             | At          | When                                           |
+| --------------------------------------------------- | ----------- | ---------------------------------------------- |
+| `a constant needs const; write const <name> := ...` | the name    | a name and `:=` or `:`, outside every function |
+| `mut is only for a variable of a function; ...`     | the `mut`   | outside every function                         |
+| `const is only for a constant of a file, ...`       | the `const` | at the start of a line in a block              |
 
 The first two are refused after `pub` too.
 
@@ -231,6 +233,7 @@ Then each function is checked in the order of its source, its parameters first:
 | `<name> is already a module`              | the declared name   | an import of the file has the name              |
 | `<name> is already declared`              | the declared name   | a parameter before it has the name              |
 | `<name> is already a mut variable; ...`   | the declared name   | a `mut` variable that is in scope has the name  |
+| `<name> is not a type`                    | the type            | the type of a variable is not one of the types  |
 | `<name> is not declared`                  | the used name       | no function, constant or variable has the name  |
 | `<name> is a function, not a value`       | the used name       | a function without `(` after it, or assigned to |
 | `<name> is a module; ...`                 | the used name       | a module without `.` after it                   |
@@ -310,7 +313,7 @@ These checks run between those of the names, as the source is read. `<type>` is 
 | `the result of <name> is not used`                     | the function's name | a call with a result, as a statement |
 
 - A place needs a type: a condition, and each side of `and`, `or` and `not`, a `bool`; an argument that of its
-  parameter; an assignment that of its variable; a `return` that of the result.
+  parameter; an assignment that of its variable; a declaration with a type that type; a `return` that of the result.
 - [The operators](language.md#the-operators) tell what each one takes. Beside a `bool`, the message for an operator on
   bits names what Zerg writes instead: `'and'` for `&`, `'or'` for `|`, `'not'` for `~`, and all three for a shift or a
   `^`. A `bool` is looked for before anything else is wrong with the two sides, and then, also for `%`, a `float`.
@@ -330,6 +333,7 @@ The order of the checks in one statement:
 | a call                | its name, the number of its arguments, then each argument from left to right            |
 | a conversion          | the number of its arguments, the argument, then its type                                |
 | a call as a statement | the whole call, then that it has no result                                              |
+| a declaration         | its type when it has one, the value, the type of the value, then the name               |
 | an assignment         | its variable, that it is `mut`, the value, then the type                                |
 | a `return`            | that the function has a result, the value, its type, then the condition after an `if`   |
 | an `if`, a `for`      | the condition, then the block                                                           |

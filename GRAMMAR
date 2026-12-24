@@ -70,7 +70,8 @@ block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 # ---- Statements ----
 #
 # 'name_stmt' is a declaration, an assignment or a call. They share one rule because all
-# three start with a NAME. The 'if' of a 'return' belongs to the statement: no expression has one.
+# three start with a NAME. A 'declare' always has a value, also when it has a type. The 'if' of a
+# 'return' belongs to the statement: no expression has one.
 #
 # A 'match' runs the first case that its value fits. '_' fits every value, and is a keyword, so no
 # NAME is '_'. A NAME in a case is a constant, and never a new variable.
@@ -81,8 +82,9 @@ block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 # A 'break' and a 'continue' are only inside a loop, which the compiler checks after the syntax.
 
 stmt        ::= mut_stmt | name_stmt | if_stmt | for_stmt | match_stmt | print_stmt | return_stmt | 'break' | 'continue'
-mut_stmt    ::= 'mut' NAME ':=' expr
-name_stmt   ::= NAME ( ':=' expr | '=' expr | call )
+mut_stmt    ::= 'mut' NAME declare
+name_stmt   ::= NAME ( declare | '=' expr | call )
+declare     ::= ':=' expr | ':' type '=' expr
 if_stmt     ::= 'if' expr block ( 'else' block )?
 for_stmt    ::= 'for' expr block
 match_stmt  ::= 'match' expr '{' NEWLINE match_case NEWLINE ( match_case NEWLINE )* '}'

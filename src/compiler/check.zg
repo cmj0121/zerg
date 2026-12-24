@@ -145,7 +145,7 @@ fn declare(src: str, pos: int, typ: str, functions: str, variables: str) -> str 
 		source.refuse(src, pos, word + " is already a module", "line " + scope.line_of(functions, word) + " imports a module as " + word + ", and a variable or a parameter never hides a module", "")
 	}
 	if scope.is_mut(variables, word) {
-		source.refuse(src, pos, word + " is already a mut variable; write " + word + " = ... to change it", "line " + scope.line_of(variables, word) + " declares " + word + " with mut, and := would declare another variable instead of changing it", "write " + word + " = ...")
+		source.refuse(src, pos, word + " is already a mut variable; write " + word + " = ... to change it", "line " + scope.line_of(variables, word) + " declares " + word + " with mut, and this line would declare another variable instead of changing it", "write " + word + " = ...")
 	}
 	return scope.declare(variables, word, typ + " " + str(source.line_of(src, pos)))
 }
@@ -290,6 +290,19 @@ fn check_branches(src: str, pos: int, functions: str, variables: str) -> bool {
 	return false
 }
 
+# Checks the type and the value of the variable that a statement declares at pos, and returns its type.
+fn check_declared(src: str, pos: int, functions: str, variables: str) -> str {
+	at := syntax.declared_type(src, pos)
+	value := syntax.declared_value(src, pos)
+	if at < 0 {
+		return type.value_type(src, value, functions, variables)
+	}
+	check_type(src, at)
+	typ := token.text(src, at)
+	type.want(src, value, type.expr_type(src, value, functions, variables), typ, "this line declares " + token.text(src, pos) + " as " + typ)
+	return typ
+}
+
 # Checks a statement without a block, and returns variables with the one it declares. A value
 # comes before the name it declares.
 fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
@@ -318,14 +331,15 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 		type.check_text(src, after, functions, variables)
 		return variables
 	}
-	if word == "mut" {
-		value := token.next(src, token.next(src, after))
-		return declare(src, after, type.value_type(src, value, functions, variables) + " mut", functions, variables)
+	name := syntax.declared(src, pos)
+	if name >= 0 {
+		typ := check_declared(src, name, functions, variables)
+		if word == "mut" {
+			return declare(src, name, typ + " mut", functions, variables)
+		}
+		return declare(src, name, typ, functions, variables)
 	}
 	value := token.next(src, after)
-	if token.text(src, after) == ":=" {
-		return declare(src, pos, type.value_type(src, value, functions, variables), functions, variables)
-	}
 	if token.text(src, after) == "=" {
 		scope.check_name(src, pos, false, functions, variables)
 		if scope.has(functions, "at " + word) {

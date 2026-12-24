@@ -26,7 +26,7 @@ pub fn load(src: str, files: str, loading: str) -> str {
 		path := syntax.import_path(src, pos)
 		if not is_loaded(all, path) {
 			text := io.read_file(source.root(path) + source.file_of(path))
-			all = load(path + ":" + text + "\n", all, loading + source.shown(path) + "//")
+			all = load(path + ":" + text + "\n", all, loading + source.title(path) + "//")
 		}
 		pos = token.next(src, syntax.read_import(src, pos))
 	}
@@ -76,7 +76,7 @@ fn check_import(src: str, pos: int, names: str, loading: str) {
 	check_path(src, at)
 	path := syntax.import_path(src, pos)
 	check_folders(src, at, path)
-	file := source.shown(path)
+	file := source.title(path)
 	if not source.is_std(path) and not file_exists(source.folder(), file) {
 		source.refuse(src, at, "there is no file " + file + ", in this exact case")
 	}

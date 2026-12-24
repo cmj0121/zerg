@@ -77,7 +77,11 @@ imports() {
 	code=0
 	"$root/bin/zerg" "$2" -o main >said 2>&1 || code=$?
 	[ "$code" = 1 ] || fail "import from $2: zerg exits $code"
-	[ "$(cat said)" = "$3a/wrong.zg:1:1: expected a function or a constant, found wrong" ] || fail "import from $2: zerg says: $(cat said)"
+	[ "$(cat said)" = "$3a/wrong.zg:1:1: expected a function or a constant, found wrong
+  |
+1 | wrong
+  | ^^^^^" ] ||
+		fail "import from $2: zerg says: $(cat said)"
 	echo "ok    import from $1"
 }
 mkdir -p "The src:2/a"

@@ -20,9 +20,12 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // The folders of the tests, one for each outcome of a program.
@@ -229,6 +232,9 @@ func runOne(compiler, root, test string) error {
 		if err := got.differs("the compiler", exitRefused, place+string(want)); err != nil {
 			return err
 		}
+		if _, err := refused(got.stderr); err != nil {
+			return err
+		}
 		if _, err := os.Lstat(program); err == nil {
 			return errors.New("the compiler refused it and still wrote a program")
 		}
@@ -302,70 +308,67 @@ type span struct{ start, end int }
 // Longer operators come first, so the longest one is taken.
 var operators = []string{":=", "->", "=>", "==", "!=", "<=", ">=", "**", "//", "<<", ">>", "/", "(", ")", "{", "}", ",", ":", "=", "<", ">", "+", "-", "*", "%", ".", "&", "|", "^", "~"}
 
-// A RUNE or a BYTE of GRAMMAR, and how one starts.
+// The tokens of GRAMMAR that are more than one fixed text, and how a RUNE or a BYTE starts.
 var (
-	charStart = regexp.MustCompile(`^b?'`)
-	charToken = regexp.MustCompile(`^b?'([^'\\\n\r]|\\[nt'\\])'`)
+	charStart   = regexp.MustCompile(`^b?'`)
+	charToken   = regexp.MustCompile(`^(b'([\x00-\x09\x0b\x0c\x0e-&(-[\]-\x7f]|\\[nt'\\])'|'([^'\\\n\r]|\\[nt'\\])')`)
+	strToken    = regexp.MustCompile(`^"([^"\\\n\r]|\\[nt"\\])*"`)
+	numberToken = regexp.MustCompile(`^(0x[0-9a-fA-F]+|(0|[1-9][0-9]*)(\.[0-9]+)?(e-?[0-9]+)?)`)
+	wordToken   = regexp.MustCompile(`^[0-9A-Za-z_]+`)
 )
 
-// A FLOAT of GRAMMAR. Any other number ends where a word does.
-var floatToken = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+(e-?[0-9]+)?|e-?[0-9]+)`)
+// tokenEnd returns the end of the token at pos, which is no space, comment or end of the file.
+func tokenEnd(src string, pos int) (int, error) {
+	rest := src[pos:]
+	word := ""
+	switch {
+	case rest[0] == '\n':
+		return pos + 1, nil
+	case rest[0] == '"':
+		word = strToken.FindString(rest)
+	case wordToken.MatchString(rest) && pos > 0 && wordToken.MatchString(src[pos-1:]):
+		return 0, fmt.Errorf("the byte at %d is right after a number", pos)
+	case charStart.MatchString(rest):
+		word = charToken.FindString(rest)
+	case '0' <= rest[0] && rest[0] <= '9':
+		word = numberToken.FindString(rest)
+	case wordToken.MatchString(rest):
+		word = wordToken.FindString(rest)
+	case strings.HasPrefix(rest, "&&") || strings.HasPrefix(rest, "||"): // of other languages
+	default:
+		if i := slices.IndexFunc(operators, func(op string) bool { return strings.HasPrefix(rest, op) }); i >= 0 {
+			word = operators[i]
+		}
+	}
+	if word == "" || !utf8.ValidString(word) {
+		return 0, fmt.Errorf("the byte at %d starts no token", pos)
+	}
+	return pos + len(word), nil
+}
 
 // tokens returns the tokens of a program that compiles, as a compiler reads them. A NEWLINE is
 // its one '\n'; the NEWLINE and the EOF added at the end have no bytes, so they are left out.
 func tokens(src string) ([]span, error) {
 	var spans []span
-	newline := false // whether the last token is a NEWLINE
 	for pos := 0; pos < len(src); {
-		end, c := pos+1, src[pos]
-		switch {
-		case c == '\n':
-			if newline {
-				pos++
-				continue
-			}
-		case c == ' ' || c == '\t':
+		switch src[pos] {
+		case ' ', '\t':
 			pos++
 			continue
-		case c == '#':
-			for end < len(src) && src[end] != '\n' && src[end] != '\r' {
-				end++
+		case '#':
+			for pos < len(src) && src[pos] != '\n' && src[pos] != '\r' {
+				pos++
 			}
-			pos = end
 			continue
-		case c == '"':
-			for end < len(src) && src[end] != '"' && src[end] != '\n' {
-				if src[end] == '\\' {
-					end++
-				}
-				end++
-			}
-			if end >= len(src) || src[end] != '"' {
-				return nil, fmt.Errorf("the string at %d does not end", pos)
-			}
-			end++
-		case charStart.MatchString(src[pos:]):
-			char := charToken.FindString(src[pos:])
-			if char == "" {
-				return nil, fmt.Errorf("the character at %d does not end", pos)
-			}
-			end = pos + len(char)
-		case floatToken.MatchString(src[pos:]):
-			end = pos + len(floatToken.FindString(src[pos:]))
-		case c == '_' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z':
-			for end < len(src) && (src[end] == '_' || '0' <= src[end] && src[end] <= '9' ||
-				'a' <= src[end] && src[end] <= 'z' || 'A' <= src[end] && src[end] <= 'Z') {
-				end++
-			}
-		default:
-			i := slices.IndexFunc(operators, func(op string) bool { return strings.HasPrefix(src[pos:], op) })
-			if i < 0 {
-				return nil, fmt.Errorf("the byte at %d starts no token", pos)
-			}
-			end = pos + len(operators[i])
 		}
-		newline = c == '\n'
-		spans = append(spans, span{pos, end})
+		end, err := tokenEnd(src, pos)
+		if err != nil {
+			return nil, err
+		}
+		// Empty lines belong to the NEWLINE before them.
+		if src[pos] != '\n' || len(spans) == 0 || src[spans[len(spans)-1].start] != '\n' {
+			spans = append(spans, span{pos, end})
+		}
 		pos = end
 	}
 	return spans, nil
@@ -406,8 +409,74 @@ func lineCol(src string, pos int) string {
 	return fmt.Sprintf("%d:%d", line, pos-strings.LastIndex(src[:pos], "\n"))
 }
 
-// refusal is what a compiler says when it refuses a program, after the path.
-var refusal = regexp.MustCompile(`^:([0-9]+:[0-9]+: [^\n]+)\n$`)
+// refusal is the first line of what a compiler says when it refuses a program.
+var refusal = regexp.MustCompile(`^(.+?\.zg):([0-9]+):([0-9]+): [^\n]+\n`)
+
+// refused returns the first line of a refusal. It is an error when the rest is not the line of the
+// source and the mark below it, so no compiler can refuse a program without them.
+func refused(says string) (string, error) {
+	match := refusal.FindStringSubmatch(says)
+	if match == nil {
+		return "", fmt.Errorf("%q does not start with a place and a reason", says)
+	}
+	src, err := os.ReadFile(match[1])
+	if err != nil {
+		return "", err
+	}
+	line, _ := strconv.Atoi(match[2])
+	col, _ := strconv.Atoi(match[3])
+	want, err := excerpt(string(src), line, col)
+	if err != nil {
+		return "", fmt.Errorf("%q: %w", says, err)
+	}
+	if got := says[len(match[0]):]; got != want {
+		return "", fmt.Errorf("the compiler shows %q, not %q", got, want)
+	}
+	return strings.TrimSuffix(match[0], "\n"), nil
+}
+
+// excerpt returns what a refusal shows of a source: the line, and below it a mark for each character
+// of the token at col, or for one character when no whole token is there. It is worked out from
+// the rules of docs/architecture.md, not from what a compiler does.
+func excerpt(src string, line, col int) (string, error) {
+	src += "\n" // the end of a file is on a line too
+	lines := strings.SplitAfter(src, "\n")
+	if line < 1 || line >= len(lines) || col < 1 || col > len(lines[line-1]) {
+		return "", fmt.Errorf("the source has no %d:%d", line, col)
+	}
+	start := len(strings.Join(lines[:line-1], ""))
+	pos := start + col - 1
+	end, err := tokenEnd(src, pos)
+	if err != nil {
+		end = pos + 1
+	}
+
+	text := lines[line-1]
+	var shown, mark strings.Builder
+	if text != "\n" {
+		shown.WriteByte(' ')
+	}
+	for i, r := range text {
+		if r != '\t' && unicode.IsControl(r) {
+			r = utf8.RuneError
+		}
+		if text[i] != '\n' {
+			shown.WriteRune(r)
+		}
+		switch at := start + i; {
+		case at >= end:
+		case r == '\t' && at != pos:
+			mark.WriteByte('\t')
+		case at < pos:
+			mark.WriteByte(' ')
+		default:
+			mark.WriteByte('^')
+		}
+	}
+	number := strconv.Itoa(line)
+	margin := strings.Repeat(" ", len(number)) + " |"
+	return fmt.Sprintf("%s\n%s |%s\n%s %s\n", margin, number, shown.String(), margin, mark.String()), nil
+}
 
 // accepted is the answer for a cut that compiles.
 const accepted = "ok"
@@ -418,13 +487,19 @@ func answer(path string, got result) (string, error) {
 	if got == (result{}) {
 		return accepted, nil
 	}
-	if text, ok := strings.CutPrefix(got.stderr, path); ok && got.code == exitRefused && got.stdout == "" {
-		if match := refusal.FindStringSubmatch(text); match != nil {
-			return match[1], nil
-		}
+	if got.code != exitRefused || got.stdout != "" {
+		return "", fmt.Errorf("the compiler exits %d, says %q and writes %q, which neither accepts nor refuses it",
+			got.code, got.stderr, got.stdout)
 	}
-	return "", fmt.Errorf("the compiler exits %d, says %q and writes %q, which neither accepts nor refuses it",
-		got.code, got.stderr, got.stdout)
+	first, err := refused(got.stderr)
+	if err != nil {
+		return "", err
+	}
+	text, ok := strings.CutPrefix(first, path+":")
+	if !ok {
+		return "", fmt.Errorf("the compiler says %q, which is not about %s", first, path)
+	}
+	return text, nil
 }
 
 // cutOne compiles one cut, named name, and returns the answer.

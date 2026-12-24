@@ -158,10 +158,10 @@ pub fn check_used(src: str, pos: int, called: bool, functions: str, variables: s
 			if token.text(src, name) == "main" {
 				source.refuse(src, name, "main cannot be called from another file")
 			}
-			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its fn in " + source.shown(path))
+			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its fn in " + source.title(path))
 		}
 		if has(functions, "private const " + word) {
-			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its const in " + source.shown(path))
+			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its const in " + source.title(path))
 		}
 		if called and has(functions, "const " + word) {
 			source.refuse(src, name, syntax.shown(src, pos) + " is not a function")
@@ -173,10 +173,10 @@ pub fn check_used(src: str, pos: int, called: bool, functions: str, variables: s
 			source.refuse(src, name, syntax.shown(src, pos) + " is a module; only its functions and constants can be used")
 		}
 		if called and not has(functions, word) {
-			source.refuse(src, name, source.shown(path) + " has no function " + token.text(src, name))
+			source.refuse(src, name, source.title(path) + " has no function " + token.text(src, name))
 		}
 		if not called and not has(functions, "const " + word) {
-			source.refuse(src, name, source.shown(path) + " has no constant " + token.text(src, name))
+			source.refuse(src, name, source.title(path) + " has no constant " + token.text(src, name))
 		}
 	}
 }
@@ -189,10 +189,10 @@ fn check_modules(src: str, pos: int, functions: str) {
 	for at != name {
 		word := "module " + path + "." + token.text(src, at)
 		if has(functions, "private " + word) {
-			source.refuse(src, at, syntax.shown_to(src, pos, at) + " is private; write pub before its import in " + source.shown(path))
+			source.refuse(src, at, syntax.shown_to(src, pos, at) + " is private; write pub before its import in " + source.title(path))
 		}
 		if not has(functions, word) {
-			source.refuse(src, at, source.shown(path) + " has no public module " + token.text(src, at))
+			source.refuse(src, at, source.title(path) + " has no public module " + token.text(src, at))
 		}
 		path = module_path(functions, word)
 		at = syntax.after_dot(src, at)

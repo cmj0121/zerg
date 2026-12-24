@@ -7,6 +7,7 @@
 import "pkg:bytes"
 import "pkg:constant"
 import "pkg:integer"
+import "pkg:scan"
 import "pkg:scope"
 import "pkg:source"
 import "pkg:syntax"
@@ -618,10 +619,10 @@ fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 	if word == "(" {
 		return expr(src, token.next(src, pos), functions, variables)
 	}
-	if token.is_hex(src, pos) {
+	if scan.is_hex(src, pos) {
 		return step("number", pos, "", "(number\t)UINT64_C(0x0" + integer.hex_digits(word) + ")")
 	}
-	if bytes.is_digit(c) and token.is_float(src, pos) {
+	if bytes.is_digit(c) and scan.is_float(src, pos) {
 		return step("float", pos, "", word)
 	}
 	if bytes.is_digit(c) {
@@ -633,7 +634,7 @@ fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 	if c == 39 {
 		return step("rune", pos, "", str(token.char_value(word)))
 	}
-	if token.is_char(src, pos) {
+	if scan.is_char(src, pos) {
 		return step("byte", pos, "", str(token.char_value(word)))
 	}
 	if word == "true" or word == "false" {

@@ -100,6 +100,21 @@ name it declares. A type is not a function, so a variable may be named `str`; `s
 A keyword is never a name. `struct`, `enum`, `impl`, `spec` and `in` are keywords for a syntax that Zerg does not have
 yet, so a program cannot write them.
 
+### The type of a variable
+
+`x := v` declares a variable with the type of its value. `x: T = v` declares one of the type `T`, for every type:
+
+```zerg
+fn main() {
+    n: uint = 1             # the 1 is a uint
+    mut total: float = 0    # the 0 is a float
+    total = total + 1.5
+}
+```
+
+- Nothing is converted: `v` has the type `T`, and a number in it becomes a `T`, as anywhere else.
+- Everything else is as with `:=`. There is always a value, and only a `mut` variable changes.
+
 ### Shadowing
 
 A name in scope may be declared again when it never changes. The new variable shadows the old one:

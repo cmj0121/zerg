@@ -33,6 +33,9 @@
 # match takes a '{{' as these. Any other '{' starts a value, up to its '}', which is not one in a
 # RUNE or a BYTE. What is between them is read as one 'expr', in the same tokens as everything else.
 # It never holds a STR, an FSTR or a COMMENT.
+#
+# 'struct', 'enum', 'impl', 'spec', 'in', 'break' and 'continue' are keywords that no rule has yet: a
+# program cannot use them, and none is a NAME.
 
 NAME    ::= [A-Za-z_] [A-Za-z0-9_]*
 INT     ::= '0' | [1-9] [0-9]* | '0x' [0-9A-Fa-f] [0-9A-Fa-f]*

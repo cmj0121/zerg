@@ -1,0 +1,78 @@
+---
+SPDX-License-Identifier: CC-BY-SA-4.0
+SPDX-FileCopyrightText: 2026 cmj
+---
+
+# The tests of Zerg
+
+English | [繁體中文](testing.zh-TW.md)
+
+What `make test` runs, and how the tests written in Zerg work.
+
+## What make test runs
+
+Each step is a target of its own, and `make help` leaves it out:
+
+| Command         | What it does                                                                       |
+| --------------- | ---------------------------------------------------------------------------------- |
+| `make lint`     | run the `pre-commit` hooks on all files, and `go vet`                              |
+| `make grammar`  | prove that [`GRAMMAR`](../GRAMMAR) has only one reading                            |
+| `make testdata` | run the tests written in Zerg; skipped without the `testdata` submodule            |
+| `make same`     | prove that `zerg1` and `zerg` do the same, and write the same C                    |
+| `make selfhost` | prove that `zerg` builds itself, byte for byte                                     |
+| `make anywhere` | prove that `zerg` finds its runtime and the standard library from any folder       |
+| `make failures` | prove what `zerg` says when the C compiler fails, and that it hides what `cc` says |
+| `make files`    | prove that `io.write_file` writes a whole file or changes nothing                  |
+| `make print`    | prove that `print` writes a value of each type, and that no text is lost           |
+| `make why`      | prove that `make build` says why when a mistake keeps `zerg1` from ending          |
+| `make contract` | prove that generated C and the runtime keep the [C contract](c-contract.md)        |
+| `make programs` | run the tests written in Zerg, built with the flags of the C contract              |
+
+The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
+`make build selfhost anywhere failures files print contract`, with GCC and Clang on Linux. The CI of `zerg-testdata`
+runs the tests with the same compilers once a week, also on macOS. `scripts/with-cc.sh gcc make programs` runs a command
+with one C compiler as `cc`.
+
+## The tests
+
+`bin/testdata <zerg> <testdata>` builds and runs every test in `run`, `run-fail` and `compile-fail` of the tests. After
+the two folders it takes the kinds or the tests to run, such as `run`, `run/a.zg` or `run/two_files`.
+
+- A test is a file `<kind>/<name>.zg`, or a folder `<kind>/<name>/` for a program of several files. Only the `main.zg`
+  of a folder is built; no other `.zg` in it is a test. `<kind>/<name>.err` is beside either one, with what the program
+  says on stderr, and `<kind>/<name>.out` with what it prints; without the file it prints nothing.
+- In `compile-fail`, the `.err` of a file starts with the line. That of a folder starts with the path of the wrong file
+  from the folder on, such as `a/b.zg:3:5: reason`. [The line of the source](errors.md#the-line-of-the-source) comes
+  after it.
+- `bin/testdata` works out that line and its mark from the source, for every refusal of a test and of a cut. A refusal
+  without them fails, whatever its `.err` says.
+- What would never run, or could be read in two ways, fails: a folder without a `main.zg`, a `.err` without a test or
+  inside a folder, a `.out` in `compile-fail`, and a file and a folder with the same name.
+
+## The cuts
+
+`bin/testdata -cuts <zerg> <testdata>` cuts every `run/*.zg`, compiles each cut, and compares the answer with the one
+in `cuts/<name>.txt` of the tests. A test that is a folder is not cut.
+
+- A boundary is an offset where a token starts or ends, and every offset inside a string or a character; 0 and the end
+  of the file are boundaries. A NEWLINE is its one `\n`; the NEWLINE and the EOF added at the end have no bytes.
+- A cut is the source up to a boundary, or the source with the bytes of one token removed.
+- An answer is `ok`, or the place and the reason of the refusal. Anything else, such as C that `cc` refuses, fails. The
+  line of the source is checked, and is not in the record.
+
+A record has one line for each cut: how the cut is made, and the answer. After a change of a `run/*.zg`, or of a
+message, `make record` writes the records again; read their diff as you read the change of a test.
+
+`make testdata` runs the tests and the cuts with the `zerg` built under the sanitizers of `scripts/testdata/strict`. Both
+are skipped when the `testdata` submodule is not checked out. No test asks `zerg0` for an answer: it only has to
+compile `zerg.zg`.
+
+## zerg1 and zerg do the same
+
+`bin/testdata -same <zerg1> <zerg> <folder>...` builds every `.zg` below the folders with both compilers; a file may
+stand in for a folder. Both give the same exit code and output, hand `cc` the same C, and build programs that do the
+same. The C is taken on its way: a `cc` that comes first in `PATH` keeps its standard input, and calls the real one. Of
+a test that is a folder, only the `main.zg` is built.
+
+`make same` runs it on the tests and on `src/compiler/zerg.zg`. A difference means that the C of `zerg0` and the C of
+`zerg` do not do the same with one source.

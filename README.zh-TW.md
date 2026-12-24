@@ -51,7 +51,10 @@ make install    # ~/.local/bin/zerg
 
 ## 延伸閱讀
 
-- [docs/architecture.zh-TW.md](docs/architecture.zh-TW.md)：編譯器如何運作，以及所有錯誤訊息
+- [docs/language.zh-TW.md](docs/language.zh-TW.md)：Zerg 語言與標準函式庫
+- [docs/errors.zh-TW.md](docs/errors.zh-TW.md)：所有錯誤訊息
+- [docs/architecture.zh-TW.md](docs/architecture.zh-TW.md)：編譯器如何運作
+- [docs/testing.zh-TW.md](docs/testing.zh-TW.md)：`make test` 執行什麼
 - [docs/c-contract.zh-TW.md](docs/c-contract.zh-TW.md)：它寫出的 C
 - [editors/vim](editors/vim/README.md)：Vim 與 Neovim 的語法
 

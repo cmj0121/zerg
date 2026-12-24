@@ -90,7 +90,7 @@ install: build			## install zerg below PREFIX (~/.local), and the syntax for Vim
 upgrade:			# upgrade all the necessary packages
 	pre-commit autoupdate
 
-# make help shows only the targets with ##. docs/architecture.md tells what the checks behind make test prove.
+# make help shows only the targets with ##. docs/testing.md tells what the checks behind make test prove.
 help:				## show this message
 	@printf "Usage: make [OPTION]\n"
 	@printf "\n"

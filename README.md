@@ -52,7 +52,10 @@ make install    # ~/.local/bin/zerg
 
 ## Read more
 
-- [docs/architecture.md](docs/architecture.md): how the compiler works, and every error message
+- [docs/language.md](docs/language.md): the language and its standard library
+- [docs/errors.md](docs/errors.md): every error message
+- [docs/architecture.md](docs/architecture.md): how the compiler works
+- [docs/testing.md](docs/testing.md): what `make test` runs
 - [docs/c-contract.md](docs/c-contract.md): the C that it writes
 - [editors/vim](editors/vim/README.md): the syntax for Vim and Neovim
 

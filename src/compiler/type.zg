@@ -271,6 +271,10 @@ fn primary_type(src: str, pos: int, functions: str, variables: str) -> str {
 	if c == 34 {
 		return "str"
 	}
+	if scan.is_fstr(src, pos) {
+		check_embedded(src, pos, functions, variables)
+		return "str"
+	}
 	if c == 39 {
 		return "rune"
 	}
@@ -345,6 +349,19 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 		source.refuse(src, pos, word + " cannot take str")
 	}
 	return word
+}
+
+# Checks the values in the FSTR at pos. Each one is an x of str(x), which takes every type.
+fn check_embedded(src: str, pos: int, functions: str, variables: str) {
+	mut at := syntax.first_brace(src, pos)
+	for byte_at(src, at) == 123 {
+		value := syntax.embedded(src, at)
+		found := expr_type(src, value, functions, variables)
+		if is_open(found) {
+			check_numbers(src, value, syntax.read_add(src, value, 0), "int")
+		}
+		at = syntax.next_brace(src, at)
+	}
 }
 
 # Refuses the call at pos unless it has the wanted number of arguments.

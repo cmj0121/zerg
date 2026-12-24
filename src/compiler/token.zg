@@ -44,7 +44,37 @@ fn refuse_token(src: str, pos: int, reason: int) {
 	if reason == scan.CHAR_COUNT {
 		source.refuse(src, pos, "single quotes hold exactly one character")
 	}
+	if reason == scan.FSTR_BAD {
+		refuse_fstr(src, pos, 0 - scan.fstr_end(src, pos))
+	}
 	refuse_operator(src, pos)
+}
+
+# Refuses the FSTR at pos for what is at at, or the character there that is bad itself.
+fn refuse_fstr(src: str, pos: int, at: int) {
+	c := byte_at(src, at)
+	if c == 92 {
+		source.refuse(src, pos, "the string has an unknown escape; only \\n, \\t, \\\" and \\\\ exist")
+	}
+	if c == 123 {
+		source.refuse(src, at, "this '{' has no '}'; write {{ for the character '{'")
+	}
+	if c == 125 {
+		source.refuse(src, at, "this '}' has no '{'; write }} for the character '}'")
+	}
+	if c == 34 {
+		source.refuse(src, at, "a string cannot be inside {...}; give it a name first")
+	}
+	if c == 35 {
+		source.refuse(src, at, "a comment cannot be inside {...}")
+	}
+	if c == 39 {
+		refuse_token(src, at, scan.end_of(src, at))
+	}
+	if at == pos {
+		source.refuse(src, pos, "the string is not UTF-8")
+	}
+	source.refuse(src, pos, "the string does not end on its line")
 }
 
 # Refuses the character at pos, which starts no token. For a logic operator of other languages,

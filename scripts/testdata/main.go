@@ -312,6 +312,7 @@ var operators = []string{":=", "->", "=>", "==", "!=", "<=", ">=", "**", "//", "
 var (
 	charStart   = regexp.MustCompile(`^b?'`)
 	charToken   = regexp.MustCompile(`^(b'([\x00-\x09\x0b\x0c\x0e-&(-[\]-\x7f]|\\[nt'\\])'|'([^'\\\n\r]|\\[nt'\\])')`)
+	fstrToken   = regexp.MustCompile(`^f"([^"\\\n\r{}]|\\[nt"\\]|\{\{|\}\}|\{([^"'#{}\n\r]|'([^'\\\n\r]|\\[nt'\\])')*\})*"`)
 	strToken    = regexp.MustCompile(`^"([^"\\\n\r]|\\[nt"\\])*"`)
 	numberToken = regexp.MustCompile(`^(0x[0-9a-fA-F]+|(0|[1-9][0-9]*)(\.[0-9]+)?(e-?[0-9]+)?)`)
 	wordToken   = regexp.MustCompile(`^[0-9A-Za-z_]+`)
@@ -328,6 +329,8 @@ func tokenEnd(src string, pos int) (int, error) {
 		word = strToken.FindString(rest)
 	case wordToken.MatchString(rest) && pos > 0 && wordToken.MatchString(src[pos-1:]):
 		return 0, fmt.Errorf("the byte at %d is right after a number", pos)
+	case strings.HasPrefix(rest, `f"`):
+		word = fstrToken.FindString(rest)
 	case charStart.MatchString(rest):
 		word = charToken.FindString(rest)
 	case '0' <= rest[0] && rest[0] <= '9':
@@ -385,7 +388,7 @@ func cuts(src string) ([]cut, error) {
 	bounds := []int{0, len(src)}
 	for _, s := range spans {
 		bounds = append(bounds, s.start, s.end)
-		if src[s.start] == '"' || src[s.end-1] == '\'' {
+		if last := src[s.end-1]; last == '"' || last == '\'' {
 			for i := s.start + 1; i < s.end; i++ {
 				bounds = append(bounds, i)
 			}

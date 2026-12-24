@@ -17,6 +17,7 @@ pub const CHAR_ESCAPE := 0 - 7
 pub const CHAR_NOT_UTF8 := 0 - 8
 pub const BYTE_NOT_ASCII := 0 - 9
 pub const CHAR_COUNT := 0 - 10
+pub const FSTR_BAD := 0 - 11
 
 # Skips spaces and comments, and stops at a comment that is not UTF-8: it is a bad token.
 pub fn skip(src: str, from: int) -> int {
@@ -73,6 +74,13 @@ pub fn end_of(src: str, pos: int) -> int {
 	# Only a number ends right before a letter, a digit or '_'.
 	if bytes.is_word(c) and pos > 0 and bytes.is_word(byte_at(src, pos - 1)) {
 		return AFTER_NUMBER
+	}
+	if is_fstr(src, pos) {
+		end = fstr_end(src, pos)
+		if end < 0 {
+			return FSTR_BAD
+		}
+		return end
 	}
 	if is_char(src, pos) {
 		return char_end(src, pos)
@@ -173,6 +181,87 @@ fn str_end(src: str, pos: int) -> int {
 		return STR_NOT_UTF8
 	}
 	return end + 1
+}
+
+# Tells whether an FSTR starts at pos: an 'f' right before a '"'.
+pub fn is_fstr(src: str, pos: int) -> bool {
+	return byte_at(src, pos) == 102 and byte_at(src, pos + 1) == 34
+}
+
+# The position after the FSTR at pos, or below 0 when it is bad: then it is the place of what is
+# wrong, with a '-', and pos itself for one that is not UTF-8. No "{...}" holds a '"', so the end is
+# found without reading the expressions. The parser reads them.
+pub fn fstr_end(src: str, pos: int) -> int {
+	mut at := fstr_text_end(src, pos + 2)
+	for byte_at(src, at) == 123 {
+		close := brace_end(src, at)
+		if byte_at(src, close) != 125 {
+			return 0 - close
+		}
+		at = fstr_text_end(src, close + 1)
+	}
+	if byte_at(src, at) != 34 {
+		return 0 - at
+	}
+	if not bytes.is_utf8(src, pos, at) {
+		return 0 - pos
+	}
+	return at + 1
+}
+
+# Where the text of an FSTR that starts at from ends: at the '"' after it, at the '{' before a
+# value, or at what no text holds.
+pub fn fstr_text_end(src: str, from: int) -> int {
+	mut at := from
+	mut more := true
+	for more {
+		c := byte_at(src, at)
+		mut size := 1
+		more = c != 34 and c != 10 and c != 13
+		if c == 92 {
+			escaped := byte_at(src, at + 1)
+			more = escaped == 110 or escaped == 116 or escaped == 34 or escaped == 92
+			size = 2
+		}
+		if c == 123 or c == 125 {
+			more = byte_at(src, at + 1) == c
+			size = 2
+		}
+		if more {
+			at = at + size
+		}
+	}
+	return at
+}
+
+# The '}' of the '{' at open in an FSTR, or what cannot be between them. It is open itself when there
+# is no '}'.
+fn brace_end(src: str, open: int) -> int {
+	mut at := open + 1
+	mut c := byte_at(src, at)
+	for c != 125 and c != 123 and c != 34 and c != 35 and c != 10 and c != 13 {
+		if c == 39 {
+			end := char_end(src, at)
+			if end < 0 {
+				return at
+			}
+			at = end
+		} else {
+			at = at + 1
+		}
+		c = byte_at(src, at)
+	}
+	mut after := at
+	for (c == 34 or c == 35) and byte_at(src, after) != 125 {
+		if byte_at(src, after) == 10 {
+			return open
+		}
+		after = after + 1
+	}
+	if c == 125 or c == 34 or c == 35 {
+		return at
+	}
+	return open
 }
 
 # Tells whether a RUNE or a BYTE starts at pos: a "'", or a 'b' right before one.

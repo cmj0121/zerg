@@ -26,7 +26,7 @@ _Static_assert(FLT_EVAL_METHOD == 0, "a double is computed with more bits than i
 
 static int arg_count;
 static char **arg_values;
-static int64_t live; // strs that are not released
+static int64_t live; // strs and lists that are not released
 
 // raise_error ends the program, until a program can handle an exception.
 static _Noreturn void raise_error(const char *why) {
@@ -100,7 +100,7 @@ void zg_start(int argc, char **argv) {
 int zg_end(void) {
 #ifdef ZG_COUNT // only in the tests
 	if (live != 0) {
-		fprintf(stderr, "%" PRId64 " str never released\n", live);
+		fprintf(stderr, "%" PRId64 " str or list never released\n", live);
 		return 4;
 	}
 #endif
@@ -624,6 +624,35 @@ zg_str *zg_bool_to_str(bool b) {
 	return b ? copy("true", 4) : copy("false", 5);
 }
 
+// The character after the '\\' that stands for c in a string of Zerg, or 0 when c stands for itself.
+static char escape_of(char c) {
+	return c == '\n' ? 'n' : c == '\t' ? 't' : c == '"' || c == '\\' ? c : 0;
+}
+
+zg_str *zg_quote(zg_str *s) {
+	int64_t len = 2;
+	for (int64_t i = 0; i < s->len; i++) {
+		int64_t size = escape_of(s->data[i]) ? 2 : 1;
+		if (len > INT64_MAX - size) {
+			raise_error("str too long");
+		}
+		len += size;
+	}
+	char *data;
+	zg_str *quoted = make(len, &data);
+	*data++ = '"';
+	for (int64_t i = 0; i < s->len; i++) {
+		char escape = escape_of(s->data[i]);
+		if (escape) {
+			*data++ = '\\';
+		}
+		*data++ = escape ? escape : s->data[i];
+	}
+	*data = '"';
+	zg_drop(s);
+	return quoted;
+}
+
 // Nothing stays in the buffer of stdout: however the program ends, what it printed is written, and
 // what cannot be written raises here.
 void zg_print(zg_str *text) {
@@ -653,6 +682,202 @@ bool zg_same(zg_str *a, zg_str *b) {
 	zg_drop(a);
 	zg_drop(b);
 	return same;
+}
+
+// The items of a list, for each type. C has no function for any type, so each one reads its own.
+
+static void keep_str(const void *item) {
+	zg_keep(*(zg_str *const *)item);
+}
+
+static void drop_str(const void *item) {
+	zg_drop(*(zg_str *const *)item);
+}
+
+static void keep_list(const void *item) {
+	zg_keep_list(*(zg_list *const *)item);
+}
+
+static void drop_list(const void *item) {
+	zg_drop_list(*(zg_list *const *)item);
+}
+
+static bool same_int(const void *a, const void *b) {
+	return *(const int64_t *)a == *(const int64_t *)b;
+}
+
+static bool same_uint(const void *a, const void *b) {
+	return *(const uint64_t *)a == *(const uint64_t *)b;
+}
+
+static bool same_byte(const void *a, const void *b) {
+	return *(const uint8_t *)a == *(const uint8_t *)b;
+}
+
+static bool same_rune(const void *a, const void *b) {
+	return *(const uint32_t *)a == *(const uint32_t *)b;
+}
+
+static bool same_float(const void *a, const void *b) {
+	return *(const double *)a == *(const double *)b;
+}
+
+static bool same_bool(const void *a, const void *b) {
+	return *(const bool *)a == *(const bool *)b;
+}
+
+static bool same_str(const void *a, const void *b) {
+	return zg_same(zg_keep(*(zg_str *const *)a), zg_keep(*(zg_str *const *)b));
+}
+
+static bool same_list(const void *a, const void *b) {
+	return zg_same_list(zg_keep_list(*(zg_list *const *)a), zg_keep_list(*(zg_list *const *)b));
+}
+
+static zg_str *text_int(const void *item) {
+	return zg_int_to_str(*(const int64_t *)item);
+}
+
+static zg_str *text_uint(const void *item) {
+	return zg_unsigned_to_str(*(const uint64_t *)item);
+}
+
+static zg_str *text_byte(const void *item) {
+	return zg_unsigned_to_str(*(const uint8_t *)item);
+}
+
+static zg_str *text_rune(const void *item) {
+	return zg_rune_to_str(*(const uint32_t *)item);
+}
+
+static zg_str *text_float(const void *item) {
+	return zg_float_to_str(*(const double *)item);
+}
+
+static zg_str *text_bool(const void *item) {
+	return zg_bool_to_str(*(const bool *)item);
+}
+
+static zg_str *text_str(const void *item) {
+	return zg_quote(zg_keep(*(zg_str *const *)item));
+}
+
+static zg_str *text_list(const void *item) {
+	return zg_list_to_str(zg_keep_list(*(zg_list *const *)item));
+}
+
+const zg_items zg_int_items = {sizeof(int64_t), NULL, NULL, same_int, text_int};
+const zg_items zg_uint_items = {sizeof(uint64_t), NULL, NULL, same_uint, text_uint};
+const zg_items zg_byte_items = {sizeof(uint8_t), NULL, NULL, same_byte, text_byte};
+const zg_items zg_rune_items = {sizeof(uint32_t), NULL, NULL, same_rune, text_rune};
+const zg_items zg_float_items = {sizeof(double), NULL, NULL, same_float, text_float};
+const zg_items zg_bool_items = {sizeof(bool), NULL, NULL, same_bool, text_bool};
+const zg_items zg_str_items = {sizeof(zg_str *), keep_str, drop_str, same_str, text_str};
+const zg_items zg_list_items = {sizeof(zg_list *), keep_list, drop_list, same_list, text_list};
+
+zg_list *zg_list_of(const zg_items *items, int64_t len, const void *from) {
+	zg_list *list = malloc(sizeof *list);
+	char *data = NULL;
+	if (len > 0) { // the values are in memory already, so their size does not wrap around
+		data = malloc((size_t)(len * items->size));
+	}
+	if (!list || (len > 0 && !data)) {
+		raise_error("out of memory");
+	}
+	if (len > 0) {
+		memcpy(data, from, (size_t)(len * items->size));
+	}
+	*list = (zg_list){1, len, items, data};
+	live++;
+	return list;
+}
+
+zg_list *zg_keep_list(zg_list *list) {
+	list->refs++;
+	return list;
+}
+
+void zg_drop_list(zg_list *list) {
+	if (--list->refs > 0) {
+		return;
+	}
+	for (int64_t i = 0; list->items->drop && i < list->len; i++) {
+		(*list->items->drop)(zg_item(list, i));
+	}
+	live--;
+	free(list->data);
+	free(list);
+}
+
+int64_t zg_len_list(zg_list *list) {
+	int64_t len = list->len;
+	zg_drop_list(list);
+	return len;
+}
+
+bool zg_same_list(zg_list *a, zg_list *b) {
+	bool same = a->len == b->len;
+	for (int64_t i = 0; same && i < a->len; i++) {
+		same = (*a->items->same)(zg_item(a, i), zg_item(b, i));
+	}
+	zg_drop_list(a);
+	zg_drop_list(b);
+	return same;
+}
+
+void *zg_item(const zg_list *list, int64_t i) {
+	if (i < 0 || i >= list->len) {
+		raise_error("list index out of range");
+	}
+	return list->data + i * list->items->size;
+}
+
+void *zg_change(zg_list **list, int64_t i) {
+	zg_list *old = *list;
+	if (old->refs > 1) {
+		*list = zg_list_of(old->items, old->len, old->data);
+		for (int64_t k = 0; old->items->keep && k < old->len; k++) {
+			(*old->items->keep)(zg_item(old, k));
+		}
+		old->refs--;
+	}
+	return zg_item(*list, i);
+}
+
+// Adds the len bytes at from to the *used ones at data, which has room for *room, and gives the new place
+// of data.
+static char *append(char *data, size_t *used, size_t *room, const char *from, size_t len) {
+	if (len > SIZE_MAX / 2 - *used) {
+		raise_error("str too long");
+	}
+	if (*used + len > *room) {
+		*room = 2 * (*used + len);
+		data = realloc(data, *room);
+		if (!data) {
+			raise_error("out of memory");
+		}
+	}
+	memcpy(data + *used, from, len);
+	*used += len;
+	return data;
+}
+
+zg_str *zg_list_to_str(zg_list *list) {
+	size_t used = 0, room = 0;
+	char *data = append(NULL, &used, &room, "[", 1);
+	for (int64_t i = 0; i < list->len; i++) {
+		if (i > 0) {
+			data = append(data, &used, &room, ", ", 2);
+		}
+		zg_str *text = (*list->items->text)(zg_item(list, i));
+		data = append(data, &used, &room, text->data, (size_t)text->len);
+		zg_drop(text);
+	}
+	data = append(data, &used, &room, "]", 1);
+	zg_str *s = copy(data, used);
+	free(data);
+	zg_drop_list(list);
+	return s;
 }
 
 zg_str *zg_read_file(zg_str *path) {

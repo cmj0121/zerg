@@ -63,7 +63,8 @@ const TYPED := "a variable with a type is declared as a: int = 1, and always has
 const TYPE := "a list has the type of its items in [ ] after it, as in list[int] or list[list[str]]"
 const LIST := "a list is written on one line, with a ',' between its items, as in [1, 2]; [] is an empty one"
 const INDEX := "an index is one value in [ ] after a list, as in xs[0]"
-const ITEM := "a statement that starts with an item of a list changes it, as in xs[0] = 1"
+const ITEM := "a statement that starts with an item of a list changes it, as in xs[0] = 1, or calls a function of it when it is a list too, as in xs[0].append(1)"
+const METHOD := "after an item of a list and a '.' comes a call of a function of the item, as in xs[0].pop()"
 const COMPARE := "a comparison has two sides, and is no side of another one; the word and joins two of them"
 
 # No rule of GRAMMAR has some of them. object is the type of what print takes, any value. struct, enum, impl, spec
@@ -195,7 +196,7 @@ fn refuse_line(src: str, pos: int) {
 		why = COMPARE
 	}
 	if k == "." {
-		why = "a '.' is between a module and a name of it, as in lexer.next(), or between two digits, as in 1.5"
+		why = "a '.' is between a module and a name of it, as in lexer.next(), after a list in a variable, as in xs.pop(), or between two digits, as in 1.5"
 	}
 	if k == "else" {
 		why = "an else belongs to an if, and follows the '}' of its block; a for, a match and a return x if c have none"
@@ -395,7 +396,14 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 			return read_call(src, at, depth)
 		}
 		if after == "[" {
-			return read_expr(src, take(src, read_indexes(src, at, depth), "=", ITEM), depth)
+			end := read_indexes(src, at, depth)
+			if kind(src, end) == "." {
+				return read_method(src, end, depth)
+			}
+			if kind(src, end) != "=" {
+				expected(src, end, "'=' or '.'", ITEM, "")
+			}
+			return read_expr(src, token.next(src, end), depth)
 		}
 		mut help := ""
 		if (is_term(after) or is_factor(after) or after == "**") and byte_at(src, scan.end_of(src, at)) == 61 {
@@ -668,7 +676,23 @@ fn read_power(src: str, pos: int, depth: int) -> int {
 }
 
 pub fn read_primary(src: str, pos: int, depth: int) -> int {
-	return read_indexes(src, read_operand(src, pos, depth), depth)
+	mut at := read_operand(src, pos, depth)
+	for kind(src, at) == "[" {
+		at = read_indexes(src, at, depth)
+		if kind(src, at) == "." {
+			at = read_method(src, at, depth)
+		}
+	}
+	return at
+}
+
+# The '.' at pos after an item, and the call of a function of it.
+fn read_method(src: str, pos: int, depth: int) -> int {
+	at := take_name(src, token.next(src, pos), METHOD)
+	if kind(src, at) != "(" {
+		expected(src, at, describe("("), METHOD, "")
+	}
+	return read_call_args(src, at, depth)
 }
 
 # Every index from pos on, of which there may be none.
@@ -779,7 +803,7 @@ fn refuse_no_value(src: str, pos: int) {
 
 # Takes the '.' at pos and the name after it.
 fn take_dotted(src: str, pos: int) -> int {
-	return take_name(src, token.next(src, pos), "after a module and a '.' comes a name of that module, as in lexer.next()")
+	return take_name(src, token.next(src, pos), "after a module and a '.' comes a name of that module, as in lexer.next(), and after a list one of its functions, as in xs.pop()")
 }
 
 # The rest of a call, after its first name.
@@ -791,7 +815,7 @@ fn read_call(src: str, pos: int, depth: int) -> int {
 	return read_call_args(src, at, depth)
 }
 
-fn read_call_args(src: str, pos: int, depth: int) -> int {
+pub fn read_call_args(src: str, pos: int, depth: int) -> int {
 	mut at := take(src, pos, "(", "a statement that starts with a module and a '.' is a call, as in lexer.next(): nothing in a module can change")
 	if kind(src, at) != ")" {
 		at = read_expr(src, at, depth)
@@ -916,6 +940,15 @@ pub fn shown_to(src: str, pos: int, last: int) -> str {
 		names = names + "." + token.text(src, at)
 	}
 	return names
+}
+
+# The call of a function of the variable at pos, or of an item of it, as the source has it, but without
+# the indexes: xs.pop or xs[...].pop. name is where the name of the function is.
+pub fn shown_method(src: str, pos: int, name: int) -> str {
+	if token.text(src, token.next(src, pos)) == "[" {
+		return token.text(src, pos) + "[...]." + token.text(src, name)
+	}
+	return shown_to(src, pos, name)
 }
 
 # The first token that is not a line end.

@@ -282,6 +282,9 @@ pub fn check_used(src: str, pos: int, called: bool, functions: str, variables: s
 			if source.has_std(word) {
 				source.refuse(src, pos, word + " is not an imported module; write import \"" + word + "\"", why, "write import \"" + word + "\" at the start of the file")
 			}
+			if has(variables, word) {
+				source.refuse(src, pos, word + " is not an imported module", "line " + line_of(variables, word) + " declares " + word + " as a variable, and only a module or the call of a function of a list has a '.', as in xs.pop()", "")
+			}
 			source.refuse(src, pos, word + " is not an imported module", why, "")
 		}
 		check_modules(src, pos, functions)
@@ -312,6 +315,66 @@ pub fn check_used(src: str, pos: int, called: bool, functions: str, variables: s
 			source.refuse(src, name, source.title(path) + " has no constant " + token.text(src, name), "after a module and a '.' comes a constant that its own file defines, and it has nothing that it only imports", "")
 		}
 	}
+}
+
+# Refuses the variable at pos unless it can change.
+pub fn check_mut(src: str, pos: int, variables: str) {
+	word := token.text(src, pos)
+	if not is_mut(variables, word) {
+		mut help := "declare it as mut " + word + " := ..."
+		if is_param(variables, word) {
+			help = "start the function with mut " + word + " := " + word
+		}
+		source.refuse(src, pos, word + " is not mut", "only a variable declared with mut can change, and line " + line_of(variables, word) + " declares " + word + " without it", help)
+	}
+}
+
+# The name of the function that is called at pos on a variable or on an item of it, as the pop of xs.pop()
+# and of xs[0].pop(), or -1. No variable has the name of a module, so its '.' has only this meaning.
+pub fn method_of(src: str, pos: int, variables: str) -> int {
+	if not has(variables, token.text(src, pos)) {
+		return 0 - 1
+	}
+	after := token.next(src, pos)
+	if token.text(src, after) == "[" {
+		end := syntax.read_indexes(src, after, 0)
+		if token.text(src, end) == "." {
+			return token.next(src, end)
+		}
+	}
+	if token.text(src, after) == "." and syntax.is_call(src, pos) and syntax.called_name(src, pos) == token.next(src, after) {
+		return token.next(src, after)
+	}
+	return 0 - 1
+}
+
+# The types of the parameters of the function word of the list typ, as param_types gives them, or "" when
+# it has none with the name.
+pub fn method_types(typ: str, word: str) -> str {
+	if not is_list(typ) {
+		return ""
+	}
+	if word == "append" {
+		return item_of(typ) + ",)"
+	}
+	if word == "insert" {
+		return "int," + item_of(typ) + ",)"
+	}
+	if word == "pop" {
+		return ")"
+	}
+	if word == "remove" {
+		return "int,)"
+	}
+	return ""
+}
+
+# The type of the result of the function word of the list typ, or "" when it has none.
+pub fn method_result(typ: str, word: str) -> str {
+	if word == "pop" or word == "remove" {
+		return item_of(typ)
+	}
+	return ""
 }
 
 # Refuses the first module in the use a.b.f at pos that the one before it does not make public.

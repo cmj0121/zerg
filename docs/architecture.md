@@ -143,7 +143,8 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 - A `break` and a `continue` become a `goto`, since a `break` of C would only leave the `for (;;)` of a `match`. They
   release the variables inside the loop first. A label that nothing goes to is not written.
 - Each item of a list is a step, and the list one more, which takes all of them over. A change of an item asks
-  `zg_change` for its place, and stores the new value there.
+  `zg_change` for its place, and stores the new value there. `append`, `insert`, `pop` and `remove` are a call of the
+  runtime with the place of the list and that of the item.
 - A `print` is a call of `zg_print` with the step of `str(x)`.
 - The C `main` calls `zg_start`, the `main` of the program, and `zg_end`.
 
@@ -155,8 +156,8 @@ compiled into every binary.
 - A `str` has a count of its owners, and a literal is never released. One rule covers ownership: each step that gives a
   `str` owns it, and the step that uses it takes it over. A variable releases its `str` when it gets another value, when
   its block ends, and before a `return`, a `break` or a `continue` that leaves the block.
-- A list has a count of its owners too, and follows the same rule, so a copy is one more owner. `zg_change` makes a list
-  of its own first when there is another owner, so no copy shows the change.
+- A list has a count of its owners too, and follows the same rule, so a copy is one more owner. A change makes a list
+  of its own first when there is another owner, so no copy shows it. The room of a list doubles when it is full.
 - A list is the same C type for every `T`. It points to a `zg_items`, which tells the size of an item, and how to keep,
   release and compare one and give its text. A new type needs one of its own.
 - The runtime finds the digits of a `float` with integers alone, and never calls `pow`, so they are the same on every

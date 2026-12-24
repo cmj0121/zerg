@@ -255,6 +255,10 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 		decided := expr(src, condition, functions, variables)
 		return step_code(decided) + "if (" + step_name(decided) + ") {\n" + code + "}\n"
 	}
+	method := scope.method_of(src, pos, variables)
+	if method >= 0 {
+		return step_code(method_step(src, pos, method, functions, variables))
+	}
 	if token.text(src, after) == "=" {
 		value := typed(expr(src, token.next(src, after), functions, variables), scope.type_of(variables, word))
 		variable := c_variable(variables, word)
@@ -269,22 +273,39 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 # The C of the statement at pos, which changes an item of a list. Its indexes run first, and then the
 # value. t<n> at the last '[' is where the item is.
 fn change(src: str, pos: int, functions: str, variables: str) -> str {
+	item := place(src, pos, functions, variables)
+	typ := step_type(item)
+	code := place_code(item)
+	equals := syntax.read_indexes(src, token.next(src, pos), 0)
+	name := "t" + str(equals)
+	value := typed(expr(src, token.next(src, equals), functions, variables), typ)
+	return code + step_code(value) + c_type(typ) + "*" + name + " = " + place_name(item, code) + ";\n" + release("*" + name, typ) + "*" + name + " = " + step_name(value) + ";\n"
+}
+
+# Where the variable at pos, or the item of it that the indexes after it tell, is, for a change of it: its
+# type, the C of the indexes after its size, and then the C of the place, which runs after everything else.
+fn place(src: str, pos: int, functions: str, variables: str) -> str {
 	word := token.text(src, pos)
 	mut typ := scope.type_of(variables, word)
 	mut code := ""
-	mut place := "&" + c_variable(variables, word)
-	mut name := ""
+	mut name := "&" + c_variable(variables, word)
 	mut open := token.next(src, pos)
 	for token.text(src, open) == "[" {
 		index := typed(expr(src, token.next(src, open), functions, variables), "int")
 		code = code + step_code(index)
-		place = "zg_change(" + place + ", " + step_name(index) + ")"
+		name = "zg_change(" + name + ", " + step_name(index) + ")"
 		typ = scope.item_of(typ)
-		name = "t" + str(open)
 		open = syntax.index_end(src, open)
 	}
-	value := typed(expr(src, token.next(src, open), functions, variables), typ)
-	return code + step_code(value) + c_type(typ) + "*" + name + " = " + place + ";\n" + release("*" + name, typ) + "*" + name + " = " + step_name(value) + ";\n"
+	return typ + ":" + package.sized(code) + name
+}
+
+fn place_code(item: str) -> str {
+	return package.file_at(item, len(step_type(item)) + 1)
+}
+
+fn place_name(item: str, code: str) -> str {
+	return slice(item, len(step_type(item)) + 1 + len(package.sized(code)), len(item))
 }
 
 # The label name, when the C in body goes to it: C warns about any other one. No literal has a line end in it.
@@ -730,10 +751,50 @@ fn power_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	return left
 }
 
+# The step of a function of a list, called at pos on a variable or on an item of it. Its indexes run first,
+# then its arguments, and then the list changes. name is where the name of the function is.
+fn method_step(src: str, pos: int, name: int, functions: str, variables: str) -> str {
+	item := place(src, pos, functions, variables)
+	word := token.text(src, name)
+	types := scope.method_types(step_type(item), word)
+	mut code := place_code(item)
+	mut args := place_name(item, code)
+	mut i := 0
+	mut at := token.next(src, token.next(src, name))
+	for byte_at(types, i) != 41 {
+		typ := scope.type_at(types, i)
+		i = i + len(typ) + 1
+		value := typed(expr(src, at, functions, variables), typ)
+		code = code + step_code(value)
+		args = args + ", "
+		# The runtime takes an item of any type by its place, and an index as it is.
+		if byte_at(types, i) == 41 and word != "remove" {
+			args = args + "&"
+		}
+		args = args + step_name(value)
+		at = token.next(src, syntax.read_expr(src, at, 0))
+	}
+	result := scope.method_result(step_type(item), word)
+	run := "zg_" + word + "(" + args
+	if result == "" {
+		return step("", name, code, run + ")")
+	}
+	variable := "t" + str(name)
+	return result + ":" + variable + ":" + code + c_type(result) + variable + ";\n" + run + ", &" + variable + ");\n"
+}
+
 # The step of an index is at its '['. It takes the list over, and keeps only the item.
 fn primary(src: str, pos: int, functions: str, variables: str) -> str {
-	mut left := operand(src, pos, functions, variables)
-	mut open := syntax.read_operand(src, pos, 0)
+	method := scope.method_of(src, pos, variables)
+	mut left := ""
+	mut open := pos
+	if method >= 0 {
+		left = method_step(src, pos, method, functions, variables)
+		open = syntax.read_call_args(src, token.next(src, method), 0)
+	} else {
+		left = operand(src, pos, functions, variables)
+		open = syntax.read_operand(src, pos, 0)
+	}
 	for token.text(src, open) == "[" {
 		values := typed(left, "list[int]")
 		index := typed(expr(src, token.next(src, open), functions, variables), "int")

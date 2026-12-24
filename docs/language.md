@@ -97,8 +97,8 @@ What raises says why on stderr, and the program exits 2. A program cannot handle
 A variable ends with its block, and its name may then be declared again. The value of a declaration comes before the
 name it declares. A type is not a function, so a variable may be named `str`; `str(x)` is then a call of the variable.
 
-A keyword is never a name. `struct`, `enum`, `impl`, `spec`, `in`, `break` and `continue` are keywords for a syntax that
-Zerg does not have yet, so a program cannot write them.
+A keyword is never a name. `struct`, `enum`, `impl`, `spec` and `in` are keywords for a syntax that Zerg does not have
+yet, so a program cannot write them.
 
 ### Shadowing
 
@@ -179,6 +179,30 @@ fn main() {
 - `pub import` also makes the module public, under its own name, so it takes no `as`. It may name every module that
   `mod.zg` can import, also one outside the folder.
 - The modules and the definitions of `mod.zg` share their names, as in any file.
+
+## break and continue
+
+`break` ends the innermost loop around it. `continue` starts the next turn of that loop, and its condition is checked
+again:
+
+```zerg
+fn main() {
+    mut i := 0
+    for i < 10 {
+        i = i + 1
+        if i == 3 {
+            continue        # no 3
+        }
+        if i == 6 {
+            break           # the loop ends at 6
+        }
+        print i             # 1, 2, 4, 5
+    }
+}
+```
+
+- Both are statements, and only inside a `for`. In a case of a `match`, they are for the loop around the `match`.
+- Nothing after them in their block runs, so a statement there is an error.
 
 ## print
 

@@ -228,10 +228,11 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `<name> is not a function`                | 使用的名稱 | 變數或常數之後有 `(`                  |
 | `<name> is a constant, and never changes` | 使用的名稱 | 指派給常數                            |
 | `<name> is not mut`                       | 使用的名稱 | 指派給參數，或宣告時沒有 `mut` 的變數 |
-| `this is never reached`                   | 該述句     | 它之前的述句在每條路徑上都會 return   |
+| `this is never reached`                   | 該述句     | 它之前的述句結束了每條路徑            |
 | `this is never reached`                   | 該情況     | 它之前有不帶條件的 `_`                |
 | `<name> is a variable; ...`               | 使用的名稱 | 以變數作為情況的值                    |
 | `this value already has a case`           | 該值       | 它之前的情況或同一個情況已有這個值    |
+| `<keyword> is outside every loop`         | 該關鍵字   | `break` 或 `continue` 外面沒有 `for`  |
 | `<name> can end without a return`         | 函式的名稱 | 它有結果，且有一條路徑沒有 `return`   |
 
 呼叫沒有宣告的 `read_file` 時，訊息會加上應有的寫法：`import "io" and write io.read_file`。
@@ -257,7 +258,7 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 
 - 宣告的值先於它宣告的名稱，因此 scope 內沒有其他 `a` 時，`a := a` 在第二個 `a` 處被拒絕。
 - 只有不帶 `if` 的 `return`、兩個區塊都會 return 的 `if`，或每種情況都會 return 且涵蓋所有值的 `match`，
-  才會結束一條路徑：迴圈可能一次也不執行。
+  才會結束一條路徑：迴圈可能一次也不執行。在迴圈中，`break` 與 `continue` 和 `return` 一樣會結束一條路徑。
 
 ## 常數
 

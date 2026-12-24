@@ -69,9 +69,10 @@ A file imports only files above it here, since imports never form a cycle:
 | File          | What it holds                                                                   |
 | ------------- | ------------------------------------------------------------------------------- |
 | `bytes.zg`    | how to find, to replace and to tell the bytes of a `str`                        |
+| `scan.zg`     | where each token starts and ends, and why a bad one is bad                      |
 | `source.zg`   | the source of one file, its name, and `refuse`                                  |
 | `integer.zg`  | integers of any size, as decimal digits                                         |
-| `token.zg`    | where each token ends, and what it says                                         |
+| `token.zg`    | what each token says, and the refusal of a bad one                              |
 | `syntax.zg`   | the `read_` functions, one for each rule of `GRAMMAR`, and where its parts are  |
 | `scope.zg`    | the names declared so far, the builtins among them, and what each one means     |
 | `package.zg`  | the files of a program, and the imports between them                            |
@@ -97,6 +98,32 @@ only `\n` starts a line. Which error is the first follows from this order:
 
 The main file is the one `zerg` is given. `file` is its path as it was typed; for a module it is the folder of the main
 file, as it was typed, and the path of the module: `src/a/b.zg:3:5` for `zerg src/main.zg`.
+
+### The line of the source
+
+Every refusal shows the line below its message, and marks the place with `^`:
+
+```text
+demo.zg:3:9: count is not declared
+  |
+3 |     x = count + 1
+  |         ^^^^^
+```
+
+- The first line never changes its form, so a tool that reads `file:line:col: message` still can. No line has a color,
+  and no option changes what is shown.
+- The mark is as long as the token at the place. A bad token, a comment, a space and the end of a line or of the file
+  have a mark of one character.
+- A tab of the line is a tab in the line of the mark, also inside a token, where the mark has a gap. Every other
+  character is one space or one `^`, however many bytes it has. The column still counts bytes.
+- A control character that is not a tab, and a byte that is not UTF-8, are shown as U+FFFD, so a source cannot send a
+  color or anything else to the terminal.
+- An empty line, such as the end of a file after its last `\n`, is shown as the number and `|` alone.
+- `source.refuse` writes all of it, so no refusal can leave it out. An error without a place in a source stays one line:
+  a wrong command line, no `cc` and a runtime exception.
+
+A known limit: a terminal gives some characters two columns, such as `中`, and others none, such as a combining accent.
+After one of them on the line, the `^` may be off to a side.
 
 ### The lexer
 
@@ -479,6 +506,7 @@ work_out(src: str, pos: int, functions: str, loading: str) -> str       # adds t
 expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns a type, or number
 kind(src: str, pos: int) -> str     # NAME, INT, FLOAT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
+end_of(src: str, pos: int) -> int   # the offset after the token at pos, or below 0 for why it is bad; refuses nothing
 nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token
 expected(src: str, pos: int, wanted: str)               # refuses expected <wanted>, found <found>
 ```
@@ -518,7 +546,9 @@ the two folders it takes the kinds or the tests to run, such as `run`, `run/a.zg
 - A test is a file `<kind>/<name>.zg`, or a folder `<kind>/<name>/` for a program of several files. Only the `main.zg` of
   a folder is built; no other `.zg` in it is a test. `<kind>/<name>.err` is beside either one.
 - In `compile-fail`, the `.err` of a file starts with the line. That of a folder starts with the path of the wrong file
-  from the folder on, such as `a/b.zg:3:5: reason`.
+  from the folder on, such as `a/b.zg:3:5: reason`. [The line of the source](#the-line-of-the-source) comes after it.
+- `bin/testdata` works out that line and its mark from the source, for every refusal of a test and of a cut. A refusal
+  without them fails, whatever its `.err` says.
 - What would never run, or could be read in two ways, fails: a folder without a `main.zg`, a `.err` without a test or
   inside a folder, and a file and a folder with the same name.
 
@@ -530,7 +560,8 @@ in `cuts/<name>.txt` of the tests. A test that is a folder is not cut.
 - A boundary is an offset where a token starts or ends, and every offset inside a string or a character; 0 and the end
   of the file are boundaries. A NEWLINE is its one `\n`; the NEWLINE and the EOF added at the end have no bytes.
 - A cut is the source up to a boundary, or the source with the bytes of one token removed.
-- An answer is `ok`, or the place and the reason of the refusal. Anything else, such as C that `cc` refuses, fails.
+- An answer is `ok`, or the place and the reason of the refusal. Anything else, such as C that `cc` refuses, fails. The
+  line of the source is checked, and is not in the record.
 
 A record has one line for each cut: how the cut is made, and the answer. After a change of a `run/*.zg`, or of a
 message, `make record` writes the records again; read their diff as you read the change of a test.

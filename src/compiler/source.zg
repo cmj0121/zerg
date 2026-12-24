@@ -8,6 +8,7 @@
 # ':', so every position knows its file: "a/b:" for a/b.zg, and ":" for the file zerg is given.
 
 import "pkg:bytes"
+import "pkg:scan"
 
 # The word build may be left out.
 pub fn first_arg() -> int {
@@ -21,6 +22,8 @@ pub fn source() -> str {
 	return arg(first_arg())
 }
 
+# Refuses the place pos of src, and shows its line. A '^' is below each character of the token at
+# pos, or below only the one at pos when the token is bad or a line end.
 pub fn refuse(src: str, pos: int, why: str) {
 	mut line := 1
 	mut start := len(module(src)) + 1
@@ -32,7 +35,77 @@ pub fn refuse(src: str, pos: int, why: str) {
 		}
 		i = i + 1
 	}
-	fail(file(src) + ":" + str(line) + ":" + str(pos - start + 1) + ": " + why)
+	mut end := scan.end_of(src, pos)
+	if end < 0 or byte_at(src, pos) == 10 {
+		end = pos + 1
+	}
+	number := str(line)
+	mut margin := " |"
+	i = 0
+	for i < len(number) {
+		margin = " " + margin
+		i = i + 1
+	}
+	fail(file(src) + ":" + number + ":" + str(pos - start + 1) + ": " + why + "\n" + margin + "\n" + number + " |" + line_at(src, start) + "\n" + margin + " " + mark(src, start, pos, end))
+}
+
+# The line at start as it is shown, after a space when it is not empty. A terminal would obey a
+# control character, so each one but a tab is U+FFFD, and so is each byte that is not UTF-8.
+fn line_at(src: str, start: int) -> str {
+	mut shown := " "
+	mut from := start
+	mut i := start
+	for byte_at(src, i) != 10 {
+		end := character_end(src, i)
+		if is_hidden(src, i) {
+			shown = shown + slice(src, from, i) + "�"
+			from = end
+		}
+		i = end
+	}
+	if i == start {
+		return ""
+	}
+	return shown + slice(src, from, i)
+}
+
+# What is below the line at start: a '^' for each character from pos up to end, and a space for each
+# one before pos. A tab stays a tab, so that both lines have the same width, unless it is at pos.
+fn mark(src: str, start: int, pos: int, end: int) -> str {
+	mut below := ""
+	mut i := start
+	for i < end {
+		if byte_at(src, i) == 9 and i != pos {
+			below = below + "\t"
+		} else {
+			if i < pos {
+				below = below + " "
+			} else {
+				below = below + "^"
+			}
+		}
+		i = character_end(src, i)
+	}
+	return below
+}
+
+# The position after the character at pos. A byte that is not UTF-8 is one too.
+fn character_end(src: str, pos: int) -> int {
+	end := bytes.rune_end(src, pos, len(src))
+	if end < 0 {
+		return pos + 1
+	}
+	return end
+}
+
+# Tells whether the character at pos is not UTF-8, or a control character that is no tab. Those above
+# ASCII are U+0080 to U+009F.
+fn is_hidden(src: str, pos: int) -> bool {
+	c := byte_at(src, pos)
+	if c < 128 {
+		return (c < 32 and c != 9) or c == 127
+	}
+	return bytes.rune_end(src, pos, len(src)) < 0 or (c == 194 and byte_at(src, pos + 1) < 160)
 }
 
 # The path of the module that src is, or "" for the file zerg is given.

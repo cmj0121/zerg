@@ -123,7 +123,7 @@ fn check_function(src: str, pos: int, functions: str) {
 	}
 	done := check_block(src, syntax.signature_end(src, pos), functions, variables)
 	if not done and result != "" {
-		source.refuse(src, name, token.text(src, name) + " can end without a return", token.text(src, name) + " gives " + result + ", so each path through it ends in a return: a loop may run no time, and an if needs an else that returns too", "")
+		source.refuse(src, name, token.text(src, name) + " can end without a return", token.text(src, name) + " gives " + result + ", so each path through it ends in a return without an if after it: a loop may run no time, an if needs an else that returns too, and a match needs cases for every value, as with _, that all return", "")
 	}
 }
 
@@ -146,28 +146,125 @@ fn declare(src: str, pos: int, typ: str, functions: str, variables: str) -> str 
 	return scope.declare(variables, word, typ + " " + str(source.line_of(src, pos)))
 }
 
-# Tells whether every path through the block at start ends in a return; around holds the
-# variables of the blocks around it.
+# Tells whether every path through the block at start, or through the only statement of a case, ends
+# in a return; around holds the variables of the blocks around it.
 fn check_block(src: str, start: int, functions: str, around: str) -> bool {
 	mut variables := around
 	mut done := false
 	mut before := start
 	mut pos := syntax.first_stmt(src, start)
-	for token.text(src, pos) != "}" {
+	mut more := token.text(src, pos) != "}"
+	for more {
 		if done {
 			source.refuse(src, pos, "this is never reached", "the statement before it, on line " + str(source.line_of(src, before)) + ", returns on every path", "")
 		}
 		word := token.text(src, pos)
 		if word == "if" or word == "for" {
 			done = check_branches(src, pos, functions, variables)
-		} else {
-			done = word == "return"
+		}
+		if word == "match" {
+			done = check_match(src, pos, functions, variables)
+		}
+		if word != "if" and word != "for" and word != "match" {
+			done = syntax.is_final(src, pos)
 			variables = check_stmt(src, pos, functions, variables)
 		}
 		before = pos
 		pos = token.next(src, syntax.read_stmt(src, pos, 0))
+		more = token.text(src, start) == "{" and token.text(src, pos) != "}"
 	}
 	return done
+}
+
+# Checks the match at pos. Like an if without an else, it may do nothing, unless its cases cover
+# every value. The values of the cases without a condition are in seen, as ":9:10:".
+fn check_match(src: str, pos: int, functions: str, variables: str) -> bool {
+	typ := type.value_type(src, token.next(src, pos), functions, variables)
+	if typ == "float" {
+		source.refuse(src, pos, "match cannot take float; compare it with an if", "a case fits a value that is exactly equal, and a float is rounded, so it seldom is", "")
+	}
+	mut seen := ":"
+	mut covered := false
+	mut every := pos
+	mut done := true
+	mut at := syntax.first_case(src, pos)
+	for token.text(src, at) != "}" {
+		if covered {
+			mut help := ""
+			if token.text(src, at) != "_" or syntax.case_condition(src, at) >= 0 {
+				help = "move it above line " + str(source.line_of(src, every))
+			}
+			source.refuse(src, at, "this is never reached", "the case _ on line " + str(source.line_of(src, every)) + " takes every value, and only the first case that fits runs", help)
+		}
+		mut values := seen
+		if token.text(src, at) != "_" {
+			values = check_values(src, pos, at, typ, seen, functions, variables)
+		}
+		condition := syntax.case_condition(src, at)
+		if condition >= 0 {
+			type.want(src, condition, type.expr_type(src, condition, functions, variables), "bool", "the condition of a case is a bool")
+		} else {
+			seen = values
+			covered = token.text(src, at) == "_"
+			every = at
+		}
+		if not check_block(src, syntax.case_body(src, at), functions, variables) {
+			done = false
+		}
+		at = token.next(src, syntax.read_case(src, at, 0))
+	}
+	return done and (covered or constant.is_every_bool(typ, seen))
+}
+
+# Checks the values of the case at pos, of the match at start, and returns seen with them. Two values are the same when they
+# are equal, however the source writes them.
+fn check_values(src: str, start: int, pos: int, typ: str, seen: str, functions: str, variables: str) -> str {
+	mut values := seen
+	mut at := pos
+	mut more := true
+	for more {
+		type.check_case(src, at, typ, functions, variables)
+		value := constant.unary_value(src, at, functions, typ)
+		if scope.has(values, value) {
+			source.refuse(src, at, "this value already has a case", "line " + str(source.line_of(src, same_value(src, start, pos, value, functions, typ))) + " has it, perhaps written in another way, and only the first case with a value runs", "")
+		}
+		values = values + value + ":"
+		at = syntax.read_case_value(src, at)
+		more = token.text(src, at) == "|"
+		if more {
+			at = token.next(src, at)
+		}
+	}
+	return values
+}
+
+# The first place in the match at start that has the value, in a case without a condition or in the
+# case at pos. There is one: only a refusal needs it, so no match that is right waits for it.
+fn same_value(src: str, start: int, pos: int, value: str, functions: str, typ: str) -> int {
+	mut at := syntax.first_case(src, start)
+	for at < pos {
+		if syntax.case_condition(src, at) < 0 {
+			found := place_in_case(src, at, value, functions, typ)
+			if found >= 0 {
+				return found
+			}
+		}
+		at = token.next(src, syntax.read_case(src, at, 0))
+	}
+	return place_in_case(src, pos, value, functions, typ)
+}
+
+# The place of the value in the case at pos, or -1.
+fn place_in_case(src: str, pos: int, value: str, functions: str, typ: str) -> int {
+	mut at := pos
+	for constant.unary_value(src, at, functions, typ) != value {
+		at = syntax.read_case_value(src, at)
+		if token.text(src, at) != "|" {
+			return 0 - 1
+		}
+		at = token.next(src, at)
+	}
+	return at
 }
 
 # Checks the if or the for at pos. A loop may run no time, so only an if whose two blocks
@@ -197,6 +294,10 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 			source.refuse(src, pos, "this function returns nothing", "the function on line " + line + " has no '->' and a type, so it gives no value and ends only at its '}'", "")
 		}
 		type.want(src, after, type.expr_type(src, after, functions, variables), result, "the function on line " + line + " returns " + result)
+		condition := syntax.return_condition(src, pos)
+		if condition >= 0 {
+			type.want(src, condition, type.expr_type(src, condition, functions, variables), "bool", "the condition of a return is a bool")
+		}
 		return variables
 	}
 	if word == "mut" {

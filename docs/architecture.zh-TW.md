@@ -31,7 +31,8 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 | Build | `main.go`   | C 檔與 runtime → 執行檔，使用 `cc -std=c17`      |
 
 `zerg0` 只讀取 `zerg.zg` 用到的語法形式：寫在同一行的 `{}`、`not not a`、`/`、`**`、一元 `-`、位元運算子、
-十六進位數字、FLOAT，帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，以及有兩個 `.` 的名稱在 `GRAMMAR` 中，但 `zerg0` 沒有。
+十六進位數字、FLOAT，帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，有兩個 `.` 的名稱，
+以及 [sugar](#sugar) 在 `GRAMMAR` 中，但 `zerg0` 沒有。
 `zerg0` 也沒有 [shadow](#shadow)。
 `zerg.zg` 開始使用新的形式、builtin，或在 C 中意義不同的跳脫字元時，`zerg0` 才隨之增加。
 
@@ -181,7 +182,7 @@ demo.zg:3:5: i is not mut
 
 每個拒絕都是 `expected <wanted>, found <found>`，位於找到的 token 的第一個位元組。該 token 是壞 token 時，
 改為給出它的 lexer 訊息。`<found>` 是 NAME、INT 或 FLOAT 的文字、`a string`、`a rune`、`a byte`、`the end of the line`、`the end of the file`，
-或以單引號括住的關鍵字或運算子，如 `'fn'` 或 `':='`。
+或以單引號括住的關鍵字或運算子，如 `'fn'` 或 `':='`。`_` 是關鍵字。
 
 NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格與註解。檔案不以 `\n` 結尾時，結尾會有一個 NEWLINE，
 位於 EOF 的位移。
@@ -198,11 +199,18 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `':'`                      | `param`                                 | 參數名稱之後                         |
 | `')'`                      | `function`、`primary_expr`、`call_args` | 參數、`(` expr 或引數之後            |
 | `'{'`                      | `block`                                 | signature、條件或 `else` 之後        |
+| `'{'`                      | `match_stmt`                            | `match` 的值之後                     |
 | `'}'`                      | `block`                                 | `{` 之後沒有換行                     |
 | `':='`                     | `mut_stmt`、`constant`                  | `mut` 或 `const` 與名稱之後          |
 | `':=', '=', '.' or '('`    | `name_stmt`                             | 開始述句的名稱之後                   |
 | `a statement or '}'`       | `stmt`                                  | 區塊中一行的開頭                     |
 | `a value`                  | `primary_expr`                          | 運算元開始的位置                     |
+| `a case`                   | `match_stmt`                            | `match` 的第一行                     |
+| `a case or '}'`            | `match_stmt`                            | `match` 中其他行的開頭               |
+| `a value of a case`        | `case_value`                            | 情況中的 `\|` 之後                   |
+| `an integer`               | `case_value`                            | 情況中的 `-` 之後                    |
+| `'=>'`                     | `match_case`                            | 情況的值或條件之後                   |
+| `a statement or '{'`       | `match_case`                            | `=>` 之後                            |
 
 `an import comes before every function and constant` 位於定義之後的 `import`，前面有 `pub` 時也一樣。
 `pub import keeps the name of the module; write it without as` 位於該 `as`。
@@ -219,7 +227,8 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 （述句的值、條件、引數，或括號中的運算式）、一個 `not`、一個一元 `-` 或 `~`，或一個 `**`（它的右側在這一層裡）。
 每個函式與每個常數都從 0 開始，第 101 層在進入時、讀取其第一個 token 之前就被拒絕：位於運算式的第一個 token，
 或位於 `not`、`-`、`~` 或 `**`。被拒絕的永遠不會是區塊：
-函式本體位於第 1 層，其他區塊都跟在同一層的條件之後，而條件會先被拒絕。深度錯誤優先於該 token 上的
+函式本體位於第 1 層，其他區塊都跟在同一層的條件之後，而條件會先被拒絕。`match` 與以同一個值為條件的 `if` 一樣深，
+其中的情況也是：`=>` 之後的述句視為在一個區塊中。深度錯誤優先於該 token 上的
 任何其他錯誤，壞 token 也一樣。
 
 ### import
@@ -327,6 +336,9 @@ fn main() {
 | `<name> is a constant, and never changes` | 使用的名稱 | 指派給常數                            |
 | `<name> is not mut`                       | 使用的名稱 | 指派給參數，或宣告時沒有 `mut` 的變數 |
 | `this is never reached`                   | 該述句     | 它之前的述句在每條路徑上都會 return   |
+| `this is never reached`                   | 該情況     | 它之前有不帶條件的 `_`                |
+| `<name> is a variable; ...`               | 使用的名稱 | 以變數作為情況的值                    |
+| `this value already has a case`           | 該值       | 它之前的情況或同一個情況已有這個值    |
 | `<name> can end without a return`         | 函式的名稱 | 它有結果，且有一條路徑沒有 `return`   |
 
 呼叫 `b.f()` 與使用常數 `b.f` 都依此順序檢查。與該名稱有關的錯誤，包括下方的，位置都在 `f`。
@@ -349,7 +361,8 @@ fn main() {
 - 宣告的值先於它宣告的名稱，因此 scope 內沒有其他 `a` 時，`a := a` 在第二個 `a` 處被拒絕。
 - 型別不是函式，因此變數可以叫 `str`。在它的範圍內，`str(x)` 是呼叫該變數，而不是轉型。
 - 變數隨它的區塊結束，之後可以再次宣告同一個名稱。
-- 只有 `return`，或兩個區塊都會 return 的 `if`，才會結束一條路徑：迴圈可能一次也不執行。
+- 只有不帶 `if` 的 `return`、兩個區塊都會 return 的 `if`，或每種情況都會 return 且涵蓋所有值的 `match`，
+  才會結束一條路徑：迴圈可能一次也不執行。
 
 #### Shadow
 
@@ -426,6 +439,7 @@ fn show(n: int) -> str {
 | `<type> cannot take bool; choose the value with an if` | 型別的名稱  | 轉換 `bool`                                  |
 | `there is no bool(x); compare instead, as in x != 0`   | 該 `bool`   | `bool` 之後有 `(`                            |
 | `this function returns nothing`                        | 該 `return` | 函式沒有結果                                 |
+| `match cannot take float; ...`                         | 該 `match`  | 它的值是 `float`                             |
 | `the result of <name> is not used`                     | 函式的名稱  | 有結果的呼叫單獨成為述句                     |
 
 - INT 沒有自己的型別，只由 INT、`(`、一元 `-`、`~` 與 `/` 以外的二元運算子組成的運算式也沒有。其中每個數字都配合另一側、參數、
@@ -458,7 +472,7 @@ fn show(n: int) -> str {
 - 運算式的位置是略過所有 `(` 之後的第一個 token，因此 `(1) + 2` 位於 `1`。
 - `and` 與 `or` 檢查完一側才讀取下一側；其他運算子在讀完兩側之後才檢查兩側。
   呼叫依序檢查名稱、引數的數量，再由左到右檢查每個引數。
-- 指派依序檢查變數、它是否為 `mut`、值與型別。`return` 依序檢查函式是否有結果、值與型別。
+- 指派依序檢查變數、它是否為 `mut`、值與型別。`return` 依序檢查函式是否有結果、值、值的型別，以及 `if` 之後的條件。
   單獨成為述句的呼叫先檢查整個呼叫，再檢查它沒有結果。條件先於它的區塊。
 
 ### zerg 如何找到第一個錯誤
@@ -476,6 +490,7 @@ read_definition(src: str, pos: int) -> int              # also read_function, fo
 read_param(src: str, pos: int) -> int
 read_block(src: str, pos: int, depth: int) -> int       # depth: the levels outside the rule
 read_stmt(src: str, pos: int, depth: int) -> int
+read_case(src: str, pos: int, depth: int) -> int        # one line of a match
 read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and, read_not, read_compare,
 read_call(src: str, pos: int, depth: int) -> int        #   read_add, read_mul, read_unary, read_power and
 read_call_args(src: str, pos: int, depth: int) -> int   #   read_primary, with the same arguments
@@ -554,6 +569,56 @@ refuse(src: str, pos: int, message: str, why: str, help: str)           # refuse
 
 `make same` 對測試與 `src/compiler/zerg.zg` 執行它。出現差異，表示同一份原始碼由 `zerg0` 產生的 C 與由 `zerg` 產生的 C 行為不同。
 
+## Sugar
+
+Sugar 是 Zerg 既有寫法的簡短形式：
+
+| Sugar           | 等同於              |
+| --------------- | ------------------- |
+| `return x if c` | `if c { return x }` |
+| `match`         | 一層包一層的 `if`   |
+
+### return x if c
+
+- `return x if c` 先求 `c`，成立時才求 `x`。`c` 不成立時函式會繼續執行，因此它永遠不會結束一條路徑。
+- 這個 `if` 屬於 `return`，不是運算式的一部分：接在其他述句之後是語法錯誤，例如 `x := a if c`。它沒有 `else`。
+- 錯誤依原始碼的順序回報，因此 `x` 的錯誤先於 `c` 的錯誤。
+
+### match
+
+`match` 依同一個值分成多種情況，每種情況各佔一行：
+
+```zerg
+match c {                               # v := c，然後：
+    TAB => return "tab"                 # if v == TAB { return "tab" } else {
+    10 | 13 => return "line"            # if v == 10 or v == 13 { return "line" } else {
+    _ if c < 32 => return "control"     # if c < 32 { return "control" } else {
+    _ => {                              # n = n + 1
+        n = n + 1                       # return "other"
+        return "other"                  # } } }
+    }
+}
+```
+
+- 比對的值只求一次。只執行第一個符合的情況。因為 `if` 不成立而不符合時，會繼續試下一種情況。
+- 一種情況是一個或多個以 `|` 分開的值，或代表所有值的 `_`。`=>` 之後是一個述句或一個區塊，在其中宣告的變數隨該情況結束。
+- 比對的值可以是 `float` 以外的任何型別，情況的每個值都要是同一個型別。情況可以是整數（前面可以有 `-`）、字串、rune、
+  byte、`true`、`false`，或常數的名稱，如 `TAB` 或 `lexer.TAB`。名稱永遠不會宣告變數。
+- 沒有任何情況符合時什麼都不做，與沒有 `else` 的 `if` 相同。這不是錯誤。
+- 一個值只能有一種不帶 `if` 的情況，寫法不同也一樣，例如 `10` 與 `0xA`。不帶 `if` 的 `_` 之後不能再有情況。
+  這兩者都是錯誤，因為那種情況永遠不會執行。帶有 `if` 的情況不影響它之後的情況。
+- 有不帶 `if` 的 `_`，或 `true` 與 `false` 都有不帶 `if` 的情況時，才涵蓋所有的值。只有這時 `match` 才可能結束每條路徑。
+- 先檢查比對的值，再依原始碼的順序檢查每種情況：能否執行到、由左到右的值、條件，最後是述句。
+- `match` 與 `_` 是關鍵字，因此都不能當成名稱。
+
+### 新的 sugar
+
+符合以下所有條件才加入新的 sugar，加入它的變更也要把它列進上表：
+
+1. 它等同於 Zerg 既有的一種較長的寫法。
+2. 它的行為與該寫法完全相同：以相同的順序執行相同的部分。
+3. 真實的程式一再寫出較長的寫法。
+
 ## 兩者寫出的 C
 
 `zerg` 的 C，以及 `zerg0` 為 `zerg.zg` 寫出的 C，都遵循 [C 契約](c-contract.zh-TW.md)。
@@ -568,6 +633,8 @@ refuse(src: str, pos: int, message: str, why: str, help: str)           # refuse
 - 運算式的每一步都放進自己的 C 變數，並帶有型別。在 `zerg` 中，變數以 token 的位移命名，因此不需要計數器。
   C 不規定引數的求值順序；Zerg 由左到右執行。
 - `and` 與 `or` 變成 `if`，所以右側只在需要時才執行。
+- `match` 變成只執行一次的 `for (;;)`，其中每種情況是一個以 `break` 結尾的 `if`，因此情況再多，C 也不會更深。
+  比對的值是迴圈之前的一步，它的 `str` 在情況的述句之前釋放。
 - C 的 `main` 依序呼叫 `zg_start`、程式的 `main` 與 `zg_end`。
 
 ## runtime

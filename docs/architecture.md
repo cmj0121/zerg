@@ -31,9 +31,9 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 | Build | `main.go`   | C file and runtime → binary, with `cc -std=c17`        |
 
 `zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `/`, `**`, a `-` with one side, the
-operators on bits, a number in hex, a FLOAT, an `import` with `as` or `pub` or of a file in another folder, and a name
-with two `.` are in `GRAMMAR`, but not in `zerg0`. Neither is [shadowing](#shadowing). When `zerg.zg` starts to use a
-form, a builtin or an escape that differs in C, `zerg0` grows by it.
+operators on bits, a number in hex, a FLOAT, an `import` with `as` or `pub` or of a file in another folder, a name with
+two `.`, and [sugar](#the-sugar) are in `GRAMMAR`, but not in `zerg0`. Neither is [shadowing](#shadowing). When
+`zerg.zg` starts to use a form, a builtin or an escape that differs in C, `zerg0` grows by it.
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it, for the type of a C variable and for what a `str` does.
@@ -188,7 +188,7 @@ demo.zg:3:5: i is not mut
 Each refusal is `expected <wanted>, found <found>`, at the first byte of the found token. When that token is bad,
 its message of the lexer is given instead. `<found>` is the text of a NAME, an INT or a FLOAT, `a string`, `a rune`,
 `a byte`, `the end of the line`, `the end of the file`, or a keyword or an operator in single quotes, as `'fn'` or
-`':='`.
+`':='`. `_` is a keyword.
 
 A NEWLINE is at the first `\n` of line breaks with only spaces and comments between them. A file that does not end
 with `\n` has one at its end, at the offset of the EOF.
@@ -205,11 +205,18 @@ with `\n` has one at its end, at the offset of the EOF.
 | `':'`                      | `param`                                 | after the name of a parameter                |
 | `')'`                      | `function`, `primary_expr`, `call_args` | after parameters, `(` expr, or arguments     |
 | `'{'`                      | `block`                                 | after a signature, a condition, or `else`    |
+| `'{'`                      | `match_stmt`                            | after the value of a `match`                 |
 | `'}'`                      | `block`                                 | after `{` with no line break                 |
 | `':='`                     | `mut_stmt`, `constant`                  | after `mut` or `const` and a name            |
 | `':=', '=', '.' or '('`    | `name_stmt`                             | after the name that starts a statement       |
 | `a statement or '}'`       | `stmt`                                  | at the start of a line in a block            |
 | `a value`                  | `primary_expr`                          | where an operand starts                      |
+| `a case`                   | `match_stmt`                            | the first line of a `match`                  |
+| `a case or '}'`            | `match_stmt`                            | at the start of any other line of a `match`  |
+| `a value of a case`        | `case_value`                            | after a `\|` in a case                       |
+| `an integer`               | `case_value`                            | after the `-` in a case                      |
+| `'=>'`                     | `match_case`                            | after the values or the condition of a case  |
+| `a statement or '{'`       | `match_case`                            | after `=>`                                   |
 
 `an import comes before every function and constant` is at an `import` after a definition, also at one with a `pub`
 before it. `pub import keeps the name of the module; write it without as` is at the `as`.
@@ -229,8 +236,9 @@ expression (the value of a statement, a condition, an argument, or one in parent
 one side, or one `**`, whose level holds its right side. Each function and each constant starts at 0, and the 101st
 level is refused as it is entered, before its first token is read: at the first token of the expression, or at the
 `not`, the `-`, the `~` or the `**`. A block is never the one refused: a function's body is at level 1, and any other
-block follows a condition at its own level, which is refused first. The depth error wins over any other error at its
-token, a bad token too.
+block follows a condition at its own level, which is refused first. A `match` is as deep as an `if` with the same value
+as its condition, and so are the cases in it: the statement after a `=>` counts as one in a block. The depth error wins
+over any other error at its token, a bad token too.
 
 ### The imports
 
@@ -341,6 +349,9 @@ Then each function is checked in the order of its source, its parameters first:
 | `<name> is a constant, and never changes` | the used name       | assigned to                                     |
 | `<name> is not mut`                       | the used name       | assigned to, but a parameter or without `mut`   |
 | `this is never reached`                   | the statement       | the statement before it returns on every path   |
+| `this is never reached`                   | the case            | a `_` without a condition is before it          |
+| `<name> is a variable; ...`               | the used name       | a variable as the value of a case               |
+| `this value already has a case`           | the value           | a case before it, or this one, has the value    |
 | `<name> can end without a return`         | the function's name | it has a result, and a path without a `return`  |
 
 In a call `b.f()`, and in the use `b.f` of a constant, these are checked in this order. The place of every error of the
@@ -365,7 +376,8 @@ name, also of those below, is the `f`. In `a.b.f` the module is `a.b`, and each 
 - A type is not a function, so a variable may be named `str`. Where it is declared, `str(x)` is a call of the variable,
   and no conversion.
 - A variable ends with its block, and its name may then be declared again.
-- Only a `return`, or an `if` whose two blocks return, ends a path: a loop may run no time.
+- Only a `return` without an `if`, an `if` whose two blocks return, or a `match` whose cases all return and cover every
+  value ends a path: a loop may run no time.
 
 #### Shadowing
 
@@ -447,6 +459,7 @@ These checks run between those of the names, as the source is read. `<type>` is 
 | `<type> cannot take bool; choose the value with an if` | the type's name     | a conversion of a `bool`             |
 | `there is no bool(x); compare instead, as in x != 0`   | the `bool`          | `bool` with `(` after it             |
 | `this function returns nothing`                        | the `return`        | the function has no result           |
+| `match cannot take float; ...`                         | the `match`         | its value is a `float`               |
 | `the result of <name> is not used`                     | the function's name | a call with a result, as a statement |
 
 - An INT has no type of its own, and neither has an expression made only of INTs, `(`, `-`, `~` and operators with two
@@ -487,8 +500,8 @@ These checks run between those of the names, as the source is read. `<type>` is 
 - `and` and `or` check each side before they read the next one; any other operator checks both sides after both are
   read. A call checks its name, then the number of its arguments, then each argument from left to right.
 - An assignment checks its variable, then that it is `mut`, then the value, then the type. A `return` checks that the
-  function has a result, then the value, then the type. A call as a statement checks the whole call, then that it has no
-  result. A condition comes before its block.
+  function has a result, then the value, then its type, then the condition after an `if`. A call as a
+  statement checks the whole call, then that it has no result. A condition comes before its block.
 
 ### The why of every message
 
@@ -568,9 +581,15 @@ expected the end of the line, found ...
   why: each import, definition and statement ends where its line ends
   why: a comparison has two sides, and is no side of another one; the word and joins two of them
   why: a '.' is between a module and a name of it, as in lexer.next(), or between two digits, as in 1.5
-  why: an else belongs to an if, and follows the '}' of its block; a for has none
+  why: an else belongs to an if, and follows the '}' of its block; a for, a match and a return x if c have none
+  why: an if is no part of a value; only a return has one if after its value, as in return x if c, and any other
+       statement goes into the block of an if
   why: each statement ends where its line ends, and so the '}' of its block is on a line below
   help: move the '}' to the next line
+  why: a match starts with match x {, and has at least one case below it, each on a line of its own, as in 1 => f() or
+       _ => f()
+  why: a condition is one value of type bool, and = gives none: it only changes a variable
+  help: write == to compare
 
 expected a string, found ...
   why: an import is written import "pkg:a/b", or import "pkg:a/b" as c to give the module b another name
@@ -598,7 +617,10 @@ expected '(', found ...
 expected ')', found ...
   why: a function starts on one line, as in fn f(a: int, b: str) -> bool {, or fn f() { with no parameter and no
        result
+  why: <word> is a keyword, so no parameter has it as its name
   why: each '(' has its ')' on the same line, and arguments have a ',' between them
+  why: an if is no part of a value; only a return has one if after its value, as in return x if c, and any other
+       statement goes into the block of an if
 
 expected '{', found ...
   why: a block starts with '{' on the line of its fn, if, for or else, and an if or a for has one condition before it
@@ -610,6 +632,51 @@ expected '{', found ...
   why: a comparison has two sides, and is no side of another one; the word and joins two of them
   why: there is no else if: an else is followed by a block, which can hold another if
   help: write else {, then the if on the next line, and one more '}' at the end
+  why: a match starts with match x {, and has at least one case below it, each on a line of its own, as in 1 => f() or
+       _ => f()
+
+expected '=>', found ...
+  why: a case is one or more values with a '|' between them, or _ alone for every value, then perhaps an if with a
+       condition, and a '=>', as in 1 | 2 => f() or _ if n > 9 => f()
+  help: [write => before the '{']
+  help: write => in place of <operator>
+  why: a condition is one value of type bool, and = gives none: it only changes a variable
+  help: write == to compare
+  why: a comparison has two sides, and is no side of another one; the word and joins two of them
+
+expected a case, found ...
+  why: a case is one or more values with a '|' between them, or _ alone for every value, then perhaps an if with a
+       condition, and a '=>', as in 1 | 2 => f() or _ if n > 9 => f()
+  help: [write _ before the if]
+  help: write _ in place of else
+  why: a match starts with match x {, and has at least one case below it, each on a line of its own, as in 1 => f() or
+       _ => f()
+  why: a value of a case is an integer, a string, a character, true, false or the name of a constant, and never an
+       expression or a float
+  why: the match that starts on line <line> has no '}' of its own
+
+expected a case or '}', found ...
+  why: a case is one or more values with a '|' between them, or _ alone for every value, then perhaps an if with a
+       condition, and a '=>', as in 1 | 2 => f() or _ if n > 9 => f()
+  help: [write _ before the if]
+  help: write _ in place of else
+  why: a value of a case is an integer, a string, a character, true, false or the name of a constant, and never an
+       expression or a float
+  why: the match that starts on line <line> has no '}' of its own
+
+expected a value of a case, found ...
+  why: a value of a case is an integer, a string, a character, true, false or the name of a constant, and never an
+       expression or a float
+  why: _ is every value, so a case with it has no other one beside it
+  why: each '|' of a case is between two values, and there is none after this one
+
+expected an integer, found ...
+  why: a '-' in a case is only before an integer, as in -1 => f(); the name of a constant has none before it, and no
+       case has a float
+
+expected a statement or '{', found ...
+  why: after its '=>' a case has one statement, or a block that starts with '{' on the same line; a value alone is no
+       statement, and a case that does nothing has {}
 
 expected '}', found ...
   why: each statement of a block has a line of its own, below the '{'
@@ -627,8 +694,8 @@ expected ':=', '=', '.' or '(', found ...
   help: [write <name> = <name> <operator> ...]
 
 expected a statement or '}', found ...
-  why: [<word> is a keyword, so no variable has it as its name; ]a statement starts with a name, mut, if, for or
-       return
+  why: [<word> is a keyword, so no variable has it as its name; ]a statement starts with a name, mut, if, for, match
+       or return
   why: an else belongs to an if, and is on the line of the '}' before it
   help: write } else {
   why: functions and imports are only outside every function, and the function around this line has not ended
@@ -641,7 +708,14 @@ expected a value, found ...
   why: a number has digits on both sides of its '.', as in 0.5
   why: not binds looser than the operator before it, so it needs its own ( )
   help: write (not ...)
-  why: a return always gives a value; a function without a result ends only at its '}'
+  why: a return always gives a value, also before an if, as in return x if c; a function without a result ends only at
+       its '}'
+  why: match is a keyword, so no variable has it as its name
+  why: match is a keyword that starts a statement: it gives no value, but its cases can change a variable, as in 1 =>
+       a = 2, and no name is match
+  why: _ is a keyword and never a name: it is only a case of a match, as in _ => f()
+  why: a '{' follows the condition of an if or a for, or the value of a match, and there is none before this one
+  why: the if of a case has a whole condition before the '=>', as in _ if n > 9 => f()
 
 an import comes before every function and constant
   why: the imports of a file are at its start, and its first function or constant is on line <line>
@@ -662,7 +736,7 @@ const is only for a constant of a file, ...
   why: a variable without mut never changes either, so a := 1 is all that a function needs
 
 nested more than 100 levels deep
-  why: each block, ( ), argument, not, ** and '-' or '~' with one side is a level; a part can be a variable or a
+  why: each block, case, ( ), argument, not, ** and '-' or '~' with one side is a level; a part can be a variable or a
        function of its own
 ```
 
@@ -796,10 +870,22 @@ the program has no main
 
 this is never reached
   why: the statement before it, on line <line>, returns on every path
+  why: the case _ on line <line> takes every value, and only the first case that fits runs
+  help: [move it above line <line>]
+
+this value already has a case
+  why: line <line> has it, perhaps written in another way, and only the first case with a value runs
+
+<name> is a variable; ...
+  why: line <line> declares <name> as a variable, and zerg works every value of a case out when it builds the program
+  help: write _ if x == <name> => ..., with the value of the match in place of x
+
+match cannot take float; ...
+  why: a case fits a value that is exactly equal, and a float is rounded, so it seldom is
 
 <name> can end without a return
-  why: <name> gives <type>, so each path through it ends in a return: a loop may run no time, and an if needs an else
-       that returns too
+  why: <name> gives <type>, so each path through it ends in a return without an if after it: a loop may run no time,
+       an if needs an else that returns too, and a match needs cases for every value, as with _, that all return
 
 <name> is not an imported module
   why: a name before a '.' is a module that this file imports itself, as in import "pkg:a/b" for b, and it imports no
@@ -867,12 +953,16 @@ invalid rune
 expected <type>, found <type>
   why: each side of and, or and not is a bool; <conversion>
   why: the condition of an if or a for is a bool; <conversion>
+  why: the condition of a return is a bool; <conversion>
+  why: the condition of a case is a bool; <conversion>
   why: line <line> declares <name> as <type>; <conversion>
   why: the function on line <line> returns <type>; <conversion>
   why: <name>(<types>) <place>, and argument <count> is <type>; <conversion>
   why: the count of a shift is always an int; <conversion>
   why: the exponent of a float is always an int, and no exponent is a float; <conversion>
   why: only an int and a float can be below 0, so a '-' with one side takes nothing else; <conversion>
+  why: each value of a case has the type of the match, which is <type> here; a case holds no conversion, and Zerg
+       never converts by itself
 
 <operator> cannot take <types>
   why: + adds two numbers of the same type, or joins two str[; <conversion>]
@@ -949,6 +1039,7 @@ read_definition(src: str, pos: int) -> int              # also read_function, fo
 read_param(src: str, pos: int) -> int
 read_block(src: str, pos: int, depth: int) -> int       # depth: the levels outside the rule
 read_stmt(src: str, pos: int, depth: int) -> int
+read_case(src: str, pos: int, depth: int) -> int        # one line of a match
 read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and, read_not, read_compare,
 read_call(src: str, pos: int, depth: int) -> int        #   read_add, read_mul, read_unary, read_power and
 read_call_args(src: str, pos: int, depth: int) -> int   #   read_primary, with the same arguments
@@ -1033,6 +1124,64 @@ a test that is a folder, only the `main.zg` is built.
 `make same` runs it on the tests and on `src/compiler/zerg.zg`. A difference means that the C of `zerg0` and the C of
 `zerg` do not do the same with one source.
 
+## The sugar
+
+Sugar is a shorter way to write what Zerg can already say:
+
+| Sugar           | The same as         |
+| --------------- | ------------------- |
+| `return x if c` | `if c { return x }` |
+| `match`         | one `if` in another |
+
+### return x if c
+
+- `return x if c` runs `c` first, and `x` only when `c` is true. The function goes on when it is false, so this never
+  ends a path.
+- The `if` belongs to the `return`, and is no part of an expression: after any other statement, as in `x := a if c`, it
+  is a syntax error. It has no `else`.
+- Errors come in the order of the source, so one in `x` comes before one in `c`.
+
+### match
+
+`match` tells apart the cases of one value, each on a line of its own:
+
+```zerg
+match c {                               # v := c, and then:
+    TAB => return "tab"                 # if v == TAB { return "tab" } else {
+    10 | 13 => return "line"            # if v == 10 or v == 13 { return "line" } else {
+    _ if c < 32 => return "control"     # if c < 32 { return "control" } else {
+    _ => {                              # n = n + 1
+        n = n + 1                       # return "other"
+        return "other"                  # } } }
+    }
+}
+```
+
+- The value is worked out once. The first case that fits runs, and no other one. A case that does not fit because of
+  its `if` leaves the value to the next case.
+- A case is one or more values with a `|` between them, or `_` for every value. After the `=>` is one statement or a
+  block, and a variable declared there ends with the case.
+- The value has any type but `float`, and every value of a case has that type. A case holds an integer, perhaps after a
+  `-`, a string, a rune, a byte, `true`, `false`, or the name of a constant, as `TAB` or `lexer.TAB`. A name never
+  declares a variable.
+- A value that no case fits does nothing, as in an `if` without an `else`. It is no error.
+- A value has only one case without an `if`, also when it is written in two ways, as `10` and `0xA`. Nothing comes after
+  a `_` without an `if`. Both are errors, since such a case never runs. A case with an `if` takes no value away from those
+  after it.
+- The cases cover every value when one of them is a `_` without an `if`, or when `true` and `false` each have a case
+  without one. Only then can a `match` end every path.
+- It checks its value, and then each case in the order of the source: that it can be reached, its values from left to
+  right, its condition, and its statements.
+- `match` and `_` are keywords, so neither is a name.
+
+### A new sugar
+
+A new sugar is added only when all of these hold, and the change that adds it puts it in the table:
+
+1. It is the same as one longer form that Zerg already has.
+2. It does exactly what that form does: the same parts run, in the same order.
+3. Real programs write the longer form again and again.
+
 ## The C that both write
 
 The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract.md).
@@ -1047,6 +1196,8 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 - Each step of an expression goes to a C variable of its own, with its type. In `zerg` it is named after the offset of
   its token, so no counter is needed. C leaves the order of arguments open; Zerg runs them from left to right.
 - `and` and `or` become an `if`, so the right side runs only when it is needed.
+- A `match` becomes a `for (;;)` that runs once, and each case in it an `if` that ends with a `break`. So more cases do
+  not make the C deeper. The value is a step before the loop, and its `str` is released before the statements of a case.
 - The C `main` calls `zg_start`, the `main` of the program, and `zg_end`.
 
 ## The runtime

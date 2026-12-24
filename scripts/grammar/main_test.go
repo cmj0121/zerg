@@ -25,6 +25,7 @@ func TestCheckFindsFaults(t *testing.T) {
 		{"any expression as a statement", "| return_stmt\n", "| return_stmt | expr\n", "two readings"},
 		{"a sum that groups both ways", "mul_expr ( ( '+' | '-' | '|' | '^' ) mul_expr )*", "mul_expr | add_expr '+' add_expr", "two readings"},
 		{"a block after a name in an expression", "NAME ( '.' NAME )* call_args? |", "NAME ( '.' NAME )* call_args? | NAME block |", "two readings"},
+		{"a case that ends without a line", "match_case NEWLINE ( match_case NEWLINE )*", "match_case match_case*", "two readings"},
 		{"a call without parentheses", "NAME ( '.' NAME )* call_args? |", "NAME ( call | primary_expr )? |", "two readings"},
 		{"a sum that recurses on the left", "mul_expr ( ( '+' | '-' | '|' | '^' ) mul_expr )*", "add_expr ( '+' | '-' ) mul_expr", "add_expr is left-recursive"},
 		{"a left recursion through other rules", "'(' expr ')'", "'(' expr ')' | expr '!'", "primary_expr is left-recursive"},

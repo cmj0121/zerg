@@ -32,7 +32,8 @@ A folder with a file `mod.zg` is one module: `import "pkg:parser"` reads `parser
 can import another file of it. `pub import "pkg:parser/expr"` in `mod.zg` makes that file public, as `parser.expr.f()`.
 
 `import "io"`, without `pkg:`, is a module of the standard library, which is written in Zerg in `src/std`:
-`io.read_file(path)` gives the whole file at `path`, and the program ends with an error when it cannot be read.
+`io.read_file(path)` gives the whole file at `path`, and `io.write_file(path, s)` makes `s` all that the file holds. When
+either fails, the program ends with an error; a file that cannot be written stays as it was.
 
 `const TAB := 9`, outside every function, names a value that the compiler works out. The whole file can use it, and with
 `pub const` other files too, as `b.TAB`.
@@ -56,14 +57,15 @@ they write, and [editors/vim](editors/vim/README.md) for the Vim syntax.
 | `make selfhost` | prove that `zerg` builds itself, byte for byte                                     |
 | `make anywhere` | prove that `zerg` finds its runtime and the standard library from any folder       |
 | `make failures` | prove what `zerg` says when the C compiler fails, and that it hides what `cc` says |
+| `make files`    | prove that `io.write_file` writes a whole file or changes nothing                  |
 | `make why`      | prove that `make build` says why when a mistake keeps `zerg1` from ending          |
 | `make contract` | prove that generated C and the runtime keep the [C contract](docs/c-contract.md)   |
 | `make programs` | run the tests written in Zerg, built with the flags of the C contract              |
 | `make install`  | install `zerg` and all it needs below `PREFIX` (`~/.local`), and the Vim syntax    |
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
-`make build selfhost anywhere failures contract`, with GCC and Clang on Linux and macOS. The CI of `zerg-testdata` runs
-the tests with the same compilers, once a week. `scripts/with-cc.sh gcc make programs` runs a command with one C
+`make build selfhost anywhere failures files contract`, with GCC and Clang on Linux and macOS. The CI of `zerg-testdata`
+runs the tests with the same compilers, once a week. `scripts/with-cc.sh gcc make programs` runs a command with one C
 compiler as `cc`.
 
 ## DDD (Dream-Driven Development)

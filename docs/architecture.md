@@ -714,9 +714,10 @@ The builtins are what the source of `zerg` needs and Zerg cannot express:
 `src/std` holds the standard library, written in Zerg. `import "io"` reads `src/std/io.zg`, and compiles it into the
 program as any other module:
 
-| Module | Function                      | What it does                                               |
-| ------ | ----------------------------- | ---------------------------------------------------------- |
-| `io`   | `read_file(path: str) -> str` | the whole file; a runtime exception when it cannot be read |
+| Module | Function                        | What it does                                                 |
+| ------ | ------------------------------- | ------------------------------------------------------------ |
+| `io`   | `read_file(path: str) -> str`   | the whole file; a runtime exception when it cannot be read   |
+| `io`   | `write_file(path: str, s: str)` | makes `s` the whole file; a runtime exception when it cannot |
 
 ```zerg
 import "io"
@@ -733,8 +734,21 @@ fn size(path: str) -> int {
 - Its files may call functions of the runtime that no other file can: those of `RUNTIME` in `scope.zg`, such as
   `zg_read_file`, under their names in C. In a program, `zg_read_file` is a name like any other, and is not declared.
 - A new function of this kind goes into `zerg.c`, `zerg.h`, `RUNTIME` and the names that `scripts/contract` knows, and
-  into the builtins of `zerg0` when `zerg.zg` uses it.
+  into the builtins of `zerg0` when it is in a module that `zerg.zg` imports, such as `io`.
 - `zerg0` reads the library from `src/std`, since `zerg.zg` uses it too.
+
+`io.write_file` changes the whole file or nothing:
+
+- It writes to a new folder `.zerg-XXXXXX` beside the file, which only the user can open, and then renames what it wrote
+  over the file. So another program sees the old file or the new one, never a part. When a step fails, it removes the
+  folder before it raises. Only a signal that ends the program can leave the folder behind.
+- A link stays, and the file it leads to is written, also when no file is there yet.
+- A file that is there keeps its owner, its group and its permissions to read, write and execute; when it cannot keep
+  them, the write raises. A new file gets the permissions that the umask leaves.
+- It raises for a folder or a device, such as `/dev/null`, and for a file that the user may not write. The user must also
+  be able to write to the folder of the file.
+- The file is a new one for the system: another hard link to the old one keeps the old bytes, and what
+  else the old one had, such as an ACL, is lost.
 
 ## The call to the C compiler
 

@@ -76,12 +76,16 @@ SPDX-FileCopyrightText: 2026 cmj
 | `<unistd.h>`    | `STDOUT_FILENO`、`STDERR_FILENO`                              | 隱藏 `cc` 的訊息     |
 | `<sys/wait.h>`  | `waitpid`、`WIFEXITED`、`WEXITSTATUS`                         | 它的結束碼           |
 | `<signal.h>`    | `SIGCHLD`                                                     | 它的結束碼           |
+| `<signal.h>`    | `SIGXFSZ`                                                     | 檔案超過大小上限     |
 | `<stdio.h>`     | `fileno`                                                      | `cc` 的 stdin 與輸出 |
 | `<unistd.h>`    | `access`、`R_OK`、`X_OK`、`link`、`rmdir`、`unlink`           | 尋找與放置檔案       |
+| `<unistd.h>`    | `W_OK`、`fchown`、`readlink`                                  | 寫入檔案             |
 | `<dirent.h>`    | `opendir`、`readdir`、`closedir`                              | 讀取檔案的確切名稱   |
 | `<sys/stat.h>`  | `stat`、`lstat`、`S_ISREG`                                    | 判斷檔案是什麼       |
+| `<sys/stat.h>`  | `S_ISLNK`、`fchmod`                                           | 寫入檔案             |
 | `<stdlib.h>`    | `mkdtemp`、`realpath`                                         | 新資料夾、路徑       |
 | `<sys/types.h>` | `pid_t`                                                       | process 的型別       |
+| `<sys/types.h>` | `ssize_t`                                                     | 連結的長度           |
 | `<errno.h>`     | `EEXIST`、`EINTR`、`ENOENT`、`ENOTSUP`、`EOPNOTSUPP`、`EPERM` | 呼叫失敗的原因       |
 | `<errno.h>`     | `ENOTDIR`                                                     | 路徑的一段是檔案     |
 

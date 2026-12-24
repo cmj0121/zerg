@@ -87,6 +87,8 @@ bool zg_same(zg_str *a, zg_str *b);
 
 // The files of the system, for the standard library: no other file of Zerg can call these.
 zg_str *zg_read_file(zg_str *path); // the whole file
+// Makes s all that the file at path holds, or changes nothing and leaves nothing behind.
+void zg_write_file(zg_str *path, zg_str *s);
 
 // The builtins: what Zerg cannot express. They have the names that a compiler gives to the
 // functions of a program, so a call needs no special case.

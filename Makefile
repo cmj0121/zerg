@@ -6,7 +6,7 @@ STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_le
 # Who runs make works on the compiler, and a test must not miss a warning: zerg shows what cc says.
 export ZERG_DEBUG_CC := 1
 
-.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures why contract programs run build install upgrade help $(SUBDIR)
+.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures files why contract programs run build install upgrade help $(SUBDIR)
 
 all: $(SUBDIR) 		# default action
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -16,7 +16,7 @@ clean: $(SUBDIR)	# clean-up environment
 	@find . -name '*.sw[po]' -delete
 	@rm -rf bin
 
-test: lint grammar testdata same selfhost anywhere failures why contract programs	# run the linters and the tests
+test: lint grammar testdata same selfhost anywhere failures files why contract programs	# run the linters and the tests
 
 lint:				# run the pre-commit hooks on all files, and go vet
 	pre-commit run --all-files
@@ -57,6 +57,9 @@ anywhere: build			# prove that zerg finds its runtime from any folder
 
 failures: build			# prove what zerg says when the C compiler fails, and that it hides what cc says
 	scripts/failures.sh
+
+files: build			# prove that a program writes a whole file or changes nothing
+	scripts/files.sh
 
 why:				# prove that make build ends, and says why, when a mistake keeps zerg1 from ending
 	scripts/why_test.sh

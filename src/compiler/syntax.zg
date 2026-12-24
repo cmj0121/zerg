@@ -347,7 +347,11 @@ fn read_struct(src: str, pos: int) -> int {
 }
 
 pub fn read_field(src: str, pos: int) -> int {
-	return read_type(src, take(src, take_name(src, pos, STRUCT), ":", STRUCT), STRUCT, 0)
+	mut at := pos
+	if kind(src, at) == "pub" {
+		at = token.next(src, at)
+	}
+	return read_type(src, take(src, take_name(src, at, STRUCT), ":", STRUCT), STRUCT, 0)
 }
 
 fn read_function(src: str, pos: int) -> int {
@@ -1029,7 +1033,7 @@ pub fn embedded(src: str, pos: int) -> int {
 	return scan.skip(src, pos + 1)
 }
 
-# Tells whether the import or the definition at pos is pub.
+# Tells whether the import, the definition or the field at pos is pub.
 pub fn is_pub(src: str, pos: int) -> bool {
 	return token.text(src, pos) == "pub"
 }
@@ -1186,6 +1190,14 @@ pub fn definition(src: str, pos: int) -> str {
 # The first field of the struct at pos, or its '}'.
 pub fn first_field(src: str, pos: int) -> int {
 	return first_stmt(src, token.next(src, name_of(src, pos)))
+}
+
+# The name of the field at pos.
+pub fn field_name(src: str, pos: int) -> int {
+	if is_pub(src, pos) {
+		return token.next(src, pos)
+	}
+	return pos
 }
 
 # Tells whether the value at pos creates a struct.

@@ -20,10 +20,10 @@
 #
 # A type is int, bool and so on, object, or a struct: the path of its module, a '.' and its name, as
 # "a/b.Point", or ".Point" for one of the file zerg is given. So two structs never share one, and no
-# struct has the name of another type. ":struct a/b.Point:=x int 4,y a/b.Q 5,:" has its fields in order,
-# each with its type and its line, and ":type a/b.Point:=3:" the line of the struct. Every file gets both
-# for each struct of a file before it, since a value of it may come from a function. ":private struct
-# a/b.Point:=3:" is one that a/b.zg keeps.
+# struct has the name of another type. ":struct a/b.Point:=x int 4 pub,y a/b.Q 5,:" has its fields in
+# order, each with its type, its line, and a pub when it is public, and ":type a/b.Point:=3:" the line
+# of the struct. Every file gets both for each struct of a file before it, since a value of it may come
+# from a function. ":private struct a/b.Point:=3:" is one that a/b.zg keeps.
 #
 # For the messages, each name but a builtin has the line that declares it. A function and a variable
 # have it at the end, as ":f:=int(str,)3:" and ":a:=int mut 3:", and a private name of another file as
@@ -283,12 +283,12 @@ fn struct_at(src: str, pos: int, functions: str) -> str {
 	return known_as(src, pos, functions)
 }
 
-# The fields of the struct typ, as "x int 4,y a/b.Q 5,".
+# The fields of the struct typ, as "x int 4 pub,y a/b.Q 5,".
 pub fn fields(functions: str, typ: str) -> str {
 	return value_of(functions, "struct " + typ)
 }
 
-# The type and the line of the field word of the struct typ, as "int 4", or "" without one.
+# What fields has of the field word of the struct typ after its name, as "int 4 pub", or "" without one.
 pub fn field(functions: str, typ: str, word: str) -> str {
 	all := "," + fields(functions, typ)
 	at := bytes.after_part(all, "," + word + " ")

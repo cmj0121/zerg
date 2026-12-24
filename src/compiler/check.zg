@@ -93,14 +93,19 @@ fn check_fields(src: str, pos: int, functions: str) -> str {
 	mut fields := ""
 	mut at := syntax.first_field(src, pos)
 	for token.text(src, at) != "}" {
-		word := token.text(src, at)
+		name := syntax.field_name(src, at)
+		word := token.text(src, name)
 		first := field_at(src, pos, word)
 		if first != at {
-			source.refuse(src, at, word + " is already a field", "line " + str(source.line_of(src, first)) + " declares " + word + ", and each field of a struct has a name of its own", "")
+			source.refuse(src, name, word + " is already a field", "line " + str(source.line_of(src, first)) + " declares " + word + ", and each field of a struct has a name of its own", "")
 		}
-		typ := syntax.type_after(src, at)
+		typ := syntax.type_after(src, name)
 		scope.check_type(src, typ, functions)
-		fields = fields + word + " " + scope.named_type(src, typ, functions) + " " + str(source.line_of(src, at)) + ","
+		fields = fields + word + " " + scope.named_type(src, typ, functions) + " " + str(source.line_of(src, at))
+		if name != at {
+			fields = fields + " pub"
+		}
+		fields = fields + ","
 		at = token.next(src, syntax.read_field(src, at))
 	}
 	return fields
@@ -109,7 +114,7 @@ fn check_fields(src: str, pos: int, functions: str) -> str {
 # The first field with the name word of the struct at pos, which has one.
 fn field_at(src: str, pos: int, word: str) -> int {
 	mut at := syntax.first_field(src, pos)
-	for token.text(src, at) != word {
+	for token.text(src, syntax.field_name(src, at)) != word {
 		at = token.next(src, syntax.read_field(src, at))
 	}
 	return at
@@ -127,12 +132,13 @@ fn check_finite(src: str, pos: int, functions: str, finite: str, loading: str) -
 	mut known := finite
 	mut at := syntax.first_field(src, pos)
 	for token.text(src, at) != "}" {
-		place := syntax.innermost(src, syntax.type_after(src, at))
+		field := syntax.type_after(src, syntax.field_name(src, at))
+		place := syntax.innermost(src, field)
 		typ := scope.named_type(src, place, functions)
 		if scope.is_struct(typ) and scope.module_of(typ) == source.module(src) {
 			inner := scope.word_of(typ)
 			if bytes.after_part(waiting, "//" + inner + "//") >= 0 {
-				source.refuse(src, place, "the struct contains itself: " + package.cycle(waiting, inner), endless(src, syntax.type_after(src, at), inner), "")
+				source.refuse(src, place, "the struct contains itself: " + package.cycle(waiting, inner), endless(src, field, inner), "")
 			}
 			known = check_finite(src, struct_at(src, inner), functions, known, waiting)
 		}

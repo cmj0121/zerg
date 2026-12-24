@@ -42,8 +42,9 @@ syntax match zergArrow "->" skipwhite nextgroup=zergType
 
 " A number has no leading zero, but in hex, and no letter, digit or '_' directly after it.
 syntax match zergNumberError "\<\d\w*"
-syntax match zergNumber "\<\%(0\|[1-9]\d*\)\%(\.\d\+\%(e-\?\d\+\)\?\|e-\?\d\+\)\>"
+" A FLOAT comes last, or its first digits would be an INT.
 syntax match zergNumber "\<\%(0\|[1-9]\d*\|0x\x\+\)\>"
+syntax match zergNumber "\<\%(0\|[1-9]\d*\)\%(\.\d\+\%(e-\?\d\+\)\?\|e-\?\d\+\)\>"
 
 " A string ends on its line, and knows only the escapes \n, \t, \" and \\.
 syntax region zergString start=+"+ end=+"+ end=+$+ contains=zergEscapeError,zergEscape,@Spell

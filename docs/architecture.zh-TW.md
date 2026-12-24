@@ -31,7 +31,7 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 | Build | `main.go`   | C 檔與 runtime → 執行檔，使用 `cc -std=c17`      |
 
 `zerg0` 只讀取 `zerg.zg` 用到的語法形式：寫在同一行的 `{}`、`not not a`、`/`、`**`、一元 `-`、位元運算子、
-十六進位數字、FLOAT，帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，有兩個 `.` 的名稱，
+十六進位數字、FLOAT、RUNE、BYTE，帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，有兩個 `.` 的名稱，
 [`print`](#print)，以及 [sugar](#sugar) 在 `GRAMMAR` 中，但 `zerg0` 沒有。
 `zerg0` 也沒有 [shadow](#shadow)。
 `zerg.zg` 開始使用新的形式、builtin，或在 C 中意義不同的跳脫字元時，`zerg0` 才隨之增加。
@@ -507,7 +507,7 @@ read_call_args(src: str, pos: int, depth: int) -> int   #   read_primary, with t
 check(src: str, known: str) -> str                      # refuses the first error of the checks, or returns the names
 work_out(src: str, pos: int, functions: str, loading: str) -> str       # adds the value of the constant at pos
 expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns a type, or number
-kind(src: str, pos: int) -> str     # NAME, INT, FLOAT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
+kind(src: str, pos: int) -> str     # its token in GRAMMAR, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
 end_of(src: str, pos: int) -> int   # the offset after the token at pos, or below 0 for why it is bad; refuses nothing
 nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token
@@ -539,6 +539,29 @@ refuse(src: str, pos: int, message: str, why: str, help: str)           # refuse
 - 整數以十進位數字計算，因此在檢查大小之前，沒有結果會大到 `zerg` 放不下：`zerg.zg` 只有 `int`，放不下每個 `uint`。
 - `expr_type` 為運算式的每一層各有一個函式，從原始碼求出型別，不保存任何東西。C 產生器不詢問它：
   產生器寫出的每一步都帶著型別，因此沒有運算式會求兩次型別。
+
+### make test 執行的檢查
+
+每個步驟都是獨立的 target，`make help` 不列出它們：
+
+| 指令            | 作用                                                         |
+| --------------- | ------------------------------------------------------------ |
+| `make lint`     | 對所有檔案執行 `pre-commit` hooks，並執行 `go vet`           |
+| `make grammar`  | 證明 [`GRAMMAR`](../GRAMMAR) 只有一種讀法                    |
+| `make testdata` | 執行以 Zerg 寫成的測試；未取得 `testdata` submodule 時略過   |
+| `make same`     | 證明 `zerg1` 與 `zerg` 的行為與產生的 C 都相同               |
+| `make selfhost` | 證明 `zerg` 能編譯自己，且結果逐位元組相同                   |
+| `make anywhere` | 證明 `zerg` 在任何資料夾都找得到 runtime 與標準函式庫        |
+| `make failures` | 證明 C compiler 失敗時 `zerg` 的回報，以及它隱藏 `cc` 的訊息 |
+| `make files`    | 證明 `io.write_file` 寫入整個檔案，否則什麼都不改變          |
+| `make print`    | 證明 `print` 能寫出每種型別的值，而且不會遺失文字            |
+| `make why`      | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因       |
+| `make contract` | 證明產生的 C 與 runtime 都遵循 [C 契約](c-contract.zh-TW.md) |
+| `make programs` | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試               |
+
+`testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
+執行 `make build selfhost anywhere failures files print contract`。`zerg-testdata` 的 CI 每週以相同的 compiler
+執行這些測試，也包括 macOS。`scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
 
 ### 測試
 
@@ -781,9 +804,10 @@ fn size(path: str) -> int {
 
 ## 呼叫 C 編譯器
 
-兩者都呼叫在 `PATH` 中找到的 `cc`。
+兩者都呼叫在 `PATH` 中找到的 `cc`。命令列是 `zerg [build] <file.zg> -o <out>`；`zerg0 -v` 會記錄每個步驟。
 
 `zerg0` 從本 repository 的根目錄找到 runtime，因此只能在那裡執行，`make install` 也不安裝它。
+`make install PREFIX=<folder>` 把 `zerg` 安裝到 `~/.local` 以外的地方。
 
 `zerg` 可以在任何資料夾執行。它不記住任何路徑，因此每次建出的 `zerg` 都相同：它從執行中的 `zerg` 所在的資料夾
 （解開連結之後）先找 `../lib/zerg`，也就是 `make install` 放置 runtime 的位置，再找 `../src/runtime`。

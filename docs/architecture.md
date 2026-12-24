@@ -31,10 +31,10 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 | Build | `main.go`   | C file and runtime → binary, with `cc -std=c17`        |
 
 `zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `/`, `**`, a `-` with one side, the
-operators on bits, a number in hex, a FLOAT, an `import` with `as` or `pub` or of a file in another folder, a name with
-two `.`, [`print`](#print) and [sugar](#the-sugar) are in `GRAMMAR`, but not in `zerg0`. Neither is
-[shadowing](#shadowing). When `zerg.zg` starts to use a form, a builtin or an escape that differs in C, `zerg0` grows by
-it.
+operators on bits, a number in hex, a FLOAT, a RUNE, a BYTE, an `import` with `as` or `pub` or of a file in
+another folder, a name with two `.`, [`print`](#print) and [sugar](#the-sugar) are in `GRAMMAR`, but not in `zerg0`.
+Neither is [shadowing](#shadowing). When `zerg.zg` starts to use a form, a builtin or an escape that differs in C, `zerg0`
+grows by it.
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it, for the type of a C variable and for what a `str` does.
@@ -1019,7 +1019,6 @@ expected <type>, found <type>
   why: <operator> takes only two integers of the same type: int, uint, byte or rune
   help: [write <word> in place of <operator>]
   why: <operator> moves the bits of an integer (int, uint, byte or rune) by an int
-  help: [write <word> in place of <operator>]
   why: ~ turns every bit of an integer: int, uint, byte or rune
   help: [write <word> in place of <operator>]
 
@@ -1087,7 +1086,7 @@ read_call_args(src: str, pos: int, depth: int) -> int   #   read_primary, with t
 check(src: str, known: str) -> str                      # refuses the first error of the checks, or returns the names
 work_out(src: str, pos: int, functions: str, loading: str) -> str       # adds the value of the constant at pos
 expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns a type, or number
-kind(src: str, pos: int) -> str     # NAME, INT, FLOAT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
+kind(src: str, pos: int) -> str     # its token in GRAMMAR, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
 end_of(src: str, pos: int) -> int   # the offset after the token at pos, or below 0 for why it is bad; refuses nothing
 nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token
@@ -1123,6 +1122,30 @@ refuse(src: str, pos: int, message: str, why: str, help: str)           # refuse
   has only `int`, which cannot hold every `uint`.
 - `expr_type`, with one function for each level of an expression, works the type out from the source and keeps
   nothing. The C generator does not ask it: each step it writes carries its type, so no expression is typed twice.
+
+### What make test runs
+
+Each step is a target of its own, and `make help` leaves it out:
+
+| Command         | What it does                                                                       |
+| --------------- | ---------------------------------------------------------------------------------- |
+| `make lint`     | run the `pre-commit` hooks on all files, and `go vet`                              |
+| `make grammar`  | prove that [`GRAMMAR`](../GRAMMAR) has only one reading                            |
+| `make testdata` | run the tests written in Zerg; skipped without the `testdata` submodule            |
+| `make same`     | prove that `zerg1` and `zerg` do the same, and write the same C                    |
+| `make selfhost` | prove that `zerg` builds itself, byte for byte                                     |
+| `make anywhere` | prove that `zerg` finds its runtime and the standard library from any folder       |
+| `make failures` | prove what `zerg` says when the C compiler fails, and that it hides what `cc` says |
+| `make files`    | prove that `io.write_file` writes a whole file or changes nothing                  |
+| `make print`    | prove that `print` writes a value of each type, and that no text is lost           |
+| `make why`      | prove that `make build` says why when a mistake keeps `zerg1` from ending          |
+| `make contract` | prove that generated C and the runtime keep the [C contract](c-contract.md)        |
+| `make programs` | run the tests written in Zerg, built with the flags of the C contract              |
+
+The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
+`make build selfhost anywhere failures files print contract`, with GCC and Clang on Linux. The CI of `zerg-testdata` runs
+the tests with the same compilers once a week, also on macOS. `scripts/with-cc.sh gcc make programs` runs a command with
+one C compiler as `cc`.
 
 ### The tests
 
@@ -1389,10 +1412,10 @@ fn size(path: str) -> int {
 
 ## The call to the C compiler
 
-Both call `cc`, found in `PATH`.
+Both call `cc`, found in `PATH`. The command line is `zerg [build] <file.zg> -o <out>`, and `zerg0 -v` logs each step.
 
 `zerg0` finds the runtime from the root of this repository, so it runs only there, and `make install` does not
-install it.
+install it. `make install PREFIX=<folder>` installs `zerg` in another place than `~/.local`.
 
 `zerg` runs from any folder. It holds no path of its own, so every build of it is the same: it looks for the runtime in
 `../lib/zerg`, where `make install` puts it, and then in `../src/runtime`, both from the folder of the `zerg` that runs,

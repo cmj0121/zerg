@@ -151,7 +151,7 @@ fn declare(src: str, pos: int, typ: str, functions: str, variables: str) -> str 
 }
 
 # Tells whether every path through the block at start, or through the only statement of a case, ends
-# in a return; around holds the variables of the blocks around it.
+# in a return, or inside a loop in a break or a continue; around holds the variables of the blocks around it.
 fn check_block(src: str, start: int, functions: str, around: str) -> bool {
 	mut variables := around
 	mut done := false
@@ -160,7 +160,7 @@ fn check_block(src: str, start: int, functions: str, around: str) -> bool {
 	mut more := token.text(src, pos) != "}"
 	for more {
 		if done {
-			source.refuse(src, pos, "this is never reached", "the statement before it, on line " + str(source.line_of(src, before)) + ", returns on every path", "")
+			source.refuse(src, pos, "this is never reached", "the statement before it, on line " + str(source.line_of(src, before)) + ", ends every path in a return, a break or a continue", "")
 		}
 		word := token.text(src, pos)
 		if word == "if" or word == "for" {
@@ -277,7 +277,11 @@ fn check_branches(src: str, pos: int, functions: str, variables: str) -> bool {
 	start := syntax.block_of(src, pos)
 	value := token.next(src, pos)
 	type.want(src, value, type.expr_type(src, value, functions, variables), "bool", "the condition of an if or a for is a bool")
-	body := check_block(src, start, functions, variables)
+	mut around := variables
+	if token.text(src, pos) == "for" {
+		around = scope.declare(variables, "for", "")
+	}
+	body := check_block(src, start, functions, around)
 	end := syntax.read_block(src, start, 0)
 	if token.text(src, pos) == "if" and token.text(src, end) == "else" {
 		other := check_block(src, token.next(src, end), functions, variables)
@@ -291,6 +295,12 @@ fn check_branches(src: str, pos: int, functions: str, variables: str) -> bool {
 fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 	word := token.text(src, pos)
 	after := token.next(src, pos)
+	if syntax.is_jump(src, pos) {
+		if not scope.has(variables, "for") {
+			source.refuse(src, pos, word + " is outside every loop", "break ends the innermost for around it, and continue starts its next turn; no for is around this " + word, "")
+		}
+		return variables
+	}
 	if word == "return" {
 		result := scope.type_of(variables, "return")
 		line := scope.line_of(variables, "return")

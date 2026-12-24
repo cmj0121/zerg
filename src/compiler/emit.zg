@@ -150,9 +150,9 @@ fn release(name: str, typ: str) -> str {
 # ---- Statements ----
 
 # The C of a block, or of the only statement of a case, after its '{'. A block releases its own variables at its end, and every
-# variable before a return: live releases those of the blocks around it. own releases what the
-# block starts with, and around holds the names as in scope.zg, each with its meaning.
-# leave comes last, unless the block ends in a return.
+# variable before a return: live releases those of the blocks around it. A break and a continue release
+# only what is inside their loop. own releases what the block starts with, and around holds the names as
+# in scope.zg, each with its meaning. leave comes last, unless the block ends in one of the three.
 fn block(src: str, start: int, functions: str, around: str, live: str, own: str, leave: str) -> str {
 	mut pos := syntax.first_stmt(src, start)
 	mut code := ""
@@ -184,17 +184,31 @@ fn block(src: str, start: int, functions: str, around: str, live: str, own: str,
 }
 
 # A statement that declares nothing. C may take a loop with a condition for one that ends, so a
-# loop has none, and leaves with a break.
+# loop has none, and leaves with a break. Inside a loop, "for" among the names has its place and what releases the
+# variables around it. A break and a continue are a goto, since the C of a match is a loop too.
 fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 	word := token.text(src, pos)
 	after := token.next(src, pos)
-	if word == "if" or word == "for" {
+	if word == "for" {
+		value := expr(src, after, functions, variables)
+		inside := scope.declare(variables, "for", str(pos) + " " + live)
+		body := block(src, syntax.block_of(src, pos), functions, inside, live, "", "")
+		loop := "for (;;) {\n" + step_code(value) + "if (!" + step_name(value) + ") {\nbreak;\n}\n" + body
+		return label(body, "n" + str(pos)) + loop + label(body, "b" + str(pos))
+	}
+	if syntax.is_jump(src, pos) {
+		loop := scope.type_of(variables, "for")
+		around := len(scope.value_of(variables, "for")) - len(loop) - 1
+		mut name := "b" + loop
+		if word == "continue" {
+			name = "n" + loop
+		}
+		return slice(live, 0, len(live) - around) + "goto " + name + ";\n"
+	}
+	if word == "if" {
 		start := syntax.block_of(src, pos)
 		value := expr(src, after, functions, variables)
 		body := block(src, start, functions, variables, live, "", "")
-		if word == "for" {
-			return "for (;;) {\n" + step_code(value) + "if (!" + step_name(value) + ") {\nbreak;\n}\n" + body
-		}
 		code := step_code(value) + "if (" + step_name(value) + ") {\n" + body
 		end := syntax.read_block(src, start, 0)
 		if token.text(src, end) == "else" {
@@ -225,6 +239,14 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 		return step_code(value) + release(variable, step_type(value)) + variable + " = " + step_name(value) + ";\n"
 	}
 	return step_code(call(src, pos, functions, variables))
+}
+
+# The label name, when the C in body goes to it: C warns about any other one. No literal has a line end in it.
+fn label(body: str, name: str) -> str {
+	if bytes.after_part("\n" + body, "\ngoto " + name + ";\n") < 0 {
+		return ""
+	}
+	return name + ":;\n"
 }
 
 # The C of the match at pos. Each case is an if that ends with a break, in a loop that runs once: so

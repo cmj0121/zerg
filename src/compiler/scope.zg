@@ -22,7 +22,7 @@
 # have it at the end, as ":f:=int(str,)3:" and ":a:=int mut 3:", and a private name of another file as
 # ":private a/b.g:=3:". Any other name has one more entry, as ":line C:=3:" and ":line a/b.C:=3:".
 # ":from a/b:=1:" is the line of the import of a/b, ":a:=int param 1:" is a parameter, and
-# ":return:=int 1:" has the line of the function.
+# ":return:=int 1:" has the line of the function. Among the variables, ":for:=" is the innermost loop.
 
 import "pkg:bytes"
 import "pkg:source"

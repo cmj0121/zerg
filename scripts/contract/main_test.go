@@ -21,6 +21,7 @@ func TestCheckNames(t *testing.T) {
 		{"a function of the standard library", "zg_str *std2io_read_file(zg_str *v_path) {\nreturn zg_read_file(v_path);\n}\n" +
 			"void std2io_write_file(zg_str *v_path, zg_str *v_s) {\nzg_write_file(v_path, v_s);\n}\n", ""},
 		{"a variable that shadows another", "int64_t v57_a = v_a;\n", ""},
+		{"a break and a continue", "n9:;\nfor (;;) {\ngoto n9;\ngoto b9;\n}\nb9:;\n", ""},
 		{"a name without a size", "mab_f();\n", "mab_f"},
 		{"the arithmetic", "int64_t t3 = zg_pow(zg_mul(t1, t2), zg_mod(t1, zg_div(t1, t2)));", ""},
 		{"the unsigned types", "uint8_t t3 = zg_add_unsigned(UINT8_MAX, t1, t2);\nuint32_t t4 = UINT64_C(5);\n" +

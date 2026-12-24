@@ -61,8 +61,8 @@ const BODY := "after its '=>' a case has one statement, or a block that starts w
 const IF := "an if is no part of a value; only a return has one if after its value, as in return x if c, and any other statement goes into the block of an if"
 const COMPARE := "a comparison has two sides, and is no side of another one; the word and joins two of them"
 
-# No rule of GRAMMAR has some of them. object is the type of what print takes, any value. struct, enum, impl, spec, in,
-# break and continue are kept for a later syntax.
+# No rule of GRAMMAR has some of them. object is the type of what print takes, any value. struct, enum, impl, spec
+# and in are kept for a later syntax.
 pub fn is_keyword(word: str) -> bool {
 	return word == "_" or word == "and" or word == "as" or word == "break" or word == "const" or word == "continue" or word == "else" or word == "enum" or word == "false" or word == "fn" or word == "for" or word == "if" or word == "impl" or word == "import" or word == "in" or word == "match" or word == "mut" or word == "not" or word == "object" or word == "or" or word == "print" or word == "pub" or word == "return" or word == "spec" or word == "struct" or word == "true"
 }
@@ -392,10 +392,17 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 		}
 		return end
 	}
+	if k == "break" or k == "continue" {
+		after := kind(src, token.next(src, pos))
+		if after == ":=" or after == "=" or after == "(" {
+			expected(src, token.next(src, pos), describe("NEWLINE"), k + " is a keyword, so nothing can have it as its name", "")
+		}
+		return token.next(src, pos)
+	}
 	if k == "const" {
 		source.refuse(src, pos, "const is only for a constant of a file, outside every function; a variable is written without it", "a variable without mut never changes either, so a := 1 is all that a function needs", "")
 	}
-	mut why := "a statement starts with a name, mut, if, for, match, print or return"
+	mut why := "a statement starts with a name, mut, if, for, match, print, return, break or continue"
 	mut help := ""
 	if is_keyword(k) {
 		why = k + " is a keyword, so no variable has it as its name; " + why
@@ -487,7 +494,7 @@ pub fn read_case(src: str, pos: int, depth: int) -> int {
 	if k == "{" {
 		return read_block(src, at, depth)
 	}
-	if k != "NAME" and k != "mut" and k != "if" and k != "for" and k != "match" and k != "print" and k != "return" and k != "const" {
+	if k != "NAME" and k != "mut" and k != "if" and k != "for" and k != "match" and k != "print" and k != "return" and k != "break" and k != "continue" and k != "const" {
 		expected(src, at, "a statement or '{'", BODY, "")
 	}
 	return read_stmt(src, at, nest(src, at, depth))
@@ -676,8 +683,8 @@ fn refuse_no_value(src: str, pos: int) {
 	if k == "match" {
 		why = "match is a keyword that starts a statement: it gives no value, but its cases can change a variable, as in 1 => a = 2, and no name is match"
 	}
-	if k == "print" {
-		why = "print is a keyword that starts a statement: it gives no value, and no name is print"
+	if k == "print" or k == "break" or k == "continue" {
+		why = k + " is a keyword that starts a statement: it gives no value, and no name is " + k
 	}
 	if k == "_" {
 		why = "_ is a keyword and never a name: it is only a case of a match, as in _ => f()"
@@ -938,9 +945,14 @@ pub fn return_condition(src: str, pos: int) -> int {
 	return 0 - 1
 }
 
-# Tells whether the statement at pos is a return without a condition, which ends its path.
+# Tells whether the statement at pos is a break or a continue.
+pub fn is_jump(src: str, pos: int) -> bool {
+	return token.text(src, pos) == "break" or token.text(src, pos) == "continue"
+}
+
+# Tells whether the statement at pos ends its path: a return without a condition, a break or a continue.
 pub fn is_final(src: str, pos: int) -> bool {
-	return token.text(src, pos) == "return" and return_condition(src, pos) < 0
+	return is_jump(src, pos) or (token.text(src, pos) == "return" and return_condition(src, pos) < 0)
 }
 
 # The first case of the match at pos.

@@ -63,8 +63,9 @@ bin/zerg hello.zg -o hello          # 把 hello.zg 編譯成程式 hello
 | `make programs` | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試                                     |
 | `make install`  | 把 `zerg`、其 runtime 與標準函式庫安裝到 `PREFIX`（`~/.local`）下，並安裝 Vim 語法 |
 
-`testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 與 macOS 上以 GCC 與 Clang
-執行 `make build selfhost anywhere failures files print contract`。`zerg-testdata` 的 CI 每週以相同的 compiler 執行這些測試。
+`testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
+執行 `make build selfhost anywhere failures files print contract`。`zerg-testdata` 的 CI 每週以相同的 compiler
+執行這些測試，也包括 macOS。
 `scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
 
 ## DDD (Dream-Driven Development)

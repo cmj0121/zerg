@@ -31,7 +31,7 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 | Build | `main.go`   | C 檔與 runtime → 執行檔，使用 `cc -std=c17`      |
 
 `zerg0` 只讀取 `zerg.zg` 用到的語法形式：寫在同一行的 `{}`、`not not a`、`/`、`**`、一元 `-`、位元運算子、
-十六進位數字、FLOAT，帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，有兩個 `.` 的名稱，
+十六進位數字、FLOAT、RUNE、BYTE，帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，有兩個 `.` 的名稱，
 [`print`](#print)，以及 [sugar](#sugar) 在 `GRAMMAR` 中，但 `zerg0` 沒有。
 `zerg0` 也沒有 [shadow](#shadow)。
 `zerg.zg` 開始使用新的形式、builtin，或在 C 中意義不同的跳脫字元時，`zerg0` 才隨之增加。
@@ -507,7 +507,7 @@ read_call_args(src: str, pos: int, depth: int) -> int   #   read_primary, with t
 check(src: str, known: str) -> str                      # refuses the first error of the checks, or returns the names
 work_out(src: str, pos: int, functions: str, loading: str) -> str       # adds the value of the constant at pos
 expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns a type, or number
-kind(src: str, pos: int) -> str     # NAME, INT, FLOAT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
+kind(src: str, pos: int) -> str     # its token in GRAMMAR, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
 end_of(src: str, pos: int) -> int   # the offset after the token at pos, or below 0 for why it is bad; refuses nothing
 nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token

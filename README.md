@@ -65,9 +65,9 @@ they write, and [editors/vim](editors/vim/README.md) for the Vim syntax.
 | `make install`  | install `zerg` and all it needs below `PREFIX` (`~/.local`), and the Vim syntax    |
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
-`make build selfhost anywhere failures files print contract`, with GCC and Clang on Linux and macOS. The CI of
-`zerg-testdata` runs the tests with the same compilers, once a week. `scripts/with-cc.sh gcc make programs` runs a
-command with one C compiler as `cc`.
+`make build selfhost anywhere failures files print contract`, with GCC and Clang on Linux. The CI of `zerg-testdata` runs
+the tests with the same compilers once a week, also on macOS. `scripts/with-cc.sh gcc make programs` runs a command with
+one C compiler as `cc`.
 
 ## DDD (Dream-Driven Development)
 

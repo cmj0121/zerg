@@ -31,10 +31,10 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 | Build | `main.go`   | C file and runtime → binary, with `cc -std=c17`        |
 
 `zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `/`, `**`, a `-` with one side, the
-operators on bits, a number in hex, a FLOAT, an `import` with `as` or `pub` or of a file in another folder, a name with
-two `.`, [`print`](#print) and [sugar](#the-sugar) are in `GRAMMAR`, but not in `zerg0`. Neither is
-[shadowing](#shadowing). When `zerg.zg` starts to use a form, a builtin or an escape that differs in C, `zerg0` grows by
-it.
+operators on bits, a number in hex, a FLOAT, a RUNE, a BYTE, an `import` with `as` or `pub` or of a file in
+another folder, a name with two `.`, [`print`](#print) and [sugar](#the-sugar) are in `GRAMMAR`, but not in `zerg0`.
+Neither is [shadowing](#shadowing). When `zerg.zg` starts to use a form, a builtin or an escape that differs in C, `zerg0`
+grows by it.
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it, for the type of a C variable and for what a `str` does.
@@ -1019,7 +1019,6 @@ expected <type>, found <type>
   why: <operator> takes only two integers of the same type: int, uint, byte or rune
   help: [write <word> in place of <operator>]
   why: <operator> moves the bits of an integer (int, uint, byte or rune) by an int
-  help: [write <word> in place of <operator>]
   why: ~ turns every bit of an integer: int, uint, byte or rune
   help: [write <word> in place of <operator>]
 
@@ -1087,7 +1086,7 @@ read_call_args(src: str, pos: int, depth: int) -> int   #   read_primary, with t
 check(src: str, known: str) -> str                      # refuses the first error of the checks, or returns the names
 work_out(src: str, pos: int, functions: str, loading: str) -> str       # adds the value of the constant at pos
 expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns a type, or number
-kind(src: str, pos: int) -> str     # NAME, INT, FLOAT, STR, NEWLINE, EOF, a keyword or an operator; refuses a bad token
+kind(src: str, pos: int) -> str     # its token in GRAMMAR, EOF, a keyword or an operator; refuses a bad token
 next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
 end_of(src: str, pos: int) -> int   # the offset after the token at pos, or below 0 for why it is bad; refuses nothing
 nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token

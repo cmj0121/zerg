@@ -186,8 +186,11 @@ fn is_marked(variables: str, word: str, mark: str) -> bool {
 	return start + len(mark) <= len(meaning) and slice(meaning, start, start + len(mark)) == mark
 }
 
+# Every type. Each has a str(x), which print writes: make print proves it.
+const TYPES := ":int:uint:byte:rune:float:bool:str:"
+
 pub fn is_type(word: str) -> bool {
-	return is_integer(word) or word == "float" or word == "bool" or word == "str"
+	return has(TYPES, word)
 }
 
 pub fn is_integer(word: str) -> bool {

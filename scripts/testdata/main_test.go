@@ -51,6 +51,11 @@ func TestRunAll(t *testing.T) {
 		{"runs and raises", map[string]string{"run/a.zg": sh + "exit 2"}, 1, "the program exits 2, not 0"},
 		{"runs and says more", map[string]string{"run/a.zg": sh + "echo hi >&2"}, 1, `says "hi\n", not ""`},
 		{"runs and writes", map[string]string{"run/a.zg": sh + "echo hi"}, 1, "to stdout"},
+		{"runs and prints", map[string]string{"run/a.zg": sh + "echo hi", "run/a.out": "hi\n"}, 0, "ok"},
+		{"runs and prints less", map[string]string{"run/a.zg": sh, "run/a.out": "hi\n"}, 1, `writes "" to stdout, not "hi\n"`},
+		{"raises and prints", map[string]string{"run-fail/a.zg": sh + "echo hi; exit 2", "run-fail/a.err": "", "run-fail/a.out": "hi\n"}, 0, "ok"},
+		{"is refused and prints", map[string]string{"compile-fail/a.zg": "refuse", "compile-fail/a.err": "1:1: no\n" + marked, "compile-fail/a.out": ""}, 1, "never runs"},
+		{"an output without a test", map[string]string{"run/a.zg": sh, "run/b.out": ""}, 1, "FAIL  run/b.out: has no .zg file or folder"},
 		{"runs and is killed", map[string]string{"run/a.zg": sh + "kill -9 $$"}, 1, "killed"},
 		{"runs and is refused", map[string]string{"run/a.zg": "refuse"}, 1, "the compiler exits 1, not 0"},
 

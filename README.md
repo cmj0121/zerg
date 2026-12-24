@@ -58,15 +58,16 @@ they write, and [editors/vim](editors/vim/README.md) for the Vim syntax.
 | `make anywhere` | prove that `zerg` finds its runtime and the standard library from any folder       |
 | `make failures` | prove what `zerg` says when the C compiler fails, and that it hides what `cc` says |
 | `make files`    | prove that `io.write_file` writes a whole file or changes nothing                  |
+| `make print`    | prove that `print` writes a value of each type, and that no text is lost           |
 | `make why`      | prove that `make build` says why when a mistake keeps `zerg1` from ending          |
 | `make contract` | prove that generated C and the runtime keep the [C contract](docs/c-contract.md)   |
 | `make programs` | run the tests written in Zerg, built with the flags of the C contract              |
 | `make install`  | install `zerg` and all it needs below `PREFIX` (`~/.local`), and the Vim syntax    |
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
-`make build selfhost anywhere failures files contract`, with GCC and Clang on Linux and macOS. The CI of `zerg-testdata`
-runs the tests with the same compilers, once a week. `scripts/with-cc.sh gcc make programs` runs a command with one C
-compiler as `cc`.
+`make build selfhost anywhere failures files print contract`, with GCC and Clang on Linux and macOS. The CI of
+`zerg-testdata` runs the tests with the same compilers, once a week. `scripts/with-cc.sh gcc make programs` runs a
+command with one C compiler as `cc`.
 
 ## DDD (Dream-Driven Development)
 

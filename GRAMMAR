@@ -71,8 +71,11 @@ block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 #
 # A 'match' runs the first case that its value fits. '_' fits every value, and is a keyword, so no
 # NAME is '_'. A NAME in a case is a constant, and never a new variable.
+#
+# A 'print' takes a value of any type. That type is 'object', a keyword that no rule has yet: a program
+# can neither write the type nor use the word as a NAME.
 
-stmt        ::= mut_stmt | name_stmt | if_stmt | for_stmt | match_stmt | return_stmt
+stmt        ::= mut_stmt | name_stmt | if_stmt | for_stmt | match_stmt | print_stmt | return_stmt
 mut_stmt    ::= 'mut' NAME ':=' expr
 name_stmt   ::= NAME ( ':=' expr | '=' expr | call )
 if_stmt     ::= 'if' expr block ( 'else' block )?
@@ -80,6 +83,7 @@ for_stmt    ::= 'for' expr block
 match_stmt  ::= 'match' expr '{' NEWLINE match_case NEWLINE ( match_case NEWLINE )* '}'
 match_case  ::= ( '_' | case_value ( '|' case_value )* ) ( 'if' expr )? '=>' ( stmt | block )
 case_value  ::= '-'? INT | STR | RUNE | BYTE | 'true' | 'false' | NAME ( '.' NAME )*
+print_stmt  ::= 'print' expr
 return_stmt ::= 'return' expr ( 'if' expr )?
 
 # ---- Expressions ----

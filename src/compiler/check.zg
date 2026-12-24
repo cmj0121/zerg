@@ -304,6 +304,10 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 		return variables
 	}
+	if word == "print" {
+		type.check_text(src, after, functions, variables)
+		return variables
+	}
 	if word == "mut" {
 		value := token.next(src, token.next(src, after))
 		return declare(src, after, type.value_type(src, value, functions, variables) + " mut", functions, variables)

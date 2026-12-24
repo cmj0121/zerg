@@ -460,12 +460,16 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 fn check_embedded(src: str, pos: int, functions: str, variables: str) {
 	mut at := syntax.first_brace(src, pos)
 	for byte_at(src, at) == 123 {
-		value := syntax.embedded(src, at)
-		found := expr_type(src, value, functions, variables)
-		if is_open(found) {
-			check_numbers(src, value, syntax.read_add(src, value, 0), "int")
-		}
+		check_text(src, syntax.embedded(src, at), functions, variables)
 		at = syntax.next_brace(src, at)
+	}
+}
+
+# Checks the value at pos, of which only the text is used. It is of any type, and a number without one
+# is an int.
+pub fn check_text(src: str, pos: int, functions: str, variables: str) {
+	if is_open(expr_type(src, pos, functions, variables)) {
+		check_numbers(src, pos, syntax.read_add(src, pos, 0), "int")
 	}
 }
 

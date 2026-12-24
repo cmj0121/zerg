@@ -181,12 +181,14 @@ func find(root string) (tests, problems []string, err error) {
 			} else if !inFolder {
 				problems = append(problems, name+": is not in a folder of tests")
 			}
-		case filepath.Ext(name) == ".err":
-			test := strings.TrimSuffix(path, ".err")
+		case filepath.Ext(name) == ".err" || filepath.Ext(name) == ".out":
+			test := strings.TrimSuffix(path, filepath.Ext(path))
 			if inFolder {
 				problems = append(problems, name+": is inside a test, not beside it")
 			} else if !isFile(test+".zg") && !(inKind && isDir(test)) {
 				problems = append(problems, name+": has no .zg file or folder")
+			} else if filepath.Ext(name) == ".out" && filepath.Dir(name) == compileFail {
+				problems = append(problems, name+": is of a program that never runs")
 			}
 		}
 		return nil
@@ -217,6 +219,10 @@ func runOne(compiler, root, test string) error {
 	if err != nil && !(kind == runs && errors.Is(err, fs.ErrNotExist)) {
 		return err
 	}
+	printed, err := os.ReadFile(strings.TrimSuffix(path, ".zg") + ".out")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	dir, err := os.MkdirTemp("", "zerg-test-*")
 	if err != nil {
 		return err
@@ -229,7 +235,7 @@ func runOne(compiler, root, test string) error {
 		return err
 	}
 	if kind == compileFail {
-		if err := got.differs("the compiler", exitRefused, place+string(want)); err != nil {
+		if err := got.differs("the compiler", exitRefused, "", place+string(want)); err != nil {
 			return err
 		}
 		if _, err := refused(got.stderr); err != nil {
@@ -240,7 +246,7 @@ func runOne(compiler, root, test string) error {
 		}
 		return nil
 	}
-	if err := got.differs("the compiler", 0, ""); err != nil {
+	if err := got.differs("the compiler", 0, "", ""); err != nil {
 		return err
 	}
 
@@ -251,7 +257,7 @@ func runOne(compiler, root, test string) error {
 	if kind == runFails {
 		code = exitRaised
 	}
-	return got.differs("the program", code, string(want))
+	return got.differs("the program", code, string(printed), string(want))
 }
 
 type result struct {
@@ -259,14 +265,14 @@ type result struct {
 	stdout, stderr string
 }
 
-func (r result) differs(who string, code int, stderr string) error {
+func (r result) differs(who string, code int, stdout, stderr string) error {
 	switch {
 	case r.code != code:
 		return fmt.Errorf("%s exits %d, not %d; it says %q", who, r.code, code, r.stderr)
 	case r.stderr != stderr:
 		return fmt.Errorf("%s says %q, not %q", who, r.stderr, stderr)
-	case r.stdout != "":
-		return fmt.Errorf("%s writes %q to stdout", who, r.stdout)
+	case r.stdout != stdout:
+		return fmt.Errorf("%s writes %q to stdout, not %q", who, r.stdout, stdout)
 	}
 	return nil
 }

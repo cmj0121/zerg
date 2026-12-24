@@ -30,36 +30,31 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 | Emit  | `emit.go`   | 所有檔案的樹 → 一個 C 檔                         |
 | Build | `main.go`   | C 檔與 runtime → 執行檔，使用 `cc -std=c17`      |
 
-`zerg0` 只讀取 `zerg.zg` 用到的語法形式：寫在同一行的 `{}`、`not not a`、`/`、`**`、一元 `-`、位元運算子、
-十六進位數字、FLOAT、RUNE、BYTE，帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，有兩個 `.` 的名稱，
-[`print`](language.zh-TW.md#print)，以及 [sugar](language.zh-TW.md#sugar) 在 `GRAMMAR` 中，但 `zerg0` 沒有。
-`zerg0` 也沒有 [shadow](language.zh-TW.md#shadow)。
-`zerg.zg` 開始使用新的形式、builtin，或在 C 中意義不同的跳脫字元時，`zerg0` 才隨之增加。
+`zerg0` 只讀取 `zerg.zg` 用到的語法形式；`zerg.zg` 開始使用新的形式、builtin，或在 C 中意義不同的跳脫字元時，它才隨之增加。
+以下在 `GRAMMAR` 中，但 `zerg0` 沒有：
 
-`zerg0` 不做任何檢查，因此錯誤的程式它也會建置：所有錯誤都由 `zerg` 找出。它只在 C 取決於型別時才求出型別，
-也就是 C 變數的型別，以及 `str` 的行為。
+- 寫在同一行的 `{}`、`not not a`、`/`、`**`、一元 `-` 與位元運算子
+- 十六進位數字、FLOAT、RUNE 與 BYTE
+- 帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，以及有兩個 `.` 的名稱
+- [`print`](language.zh-TW.md#print)、[sugar](language.zh-TW.md#sugar) 與 [shadow](language.zh-TW.md#shadow)
+
+`zerg0` 不做任何檢查，因此錯誤的程式它也會建置：所有錯誤都由 `zerg` 找出。它只在 C 取決於型別時才求出型別。
 
 ### zerg.zg 有錯誤時
 
-錯誤會產生 `cc` 拒絕的 C，或是一個本身帶有該錯誤的 `zerg1`。這個 `zerg1` 可能說得出哪裡有錯，也可能當掉、
-指責正確的一行，或永遠不結束，因此 `make build` 會在一分鐘後停止它。
+錯誤會產生 `cc` 拒絕的 C，或是一個可能當掉、指責正確的一行，或永遠不結束的 `zerg1`。`make build` 會在一分鐘後停止它。
 
-所以 `make build` 的任一步失敗時，`scripts/why.sh` 會以最後一個能建置的 commit 再建出 `zerg1`，讓它讀取目前的
-`src/compiler`。它的訊息會指出有錯誤的檔案，並出現在最後，
-接在 `zerg1 of <commit>, the last commit that builds, says:` 之後，應以它為準。
-已經 commit 的錯誤也以相同方式找出，最多往回 10 個 commit。
-`scripts/why.sh` 會在 10 秒後停止每個 `zerg1`，因此不會結束的 `zerg1` 不會卡住 `make build`。
+`make build` 的任一步失敗時，`scripts/why.sh` 會以最後一個能建置的 commit 建出 `zerg1`，最多往回 10 個 commit，
+並讓它讀取目前的 `src/compiler`。它的訊息出現在最後，接在 `zerg1 of <commit>, the last commit that builds, says:`
+之後，應以它為準。
 
 C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `src/compiler` 的檔案與行。`make` 會設定 `ZERG_DEBUG_CC`，
 因此 `zerg1` 會顯示 [`cc` 的訊息](#c-編譯器失敗時)。
 
 ## 第一個 zerg
 
-`zerg` 是個陽春版：它能做到自身原始碼所需的事，其他的很少，例如整數型別與 `float` 的算術運算，以及 `import`。
-
-- 它不建樹，逐一把 `GRAMMAR` 的語法形式轉成 C。token 是原始碼中的一個位置，因為還沒有 list。
-- 它拒絕所有有錯誤的程式：見下方的約定。
-- 它的 C 是沒有擴充的 C17，如 [C 契約](c-contract.zh-TW.md)所述。
+`zerg` 能做到自身原始碼所需的事，其他的很少。它不建樹，逐一把 `GRAMMAR` 的語法形式轉成 C：token 是原始碼中的一個位置，
+因為還沒有 list。它拒絕所有[有錯誤](errors.zh-TW.md)的程式。
 
 ### zerg 的檔案
 
@@ -83,91 +78,92 @@ import 不能形成循環，因此每個檔案只引入表中在它上面的檔�
 
 ## zerg 如何找到第一個錯誤
 
-`zerg` 讀取每個檔案三次：先是 recognizer，為 `GRAMMAR` 的每條規則各寫一個函式；
-接著是上方各表的檢查；最後是 C 產生器。token 就是它的位移，在規則需要時才做 lex，因此壞 token
-只在被讀到時才會被拒絕。檢查與 C 產生器沒有自己的讀取器：它們以 `read_` 函式找出述句、區塊或運算式在哪裡結束，
-所以語法錯誤只會來自 recognizer。C 產生器不拒絕任何程式。
+`zerg` 讀取每個檔案三次：先是 recognizer，`GRAMMAR` 的每條規則各有一個 `read_` 函式；接著是檢查；最後是 C 產生器。
+token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被拒絕。檢查與 C 產生器以同樣的 `read_` 函式找出述句、區塊或
+運算式在哪裡結束，所以語法錯誤只會來自 recognizer。C 產生器不拒絕任何程式。
 
-```text
-load(src: str, files: str, loading: str) -> str         # reads src and what it imports; returns files with them
-read_program(src: str)                                  # refuses the first syntax error, or returns
-read_import(src: str, pos: int) -> int                  # pos: the first token; returns the token after the rule
-read_definition(src: str, pos: int) -> int              # also read_function, for one without pub
-read_param(src: str, pos: int) -> int
-read_block(src: str, pos: int, depth: int) -> int       # depth: the levels outside the rule
-read_stmt(src: str, pos: int, depth: int) -> int
-read_case(src: str, pos: int, depth: int) -> int        # one line of a match
-read_expr(src: str, pos: int, depth: int) -> int        # also read_or, read_and, read_not, read_compare,
-read_call(src: str, pos: int, depth: int) -> int        #   read_add, read_mul, read_unary, read_power and
-read_call_args(src: str, pos: int, depth: int) -> int   #   read_primary, with the same arguments
-check(src: str, known: str) -> str                      # refuses the first error of the checks, or returns the names
-work_out(src: str, pos: int, functions: str, loading: str) -> str       # adds the value of the constant at pos
-expr_type(src: str, pos: int, functions: str, variables: str) -> str    # refuses, or returns a type, or number
-kind(src: str, pos: int) -> str     # its token in GRAMMAR, EOF, a keyword or an operator; refuses a bad token
-next(src: str, pos: int) -> int     # the offset of the next token; stops at a comment that is not UTF-8
-end_of(src: str, pos: int) -> int   # the offset after the token at pos, or below 0 for why it is bad; refuses nothing
-nest(src: str, pos: int, depth: int) -> int             # depth + 1, or the depth error at pos; reads no token
-expected(src: str, pos: int, wanted: str, why: str, help: str)          # refuses expected <wanted>, found <found>
-refuse(src: str, pos: int, message: str, why: str, help: str)           # refuses the token at pos, and ends zerg
-```
-
-- 每個 `src` 都以模組的路徑與 `:` 開頭，例如 `a/b:`；主檔案只有 `:`。因此只憑一個位置，訊息就知道是哪個檔案，
-  不必為每個函式多加一個引數。
+- 每個 `src` 都以模組的路徑與 `:` 開頭，例如 `a/b:`；主檔案只有 `:`。因此只憑一個位置，訊息就知道是哪個檔案。
 - `load` 讓每個檔案各出現一次，全部放在一個 `str` 中，每個都寫在自己的大小之後，並排在它引入的檔案之後。
   `loading` 是正在等待 `src` 的檔案，循環由此找出。
-- 緊接在字母、數字或 `_` 之後開始的 token，就是 `a number cannot be followed by` 的壞 token。
-- 檢查與 C 產生器以深度 0 呼叫同樣的 `read_` 函式，處理的是 `read_program` 已接受的原始碼。
-- 目前已宣告的名稱是一個 `str`，每個名稱在 `=` 之後帶有型別：`:f:=int(str,):` 是 `fn f(a: str) -> int`，
-  `:a:=str:` 是變數，`:a:=str mut:` 是可以改變的變數。變數之中的 `:return:=int:` 是所在函式的結果。
-  最新的變數排在最前面，因此找到的一定是它。
-  名稱不含 `:` 或 `=`，也不會是關鍵字，因此不需要 list。區塊以值的形式取得外層的變數，所以它自己的變數會隨它結束。
-  除了 builtin，每個名稱也帶有宣告它的行號，例如 `:a:=int mut 3:` 的 3，供拒絕的 `why` 使用。這裡列出的形式省略了它。
-- 型別 `number`、`signed` 與 `whole` 屬於還沒有型別的運算式，說明它能成為什麼：任何數字型別、只有 `int` 或 `float`，
-  或只有整數。`settle` 讓它取得旁邊的型別，不能是該型別時則是 `int`，並檢查每個數字。C 產生器寫出這些步驟時，
-  在 C 取決於型別的地方留下空格，由 `typed` 填入。
-- 每個檔案有自己的函式。其中 `:import b:=a/b:` 是模組 `b`，`:a/b.f:=int(str,):` 是 `a/b.zg` 的 `pub` 函式，
-  `:private a/b.g:` 則是沒有 `pub` 的。`:module a.b:=a/b:` 是 `a/mod.zg` 公開的模組 `b`，
-  `:private module a.c:` 則是沒有公開的。`:@io.f:=int(str,):` 是標準函式庫的函式：
-  它的路徑以 `@` 開頭，因此 `io` 與 `pkg:io` 不會混淆。Zerg 的名稱不含空格、`/`、`.` 或 `@`。
-- `:at C:=12:` 是這個檔案的常數，名稱位於 12；`:const C:=int 9:` 是它的值，由 `work_out` 加入。
-  `:const a/b.C:=int 9:` 是 `a/b.zg` 的 `pub` 常數，`:private const a/b.D:` 則是沒有 `pub` 的。值是十進位整數、
-  原始碼中的 `float`、`true` 或 `false`，或 `str` 在 C 中的文字，其中的 `:` 一律寫成跳脫字元。
-- 整數以十進位數字計算，因此在檢查大小之前，沒有結果會大到 `zerg` 放不下：`zerg.zg` 只有 `int`，放不下每個 `uint`。
-- `expr_type` 為運算式的每一層各有一個函式，從原始碼求出型別，不保存任何東西。C 產生器不詢問它：
-  產生器寫出的每一步都帶著型別，因此沒有運算式會求兩次型別。
+- `number`、`signed` 與 `whole` 是還沒有型別的運算式的型別，說明它能成為什麼：任何數字型別、只有 `int` 或 `float`，
+  或只有整數。`settle` 讓它取得旁邊的型別，或是 `int`，並檢查每個數字。C 產生器在 C 取決於型別的地方留下空格，
+  由 `typed` 填入。
+- `expr_type` 從原始碼求出型別，不保存任何東西。C 產生器不詢問它：產生器寫出的每一步都帶著型別，
+  因此沒有運算式會求兩次型別。
+- 整數以十進位數字計算，因為 `zerg.zg` 只有 `int`，放不下每個 `uint`。
+
+### 已宣告的名稱
+
+它們是一個 `str`，每一項在兩個 `:` 之間，並在 `=` 之後帶有型別：
+
+| 項目                   | 意義                                                              |
+| ---------------------- | ----------------------------------------------------------------- |
+| `f:=int(str,)`         | `fn f(a: str) -> int`                                             |
+| `a:=str`、`a:=str mut` | 變數，以及可以改變的變數                                          |
+| `return:=int`          | 在變數之中，是所在函式的結果                                      |
+| `import b:=a/b`        | 這個檔案的模組 `b`                                                |
+| `a/b.f:=int(str,)`     | `a/b.zg` 的 `pub` 函式                                            |
+| `module a.b:=a/b`      | `a/mod.zg` 公開的模組 `b`                                         |
+| `@io.f:=int(str,)`     | 標準函式庫的函式，因此 `io` 與 `pkg:io` 不會混淆                  |
+| `at C:=12`             | 這個檔案的常數，名稱位於 12                                       |
+| `const C:=int 9`       | 它的值，由 `work_out` 加入；`const a/b.C:=int 9` 則屬於 `a/b.zg`  |
+| `private a/b.g`        | 沒有 `pub` 的；也有 `private module a.c` 與 `private const a/b.D` |
+
+- Zerg 的名稱不含 `:`、`=`、空格、`/`、`.` 或 `@`，也不會是關鍵字，因此不會把一項誤認為另一項。
+- 最新的變數排在最前面，因此找到的一定是它。區塊以值的形式取得外層的變數，所以它自己的變數會隨它結束。
+- 除了 builtin，每個名稱也帶有宣告它的行號，例如 `a:=int mut 3` 的 3，供拒絕的 `why` 使用。
+- 常數的值是十進位整數、原始碼中的 `float`、`true` 或 `false`，或 `str` 在 C 中的文字，其中的 `:` 一律寫成跳脫字元。
 
 ## 兩者寫出的 C
 
 `zerg` 的 C，以及 `zerg0` 為 `zerg.zg` 寫出的 C，都遵循 [C 契約](c-contract.zh-TW.md)。
 
-- 一個程式就是一個 C 檔，並 include `zerg.h`。函式 `f` 變成 `f_f`，變數 `v` 變成 `v_v`，
-  因此 Zerg 的名稱不會撞上 C 或 runtime 的名稱。在 `zerg` 中，shadow 其他變數的 `v` 變成 `v57_v`，數字是它的名稱的位移：
-  兩者可能同時存在於一個區塊，而 C 在同一個區塊中不允許兩個同名的變數。
-- 模組 `a/b` 的函式 `f` 變成 `m1a1b_f`：`m`、路徑的每一段並在前面寫上它的大小、`_` 與名稱。每一段都不以數字開頭，
-  因此兩個函式不會得到同一個名稱。這個名稱不取決於其他東西，包括寫 import 的檔案與它的 `as`。
-  `a/mod.zg` 的函式屬於模組 `a`：`m1a_f`。標準函式庫的模組 `io` 的函式是 `std2io_f`，在 `zerg0` 的 C 中是 `m2io_f`。
+- 一個程式就是一個 C 檔，並 include `zerg.h`。[每個名稱](c-contract.zh-TW.md#名稱)都列在契約中。函式的名稱只取決於
+  它的模組：`a/b` 的 `f` 是 `m1a1b_f`，`a/mod.zg` 的是 `m1a_f`，`io` 的是 `std2io_f`，在 `zerg0` 的 C 中則是 `m2io_f`。
+  路徑的每一段都不以數字開頭，因此兩個函式不會得到同一個名稱。
+- shadow 其他變數的變數是 `v57_v`，數字是它的名稱的位移：兩者可能同時存在於 C 的一個區塊。
 - 常數在 C 中沒有名稱：每個使用處都是帶著它的值的一步。
-- 運算式的每一步都放進自己的 C 變數，並帶有型別。在 `zerg` 中，變數以 token 的位移命名，因此不需要計數器。
-  在 f-string 中則是它的大括號與各段文字的位移。
-  C 不規定引數的求值順序；Zerg 由左到右執行。
+- 運算式的每一步都放進自己的 C 變數，並帶有型別，因為 C 不規定引數的求值順序。在 `zerg` 中，變數以 token 的位移命名，
+  因此不需要計數器。
 - `and` 與 `or` 變成 `if`，所以右側只在需要時才執行。
 - `match` 變成只執行一次的 `for (;;)`，其中每種情況是一個以 `break` 結尾的 `if`，因此情況再多，C 也不會更深。
   比對的值是迴圈之前的一步，它的 `str` 在情況的述句之前釋放。
 - `print` 是以 `str(x)` 那一步呼叫 `zg_print`。
 - C 的 `main` 依序呼叫 `zg_start`、程式的 `main` 與 `zg_end`。
 
+## runtime
+
+`src/runtime` 包含 `str`、有檢查的整數型別、`float`、它們的轉型與 builtin。它會編譯進每個執行檔。
+
+- `str` 帶有擁有者計數，字面值永遠不會被釋放。所有權只有一條規則：產生 `str` 的每一步擁有它，使用它的那一步則接手它。
+  變數在取得另一個值時、所在區塊結束時，以及 `return` 之前釋放它的 `str`。
+- runtime 只用整數找出 `float` 的各位數字，也不呼叫 `pow`，因此每個系統的結果都相同。
+
+## 函式庫
+
+`src/std` 是[標準函式庫](language.zh-TW.md#標準函式庫)，和其他模組一樣編譯進程式。
+
+- 它的檔案可以呼叫其他檔案不能呼叫的 runtime 函式，也就是 `scope.zg` 的 `RUNTIME` 所列的函式，例如 `zg_read_file`，
+  名稱與在 C 中相同。在一般程式中，`zg_read_file` 沒有宣告。
+- 新增這種函式時，要加入 `zerg.c`、`zerg.h`、`RUNTIME` 與 `scripts/contract` 認得的名稱；
+  它所在的模組由 `zerg.zg` 引入時（例如 `io`），也要加入 `zerg0` 的 builtin。
+- 新的型別要加入 `scope.zg` 的 `TYPES`；`make print` 遇到它沒有準備值的型別就會失敗。
+
 ## 呼叫 C 編譯器
 
 兩者都呼叫在 `PATH` 中找到的 `cc`。命令列是 `zerg [build] <file.zg> -o <out>`；`zerg0 -v` 會記錄每個步驟。
 
-`zerg0` 從本 repository 的根目錄找到 runtime，因此只能在那裡執行，`make install` 也不安裝它。
-`make install PREFIX=<folder>` 把 `zerg` 安裝到 `~/.local` 以外的地方。
+| 尋找的東西 | `zerg`                               | `zerg0`                    |
+| ---------- | ------------------------------------ | -------------------------- |
+| runtime    | `../lib/zerg`，再找 `../src/runtime` | 目前資料夾的 `src/runtime` |
+| 標準函式庫 | `../lib/zerg/std`，再找 `../src/std` | 目前資料夾的 `src/std`     |
 
-`zerg` 可以在任何資料夾執行。它不記住任何路徑，因此每次建出的 `zerg` 都相同：它從執行中的 `zerg` 所在的資料夾
-（解開連結之後）先找 `../lib/zerg`，也就是 `make install` 放置 runtime 的位置，再找 `../src/runtime`。
-builtin `program_folder` 提供這個資料夾。
-POSIX 無法得知執行中的是哪個程式，所以它依照啟動 `zerg` 時所用的名稱，沒有 `/` 的名稱則在 `PATH` 中尋找。
-它絕不在目前資料夾尋找，因為任何人都可能在那裡放一份 runtime。找不到 runtime 時，`zerg` 會說明，且不呼叫 `cc`。
+`zerg` 從自己的資料夾（解開連結之後）找起，因此可以在任何資料夾執行。它不記住任何路徑，因此每次建出的 `zerg` 都相同；
+它也絕不在目前資料夾尋找，因為任何人都可能在那裡放一份 runtime。POSIX 無法得知執行中的是哪個程式，所以 builtin
+`program_folder` 依照啟動 `zerg` 時所用的名稱，沒有 `/` 的名稱則在 `PATH` 中尋找。
+
+找不到 runtime 時，`zerg` 不呼叫 `cc`。沒有標準函式庫時，它只拒絕引入標準函式庫的程式，訊息是
+`no standard library: ...`。`make install PREFIX=<folder>` 把 `zerg` 與這兩者安裝到 `~/.local` 以外的地方。
 
 `zerg` 在 `out` 旁的資料夾中建出程式，只在 `cc` 成功時才把它移到 `out`，因此失敗的建置會讓 `out` 保持原樣。
 它只在 `out` 已經是程式時才取代它，絕不取代在 `cc` 執行期間出現在 `out`、或取代那裡程式的檔案。
@@ -188,9 +184,8 @@ POSIX 無法得知執行中的是哪個程式，所以它依照啟動 `zerg` 時
 `zerg` 在呼叫 `cc` 之前就會拒絕錯誤的程式，因此 `cc` 拒絕的 C 是 `zerg` 的 bug。此時它會說
 `internal error: the C compiler failed on generated code`，請使用者回報 bug，並以 3 結束。
 
-`cc` 的訊息談的是使用者從未寫過的 C，因此 `zerg` 全部隱藏：錯誤、警告與 linker 的訊息。開發編譯器的人可用
-`ZERG_DEBUG_CC=1 zerg main.zg -o main` 顯示它們。任何非空的值都有效，`make` 也會設定它。它是環境變數而不是選項，
-因此由 script 執行的 `zerg` 也能收到。讀取它的是 builtin `cc`，因此它對每個呼叫 `cc` 的程式都有效。
+`cc` 的訊息談的是使用者從未寫過的 C，因此 `zerg` 全部隱藏。`ZERG_DEBUG_CC=1 zerg main.zg -o main` 會顯示它們；
+任何非空的值都有效，`make` 也會設定它。讀取它的是 builtin `cc`，因此它對每個呼叫 `cc` 的程式都有效，由 script 執行時也是。
 
 | 發生的事                                                 | `zerg` 的結束碼 |
 | -------------------------------------------------------- | --------------- |

@@ -46,8 +46,8 @@ the two folders it takes the kinds or the tests to run, such as `run`, `run/a.zg
   after it.
 - `bin/testdata` works out that line and its mark from the source, for every refusal of a test and of a cut. A refusal
   without them fails, whatever its `.err` says.
-- What would never run, or could be read in two ways, fails: a folder without a `main.zg`, a `.err` without a test or
-  inside a folder, a `.out` in `compile-fail`, and a file and a folder with the same name.
+- What would never run, or could be read in two ways, fails, such as a folder without a `main.zg`, a `.err` without a
+  test, or a file and a folder with the same name.
 
 ## The cuts
 

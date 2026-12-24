@@ -65,8 +65,8 @@ demo.zg:3:5: i is not mut
   help: declare it as mut i := ...
 ```
 
-- The `why` is always there, on one line. Its reader knows neither Zerg nor `zerg`: the source and the message are enough
-  to go on, for a person and for an agent.
+- The `why` is always there, on one line. Its reader knows neither Zerg nor `zerg`: the source and the message are
+  enough to go on, for a person and for an agent.
 - When other code is a part of the problem, such as the declaration of the name, the `why` has its line, and its file
   when that is another one.
 - The `help` is there only when it is clear what to write, and is then code to write or a change to make. With more than
@@ -90,18 +90,14 @@ demo.zg:3:5: i is not mut
 | `a byte holds only an ASCII character`                              | its `b`   | a character above 0x7f in a BYTE   |
 | `single quotes hold exactly one character`                          | its start | not one, or no `'` after it        |
 
-- A byte starts no token when it is not a letter, a digit, `_`, a space, a tab, `\n`, `#`, `"`, `'` or the start of an
-  operator. `\r` is such a byte, also where it ends a comment.
-- `&&`, `||` and `!` start no token either, but the message names what Zerg writes instead: `and`, `or` and `not`. `!=`
-  is an operator, and so is a single `&` or `|`. No program has two of them in a row, so they are free for the message.
+- `\r` starts no token, also where it ends a comment. `!=` is an operator, and so is a single `&` or `|`.
 - `0` is a whole INT, so `01` is refused at the `1`, and `0x` without a digit in hex, or `0X`, at the `x`. The INT
   before the byte is a token, and the parser may refuse it first.
-- A FLOAT has digits on both sides of its `.`, and an exponent is an `e`, perhaps a `-`, and digits. What does not fit
-  is no part of the number: `1e+9` and `1E9` are refused at the letter, and `1.` at the `.`, by the parser.
-- A string is read from left to right and its first problem wins, so only a string that ends is checked for UTF-8.
-- An f-string is one token, from its `f` to its last `"`. It starts at the `f`, and has the messages of a string, at the
-  `f`, and those of [its braces](language.md#fx). Each is found before the parser reads what is in a `{}`.
-- A character starts at its `'`, or at the `b` right before it. Its problems are looked for in the order of the table.
+- What does not fit a FLOAT is no part of it: `1e+9` and `1E9` are refused at the letter, and `1.` at the `.`, by the
+  parser.
+- A string is read from left to right and its first problem wins, so only a string that ends is checked for UTF-8. The
+  problems of a character are looked for in the order of the table.
+- An f-string is one token, and has the messages of a string, at its `f`. Those of its braces are below.
 
 `<byte>` is the first byte of what is refused, between single quotes:
 
@@ -112,10 +108,21 @@ demo.zg:3:5: i is not mut
 | tab, `\n`, `\r` (0x09, 0x0a, 0x0d)                       | `'\t'`, `'\n'`, `'\r'`                          |
 | 0x00 to 0x08, 0x0b, 0x0c, 0x0e to 0x1f, and 0x7f to 0xff | `'\xNN'`, lower-case hex, as `'\x07'`, `'\xc3'` |
 
+| Message                                                 | At      | When                                         |
+| ------------------------------------------------------- | ------- | -------------------------------------------- |
+| `this '{' has no '}'; ...`                              | the `{` | the end of the line or a `{` before its `}`  |
+| `this '}' has no '{'; ...`                              | the `}` | a single `}` in the text                     |
+| `a string cannot be inside {...}; give it a name first` | the `"` | a `"` in a `{}`, and a `}` later on the line |
+| `a comment cannot be inside {...}`                      | the `#` | a `#` in a `{}`, and a `}` later on the line |
+| `this {} is empty; ...`                                 | the `{` | nothing, or only spaces, in a `{}`           |
+
+The parser finds the last one, and the lexer the others. Without a `}` later on the line, a `"` or a `#` in a `{}` means
+that the `{` has no `}`. An error in the expression is where the expression has it.
+
 ## The parser
 
-Each refusal is `expected <wanted>, found <found>`, at the first byte of the found token. When that token is bad,
-its message of the lexer is given instead. `<found>` is the text of a NAME, an INT or a FLOAT, `a string`, `an f-string`,
+Each refusal is `expected <wanted>, found <found>`, at the first byte of the found token. When that token is bad, its
+message of the lexer is given instead. `<found>` is the text of a NAME, an INT or a FLOAT, `a string`, `an f-string`,
 `a rune`, `a byte`, `the end of the line`, `the end of the file`, or a keyword or an operator in single quotes, as
 `'fn'` or `':='`. `_` is a keyword.
 
@@ -161,27 +168,19 @@ Three refusals say what to write instead, each at the token that does not fit:
 
 The first two are refused after `pub` too.
 
-`nested more than 100 levels deep` keeps the stack of `zerg` and of the C compiler small. A level is a block, an
-expression (the value of a statement, a condition, an argument, or one in parentheses or in a `{}`), one `not`, one
-`-` or `~` with one side, or one `**`, whose level holds its right side. Each function and each constant starts at 0,
-and the 101st level is refused as it is entered, before its first token is read: at the first token of the expression,
-or at the `not`, the `-`, the `~` or the `**`. A block is never the one refused: a function's body is at level 1, and
-any other block follows a condition at its own level, which is refused first. A `match` is as deep as an `if` with the
-same value as its condition, and so are the cases in it: the statement after a `=>` counts as one in a block. The depth
-error wins over any other error at its token, a bad token too.
+`nested more than 100 levels deep` keeps the stack of `zerg` and of the C compiler small:
+
+- A level is a block, an expression (the value of a statement, a condition, an argument, or one in parentheses or in a
+  `{}`), one `not`, one `-` or `~` with one side, or one `**`, whose level holds its right side.
+- Each function and each constant starts at 0. A `match` is as deep as an `if`, and the statement after a `=>` counts as
+  one in a block.
+- The 101st level is refused before its first token is read, so this error wins over any other at that token. It is at
+  the first token of the expression, or at the `not`, the `-`, the `~` or the `**`, and never at a block: a condition at
+  the same level comes before it.
 
 ## The imports
 
-Only the text of a path tells where a module is from, and never what is on the disk:
-
-| The path                               | The source                                               |
-| -------------------------------------- | -------------------------------------------------------- |
-| starts with `pkg:`                     | this package: a file below the folder of the main file   |
-| otherwise, has a `.` in its first part | a remote repository, which `zerg` cannot read yet        |
-| any other                              | [the standard library](language.md#the-standard-library) |
-
-`import "pkg:a/b"` names the module `b`, and `import "pkg:a/b" as c` names it `c`. The module is the file `a/b.zg`, or
-`a/b/mod.zg` when [the folder](language.md#a-folder-with-a-modzg) `a/b` has one. Each import is checked in this order:
+The text of a path alone tells [where a module is from](language.md#the-modules). Each import is checked in this order:
 
 | Message                                                | At        | When                                            |
 | ------------------------------------------------------ | --------- | ----------------------------------------------- |
@@ -203,13 +202,9 @@ Only the text of a path tells where a module is from, and never what is on the d
 | `<name> is already a module; name this one with as`    | the name  | an import before it has the name                |
 
 - `<file>` is the path from the folder of the main file, as `a/b.zg` or `a/b/mod.zg`, and `io of the standard library`
-  for `io`. The name is the one after `as`,
-  or else the path.
-- In a `pub import` the last three end with `rename its file, since pub import keeps the name`.
-- `file_exists` reads the names in each folder, so the wrong case is refused on macOS as on Linux. How the path of the
-  main file was typed does not matter.
-- A file that is imported needs no `main`. It may have one, which does not run.
-- Only the file with the import has the module: it is not passed on, unless it is a `pub import`.
+  for `io`. `<folder>` is the outermost folder that is closed to the file, since that is what the file can import.
+- The name is the one after `as`, or else the path. In a `pub import` the last three end with
+  `rename its file, since pub import keeps the name`.
 
 ## The names, the signatures and the paths
 
@@ -271,41 +266,24 @@ name, also of those below, is the `f`. In `a.b.f` the module is `a.b`, and each 
 
 - The value of a declaration comes before the name it declares, so without another `a` in scope, `a := a` is refused at
   the second `a`.
-- A type is not a function, so a variable may be named `str`. Where it is declared, `str(x)` is a call of the variable,
-  and no conversion.
-- A variable ends with its block, and its name may then be declared again.
 - Only a `return` without an `if`, an `if` whose two blocks return, or a `match` whose cases all return and cover every
   value ends a path: a loop may run no time.
 
 ## The constants
 
-`const TAB := 9` defines a constant of a file, and `pub const` one that other files use as `lexer.TAB`. Its value holds
-literals, operators, conversions `T(x)` and other constants. `zerg` works it out, exactly as the program would, so an
-import runs nothing, and an error in it is an error even when nothing uses the constant.
-
-The constants are worked out in the order of the source, but one that uses others comes after them, so the order of the
-definitions does not matter. In the value of a constant, from left to right:
+[The constants](language.md#the-constants) are worked out in the order of the source, but one that uses others comes
+after them. In the value of a constant, from left to right:
 
 | Message                                               | At                  | When                               |
 | ----------------------------------------------------- | ------------------- | ---------------------------------- |
 | `a constant cannot call a function`                   | the function's name | a call that is no conversion       |
 | `the constants form a cycle: <name> -> ... -> <name>` | the used name       | it is, or waits for, this constant |
 
-Then its names and its types are checked, as below. A number that nothing gives a type is an `int`. At last it is worked
-out, and what would raise an exception in the program is refused with the same words, such as `int overflow`, `division
-by zero`, `negative exponent`, `shift count out of range` or `invalid rune`, at the operator or at the type's name of
-the conversion. Only the sides of `and` and `or` that the program would run are worked out, but all are checked.
+Then its names and its types are checked, as below. At last it is worked out, and what would raise an exception in the
+program is refused with the same words, such as `int overflow` or `division by zero`, at the operator or at the type's
+name of the conversion. Only the sides of `and` and `or` that the program would run are worked out, but all are checked.
 
-A constant may be a `float`: a number, a `-` before it, another constant, or `float(x)` of an integer. `zerg` does not
-round as IEEE-754 does, so it cannot work out any other operation of a `float` with the same result as the program. It
-refuses each one that the program would run:
-
-| Message                                     | At                                     |
-| ------------------------------------------- | -------------------------------------- |
-| `a constant cannot compute with float; ...` | the operator, or the `str` of `str(x)` |
-
-These are every `/`, every operator that has a `float` on a side or as its result but for a `-` with one side, and the
-`str(x)` of a `float`. A `float` in an f-string is refused at the value.
+`a constant cannot compute with float; ...` is at the operator, at the `str` of `str(x)`, or at the value in an f-string.
 
 ## The types
 
@@ -316,7 +294,7 @@ These checks run between those of the names, as the source is read. `<type>` is 
 | ------------------------------------------------------ | ------------------- | ------------------------------------ |
 | `expected <type>, found <type>`                        | the expression      | not the type its place needs         |
 | `<operator> cannot take <type> and <type>`             | the operator        | sides differ, or a type not taken    |
-| `<operator> cannot take <type>`                        | the operator        | a `str` or a `float`, as said below  |
+| `<operator> cannot take <type>`                        | the operator        | `~` or a shift of a `str`; a `float` |
 | `<operator> cannot take bool; use <keywords>`          | the operator        | an operator on bits beside a `bool`  |
 | `arguments of <name>: expected <count>, found <count>` | the function's name | not one argument for each parameter  |
 | `<name> returns nothing`                               | the function's name | a call without a result, as a value  |
@@ -330,43 +308,28 @@ These checks run between those of the names, as the source is read. `<type>` is 
 | `match cannot take float; ...`                         | the `match`         | its value is a `float`               |
 | `the result of <name> is not used`                     | the function's name | a call with a result, as a statement |
 
-- An INT has no type of its own, and neither has an expression made only of INTs, `(`, `-`, `~` and operators with two
-  sides, but for `/`. Each number in it takes the type of the other side, of the parameter, of the variable or of
-  the result it is for, and the type `T` in `T(x)`. Where nothing gives a type, or a type that it cannot have, it is
-  an `int`. A number is checked as soon as its type is known, so in `256 + b` that is after `b` is read.
-- Such an expression can become a `float`, unless it has a `//`, a `%` or an operator on bits, which give no `float`:
-  `x + 7 // 2` is refused for a `float` `x`, and `x + float(7 // 2)` is not. One with a `-` with one side can be only an
-  `int` or a `float`. A number in the count of a shift, or in the exponent of a `float`, is an `int` and takes no part.
-- A FLOAT is a `float` from the start, so `n + 1.5` is refused for an `int` `n`.
-- Nothing else changes its type but `T(x)`: with `n := 1`, `n` is an `int`.
-- The type of a shift is that of its left side, so in `b | 1 << n` the `1` takes the type of `b`. The count is always an
-  `int`, as an argument is, and takes no part in this.
-- A number in hex is a number like any other: `0xFFFFFFFFFFFFFFFF` is too large for `int`, and is not `-1`. It
-  stands for bits, so it is too large for `float` where it is for `uint`.
-- A number in decimal becomes the nearest `float`. It is too large from `1.7976931348623158e308` on, and too small below
-  `2.5e-324`.
-- A number after a `-` is checked without it, so `-9223372036854775808` is refused at the number.
-- A condition, and each side of `and`, `or` and `not`, needs a `bool`; an argument needs the type of its parameter; the
-  value of an assignment needs the type of its variable; the value of a `return` needs the type of the result.
-- `+` takes the integer types, `float` and `str`; `-`, `*`, `/`, `//` and the order `<`, `<=`, `>`, `>=` take the
-  integer types and `float`; `%` takes the integer types; `==` and `!=` take every type. Both sides have the same type,
-  and an arithmetic operator gives that type, with two exceptions: `/` always gives a `float`, and `//` of two `float`
-  an `int`.
-- `**` takes two sides of the same integer type, or a `float` and an `int`, and gives the type of its left side. A
-  `float` on its right is refused there, as `expected int, found float`.
-- A `-` with one side needs an `int` or a `float`, since no other type has values below 0; its error is at that side, as
-  for `not`.
-- `&`, `|` and `^` take two sides of the same integer type, `<<` and `>>` an integer and an `int`, and `~` any integer.
-  Each gives the type of its left side, or of its only one. Beside a `bool`, the message names what Zerg writes instead:
-  `'and'` for `&`, `'or'` for `|`, `'not'` for `~`, and all three for the others. A `bool` is looked for before anything
-  else is wrong with the two sides, and then, also for `%`, a `float`: `& cannot take float`. A `~` or
-  a shift of a `str` is refused in the same words.
-- `int`, `uint`, `byte`, `rune`, `float` and `str` convert any integer, and the last two a `float` too. `str` takes
-  every type, also a `bool` and a `str`. No other type takes a `float`, since each way to round it is a
-  choice: `x // 1` rounds down. A conversion checks the number of its arguments, then the argument, then the type of it.
-- The place of an expression is its first token after any `(`, so `(1) + 2` is at the `1`.
-- `and` and `or` check each side before they read the next one; any other operator checks both sides after both are
-  read. A call checks its name, then the number of its arguments, then each argument from left to right.
-- An assignment checks its variable, then that it is `mut`, then the value, then the type. A `return` checks that the
-  function has a result, then the value, then its type, then the condition after an `if`. A call as a
-  statement checks the whole call, then that it has no result. A condition comes before its block.
+- A place needs a type: a condition, and each side of `and`, `or` and `not`, a `bool`; an argument that of its
+  parameter; an assignment that of its variable; a `return` that of the result.
+- [The operators](language.md#the-operators) tell what each one takes. Beside a `bool`, the message for an operator on
+  bits names what Zerg writes instead: `'and'` for `&`, `'or'` for `|`, `'not'` for `~`, and all three for a shift or a
+  `^`. A `bool` is looked for before anything else is wrong with the two sides, and then, also for `%`, a `float`.
+- A number is checked as soon as its type is known, so in `256 + b` that is after `b` is read. One after a `-` is
+  checked without it, so `-9223372036854775808` is refused at the number.
+- A number is too large for `float` from `1.7976931348623158e308` on, and in hex where it is for `uint`. It is too small
+  below `2.5e-324`.
+- The place of an expression is its first token after any `(`, so `(1) + 2` is at the `1`. For a `-` or a `not`, a wrong
+  type is at its side.
+
+The order of the checks in one statement:
+
+| What                  | Is checked in this order                                                                |
+| --------------------- | --------------------------------------------------------------------------------------- |
+| `and`, `or`           | each side, before the next one is read                                                  |
+| any other operator    | both sides, after both are read                                                         |
+| a call                | its name, the number of its arguments, then each argument from left to right            |
+| a conversion          | the number of its arguments, the argument, then its type                                |
+| a call as a statement | the whole call, then that it has no result                                              |
+| an assignment         | its variable, that it is `mut`, the value, then the type                                |
+| a `return`            | that the function has a result, the value, its type, then the condition after an `if`   |
+| an `if`, a `for`      | the condition, then the block                                                           |
+| a `match`             | its value, then each case: that it can be reached, its values, condition and statements |

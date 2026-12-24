@@ -1,1 +1,4 @@
 /bin/
+/.claude/worktrees/
+/.codex/worktrees/
+/.grok/worktrees/

@@ -3,20 +3,26 @@
 
 # The names declared so far, and what each one means.
 #
-# They are one str, each with its type after a '=': ":f:=int(str,):" is fn f(a: str) -> int, and
-# ":a:=str:" is a variable; ":a:=str mut:" is one that may change. ":return:=int:" among the
+# They are one str, each with its type after a '=': ":f:=int(str,)" is fn f(a: str) -> int, and
+# ":a:=str" is a variable; ":a:=str mut" is one that may change. ":return:=int:" among the
 # variables is the result of the function they are in: no variable has the name of a keyword. No
 # name holds a ':' or a '='. A block gets the names around it as a value, so its own names end with
 # it. The newest variable comes first, so a name means the last one declared with it.
 #
 # Among the functions, ":import b:=a/b:" is the module b of this file, whose path is a/b,
-# ":a/b.f:=int(str,):" is a function that a/b.zg makes public, and ":private a/b.g:" is one it
+# ":a/b.f:=int(str,)" is a function that a/b.zg makes public, and ":private a/b.g" is one it
 # keeps. ":at C:=12:" is a constant of this file, whose name is at 12, and ":const C:=int 9:" is its
 # value, once it is known. ":const a/b.C:=int 9:" is a constant that a/b.zg makes public, and
-# ":private const a/b.D:" is one it keeps. ":module a.b:=a/b:" is the module b that a/mod.zg makes
-# public, whose path is a/b, and ":private module a.c:" is one it keeps. The path of a module of the
-# standard library starts with an '@', as in ":@io.f:=int(str,):". A name with a space, a '/', a
+# ":private const a/b.D" is one it keeps. ":module a.b:=a/b:" is the module b that a/mod.zg makes
+# public, whose path is a/b, and ":private module a.c" is one it keeps. The path of a module of the
+# standard library starts with an '@', as in ":@io.f:=int(str,)". A name with a space, a '/', a
 # '.' or an '@' in it is no name of Zerg, so none of them hides one.
+#
+# For the messages, each name but a builtin has the line that declares it. A function and a variable
+# have it at the end, as ":f:=int(str,)3:" and ":a:=int mut 3:", and a private name of another file as
+# ":private a/b.g:=3:". Any other name has one more entry, as ":line C:=3:" and ":line a/b.C:=3:".
+# ":from a/b:=1:" is the line of the import of a/b, ":a:=int param 1:" is a parameter, and
+# ":return:=int 1:" has the line of the function.
 
 import "pkg:bytes"
 import "pkg:source"
@@ -25,7 +31,65 @@ import "pkg:token"
 
 # The import at pos, among the names.
 pub fn import_entry(src: str, pos: int) -> str {
-	return "import " + syntax.import_word(src, pos) + ":=" + syntax.import_path(src, pos) + ":"
+	word := syntax.import_word(src, pos)
+	path := syntax.import_path(src, pos)
+	return "import " + word + ":=" + path + ":" + line_entry(src, pos, word) + "from " + path + ":=" + str(source.line_of(src, pos)) + ":"
+}
+
+# The line of pos as that of word, among the names.
+pub fn line_entry(src: str, pos: int, word: str) -> str {
+	return "line " + word + ":=" + str(source.line_of(src, pos)) + ":"
+}
+
+# The line where word is declared, or "" for a builtin. Only a refusal needs it.
+pub fn line_of(names: str, word: str) -> str {
+	if has(names, "line " + word) {
+		return value_of(names, "line " + word)
+	}
+	if has(names, "private " + word) {
+		return value_of(names, "private " + word)
+	}
+	meaning := value_of(names, word)
+	mut start := len(meaning)
+	for start > 0 and bytes.is_digit(byte_at(meaning, start - 1)) {
+		start = start - 1
+	}
+	return slice(meaning, start, len(meaning))
+}
+
+# What the entry word has after its ":=", or "" without one.
+pub fn value_of(names: str, word: str) -> str {
+	at := bytes.after_part(names, ":" + word + ":=")
+	if at < 0 {
+		return ""
+	}
+	return bytes.up_to(names, at, 58)
+}
+
+# Where the function or the constant that is word among the names is declared, after its name in a
+# message. path is its module, or "" for this file.
+pub fn place(names: str, path: str, word: str) -> str {
+	line := line_of(names, word)
+	if line == "" {
+		return " is a builtin"
+	}
+	if path == "" {
+		return " is on line " + line
+	}
+	return " is on line " + line + " of " + source.title(path)
+}
+
+# The name used at pos as the source has it, and its place, as "lexer.f is on line 3 of lexer.zg".
+fn where(src: str, pos: int, functions: str) -> str {
+	return syntax.shown(src, pos) + place_of(src, pos, functions)
+}
+
+# The place of the function or the constant used at pos, as place gives it.
+pub fn place_of(src: str, pos: int, functions: str) -> str {
+	if syntax.called_name(src, pos) == pos {
+		return place(functions, "", token.text(src, pos))
+	}
+	return place(functions, path_of(src, pos, functions), known_as(src, pos, functions))
 }
 
 # The modules, the functions and the constants of src, as other files know them.
@@ -34,6 +98,7 @@ pub fn exports(src: str, functions: str) -> str {
 	mut pos := syntax.first_token(src)
 	for syntax.is_import(src, pos) {
 		module := "module " + source.module(src) + "." + syntax.import_word(src, pos) + ":"
+		names = names + line_entry(src, pos, source.module(src) + "." + syntax.import_word(src, pos))
 		if syntax.is_pub(src, pos) {
 			names = names + module + "=" + syntax.import_path(src, pos) + ":"
 		} else {
@@ -46,17 +111,19 @@ pub fn exports(src: str, functions: str) -> str {
 	for pos < len(src) {
 		word := token.text(src, syntax.name_of(src, pos))
 		mut path := source.module(src) + "." + word
+		line := str(source.line_of(src, pos))
 		mut meaning := ""
 		if syntax.is_constant(src, pos) {
+			names = names + line_entry(src, pos, path)
 			path = "const " + path
 			meaning = constant(functions, word)
 		} else {
-			meaning = type_of(functions, word) + "(" + param_types(functions, word)
+			meaning = type_of(functions, word) + "(" + param_types(functions, word) + line
 		}
 		if token.text(src, pos) == "pub" {
 			names = names + path + ":=" + meaning + ":"
 		} else {
-			names = names + "private " + path + ":"
+			names = names + "private " + path + ":=" + line + ":"
 		}
 		pos = token.next(src, syntax.read_definition(src, pos))
 	}
@@ -102,7 +169,21 @@ pub fn declare(variables: str, word: str, meaning: str) -> str {
 }
 
 pub fn is_mut(variables: str, word: str) -> bool {
-	return has(variables, word) and has(variables, word + ":=" + type_of(variables, word) + " mut")
+	return is_marked(variables, word, " mut ")
+}
+
+pub fn is_param(variables: str, word: str) -> bool {
+	return is_marked(variables, word, " param ")
+}
+
+# Tells whether word is a variable with mark between its type and its line.
+fn is_marked(variables: str, word: str, mark: str) -> bool {
+	if not has(variables, word) {
+		return false
+	}
+	meaning := value_of(variables, word)
+	start := len(type_of(variables, word))
+	return start + len(mark) <= len(meaning) and slice(meaning, start, start + len(mark)) == mark
 }
 
 pub fn is_type(word: str) -> bool {
@@ -117,22 +198,33 @@ pub fn check_name(src: str, pos: int, called: bool, functions: str, variables: s
 	word := token.text(src, pos)
 	if has(functions, word) {
 		if not called {
-			source.refuse(src, pos, word + " is a function, not a value")
+			source.refuse(src, pos, word + " is a function, not a value", word + place(functions, "", word) + ", and a function can only be called: no variable holds one, and none changes", "")
 		}
 	}
 	if has(functions, "import " + word) {
-		source.refuse(src, pos, word + " is a module; only its functions and constants can be used")
+		source.refuse(src, pos, word + " is a module; only its functions and constants can be used", "line " + line_of(functions, word) + " imports " + word + ", and after a module comes a '.' and a name of it, as in " + word + ".f(1)", "")
 	}
 	# A type is no function, so a variable may have its name, and then T(x) is no conversion.
 	if not has(functions, word) and not (called and is_type(word) and not has(variables, word)) {
 		if not has(variables, word) and not has(functions, "at " + word) {
 			if called and word == "read_file" {
-				source.refuse(src, pos, "read_file is not declared; import \"io\" and write io.read_file")
+				source.refuse(src, pos, "read_file is not declared; import \"io\" and write io.read_file", "read_file is no builtin: it is a function of the module io of the standard library", "write import \"io\" at the start of the file, and io.read_file(...) here")
 			}
-			source.refuse(src, pos, word + " is not declared")
+			mut why := "no constant of this file has the name, and a variable is used only below its declaration and inside the same block"
+			if called {
+				why = "only a function of this file, a builtin or a type can be called without a module before it"
+			}
+			if is_type(word) {
+				why = word + " is a type, which is no value: it is only written after a ':' or a '->', or to convert, as in " + word + "(x)"
+			}
+			source.refuse(src, pos, word + " is not declared", why, "")
 		}
 		if called {
-			source.refuse(src, pos, word + " is not a function")
+			mut names := functions
+			if has(variables, word) {
+				names = variables
+			}
+			source.refuse(src, pos, word + " is not a function", "line " + line_of(names, word) + " declares " + word + " as a value, and only a function can be called", "")
 		}
 	}
 }
@@ -146,37 +238,38 @@ pub fn check_used(src: str, pos: int, called: bool, functions: str, variables: s
 	} else {
 		if not has(functions, "import " + token.text(src, pos)) {
 			word := token.text(src, pos)
+			why := "a name before a '.' is a module that this file imports itself, as in import \"pkg:a/b\" for b, and it imports no " + word
 			if source.has_std(word) {
-				source.refuse(src, pos, word + " is not an imported module; write import \"" + word + "\"")
+				source.refuse(src, pos, word + " is not an imported module; write import \"" + word + "\"", why, "write import \"" + word + "\" at the start of the file")
 			}
-			source.refuse(src, pos, word + " is not an imported module")
+			source.refuse(src, pos, word + " is not an imported module", why, "")
 		}
 		check_modules(src, pos, functions)
 		path := path_of(src, pos, functions)
 		word := known_as(src, pos, functions)
 		if has(functions, "private " + word) {
 			if token.text(src, name) == "main" {
-				source.refuse(src, name, "main cannot be called from another file")
+				source.refuse(src, name, "main cannot be called from another file", where(src, pos, functions) + ", where it starts that file as a program; a module gives no other file its main", "")
 			}
-			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its fn in " + source.title(path))
+			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its fn in " + source.title(path), where(src, pos, functions) + ", without pub, and other files use only what is pub", "write pub fn " + token.text(src, name) + " there")
 		}
 		if has(functions, "private const " + word) {
-			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its const in " + source.title(path))
+			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its const in " + source.title(path), where(src, pos, functions) + ", without pub, and other files use only what is pub", "write pub const " + token.text(src, name) + " there")
 		}
 		if called and has(functions, "const " + word) {
-			source.refuse(src, name, syntax.shown(src, pos) + " is not a function")
+			source.refuse(src, name, syntax.shown(src, pos) + " is not a function", where(src, pos, functions) + " as a constant, and only a function can be called: it is used without the ( )", "")
 		}
 		if not called and has(functions, word) {
-			source.refuse(src, name, syntax.shown(src, pos) + " is a function, not a value")
+			source.refuse(src, name, syntax.shown(src, pos) + " is a function, not a value", where(src, pos, functions) + ", and a function can only be called: no variable holds one", "")
 		}
 		if has(functions, "module " + word) {
-			source.refuse(src, name, syntax.shown(src, pos) + " is a module; only its functions and constants can be used")
+			source.refuse(src, name, syntax.shown(src, pos) + " is a module; only its functions and constants can be used", source.title(path) + " imports it on line " + line_of(functions, word) + ", and after a module comes a '.' and a name of it, as in " + syntax.shown(src, pos) + ".f(1)", "")
 		}
 		if called and not has(functions, word) {
-			source.refuse(src, name, source.title(path) + " has no function " + token.text(src, name))
+			source.refuse(src, name, source.title(path) + " has no function " + token.text(src, name), "after a module and a '.' comes a function that its own file defines; it has no builtin, and nothing that it only imports" + source.std_hint(path), "")
 		}
 		if not called and not has(functions, "const " + word) {
-			source.refuse(src, name, source.title(path) + " has no constant " + token.text(src, name))
+			source.refuse(src, name, source.title(path) + " has no constant " + token.text(src, name), "after a module and a '.' comes a constant that its own file defines, and it has nothing that it only imports", "")
 		}
 	}
 }
@@ -189,10 +282,10 @@ fn check_modules(src: str, pos: int, functions: str) {
 	for at != name {
 		word := "module " + path + "." + token.text(src, at)
 		if has(functions, "private " + word) {
-			source.refuse(src, at, syntax.shown_to(src, pos, at) + " is private; write pub before its import in " + source.title(path))
+			source.refuse(src, at, syntax.shown_to(src, pos, at) + " is private; write pub before its import in " + source.title(path), "line " + line_of(functions, path + "." + token.text(src, at)) + " of " + source.title(path) + " imports it without pub, so only that file can use it", "write pub import there")
 		}
 		if not has(functions, word) {
-			source.refuse(src, at, source.title(path) + " has no public module " + token.text(src, at))
+			source.refuse(src, at, source.title(path) + " has no public module " + token.text(src, at), "a file has the modules of another one only when that is the mod.zg of a folder, and has a pub import of them", "")
 		}
 		path = module_path(functions, word)
 		at = syntax.after_dot(src, at)

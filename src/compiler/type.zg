@@ -52,11 +52,11 @@ pub fn expr_type(src: str, pos: int, functions: str, variables: str) -> str {
 	typ := and_type(src, pos, functions, variables)
 	mut op := syntax.read_and(src, pos, 0)
 	if token.text(src, op) == "or" {
-		want(src, pos, typ, "bool")
+		want(src, pos, typ, "bool", SIDES)
 	}
 	for token.text(src, op) == "or" {
 		at := token.next(src, op)
-		want(src, at, and_type(src, at, functions, variables), "bool")
+		want(src, at, and_type(src, at, functions, variables), "bool", SIDES)
 		op = syntax.read_and(src, at, 0)
 	}
 	return typ
@@ -66,11 +66,11 @@ fn and_type(src: str, pos: int, functions: str, variables: str) -> str {
 	typ := not_type(src, pos, functions, variables)
 	mut op := syntax.read_not(src, pos, 0)
 	if token.text(src, op) == "and" {
-		want(src, pos, typ, "bool")
+		want(src, pos, typ, "bool", SIDES)
 	}
 	for token.text(src, op) == "and" {
 		at := token.next(src, op)
-		want(src, at, not_type(src, at, functions, variables), "bool")
+		want(src, at, not_type(src, at, functions, variables), "bool", SIDES)
 		op = syntax.read_not(src, at, 0)
 	}
 	return typ
@@ -79,7 +79,7 @@ fn and_type(src: str, pos: int, functions: str, variables: str) -> str {
 fn not_type(src: str, pos: int, functions: str, variables: str) -> str {
 	if token.text(src, pos) == "not" {
 		at := token.next(src, pos)
-		want(src, at, not_type(src, at, functions, variables), "bool")
+		want(src, at, not_type(src, at, functions, variables), "bool", SIDES)
 		return "bool"
 	}
 	return compare_type(src, pos, functions, variables)
@@ -153,9 +153,9 @@ fn mul_type(src: str, pos: int, functions: str, variables: str) -> str {
 fn check_shift(src: str, op: int, left: str, right: str) {
 	check_bits(src, op, left, right)
 	if not is_open(left) and not scope.is_integer(left) {
-		source.refuse(src, op, token.text(src, op) + " cannot take " + left)
+		source.refuse(src, op, token.text(src, op) + " cannot take " + left, takes_whole(token.text(src, op), left), "")
 	}
-	want_int(src, token.next(src, op), right)
+	want_int(src, token.next(src, op), right, "the count of a shift is always an int")
 }
 
 # The type of the expression from pos up to end, of the type typ, once it is a side of an operator
@@ -181,29 +181,98 @@ pub fn is_whole(word: str) -> bool {
 fn check_bits(src: str, op: int, left: str, right: str) {
 	word := token.text(src, op)
 	mut hint := ""
+	mut instead := ""
 	if word == "&" {
 		hint = "'and'"
+		instead = "and"
 	}
 	if word == "|" {
 		hint = "'or'"
+		instead = "or"
 	}
 	if word == "~" {
 		hint = "'not'"
+		instead = "not"
 	}
 	if word == "^" or syntax.is_shift(word) {
 		hint = "'and', 'or' or 'not'"
 	}
+	if word == "^" {
+		instead = "!="
+	}
 	if hint != "" and (left == "bool" or right == "bool") {
-		source.refuse(src, op, word + " cannot take bool; use " + hint)
+		mut help := ""
+		if left == right and instead != "" {
+			help = "write " + instead + " in place of " + word
+		}
+		source.refuse(src, op, word + " cannot take bool; use " + hint, takes(word), help)
 	}
 }
 
-# Refuses the operand at pos, of the type typ, unless it is an int.
-fn want_int(src: str, pos: int, typ: str) {
+# What the operator word, which only integers have, takes when a side has the type typ, as takes gives it.
+fn takes_whole(word: str, typ: str) -> str {
+	if typ == "float" {
+		return takes(word) + "; / always gives a float, // of two integers an integer, and " + ROUND
+	}
+	return takes(word)
+}
+
+# What the operator word takes, as the rule for a message.
+fn takes(word: str) -> str {
+	if word == "==" or word == "!=" {
+		return word + " compares two values of the same type"
+	}
+	if syntax.is_compare(word) {
+		return word + " compares only two numbers of the same type"
+	}
+	if word == "+" {
+		return "+ adds two numbers of the same type, or joins two str"
+	}
+	if word == "**" {
+		return "** takes two integers of the same type, or a float and an int"
+	}
+	if is_whole(word) {
+		return word + " takes only two integers of the same type: int, uint, byte or rune"
+	}
+	if syntax.is_shift(word) {
+		return word + " moves the bits of an integer (int, uint, byte or rune) by an int"
+	}
+	if word == "~" {
+		return "~ turns every bit of an integer: int, uint, byte or rune"
+	}
+	return word + " takes only two numbers of the same type"
+}
+
+# How a value of the type found becomes one of the type wanted, as the rule for a message.
+fn converts(found: str, wanted: str) -> str {
+	never := "Zerg never converts by itself"
+	if wanted == "bool" {
+		return never + "; a comparison gives a bool, as in n != 0"
+	}
+	if (found == "bool" or found == "str") and wanted != "str" {
+		return never + ", and " + wanted + "(...) takes no " + found
+	}
+	if found == "float" and wanted == "int" {
+		return never + "; " + ROUND
+	}
+	if found == "float" and wanted != "str" {
+		return never + "; " + wanted + "(... // 1) rounds a float down"
+	}
+	return never + "; " + wanted + "(...) converts a value"
+}
+
+const ROUND := "... // 1 rounds a float down to an int"
+
+const NO_BOOL := "no conversion gives a bool; only a comparison, and, or and not do"
+
+const SIDES := "each side of and, or and not is a bool"
+
+# Refuses the operand at pos, of the type typ, unless it is an int. rule says why it has to be one.
+fn want_int(src: str, pos: int, typ: str, rule: str) {
 	if is_open(typ) {
 		check_numbers(src, pos, syntax.read_unary(src, pos, 0), "int")
 	} else {
-		want(src, pos, typ, "int")
+		want(src, pos, typ, "int", rule)
 	}
 }
 
@@ -217,7 +286,7 @@ pub fn unary_type(src: str, pos: int, functions: str, variables: str) -> str {
 			return "signed"
 		}
 		if typ != "float" {
-			want_int(src, at, typ)
+			want_int(src, at, typ, "only an int and a float can be below 0, so a '-' with one side takes nothing else")
 			return "int"
 		}
 		return typ
@@ -227,7 +296,7 @@ pub fn unary_type(src: str, pos: int, functions: str, variables: str) -> str {
 		typ := unary_type(src, at, functions, variables)
 		check_bits(src, pos, typ, typ)
 		if not is_open(typ) and not scope.is_integer(typ) {
-			source.refuse(src, pos, "~ cannot take " + typ)
+			source.refuse(src, pos, "~ cannot take " + typ, takes_whole("~", typ), "")
 		}
 		return only_whole(src, at, syntax.read_unary(src, at, 0), typ)
 	}
@@ -244,7 +313,7 @@ fn power_type(src: str, pos: int, functions: str, variables: str) -> str {
 		at := token.next(src, op)
 		right := unary_type(src, at, functions, variables)
 		if typ == "float" or right == "float" {
-			want_int(src, at, right)
+			want_int(src, at, right, "the exponent of a float is always an int, and no exponent is a float")
 			return typ
 		}
 		if is_open(typ) and is_open(right) and right != "signed" {
@@ -287,7 +356,7 @@ fn primary_type(src: str, pos: int, functions: str, variables: str) -> str {
 	if syntax.is_call(src, pos) {
 		typ := call_type(src, pos, functions, variables)
 		if typ == "" {
-			source.refuse(src, syntax.called_name(src, pos), syntax.shown(src, pos) + " returns nothing")
+			source.refuse(src, syntax.called_name(src, pos), syntax.shown(src, pos) + " returns nothing", declared(src, pos, functions) + ", and has no result, so a call of it is a statement and no value", "")
 		}
 		return typ
 	}
@@ -315,38 +384,74 @@ pub fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 		i = i + 1
 	}
-	check_count(src, pos, wanted)
+	if count_args(src, token.next(src, syntax.called_name(src, pos))) != wanted {
+		check_count(src, pos, wanted, declared(src, pos, functions) + ", and a call gives each parameter one argument")
+	}
 	mut at := token.next(src, token.next(src, syntax.called_name(src, pos)))
+	mut count := 0
 	i = 0
 	for byte_at(types, i) != 41 {
+		count = count + 1
 		typ := scope.type_at(types, i)
-		want(src, at, expr_type(src, at, functions, variables), typ)
+		found := fitted(src, at, expr_type(src, at, functions, variables), typ)
+		if found != typ {
+			want(src, at, found, typ, declared(src, pos, functions) + ", and argument " + str(count) + " is " + typ)
+		}
 		i = i + len(typ) + 1
 		at = token.next(src, syntax.read_expr(src, at, 0))
 	}
 	return scope.type_of(functions, word)
 }
 
+# The function called at pos with the types of its parameters, and where it is declared, as
+# "f(int, str) is on line 3". Only a refusal needs it, so no call that is right waits for it.
+fn declared(src: str, pos: int, functions: str) -> str {
+	types := scope.param_types(functions, scope.known_as(src, pos, functions))
+	return syntax.shown(src, pos) + "(" + bytes.replace(bytes.replace(types, ",)", ")"), ",", ", ") + scope.place_of(src, pos, functions)
+}
+
 # Checks the conversion T(x) at pos, and returns T. A number in x is a T from the start.
 fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 	word := token.text(src, pos)
-	check_count(src, pos, 1)
+	mut rule := word + "(x) converts exactly one value"
+	if word == "bool" {
+		rule = NO_BOOL
+	}
+	check_count(src, pos, 1, rule)
 	at := token.next(src, token.next(src, pos))
 	mut found := expr_type(src, at, functions, variables)
 	if is_open(found) {
 		found = settle(src, at, syntax.read_add(src, at, 0), found, word)
 	}
 	if word == "bool" {
-		source.refuse(src, pos, "there is no bool(x); compare instead, as in x != 0")
+		mut help := "write x != 0 in place of bool(x)"
+		if found == "float" {
+			help = in_function(variables, "write x != 0.0 in place of bool(x)")
+		}
+		if found == "str" {
+			help = "write x != \"\" in place of bool(x)"
+		}
+		if found == "bool" {
+			help = "write x in place of bool(x), since it is a bool already"
+		}
+		source.refuse(src, pos, "there is no bool(x); compare instead, as in x != 0", NO_BOOL, help)
 	}
 	if found == "bool" and word != "str" {
-		source.refuse(src, pos, word + " cannot take bool; choose the value with an if")
+		source.refuse(src, pos, word + " cannot take bool; choose the value with an if", "only str(x) takes a bool; every other conversion takes a number", "")
 	}
 	if found == "float" and scope.is_integer(word) {
-		source.refuse(src, pos, word + " cannot take float; round it down to an int with x // 1")
+		mut help := "write x // 1 in place of int(x)"
+		if word != "int" {
+			help = "write " + word + "(x // 1) in place of " + word + "(x)"
+		}
+		mut why := "there is more than one way to round a float, so no conversion does it"
+		if in_function(variables, "yes") == "" {
+			why = why + ", and a constant cannot compute with float"
+		}
+		source.refuse(src, pos, word + " cannot take float; round it down to an int with x // 1", why, in_function(variables, help))
 	}
 	if found == "str" and word != "str" {
-		source.refuse(src, pos, word + " cannot take str")
+		source.refuse(src, pos, word + " cannot take str", "only str(x) takes a str; every other conversion takes a number, and a str is none, also with nothing but digits in it", "")
 	}
 	return word
 }
@@ -364,12 +469,20 @@ fn check_embedded(src: str, pos: int, functions: str, variables: str) {
 	}
 }
 
-# Refuses the call at pos unless it has the wanted number of arguments.
-fn check_count(src: str, pos: int, wanted: int) {
+# The help of a message, or "" in the value of a constant, which cannot compute with float.
+fn in_function(variables: str, help: str) -> str {
+	if scope.line_of(variables, "return") == "" {
+		return ""
+	}
+	return help
+}
+
+# Refuses the call at pos unless it has the wanted number of arguments. rule says why it is that one.
+fn check_count(src: str, pos: int, wanted: int, rule: str) {
 	name := syntax.called_name(src, pos)
 	found := count_args(src, token.next(src, name))
 	if found != wanted {
-		source.refuse(src, name, "arguments of " + syntax.shown(src, pos) + ": expected " + str(wanted) + ", found " + str(found))
+		source.refuse(src, name, "arguments of " + syntax.shown(src, pos) + ": expected " + str(wanted) + ", found " + str(found), rule, "")
 	}
 }
 
@@ -388,19 +501,24 @@ fn count_args(src: str, pos: int) -> int {
 	return count
 }
 
-# Refuses the expression at pos when its type is not the wanted one. Parentheses are not
-# part of it, so the place is the first token after them.
-pub fn want(src: str, pos: int, given: str, wanted: str) {
-	mut found := given
-	if is_open(found) {
-		found = settle(src, pos, syntax.read_add(src, pos, 0), found, wanted)
+# The type of the expression at pos, of the type given, where wanted is needed.
+fn fitted(src: str, pos: int, given: str, wanted: str) -> str {
+	if is_open(given) {
+		return settle(src, pos, syntax.read_add(src, pos, 0), given, wanted)
 	}
+	return given
+}
+
+# Refuses the expression at pos when its type is not the wanted one. Parentheses are not
+# part of it, so the place is the first token after them. rule says why its place needs that type.
+pub fn want(src: str, pos: int, given: str, wanted: str, rule: str) {
+	found := fitted(src, pos, given, wanted)
 	if found != wanted {
 		mut at := pos
 		for token.text(src, at) == "(" {
 			at = token.next(src, at)
 		}
-		source.refuse(src, at, "expected " + wanted + ", found " + found)
+		source.refuse(src, at, "expected " + wanted + ", found " + found, rule + "; " + converts(found, wanted), "")
 	}
 }
 
@@ -409,14 +527,14 @@ pub fn want(src: str, pos: int, given: str, wanted: str) {
 pub fn check_case(src: str, pos: int, wanted: str, functions: str, variables: str) {
 	word := token.text(src, pos)
 	if syntax.called_name(src, pos) == pos and scope.has(variables, word) {
-		source.refuse(src, pos, word + " is a variable; a case takes only a constant")
+		source.refuse(src, pos, word + " is a variable; a case takes only a constant", "line " + scope.line_of(variables, word) + " declares " + word + " as a variable, and zerg works every value of a case out when it builds the program", "write _ if x == " + word + " => ..., with the value of the match in place of x")
 	}
 	mut found := unary_type(src, pos, functions, variables)
 	if is_open(found) {
 		found = settle(src, pos, syntax.read_case_value(src, pos), found, wanted)
 	}
 	if found != wanted {
-		source.refuse(src, pos, "expected " + wanted + ", found " + found)
+		source.refuse(src, pos, "expected " + wanted + ", found " + found, "each value of a case has the type of the match, which is " + wanted + " here; a case holds no conversion, and Zerg never converts by itself", "")
 	}
 }
 
@@ -435,7 +553,7 @@ fn same(src: str, pos: int, op: int, left: str, right: str, end: int, types: str
 	check_bits(src, op, left, right)
 	sign := token.text(src, op)
 	if is_whole(sign) and (left == "float" or right == "float") {
-		source.refuse(src, op, sign + " cannot take float")
+		source.refuse(src, op, sign + " cannot take float", takes_whole(sign, "float"), "")
 	}
 	if is_open(left) and is_open(right) {
 		mut typ := common_open(left, right)
@@ -456,7 +574,19 @@ fn same(src: str, pos: int, op: int, left: str, right: str, end: int, types: str
 		other = settle(src, token.next(src, op), end, right, left)
 	}
 	if one != other or not scope.has(types, one) {
-		source.refuse(src, op, sign + " cannot take " + one + " and " + other)
+		mut why := takes(sign)
+		if one != other and scope.has(types, one) and scope.has(types, other) {
+			if scope.is_integer(one) and scope.is_integer(other) {
+				why = why + "; Zerg never converts by itself; " + one + "(...) and " + other + "(...) convert a value"
+			} else {
+				if other == "bool" or other == "str" or (other == "float" and one != "str") {
+					why = why + "; " + converts(one, other)
+				} else {
+					why = why + "; " + converts(other, one)
+				}
+			}
+		}
+		source.refuse(src, op, sign + " cannot take " + one + " and " + other, why, "")
 	}
 	return one
 }
@@ -480,7 +610,11 @@ fn check_numbers(src: str, pos: int, end: int, typ: str) {
 	for at < end {
 		word := token.text(src, at)
 		if bytes.is_digit(byte_at(src, at)) and not fits(word, typ) {
-			source.refuse(src, at, "the number is too large for " + typ)
+			mut why := "this number is of type " + typ + " here, and " + range_of(typ)
+			if typ == "int" {
+				why = why + "; a '-' before it is no part of it"
+			}
+			source.refuse(src, at, "the number is too large for " + typ, why, "")
 		}
 		if word == "**" and typ == "float" {
 			check_numbers(src, token.next(src, at), syntax.read_unary(src, token.next(src, at), 0), "int")
@@ -497,10 +631,10 @@ fn check_numbers(src: str, pos: int, end: int, typ: str) {
 fn check_float(src: str, pos: int) {
 	size := float_size(token.text(src, pos))
 	if size > 0 {
-		source.refuse(src, pos, "the number is too large for float")
+		source.refuse(src, pos, "the number is too large for float", range_of("float"), "")
 	}
 	if size < 0 {
-		source.refuse(src, pos, "the number is too small for float")
+		source.refuse(src, pos, "the number is too small for float", "the smallest float above 0 is about 4.9e-324, and this number would become 0", "")
 	}
 }
 
@@ -571,6 +705,17 @@ fn is_before(digits: str, limit: str) -> bool {
 		i = i + 1
 	}
 	return false
+}
+
+# The values of the integer type typ, or of float, as the rule for a message.
+pub fn range_of(typ: str) -> str {
+	if typ == "float" {
+		return "float goes up to about 1.8e308"
+	}
+	if typ == "int" {
+		return "int is from -9223372036854775808 to " + largest(typ)
+	}
+	return typ + " is from 0 to " + largest(typ)
 }
 
 pub fn largest(typ: str) -> str {

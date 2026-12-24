@@ -4,6 +4,8 @@
 # One function for each rule of GRAMMAR, in the order of the source: each takes the first token
 # of its rule, returns the token after it, and refuses the first token that does not fit.
 # depth counts the levels around the rule; the other files read at depth 0.
+#
+# What a token has to be depends only on the rule, so each place that takes one says why it is needed.
 
 import "pkg:bytes"
 import "pkg:scan"
@@ -44,6 +46,20 @@ pub fn kind(src: str, pos: int) -> str {
 	}
 	return word
 }
+
+# The most levels around a rule.
+const LEVELS := 100
+
+const SIGNATURE := "a function starts on one line, as in fn f(a: int, b: str) -> bool {, or fn f() { with no parameter and no result"
+const IMPORT := "an import is written import \"pkg:a/b\", or import \"pkg:a/b\" as c to give the module b another name"
+const CLOSE := "each '(' has its ')' on the same line, and arguments have a ',' between them"
+const BLOCK := "a block starts with '{' on the line of its fn, if, for or else, and an if or a for has one condition before it"
+const MATCH := "a match starts with match x {, and has at least one case below it, each on a line of its own, as in 1 => f() or _ => f()"
+const CASE := "a case is one or more values with a '|' between them, or _ alone for every value, then perhaps an if with a condition, and a '=>', as in 1 | 2 => f() or _ if n > 9 => f()"
+const CASE_VALUE := "a value of a case is an integer, a string, a character, true, false or the name of a constant, and never an expression or a float"
+const BODY := "after its '=>' a case has one statement, or a block that starts with '{' on the same line; a value alone is no statement, and a case that does nothing has {}"
+const IF := "an if is no part of a value; only a return has one if after its value, as in return x if c, and any other statement goes into the block of an if"
+const COMPARE := "a comparison has two sides, and is no side of another one; the word and joins two of them"
 
 pub fn is_keyword(word: str) -> bool {
 	return word == "_" or word == "and" or word == "as" or word == "const" or word == "else" or word == "false" or word == "fn" or word == "for" or word == "if" or word == "import" or word == "match" or word == "mut" or word == "not" or word == "or" or word == "pub" or word == "return" or word == "true"
@@ -98,7 +114,7 @@ fn describe(k: str) -> str {
 }
 
 # The end of the file is where the source ends, before the line end zerg adds.
-fn expected(src: str, pos: int, wanted: str) {
+fn expected(src: str, pos: int, wanted: str, why: str, help: str) {
 	k := kind(src, pos)
 	mut found := describe(k)
 	if k == "NAME" or k == "INT" or k == "FLOAT" {
@@ -108,23 +124,83 @@ fn expected(src: str, pos: int, wanted: str) {
 	if k == "EOF" {
 		at = len(src) - 1
 	}
-	source.refuse(src, at, "expected " + wanted + ", found " + found)
+	source.refuse(src, at, "expected " + wanted + ", found " + found, why, help)
 }
 
-# Takes one token of a kind, and returns the position of the next one.
-fn take(src: str, pos: int, k: str) -> int {
+# Takes one token of a kind, and returns the position of the next one. why is the rule that needs it.
+fn take(src: str, pos: int, k: str, why: str) -> int {
 	if kind(src, pos) != k {
-		expected(src, pos, describe(k))
+		expected(src, pos, describe(k), why, "")
 	}
 	return token.next(src, pos)
 }
 
+fn take_name(src: str, pos: int, why: str) -> int {
+	k := kind(src, pos)
+	if k != "NAME" {
+		if is_keyword(k) {
+			expected(src, pos, describe("NAME"), k + " is a keyword, so nothing can have it as its name", "")
+		}
+		expected(src, pos, describe("NAME"), why, "")
+	}
+	return token.next(src, pos)
+}
+
+# Takes the ':=' of a declaration.
+fn take_declare(src: str, pos: int, why: str) -> int {
+	if kind(src, pos) == "=" {
+		expected(src, pos, describe(":="), why + "; = only changes a variable", "write := in place of =")
+	}
+	return take(src, pos, ":=", why)
+}
+
+# Takes the end of the line after an import, a definition or a statement.
+fn take_line_end(src: str, pos: int) -> int {
+	if kind(src, pos) != "NEWLINE" {
+		refuse_line(src, pos)
+	}
+	return token.next(src, pos)
+}
+
+# Refuses the token at pos, which is where a line has to end.
+fn refuse_line(src: str, pos: int) {
+	k := kind(src, pos)
+	mut why := "each import, definition and statement ends where its line ends"
+	mut help := ""
+	if is_compare(k) {
+		why = COMPARE
+	}
+	if k == "." {
+		why = "a '.' is between a module and a name of it, as in lexer.next(), or between two digits, as in 1.5"
+	}
+	if k == "else" {
+		why = "an else belongs to an if, and follows the '}' of its block; a for, a match and a return x if c have none"
+	}
+	if k == "if" {
+		why = IF
+	}
+	if k == "}" {
+		why = "each statement ends where its line ends, and so the '}' of its block is on a line below"
+		help = "move the '}' to the next line"
+	}
+	expected(src, pos, describe("NEWLINE"), why, help)
+}
+
 # One more level, refused before the token at pos is read.
 fn nest(src: str, pos: int, depth: int) -> int {
-	if depth == 100 {
-		source.refuse(src, pos, "nested more than 100 levels deep")
+	if depth == LEVELS {
+		source.refuse(src, pos, "nested more than 100 levels deep", "each block, case, ( ), argument, not, ** and '-' or '~' with one side is a level; a part can be a variable or a function of its own", "")
 	}
 	return depth + 1
+}
+
+# The kind of the token at pos, or "" when a level there is one too many: that error comes before the
+# one of a bad token.
+fn kind_below(src: str, pos: int, depth: int) -> str {
+	if depth == LEVELS {
+		return ""
+	}
+	return kind(src, pos)
 }
 
 pub fn read_program(src: str) {
@@ -133,22 +209,27 @@ pub fn read_program(src: str) {
 		pos = token.next(src, pos)
 	}
 	for is_import(src, pos) {
-		pos = take(src, read_import(src, pos), "NEWLINE")
+		pos = take_line_end(src, read_import(src, pos))
 	}
 	for kind(src, pos) == "fn" or kind(src, pos) == "const" or kind(src, pos) == "pub" {
-		pos = take(src, read_definition(src, pos), "NEWLINE")
+		pos = take_line_end(src, read_definition(src, pos))
 	}
 	refuse_import(src, pos)
 	if kind(src, pos) != "EOF" {
 		refuse_variable(src, pos, "")
-		expected(src, pos, "a function or a constant")
+		mut why := "outside every function, a file has only imports, functions and constants"
+		if kind(src, pos) == "}" {
+			why = "every '{' before this '}' has its '}' already"
+		}
+		expected(src, pos, "a function or a constant", why, "")
 	}
 }
 
 # Refuses an import at pos, after a function or a constant.
 fn refuse_import(src: str, pos: int) {
 	if kind(src, pos) == "import" {
-		source.refuse(src, pos, "an import comes before every function and constant")
+		line := str(source.line_of(src, first_definition(src)))
+		source.refuse(src, pos, "an import comes before every function and constant", "the imports of a file are at its start, and its first function or constant is on line " + line, "move the import above line " + line)
 	}
 }
 
@@ -157,12 +238,12 @@ fn refuse_import(src: str, pos: int) {
 fn refuse_variable(src: str, pos: int, public: str) {
 	k := kind(src, pos)
 	if k == "mut" {
-		source.refuse(src, pos, "mut is only for a variable of a function; a file has only constants, and they never change")
+		source.refuse(src, pos, "mut is only for a variable of a function; a file has only constants, and they never change", "a line that starts with mut declares a variable, and a variable is always inside a function", "")
 	}
 	if k == "NAME" {
 		at := token.next(src, pos)
 		if byte_at(src, at) == 58 and byte_at(src, at + 1) == 61 {
-			source.refuse(src, pos, "a constant needs const; write " + public + "const " + token.text(src, pos) + " := ...")
+			source.refuse(src, pos, "a constant needs const; write " + public + "const " + token.text(src, pos) + " := ...", "outside every function, only fn and const start a definition", "write " + public + "const " + token.text(src, pos) + " := ...")
 		}
 	}
 }
@@ -180,12 +261,12 @@ pub fn read_import(src: str, pos: int) -> int {
 	if kind(src, pos) == "pub" {
 		start = token.next(src, pos)
 	}
-	at := take(src, take(src, start, "import"), "STR")
+	at := take(src, take(src, start, "import", IMPORT), "STR", IMPORT)
 	if kind(src, at) == "as" {
 		if start != pos {
-			source.refuse(src, at, "pub import keeps the name of the module; write it without as")
+			source.refuse(src, at, "pub import keeps the name of the module; write it without as", "other files use the module under the name of its file, so there is no other name to give", "write pub import " + source.visible(src, token.next(src, start), scan.end_of(src, token.next(src, start))))
 		}
-		return take(src, token.next(src, at), "NAME")
+		return take_name(src, token.next(src, at), IMPORT)
 	}
 	return at
 }
@@ -197,50 +278,68 @@ pub fn read_definition(src: str, pos: int) -> int {
 		if kind(src, at) != "fn" and kind(src, at) != "const" {
 			refuse_import(src, at)
 			refuse_variable(src, at, "pub ")
-			expected(src, at, "'fn' or 'const'")
+			expected(src, at, "'fn' or 'const'", "pub makes a function, a constant or an import public, and nothing else", "")
 		}
 	}
 	if kind(src, at) == "const" {
-		return read_expr(src, take(src, take(src, token.next(src, at), "NAME"), ":="), 0)
+		why := "a constant is written const A := 1, and has the type of its value"
+		if kind(src, token.next(src, at)) == "mut" {
+			expected(src, token.next(src, at), describe("NAME"), "a constant never changes, so none is mut", "write const without mut")
+		}
+		return read_expr(src, take_declare(src, take_name(src, token.next(src, at), why), why), 0)
 	}
 	return read_function(src, at)
 }
 
 fn read_function(src: str, pos: int) -> int {
-	mut at := take(src, take(src, take(src, pos, "fn"), "NAME"), "(")
+	mut at := take(src, take_name(src, take(src, pos, "fn", SIGNATURE), SIGNATURE), "(", SIGNATURE)
 	if kind(src, at) == "NAME" {
 		at = read_param(src, at)
 		for kind(src, at) == "," {
 			at = read_param(src, token.next(src, at))
 		}
 	}
-	at = take(src, at, ")")
+	if is_keyword(kind(src, at)) {
+		expected(src, at, describe(")"), kind(src, at) + " is a keyword, so no parameter has it as its name", "")
+	}
+	at = take(src, at, ")", SIGNATURE)
 	if kind(src, at) == "->" {
-		at = take(src, token.next(src, at), "NAME")
+		at = take_name(src, token.next(src, at), SIGNATURE)
+	} else {
+		if kind(src, at) == "NAME" {
+			expected(src, at, describe("{"), SIGNATURE, "write -> " + token.text(src, at))
+		}
 	}
 	return read_block(src, at, 0)
 }
 
 fn read_param(src: str, pos: int) -> int {
-	return take(src, take(src, take(src, pos, "NAME"), ":"), "NAME")
+	return take_name(src, take(src, take_name(src, pos, SIGNATURE), ":", SIGNATURE), SIGNATURE)
 }
 
 pub fn read_block(src: str, pos: int, depth: int) -> int {
 	inner := nest(src, pos, depth)
-	mut at := take(src, pos, "{")
+	mut at := take(src, pos, "{", BLOCK)
 	if kind(src, at) == "NEWLINE" {
 		at = token.next(src, at)
 		for kind(src, at) != "}" {
-			at = take(src, read_stmt(src, at, inner), "NEWLINE")
+			if at == len(src) {
+				expected(src, at, "a statement or '}'", "the block that starts on line " + str(source.line_of(src, pos)) + " has no '}' of its own", "")
+			}
+			at = take_line_end(src, read_stmt(src, at, inner))
 		}
 	}
-	return take(src, at, "}")
+	if kind(src, at) != "}" {
+		expected(src, at, describe("}"), "each statement of a block has a line of its own, below the '{'", "start a new line after the '{'")
+	}
+	return token.next(src, at)
 }
 
 pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 	k := kind(src, pos)
 	if k == "mut" {
-		return read_expr(src, take(src, take(src, token.next(src, pos), "NAME"), ":="), depth)
+		why := "a variable that changes is declared as mut a := 1, and has the type of its value"
+		return read_expr(src, take_declare(src, take_name(src, token.next(src, pos), why), why), depth)
 	}
 	if k == "NAME" {
 		at := token.next(src, pos)
@@ -251,11 +350,18 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 		if after == "(" or after == "." {
 			return read_call(src, at, depth)
 		}
-		expected(src, at, "':=', '=', '.' or '('")
+		mut help := ""
+		if (is_term(after) or is_factor(after) or after == "**") and byte_at(src, scan.end_of(src, at)) == 61 {
+			help = "write " + token.text(src, pos) + " = " + token.text(src, pos) + " " + after + " ..."
+		}
+		expected(src, at, "':=', '=', '.' or '('", "a statement that starts with a name declares it with :=, changes it with =, or calls it with ( ), as in a := 1, a = 1 or f(1)", help)
 	}
 	if k == "if" or k == "for" {
-		end := read_block(src, read_expr(src, token.next(src, pos), depth), depth)
+		end := read_block(src, read_condition(src, token.next(src, pos), depth, "{"), depth)
 		if k == "if" and kind(src, end) == "else" {
+			if kind(src, token.next(src, end)) == "if" {
+				expected(src, token.next(src, end), describe("{"), "there is no else if: an else is followed by a block, which can hold another if", "write else {, then the if on the next line, and one more '}' at the end")
+			}
 			return read_block(src, token.next(src, end), depth)
 		}
 		return end
@@ -264,32 +370,88 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 		return read_match(src, pos, depth)
 	}
 	if k == "return" {
+		after := kind_below(src, token.next(src, pos), depth)
+		if after == "NEWLINE" or after == "EOF" or after == "}" or after == "if" {
+			expected(src, token.next(src, pos), "a value", "a return always gives a value, also before an if, as in return x if c; a function without a result ends only at its '}'", "")
+		}
 		end := read_expr(src, token.next(src, pos), depth)
 		if kind(src, end) == "if" {
-			return read_expr(src, token.next(src, end), depth)
+			return read_condition(src, token.next(src, end), depth, "NEWLINE")
 		}
 		return end
 	}
 	if k == "const" {
-		source.refuse(src, pos, "const is only for a constant of a file, outside every function; a variable is written without it")
+		source.refuse(src, pos, "const is only for a constant of a file, outside every function; a variable is written without it", "a variable without mut never changes either, so a := 1 is all that a function needs", "")
 	}
-	expected(src, pos, "a statement or '}'")
+	mut why := "a statement starts with a name, mut, if, for, match or return"
+	mut help := ""
+	if is_keyword(k) {
+		why = k + " is a keyword, so no variable has it as its name; " + why
+	}
+	if k == "else" {
+		why = "an else belongs to an if, and is on the line of the '}' before it"
+		help = "write } else {"
+	}
+	if k == "fn" or k == "import" or k == "pub" {
+		why = "functions and imports are only outside every function, and the function around this line has not ended"
+	}
+	expected(src, pos, "a statement or '}'", why, help)
 	return pos
+}
+
+# Reads the condition at pos, which ends before a token of the kind end.
+fn read_condition(src: str, pos: int, depth: int, end: str) -> int {
+	at := read_expr(src, pos, depth)
+	k := kind(src, at)
+	if k == "=" {
+		expected(src, at, describe(end), "a condition is one value of type bool, and = gives none: it only changes a variable", "write == to compare")
+	}
+	if is_compare(k) {
+		expected(src, at, describe(end), COMPARE, "")
+	}
+	return at
 }
 
 # A match has at least one case.
 fn read_match(src: str, pos: int, depth: int) -> int {
-	mut at := take(src, take(src, read_expr(src, token.next(src, pos), depth), "{"), "NEWLINE")
+	after := kind_below(src, token.next(src, pos), depth)
+	if after == ":=" or after == "=" {
+		expected(src, token.next(src, pos), "a value", "match is a keyword, so no variable has it as its name", "")
+	}
+	mut at := take(src, take(src, read_expr(src, token.next(src, pos), depth), "{", MATCH), "NEWLINE", MATCH)
 	if not is_case(kind(src, at)) {
-		expected(src, at, "a case")
+		refuse_case(src, at, pos, "a case")
 	}
 	for is_case(kind(src, at)) {
-		at = take(src, read_case(src, at, depth), "NEWLINE")
+		at = take_line_end(src, read_case(src, at, depth))
 	}
 	if kind(src, at) != "}" {
-		expected(src, at, "a case or '}'")
+		refuse_case(src, at, pos, "a case or '}'")
 	}
 	return token.next(src, at)
+}
+
+# Refuses the token at pos, which is where a case of the match at start has to be.
+fn refuse_case(src: str, pos: int, start: int, wanted: str) {
+	k := kind(src, pos)
+	mut why := CASE
+	mut help := ""
+	if k == "}" {
+		why = MATCH
+	}
+	if k == "EOF" {
+		why = "the match that starts on line " + str(source.line_of(src, start)) + " has no '}' of its own"
+	}
+	if k == "if" {
+		help = "write _ before the if"
+	}
+	if k == "else" {
+		help = "write _ in place of else"
+	}
+	if k == "FLOAT" {
+		why = CASE_VALUE
+	}
+	expected(src, pos, wanted, why, help)
 }
 
 # Tells whether a case starts with a token of the kind k.
@@ -306,17 +468,33 @@ fn is_literal(k: str) -> bool {
 pub fn read_case(src: str, pos: int, depth: int) -> int {
 	mut at := read_pattern(src, pos)
 	if kind(src, at) == "if" {
-		at = read_expr(src, token.next(src, at), depth)
+		at = read_condition(src, token.next(src, at), depth, "=>")
 	}
-	at = take(src, at, "=>")
+	at = take_arrow(src, at)
 	k := kind(src, at)
 	if k == "{" {
 		return read_block(src, at, depth)
 	}
 	if k != "NAME" and k != "mut" and k != "if" and k != "for" and k != "match" and k != "return" and k != "const" {
-		expected(src, at, "a statement or '{'")
+		expected(src, at, "a statement or '{'", BODY, "")
 	}
 	return read_stmt(src, at, nest(src, at, depth))
+}
+
+# Takes the '=>' of a case.
+fn take_arrow(src: str, pos: int) -> int {
+	k := kind(src, pos)
+	mut help := ""
+	if k == "{" {
+		help = "write => before the '{'"
+	}
+	if k == "->" or k == ":" {
+		help = "write => in place of " + k
+	}
+	if k != "=>" {
+		expected(src, pos, describe("=>"), CASE, help)
+	}
+	return token.next(src, pos)
 }
 
 # The '_' or the values of the case at pos.
@@ -334,17 +512,24 @@ fn read_pattern(src: str, pos: int) -> int {
 pub fn read_case_value(src: str, pos: int) -> int {
 	k := kind(src, pos)
 	if k == "-" {
-		return take(src, token.next(src, pos), "INT")
+		return take(src, token.next(src, pos), "INT", "a '-' in a case is only before an integer, as in -1 => f(); the name of a constant has none before it, and no case has a float")
 	}
 	if k == "NAME" {
 		mut at := token.next(src, pos)
 		for kind(src, at) == "." {
-			at = take(src, token.next(src, at), "NAME")
+			at = take_dotted(src, at)
 		}
 		return at
 	}
 	if not is_literal(k) {
-		expected(src, pos, "a value of a case")
+		mut why := CASE_VALUE
+		if k == "_" {
+			why = "_ is every value, so a case with it has no other one beside it"
+		}
+		if k == "=>" or k == "|" or k == "if" or k == "NEWLINE" {
+			why = "each '|' of a case is between two values, and there is none after this one"
+		}
+		expected(src, pos, "a value of a case", why, "")
 	}
 	return token.next(src, pos)
 }
@@ -430,7 +615,7 @@ pub fn read_primary(src: str, pos: int, depth: int) -> int {
 	if k == "NAME" {
 		mut at := token.next(src, pos)
 		for kind(src, at) == "." {
-			at = take(src, token.next(src, at), "NAME")
+			at = take_dotted(src, at)
 		}
 		if kind(src, at) == "(" {
 			return read_call_args(src, at, depth)
@@ -438,9 +623,9 @@ pub fn read_primary(src: str, pos: int, depth: int) -> int {
 		return at
 	}
 	if k == "(" {
-		return take(src, read_expr(src, token.next(src, pos), depth), ")")
+		return take_close(src, read_expr(src, token.next(src, pos), depth))
 	}
-	expected(src, pos, "a value")
+	refuse_no_value(src, pos)
 	return pos
 }
 
@@ -449,34 +634,80 @@ fn read_embedded(src: str, pos: int, depth: int) {
 	mut at := first_brace(src, pos)
 	for byte_at(src, at) == 123 {
 		if kind(src, embedded(src, at)) == "}" {
-			source.refuse(src, at, "this {} is empty; write {{}} for the characters '{}'")
+			source.refuse(src, at, "this {} is empty; write {{}} for the characters '{}'", "each {...} of an f-string shows one value, so it holds an expression", "")
 		}
 		end := read_expr(src, embedded(src, at), depth)
 		if kind(src, end) != "}" {
-			expected(src, end, "'}'")
+			expected(src, end, "'}'", "each {...} of an f-string holds one expression and nothing else, such as a format or a second value", "")
 		}
 		at = next_brace(src, at)
 	}
+}
+
+# Refuses the token at pos, which is where a value has to start.
+fn refuse_no_value(src: str, pos: int) {
+	k := kind(src, pos)
+	mut why := "a value is a number, a string, a character, true, false, a name, a call, or an expression in ( )"
+	mut help := ""
+	if k == "NEWLINE" or k == "EOF" {
+		why = "an expression ends on the line where it starts, and every operator, '(', ',', := and = has a value after it"
+	}
+	if is_compare(k) or is_term(k) or is_factor(k) or k == "**" or k == "and" or k == "or" {
+		why = k + " is between two values, and there is none before it"
+	}
+	if k == "{" {
+		why = "a '{' follows the condition of an if or a for, or the value of a match, and there is none before this one"
+	}
+	if k == "=>" {
+		why = "the if of a case has a whole condition before the '=>', as in _ if n > 9 => f()"
+	}
+	if k == "match" {
+		why = "match is a keyword that starts a statement: it gives no value, but its cases can change a variable, as in 1 => a = 2, and no name is match"
+	}
+	if k == "_" {
+		why = "_ is a keyword and never a name: it is only a case of a match, as in _ => f()"
+	}
+	if k == "." {
+		why = "a number has digits on both sides of its '.', as in 0.5"
+	}
+	if k == "not" {
+		why = "not binds looser than the operator before it, so it needs its own ( )"
+		help = "write (not ...)"
+	}
+	expected(src, pos, "a value", why, help)
+}
+
+# Takes the '.' at pos and the name after it.
+fn take_dotted(src: str, pos: int) -> int {
+	return take_name(src, token.next(src, pos), "after a module and a '.' comes a name of that module, as in lexer.next()")
 }
 
 # The rest of a call, after its first name.
 fn read_call(src: str, pos: int, depth: int) -> int {
 	mut at := pos
 	for kind(src, at) == "." {
-		at = take(src, token.next(src, at), "NAME")
+		at = take_dotted(src, at)
 	}
 	return read_call_args(src, at, depth)
 }
 
 fn read_call_args(src: str, pos: int, depth: int) -> int {
-	mut at := take(src, pos, "(")
+	mut at := take(src, pos, "(", "a statement that starts with a module and a '.' is a call, as in lexer.next(): nothing in a module can change")
 	if kind(src, at) != ")" {
 		at = read_expr(src, at, depth)
 		for kind(src, at) == "," {
 			at = read_expr(src, token.next(src, at), depth)
 		}
 	}
-	return take(src, at, ")")
+	return take_close(src, at)
+}
+
+# Takes the ')' after a value.
+fn take_close(src: str, pos: int) -> int {
+	if kind(src, pos) == "if" {
+		expected(src, pos, describe(")"), IF, "")
+	}
+	return take(src, pos, ")", CLOSE)
 }
 
 # ---- Parts ----

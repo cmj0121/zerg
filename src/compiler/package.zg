@@ -6,6 +6,7 @@
 # The files are one str, each after its size: "7:a/b:..." There is one of each, and it comes after
 # the files it imports.
 
+import "io"
 import "pkg:bytes"
 import "pkg:integer"
 import "pkg:scope"
@@ -15,7 +16,7 @@ import "pkg:token"
 
 # Reads the syntax and the imports of src, then those of each file it imports, and returns files
 # with all of them. loading holds the files that wait for this one, from the first to src itself,
-# as "//main.zg//a/b.zg//": no path has an empty part.
+# each as a message names it, as "//main.zg//a/b.zg//": no path has an empty part.
 pub fn load(src: str, files: str, loading: str) -> str {
 	syntax.read_program(src)
 	check_imports(src, loading)
@@ -24,8 +25,8 @@ pub fn load(src: str, files: str, loading: str) -> str {
 	for syntax.is_import(src, pos) {
 		path := syntax.import_path(src, pos)
 		if not is_loaded(all, path) {
-			file := source.file_of(path)
-			all = load(path + ":" + read_file(source.folder() + file) + "\n", all, loading + file + "//")
+			text := io.read_file(source.root(path) + source.file_of(path))
+			all = load(path + ":" + text + "\n", all, loading + source.title(path) + "//")
 		}
 		pos = token.next(src, syntax.read_import(src, pos))
 	}
@@ -75,9 +76,9 @@ fn check_import(src: str, pos: int, names: str, loading: str) {
 	check_path(src, at)
 	path := syntax.import_path(src, pos)
 	check_folders(src, at, path)
-	file := source.file_of(path)
-	if not file_exists(source.folder(), file) {
-		source.refuse(src, at, "there is no file " + file + ", in this exact case", "\"pkg:" + path + "\" is the file " + path + ".zg, or the mod.zg in the folder " + path + ", below the folder of the main file", "")
+	file := source.title(path)
+	if not source.is_std(path) and not file_exists(source.folder(), file) {
+		source.refuse(src, at, "there is no file " + file + ", in this exact case", "\"pkg:" + path + "\" is the file " + path + ".zg, or the mod.zg in the folder " + path + ", below the folder of the main file" + source.std_hint(path), "")
 	}
 	if source.has_mod(path) and file_exists(source.folder(), path + ".zg") {
 		source.refuse(src, at, path + ".zg and " + file + " are the same module; remove one of them", "\"pkg:" + path + "\" can be only one file, and both of them exist", "")
@@ -131,8 +132,8 @@ fn check_folders(src: str, pos: int, path: str) {
 	}
 }
 
-# Refuses the string at pos unless it is the path of a module of this package. Only the text of a
-# path tells where the module is from.
+# Refuses the string at pos unless it is the path of a module of the standard library, which exists,
+# or can be the path of one of this package. Only the text of a path tells where the module is from.
 fn check_path(src: str, pos: int) {
 	path := slice(token.text(src, pos), 1, len(token.text(src, pos)) - 1)
 	first := bytes.up_to(path, 0, 47)
@@ -143,8 +144,14 @@ fn check_path(src: str, pos: int) {
 		if bytes.up_to(first, 0, 46) != first {
 			source.refuse(src, pos, "a module of a remote repository is not supported yet", "a path without \"pkg:\" and with a '.' in its first part is a remote repository, and zerg reads only files on this machine", "")
 		}
-		source.refuse(src, pos, "the standard library has no such module; a file of this package starts with \"pkg:\"", "a path without \"pkg:\" is a module of the standard library; the file a/b.zg beside the main file is \"pkg:a/b\"", "")
+		check_std(src, pos, path)
+	} else {
+		check_own(src, pos, path)
 	}
+}
+
+# Refuses the string at pos unless path, which starts with "pkg:", can be one of this package.
+fn check_own(src: str, pos: int, path: str) {
 	mut at := 4
 	mut part := ""
 	for at <= len(path) {
@@ -162,6 +169,24 @@ fn check_path(src: str, pos: int) {
 	}
 	if part == "mod" {
 		source.refuse(src, pos, "mod.zg is the module of its folder; write \"" + slice(path, 0, len(path) - 4) + "\"", "a folder and its mod.zg are one module, and the path of the folder is its only one", "write \"" + slice(path, 0, len(path) - 4) + "\"")
+	}
+}
+
+# Refuses the string at pos unless path is a module of the standard library. The names are checked
+# first, so a path never leads out of its folder.
+fn check_std(src: str, pos: int, path: str) {
+	mut named := true
+	mut at := 0
+	for at <= len(path) {
+		part := bytes.up_to(path, at, 47)
+		named = named and is_name(part)
+		at = at + len(part) + 1
+	}
+	if source.std_folder() == "" {
+		fail("no standard library: zerg looks for std/io.zg in ../lib/zerg and ../src, from its own folder")
+	}
+	if not named or not source.has_std(path) {
+		source.refuse(src, pos, "the standard library has no such module; a file of this package starts with \"pkg:\"", "a path without \"pkg:\" is the exact name of a module of the standard library, such as \"io\"; the file a/b.zg beside the main file is \"pkg:a/b\"", "")
 	}
 }
 

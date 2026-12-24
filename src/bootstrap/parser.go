@@ -9,7 +9,7 @@ import "strings"
 type File struct {
 	Path      string
 	Module    string           // its name, or empty for the main file
-	Imports   []string         // the names of the modules it imports, all from the folder of the main file
+	Imports   []string         // the paths of the modules it imports, as the source has them
 	Constants map[string]*Expr // the value of each one, by its name
 	Functions []*Function
 }
@@ -98,9 +98,7 @@ func (p *parser) program() *File {
 	f := &File{Constants: map[string]*Expr{}}
 	p.expect("NEWLINE") // after the comments that start the file
 	for p.take("import") {
-		// zerg checks where the module is from: here it is always "pkg:<name>".
-		path := p.expect("STR").Text
-		f.Imports = append(f.Imports, strings.TrimPrefix(strings.Trim(path, `"`), "pkg:"))
+		f.Imports = append(f.Imports, strings.Trim(p.expect("STR").Text, `"`))
 		p.expect("NEWLINE")
 	}
 	for !p.at("EOF") {

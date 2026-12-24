@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The files of the system.
+
+# The whole file at path. It raises when the file cannot be read.
+pub fn read_file(path: str) -> str {
+	return zg_read_file(path)
+}

@@ -15,7 +15,7 @@ coherent.
 | Part                                | Path                                | License                          |
 | ----------------------------------- | ----------------------------------- | -------------------------------- |
 | **Runtime**                         | `src/runtime/`                      | MIT                              |
-| **Standard library**                | `src/stdlib/`                       | MIT                              |
+| **Standard library**                | `src/std/`                          | MIT                              |
 | **Compiler** (self-hosted and seed) | `src/compiler/`, `src/bootstrap/`   | GPL-3.0-or-later                 |
 | **Specification & grammar**         | `docs/`, `GRAMMAR`                  | CC-BY-SA-4.0                     |
 | **Everything else**                 | any path not listed above           | MIT                              |

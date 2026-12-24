@@ -385,7 +385,8 @@ func (g *grammar) unused() []string {
 }
 
 // tokenClashes lists the ways one text could be read as two tokens. When no text is two
-// tokens, and no token can start as an operator does, the longest match is always one token. A keyword is the exception: it must be a NAME, and GRAMMAR says the keyword wins.
+// tokens, and no token can read an operator or a part of one, the longest match is always one token.
+// A keyword is the exception: it must be a NAME, and GRAMMAR says the keyword wins.
 func (g *grammar) tokenClashes() []string {
 	var names, out []string
 	for name := range g.tokens {
@@ -414,7 +415,7 @@ func (g *grammar) tokenClashes() []string {
 	}
 	for text := range quoted {
 		for _, name := range names {
-			if !g.starts(name, []rune(text)[0]) {
+			if !g.reads(name, text) {
 				continue
 			}
 			if name != "NAME" || g.tokens[name].FindString(text) != text {
@@ -426,15 +427,26 @@ func (g *grammar) tokenClashes() []string {
 	return out
 }
 
-// starts tells whether a token can start with a character.
-func (g *grammar) starts(token string, r rune) bool {
-	steps, _ := g.stepsFrom(token, uint32(g.programs[token].Start))
-	for _, inst := range steps {
-		if inst.MatchRune(r) {
-			return true
+// reads tells whether a token can start with the text, or can end inside it: then the two are read
+// from the same place.
+func (g *grammar) reads(token, text string) bool {
+	places := []uint32{uint32(g.programs[token].Start)}
+	for _, r := range text {
+		var next []uint32
+		for _, place := range places {
+			steps, end := g.stepsFrom(token, place)
+			if end {
+				return true
+			}
+			for _, inst := range steps {
+				if inst.MatchRune(r) {
+					next = append(next, inst.Out)
+				}
+			}
 		}
+		places = next
 	}
-	return false
+	return len(places) > 0
 }
 
 // shared gives a shortest text that is a whole token of both rules, if there is one. It reads

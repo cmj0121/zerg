@@ -12,7 +12,7 @@ import "pkg:scan"
 import "pkg:source"
 import "pkg:token"
 
-# NAME, INT, FLOAT, STR, RUNE, BYTE, NEWLINE, EOF, or the text of a keyword or an operator. Refuses a bad token.
+# NAME, INT, FLOAT, STR, FSTR, RUNE, BYTE, NEWLINE, EOF, or the text of a keyword or an operator. Refuses a bad token.
 pub fn kind(src: str, pos: int) -> str {
 	if pos == len(src) {
 		return "EOF"
@@ -36,6 +36,9 @@ pub fn kind(src: str, pos: int) -> str {
 	}
 	if scan.is_char(src, pos) {
 		return "BYTE"
+	}
+	if scan.is_fstr(src, pos) {
+		return "FSTR"
 	}
 	word := slice(src, pos, end)
 	if bytes.is_word(c) and not is_keyword(word) {
@@ -91,6 +94,9 @@ fn describe(k: str) -> str {
 	}
 	if k == "STR" {
 		return "a string"
+	}
+	if k == "FSTR" {
+		return "an f-string"
 	}
 	if k == "RUNE" {
 		return "a rune"
@@ -602,6 +608,10 @@ pub fn read_primary(src: str, pos: int, depth: int) -> int {
 	if k == "INT" or k == "FLOAT" or k == "STR" or k == "RUNE" or k == "BYTE" or k == "true" or k == "false" {
 		return token.next(src, pos)
 	}
+	if k == "FSTR" {
+		read_embedded(src, pos, depth)
+		return token.next(src, pos)
+	}
 	if k == "NAME" {
 		mut at := token.next(src, pos)
 		for kind(src, at) == "." {
@@ -617,6 +627,21 @@ pub fn read_primary(src: str, pos: int, depth: int) -> int {
 	}
 	refuse_no_value(src, pos)
 	return pos
+}
+
+# The expressions in the FSTR at pos.
+fn read_embedded(src: str, pos: int, depth: int) {
+	mut at := first_brace(src, pos)
+	for byte_at(src, at) == 123 {
+		if kind(src, embedded(src, at)) == "}" {
+			source.refuse(src, at, "this {} is empty; write {{}} for the characters '{}'", "each {...} of an f-string shows one value, so it holds an expression", "")
+		}
+		end := read_expr(src, embedded(src, at), depth)
+		if kind(src, end) != "}" {
+			expected(src, end, "'}'", "each {...} of an f-string holds one expression and nothing else, such as a format or a second value", "")
+		}
+		at = next_brace(src, at)
+	}
 }
 
 # Refuses the token at pos, which is where a value has to start.
@@ -688,6 +713,26 @@ fn take_close(src: str, pos: int) -> int {
 # ---- Parts ----
 #
 # Where the parts of a rule are, in a source that read_program accepts.
+
+# The first '{' before a value in the FSTR at pos, or its last '"' when there is none.
+pub fn first_brace(src: str, pos: int) -> int {
+	return scan.fstr_text_end(src, pos + 2)
+}
+
+# The '{' of the next value after the one whose '{' is at pos, or the last '"' of the FSTR.
+pub fn next_brace(src: str, pos: int) -> int {
+	return scan.fstr_text_end(src, close_brace(src, pos) + 1)
+}
+
+# The '}' of the '{' at pos in an FSTR.
+pub fn close_brace(src: str, pos: int) -> int {
+	return read_expr(src, embedded(src, pos), 0)
+}
+
+# The value after the '{' at pos in an FSTR.
+pub fn embedded(src: str, pos: int) -> int {
+	return scan.skip(src, pos + 1)
+}
 
 # Tells whether the import or the definition at pos is pub.
 pub fn is_pub(src: str, pos: int) -> bool {

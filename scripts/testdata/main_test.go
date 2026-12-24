@@ -192,6 +192,10 @@ func TestTokens(t *testing.T) {
 	if want := []span{{0, 3}, {3, 5}, {5, 6}, {6, 8}, {8, 9}, {9, 10}, {10, 11}, {11, 12}, {12, 13}, {13, 14}, {14, 15}, {15, 16}}; err != nil || !slices.Equal(spans, want) {
 		t.Errorf("tokens = %v, %v, want %v", spans, err, want)
 	}
+	spans, err = tokens(`f"{{{a+'}'}\"}}"+f"{'"'}"f"" f`)
+	if want := []span{{0, 16}, {16, 17}, {17, 25}, {25, 28}, {29, 30}}; err != nil || !slices.Equal(spans, want) {
+		t.Errorf("tokens = %v, %v, want %v", spans, err, want)
+	}
 	spans, err = tokens("1.5/2e-7-0.25e3//a.b(1)")
 	if want := []span{{0, 3}, {3, 4}, {4, 8}, {8, 9}, {9, 15}, {15, 17}, {17, 18}, {18, 19}, {19, 20}, {20, 21}, {21, 22}, {22, 23}}; err != nil || !slices.Equal(spans, want) {
 		t.Errorf("tokens = %v, %v; want %v", spans, err, want)
@@ -226,6 +230,9 @@ func TestCuts(t *testing.T) {
 	}
 	if all, err := cuts("b'a'"); err != nil || len(all) != 6 {
 		t.Errorf("cuts of a character = %v, %v, want 5 places and 1 removal", all, err)
+	}
+	if all, err := cuts(`f"{a}"`); err != nil || len(all) != 8 {
+		t.Errorf("cuts of an f-string = %v, %v, want 7 places and 1 removal", all, err)
 	}
 	if all[3].what != "the first 3 bytes, up to 1:4" || all[11].what != `without "\"ab\"" at 1:3` {
 		t.Errorf("cuts are named %q and %q", all[3].what, all[11].what)

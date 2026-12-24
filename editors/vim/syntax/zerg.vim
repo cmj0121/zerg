@@ -47,6 +47,14 @@ syntax match zergNumber "\<\%(0\|[1-9]\d*\|0x\x\+\)\>"
 
 " A string ends on its line, and knows only the escapes \n, \t, \" and \\.
 syntax region zergString start=+"+ end=+"+ end=+$+ contains=zergEscapeError,zergEscape,@Spell
+
+" An f-string is one too, with an expression in each {...}. '{{' and '}}' are the characters '{'
+" and '}'. What cannot be in one, such as a string, is an error.
+syntax region zergFString start=+\<f"+ end=+"+ end=+$+ contains=zergEscapeError,zergEscape,zergBraceError,zergEmbedded,zergBrace,@Spell
+syntax match zergBraceError "[{}]" contained
+syntax region zergEmbedded matchgroup=zergEmbeddedBrace start="{" end="}" oneline contained contains=TOP,zergString,zergFString,zergComment
+syntax match zergBrace "{{\|}}" contained
+syntax match zergEmbeddedError +["#{]+ contained containedin=zergEmbedded
 syntax match zergEscapeError "\\." contained
 syntax match zergEscape "\\[nt\"\\]" contained
 
@@ -77,7 +85,12 @@ highlight default link zergNumber Number
 highlight default link zergNumberError Error
 highlight default link zergCharacter Character
 highlight default link zergString String
+highlight default link zergFString String
 highlight default link zergEscape SpecialChar
+highlight default link zergBrace SpecialChar
+highlight default link zergBraceError Error
+highlight default link zergEmbeddedBrace Special
+highlight default link zergEmbeddedError Error
 highlight default link zergEscapeError Error
 highlight default link zergTodo Todo
 highlight default link zergComment Comment

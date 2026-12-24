@@ -172,6 +172,8 @@ demo.zg:3:5: i is not mut
 - A FLOAT has digits on both sides of its `.`, and an exponent is an `e`, perhaps a `-`, and digits. What does not fit
   is no part of the number: `1e+9` and `1E9` are refused at the letter, and `1.` at the `.`, by the parser.
 - A string is read from left to right and its first problem wins, so only a string that ends is checked for UTF-8.
+- An f-string is one token, from its `f` to its last `"`. It starts at the `f`, and has the messages of a string, at the
+  `f`, and those of [its braces](#fx). Each is found before the parser reads what is in a `{}`.
 - A character starts at its `'`, or at the `b` right before it. Its problems are looked for in the order of the table.
 
 `<byte>` is the first byte of what is refused, between single quotes:
@@ -186,9 +188,9 @@ demo.zg:3:5: i is not mut
 ### The parser
 
 Each refusal is `expected <wanted>, found <found>`, at the first byte of the found token. When that token is bad,
-its message of the lexer is given instead. `<found>` is the text of a NAME, an INT or a FLOAT, `a string`, `a rune`,
-`a byte`, `the end of the line`, `the end of the file`, or a keyword or an operator in single quotes, as `'fn'` or
-`':='`. `_` is a keyword.
+its message of the lexer is given instead. `<found>` is the text of a NAME, an INT or a FLOAT, `a string`, `an f-string`,
+`a rune`, `a byte`, `the end of the line`, `the end of the file`, or a keyword or an operator in single quotes, as
+`'fn'` or `':='`. `_` is a keyword.
 
 A NEWLINE is at the first `\n` of line breaks with only spaces and comments between them. A file that does not end
 with `\n` has one at its end, at the offset of the EOF.
@@ -207,6 +209,7 @@ with `\n` has one at its end, at the offset of the EOF.
 | `'{'`                      | `block`                                 | after a signature, a condition, or `else`    |
 | `'{'`                      | `match_stmt`                            | after the value of a `match`                 |
 | `'}'`                      | `block`                                 | after `{` with no line break                 |
+| `'}'`                      | FSTR                                    | after the value in a `{}` of an f-string     |
 | `':='`                     | `mut_stmt`, `constant`                  | after `mut` or `const` and a name            |
 | `':=', '=', '.' or '('`    | `name_stmt`                             | after the name that starts a statement       |
 | `a statement or '}'`       | `stmt`                                  | at the start of a line in a block            |
@@ -232,13 +235,13 @@ Three refusals say what to write instead, each at the token that does not fit:
 The first two are refused after `pub` too.
 
 `nested more than 100 levels deep` keeps the stack of `zerg` and of the C compiler small. A level is a block, an
-expression (the value of a statement, a condition, an argument, or one in parentheses), one `not`, one `-` or `~` with
-one side, or one `**`, whose level holds its right side. Each function and each constant starts at 0, and the 101st
-level is refused as it is entered, before its first token is read: at the first token of the expression, or at the
-`not`, the `-`, the `~` or the `**`. A block is never the one refused: a function's body is at level 1, and any other
-block follows a condition at its own level, which is refused first. A `match` is as deep as an `if` with the same value
-as its condition, and so are the cases in it: the statement after a `=>` counts as one in a block. The depth error wins
-over any other error at its token, a bad token too.
+expression (the value of a statement, a condition, an argument, or one in parentheses or in a `{}`), one `not`, one
+`-` or `~` with one side, or one `**`, whose level holds its right side. Each function and each constant starts at 0,
+and the 101st level is refused as it is entered, before its first token is read: at the first token of the expression,
+or at the `not`, the `-`, the `~` or the `**`. A block is never the one refused: a function's body is at level 1, and
+any other block follows a condition at its own level, which is refused first. A `match` is as deep as an `if` with the
+same value as its condition, and so are the cases in it: the statement after a `=>` counts as one in a block. The depth
+error wins over any other error at its token, a bad token too.
 
 ### The imports
 
@@ -442,7 +445,7 @@ refuses each one that the program would run:
 | `a constant cannot compute with float; ...` | the operator, or the `str` of `str(x)` |
 
 These are every `/`, every operator that has a `float` on a side or as its result but for a `-` with one side, and the
-`str(x)` of a `float`.
+`str(x)` of a `float`. A `float` in an f-string is refused at the value.
 
 ### The types
 
@@ -459,9 +462,9 @@ These checks run between those of the names, as the source is read. `<type>` is 
 | `<name> returns nothing`                               | the function's name | a call without a result, as a value  |
 | `the number is too large for <type>`                   | the number          | above the largest value of the type  |
 | `the number is too small for float`                    | the number          | not 0, but it would become 0         |
-| `<type> cannot take <type>`                            | the type's name     | a conversion of a `str`              |
+| `<type> cannot take <type>`                            | the type's name     | a conversion of a `str` to a number  |
 | `<type> cannot take float; round it down ...`          | the type's name     | an integer type of a `float`         |
-| `<type> cannot take bool; choose the value with an if` | the type's name     | a conversion of a `bool`             |
+| `<type> cannot take bool; choose the value with an if` | the type's name     | a conversion of a `bool` to a number |
 | `there is no bool(x); compare instead, as in x != 0`   | the `bool`          | `bool` with `(` after it             |
 | `this function returns nothing`                        | the `return`        | the function has no result           |
 | `match cannot take float; ...`                         | the `match`         | its value is a `float`               |
@@ -498,9 +501,9 @@ These checks run between those of the names, as the source is read. `<type>` is 
   `'and'` for `&`, `'or'` for `|`, `'not'` for `~`, and all three for the others. A `bool` is looked for before anything
   else is wrong with the two sides, and then, also for `%`, a `float`: `& cannot take float`. A `~` or
   a shift of a `str` is refused in the same words.
-- `int`, `uint`, `byte`, `rune`, `float` and `str` convert any integer, and the last two a `float` too. No other type
-  takes a `float`, since each way to round it is a choice: `x // 1` rounds down. A conversion checks the number of its
-  arguments, then the argument, then the type of it.
+- `int`, `uint`, `byte`, `rune`, `float` and `str` convert any integer, and the last two a `float` too. `str` takes
+  every type, also a `bool` and a `str`. No other type takes a `float`, since each way to round it is a
+  choice: `x // 1` rounds down. A conversion checks the number of its arguments, then the argument, then the type of it.
 - The place of an expression is its first token after any `(`, so `(1) + 2` is at the `1`.
 - `and` and `or` check each side before they read the next one; any other operator checks both sides after both are
   read. A call checks its name, then the number of its arguments, then each argument from left to right.
@@ -558,6 +561,20 @@ the string has an unknown escape; ...
 
 the string is not UTF-8
   why: the whole source is UTF-8, and a string is part of it
+
+this '{' has no '}'; ...
+  why: a '{' in an f-string starts a value, which ends with a '}' on the same line and has no '{' in it
+
+this '}' has no '{'; ...
+  why: a '}' in an f-string ends a value, and no value starts before this one
+  help: write }} in place of }
+
+a string cannot be inside {...}; ...
+  why: the first '"' after the start of an f-string ends it, so none is in a value of it
+  help: declare a variable with the string before this line, and write its name here
+
+a comment cannot be inside {...}
+  why: a comment goes on to the end of its line, and would hide the end of the f-string
 
 the character has an unknown escape; ...
   why: a '\' in single quotes starts an escape, so the character '\' itself is written \\; a double quote needs no
@@ -687,6 +704,7 @@ expected a statement or '{', found ...
 expected '}', found ...
   why: each statement of a block has a line of its own, below the '{'
   help: start a new line after the '{'
+  why: each {...} of an f-string holds one expression and nothing else, such as a format or a second value
 
 expected ':=', found ...
   why: a constant is written const A := 1, and has the type of its value[; = only changes a variable]
@@ -722,6 +740,9 @@ expected a value, found ...
   why: _ is a keyword and never a name: it is only a case of a match, as in _ => f()
   why: a '{' follows the condition of an if or a for, or the value of a match, and there is none before this one
   why: the if of a case has a whole condition before the '=>', as in _ if n > 9 => f()
+
+this {} is empty; ...
+  why: each {...} of an f-string shows one value, so it holds an expression
 
 an import comes before every function and constant
   why: the imports of a file are at its start, and its first function or constant is on line <line>
@@ -1020,7 +1041,7 @@ there is no bool(x); ...
   help: write x in place of bool(x), since it is a bool already
 
 <type> cannot take bool; ...
-  why: a conversion takes only a number, and a bool is none
+  why: only str(x) takes a bool; every other conversion takes a number
 
 <type> cannot take float; ...
   why: there is more than one way to round a float, so no conversion does it
@@ -1029,8 +1050,8 @@ there is no bool(x); ...
   why: there is more than one way to round a float, so no conversion does it, and a constant cannot compute with float
 
 <type> cannot take str
-  why: a conversion takes only a number, also when a str has nothing but digits in it
-  help: [write x in place of str(x), since it is a str already]
+  why: only str(x) takes a str; every other conversion takes a number, and a str is none, also with nothing but digits
+       in it
 
 this function returns nothing
   why: the function on line <line> has no '->' and a type, so it gives no value and ends only at its '}'
@@ -1150,6 +1171,7 @@ Sugar is a shorter way to write what Zerg can already say:
 | --------------- | ------------------- |
 | `return x if c` | `if c { return x }` |
 | `match`         | one `if` in another |
+| `f"a {x}"`      | `"a " + str(x)`     |
 
 ### return x if c
 
@@ -1192,6 +1214,39 @@ match c {                               # v := c, and then:
   right, its condition, and its statements.
 - `match` and `_` are keywords, so neither is a name.
 
+### f"{x}"
+
+An f-string is text that looks like its result, with the values in it:
+
+| f-string               | The same as                 |
+| ---------------------- | --------------------------- |
+| `f"{word} is not mut"` | `str(word) + " is not mut"` |
+| `f"line {n + 1}"`      | `"line " + str(n + 1)`      |
+| `f"{{{n}}}"`           | `"{" + str(n) + "}"`        |
+
+- In each `{}` is one expression, of any type, and it becomes the text that `str(x)` gives. The values are worked out
+  from left to right, each one once.
+- `{{` is the character `{`, and `}}` is `}`. The other escapes are those of a string. In a string without the `f`,
+  braces are characters like any other.
+- No string, no other f-string and no comment is inside a `{}`: give the text a name first. A rune or a byte is allowed,
+  also `'}'` and `'"'`. So the end of the token is found without reading an expression.
+- The `f` is right before the `"`. A variable may still be named `f`.
+- A constant may be an f-string, of what a constant can hold.
+- An `import` and a case of a `match` take a string, and no f-string.
+
+An error in the expression is where the expression has it. These are about the braces:
+
+| Message                                                 | At      | When                                         |
+| ------------------------------------------------------- | ------- | -------------------------------------------- |
+| `this '{' has no '}'; ...`                              | the `{` | the end of the line or a `{` before its `}`  |
+| `this '}' has no '{'; ...`                              | the `}` | a single `}` in the text                     |
+| `a string cannot be inside {...}; give it a name first` | the `"` | a `"` in a `{}`, and a `}` later on the line |
+| `a comment cannot be inside {...}`                      | the `#` | a `#` in a `{}`, and a `}` later on the line |
+| `this {} is empty; ...`                                 | the `{` | nothing, or only spaces, in a `{}`           |
+
+The parser finds the last one, and the lexer the others. Without a `}` later on the line, a `"` or a `#` in a `{}` means
+that the `{` has no `}`.
+
 ### A new sugar
 
 A new sugar is added only when all of these hold, and the change that adds it puts it in the table:
@@ -1213,7 +1268,8 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
   One of the module `io` of the standard library is `std2io_f`, and in the C of `zerg0` `m2io_f`.
 - A constant has no name in C: each use of it is a step with its value.
 - Each step of an expression goes to a C variable of its own, with its type. In `zerg` it is named after the offset of
-  its token, so no counter is needed. C leaves the order of arguments open; Zerg runs them from left to right.
+  its token, so no counter is needed. In an f-string these are the offsets of its braces and its texts. C leaves
+  the order of arguments open; Zerg runs them from left to right.
 - `and` and `or` become an `if`, so the right side runs only when it is needed.
 - A `match` becomes a `for (;;)` that runs once, and each case in it an `if` that ends with a `break`. So more cases do
   not make the C deeper. The value is a step before the loop, and its `str` is released before the statements of a case.
@@ -1246,6 +1302,7 @@ every binary.
   `NaN`. The runtime finds the digits with integers alone, so they are the same on every system.
 - `str(x)` of an integer is `x` in decimal, but for a `rune` it is the character in UTF-8. A `rune` may hold a number
   that is no character, a surrogate or one above 0x10FFFF, and only `str(x)` raises `invalid rune`.
+- `str(x)` of a `bool` is `true` or `false`, and that of a `str` is `x`.
 - `str` is a run of bytes that never changes, with a count of its owners. A literal is never released.
 - One rule covers ownership: each step that gives a `str` owns it, and the step that uses it takes it over. A variable
   releases its `str` when it gets another value, when its block ends, and before a `return`.

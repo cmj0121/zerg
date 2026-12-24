@@ -624,6 +624,11 @@ zg_str *zg_bool_to_str(bool b) {
 	return b ? copy("true", 4) : copy("false", 5);
 }
 
+zg_str *zg_object_to_str(zg_object o) {
+	(void)o;
+	return copy("()", 2);
+}
+
 // The character after the '\\' that stands for c in a string of Zerg, or 0 when c stands for itself.
 static char escape_of(char c) {
 	return c == '\n' ? 'n' : c == '\t' ? 't' : c == '"' || c == '\\' ? c : 0;
@@ -766,6 +771,10 @@ static zg_str *text_list(const void *item) {
 	return zg_list_to_str(zg_keep_list(*(zg_list *const *)item));
 }
 
+static zg_str *text_object(const void *item) {
+	return zg_object_to_str(*(const zg_object *)item);
+}
+
 const zg_items zg_int_items = {sizeof(int64_t), NULL, NULL, same_int, text_int};
 const zg_items zg_uint_items = {sizeof(uint64_t), NULL, NULL, same_uint, text_uint};
 const zg_items zg_byte_items = {sizeof(uint8_t), NULL, NULL, same_byte, text_byte};
@@ -774,6 +783,7 @@ const zg_items zg_float_items = {sizeof(double), NULL, NULL, same_float, text_fl
 const zg_items zg_bool_items = {sizeof(bool), NULL, NULL, same_bool, text_bool};
 const zg_items zg_str_items = {sizeof(zg_str *), keep_str, drop_str, same_str, text_str};
 const zg_items zg_list_items = {sizeof(zg_list *), keep_list, drop_list, same_list, text_list};
+const zg_items zg_object_items = {sizeof(zg_object), NULL, NULL, NULL, text_object};
 
 zg_list *zg_list_of(const zg_items *items, int64_t len, const void *from) {
 	zg_list *list = malloc(sizeof *list);

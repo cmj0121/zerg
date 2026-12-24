@@ -24,14 +24,14 @@ pub fn source() -> str {
 }
 
 # Refuses the place pos of src, and shows its line. A '^' is below each character of the token at
-# pos, or below only the one at pos when the token is bad or a line end.
-pub fn refuse(src: str, pos: int, why: str) {
-	mut line := 1
+# pos, or below only the one at pos when the token is bad or a line end. why is the rule of Zerg that
+# the source breaks, and a test fails without it. help is the code to write instead, or "" when there
+# is more than one way to go on.
+pub fn refuse(src: str, pos: int, message: str, why: str, help: str) {
 	mut start := len(module(src)) + 1
 	mut i := start
 	for i < pos {
 		if byte_at(src, i) == 10 {
-			line = line + 1
 			start = i + 1
 		}
 		i = i + 1
@@ -40,32 +40,58 @@ pub fn refuse(src: str, pos: int, why: str) {
 	if end < 0 or byte_at(src, pos) == 10 {
 		end = pos + 1
 	}
-	number := str(line)
+	number := str(line_of(src, pos))
 	mut margin := " |"
 	i = 0
 	for i < len(number) {
 		margin = " " + margin
 		i = i + 1
 	}
-	fail(file(src) + ":" + number + ":" + str(pos - start + 1) + ": " + why + "\n" + margin + "\n" + number + " |" + line_at(src, start) + "\n" + margin + " " + mark(src, start, pos, end))
+	mut hint := "\n  why: " + why
+	if help != "" {
+		hint = hint + "\n  help: " + help
+	}
+	fail(file(src) + ":" + number + ":" + str(pos - start + 1) + ": " + message + "\n" + margin + "\n" + number + " |" + line_at(src, start) + "\n" + margin + " " + mark(src, start, pos, end) + hint)
 }
 
-# The line at start as it is shown, after a space when it is not empty. A terminal would obey a
-# control character, so each one but a tab is U+FFFD, and so is each byte that is not UTF-8.
+# The number of the line of pos, from 1.
+pub fn line_of(src: str, pos: int) -> int {
+	mut line := 1
+	mut i := len(module(src)) + 1
+	for i < pos {
+		if byte_at(src, i) == 10 {
+			line = line + 1
+		}
+		i = i + 1
+	}
+	return line
+}
+
+# The line at start as it is shown, after a space when it is not empty.
 fn line_at(src: str, start: int) -> str {
-	mut shown := " "
+	mut end := start
+	for byte_at(src, end) != 10 {
+		end = end + 1
+	}
+	if end == start {
+		return ""
+	}
+	return " " + visible(src, start, end)
+}
+
+# The source from start up to stop as it is shown. A terminal would obey a control character, so each
+# one but a tab is U+FFFD, and so is each byte that is not UTF-8.
+pub fn visible(src: str, start: int, stop: int) -> str {
+	mut shown := ""
 	mut from := start
 	mut i := start
-	for byte_at(src, i) != 10 {
+	for i < stop {
 		end := character_end(src, i)
 		if is_hidden(src, i) {
 			shown = shown + slice(src, from, i) + "�"
 			from = end
 		}
 		i = end
-	}
-	if i == start {
-		return ""
 	}
 	return shown + slice(src, from, i)
 }
@@ -162,6 +188,15 @@ pub fn std_folder() -> str {
 pub fn has_std(name: str) -> bool {
 	std := std_folder()
 	return std != "" and file_exists(std, name + ".zg")
+}
+
+# What a message about the module path of this package adds when the standard library has one of the
+# same name, or "".
+pub fn std_hint(path: str) -> str {
+	if is_std(path) or not has_std(path) {
+		return ""
+	}
+	return "; the standard library has its own " + path + ", which is import \"" + path + "\" without pkg:"
 }
 
 # The file of the module path, from its root: a/b.zg, or a/b/mod.zg when the folder a/b has one.

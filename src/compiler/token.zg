@@ -3,6 +3,7 @@
 
 # The tokens: what each one says, and why a bad one is refused.
 
+import "pkg:bytes"
 import "pkg:scan"
 import "pkg:source"
 
@@ -18,31 +19,31 @@ pub fn token_end(src: str, pos: int) -> int {
 # Refuses the token at pos, which is bad for a reason of scan.zg.
 fn refuse_token(src: str, pos: int, reason: int) {
 	if reason == scan.AFTER_NUMBER {
-		source.refuse(src, pos, "a number cannot be followed by " + quote(src, pos))
+		refuse_after_number(src, pos)
 	}
 	if reason == scan.COMMENT_NOT_UTF8 {
-		source.refuse(src, pos, "the comment is not UTF-8")
+		source.refuse(src, pos, "the comment is not UTF-8", "the whole source is UTF-8, and a comment is part of it", "")
 	}
 	if reason == scan.STR_ESCAPE {
-		source.refuse(src, pos, "the string has an unknown escape; only \\n, \\t, \\\" and \\\\ exist")
+		source.refuse(src, pos, "the string has an unknown escape; only \\n, \\t, \\\" and \\\\ exist", "a '\\' in a string starts an escape, so the character '\\' itself is written \\\\; a single quote needs no escape", "")
 	}
 	if reason == scan.STR_OPEN {
-		source.refuse(src, pos, "the string does not end on its line")
+		source.refuse(src, pos, "the string does not end on its line", "a string ends with a '\"' on the line where it starts, and a line end in it is written \\n", "")
 	}
 	if reason == scan.STR_NOT_UTF8 {
-		source.refuse(src, pos, "the string is not UTF-8")
+		source.refuse(src, pos, "the string is not UTF-8", "the whole source is UTF-8, and a string is part of it", "")
 	}
 	if reason == scan.CHAR_ESCAPE {
-		source.refuse(src, pos, "the character has an unknown escape; only \\n, \\t, \\' and \\\\ exist")
+		source.refuse(src, pos, "the character has an unknown escape; only \\n, \\t, \\' and \\\\ exist", "a '\\' in single quotes starts an escape, so the character '\\' itself is written \\\\; a double quote needs no escape", "")
 	}
 	if reason == scan.CHAR_NOT_UTF8 {
-		source.refuse(src, pos, "the character is not UTF-8")
+		source.refuse(src, pos, "the character is not UTF-8", "the whole source is UTF-8, and a character is part of it", "")
 	}
 	if reason == scan.BYTE_NOT_ASCII {
-		source.refuse(src, pos, "a byte holds only an ASCII character")
+		source.refuse(src, pos, "a byte holds only an ASCII character", "b'...' is a byte, which holds one character below 128; '...' without the b is a rune, which holds any character", "")
 	}
 	if reason == scan.CHAR_COUNT {
-		source.refuse(src, pos, "single quotes hold exactly one character")
+		source.refuse(src, pos, "single quotes hold exactly one character", "'a' is a rune and b'a' is a byte, both of one character or one escape; a string is in double quotes, as in \"ab\"", "")
 	}
 	refuse_operator(src, pos)
 }
@@ -52,15 +53,48 @@ fn refuse_token(src: str, pos: int, reason: int) {
 fn refuse_operator(src: str, pos: int) {
 	two := slice(src, pos, pos + 2)
 	if two == "&&" {
-		source.refuse(src, pos, "unexpected '&&'; use 'and'")
+		source.refuse(src, pos, "unexpected '&&'; use 'and'", "Zerg has no &&; the word and joins two bool", "write and in place of &&")
 	}
 	if two == "||" {
-		source.refuse(src, pos, "unexpected '||'; use 'or'")
+		source.refuse(src, pos, "unexpected '||'; use 'or'", "Zerg has no ||; the word or joins two bool", "write or in place of ||")
 	}
 	if byte_at(src, pos) == 33 {
-		source.refuse(src, pos, "unexpected '!'; use 'not'")
+		source.refuse(src, pos, "unexpected '!'; use 'not'", "Zerg has no !; the word not turns a bool around", "write not in place of !")
 	}
-	source.refuse(src, pos, "unexpected character " + quote(src, pos))
+	mut why := "no name, number or operator of Zerg has this character"
+	mut help := ""
+	if byte_at(src, pos) == 13 {
+		why = "a line of Zerg ends with \\n alone, without a \\r before it"
+	}
+	if byte_at(src, pos) == 59 {
+		why = "a statement ends where its line ends, so Zerg has no ';'"
+		help = "remove the ';', and write the next statement on a line of its own"
+	}
+	if byte_at(src, pos) >= 128 {
+		why = "only a string, a character in single quotes and a comment hold more than ASCII"
+	}
+	source.refuse(src, pos, "unexpected character " + quote(src, pos), why, help)
+}
+
+# Refuses the letter, the digit or the '_' at pos, right after a number.
+fn refuse_after_number(src: str, pos: int) {
+	c := byte_at(src, pos)
+	mut why := "a number has only digits, and no letter comes right after it"
+	mut help := ""
+	if bytes.is_digit(c) {
+		why = "a number in decimal does not start with a 0"
+		help = "remove the 0 at its start"
+	}
+	if c == 95 {
+		why = "a number has only digits, and no '_' between them"
+	}
+	if c == 69 or c == 101 {
+		why = "the exponent of a number is an e, perhaps a '-', and digits, as in 1e9 or 1.5e-7"
+	}
+	if (c == 88 or c == 120) and byte_at(src, pos - 1) == 48 {
+		why = "a number in hex is 0x and at least one digit from 0 to 9, a to f or A to F, as in 0xFF"
+	}
+	source.refuse(src, pos, "a number cannot be followed by " + quote(src, pos), why, help)
 }
 
 # The number that the RUNE or the BYTE word stands for. Each byte after the first of a character

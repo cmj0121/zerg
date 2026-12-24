@@ -37,12 +37,12 @@ pub fn work_out(src: str, pos: int, functions: str, loading: str) -> str {
 		if syntax.kind(src, at) == "NAME" {
 			name := syntax.called_name(src, at)
 			if syntax.is_call(src, at) and not scope.is_type(token.text(src, at)) {
-				source.refuse(src, name, "a constant cannot call a function")
+				source.refuse(src, name, "a constant cannot call a function", "zerg works a constant out when it builds the program, and runs no function then; a constant holds values, operators, conversions as str(x), and other constants", "")
 			}
 			used := token.text(src, at)
 			if name == at and scope.has(functions, "at " + used) {
 				if bytes.after_part(waiting, "//" + used + "//") >= 0 {
-					source.refuse(src, at, "the constants form a cycle: " + package.cycle(waiting, used))
+					source.refuse(src, at, "the constants form a cycle: " + package.cycle(waiting, used), "zerg works out what a constant uses before the constant, and " + used + ", on line " + scope.line_of(functions, used) + ", waits for this value", "")
 				}
 				all = work_out(src, integer.number(bytes.up_to(functions, bytes.after_part(functions, ":at " + used + ":="), 58)), all, waiting)
 			}
@@ -136,7 +136,7 @@ fn compare_value(src: str, pos: int, functions: str, typ: str) -> str {
 }
 
 fn refuse_float(src: str, pos: int) {
-	source.refuse(src, pos, "a constant cannot compute with float; write the result as a number, or compute it in a function")
+	source.refuse(src, pos, "a constant cannot compute with float; write the result as a number, or compute it in a function", "zerg works a constant out when it builds the program, and does not round a float as the program would", "")
 }
 
 fn add_value(src: str, pos: int, functions: str, typ: str) -> str {
@@ -296,7 +296,7 @@ fn conversion_value(src: str, pos: int, functions: str) -> str {
 # The str that holds only the character c, as a value.
 fn rune_text(src: str, pos: int, c: int) -> str {
 	if c > 1114111 or (c >= 55296 and c <= 57343) {
-		source.refuse(src, pos, "invalid rune")
+		source.refuse(src, pos, "invalid rune", "a character has a number from 0 to 0x10FFFF, but none from 0xD800 to 0xDFFF", "")
 	}
 	if c == 10 {
 		return "\\n"
@@ -343,7 +343,7 @@ fn calculate(src: str, op: int, typ: str, left: str, right: str) -> str {
 		return combined(sign, left, right)
 	}
 	if right == "0" {
-		source.refuse(src, op, "division by zero")
+		source.refuse(src, op, "division by zero", "zerg works a constant out when it builds the program, and the right side of this " + sign + " is 0", "")
 	}
 	if sign == "%" {
 		return integer.remainder(left, right)
@@ -362,7 +362,7 @@ fn shifted(src: str, op: int, typ: str, left: str, count: str) -> str {
 		width = 32
 	}
 	if integer.is_minus(count) or not integer.at_most(count, str(width - 1)) {
-		source.refuse(src, op, "shift count out of range")
+		source.refuse(src, op, "shift count out of range", "the left side is of type " + typ + ", which has " + str(width) + " bits, so its count is from 0 to " + str(width - 1), "")
 	}
 	times := integer.two_to(integer.number(count))
 	if token.text(src, op) == ">>" {
@@ -427,7 +427,7 @@ fn common_bits(a: int, b: int) -> int {
 # Squares as the runtime does, so a square overflows only when the result does too.
 fn power(src: str, op: int, typ: str, base: str, exponent: str) -> str {
 	if integer.is_minus(exponent) {
-		source.refuse(src, op, "negative exponent")
+		source.refuse(src, op, "negative exponent", "an integer raised to less than 0 would be a fraction, which no " + typ + " holds, and a constant cannot compute with float", "")
 	}
 	mut result := "1"
 	mut square := base
@@ -451,7 +451,7 @@ fn in_range(src: str, pos: int, typ: str, n: str) -> str {
 		fit = typ == "int" and integer.at_most(integer.size_of(n), "9223372036854775808")
 	}
 	if not fit {
-		source.refuse(src, pos, typ + " overflow")
+		source.refuse(src, pos, typ + " overflow", "zerg works a constant out when it builds the program, and this result does not fit: " + type.range_of(typ), "")
 	}
 	return n
 }

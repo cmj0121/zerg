@@ -412,8 +412,11 @@ func lineCol(src string, pos int) string {
 // refusal is the first line of what a compiler says when it refuses a program.
 var refusal = regexp.MustCompile(`^(.+?\.zg):([0-9]+):([0-9]+): [^\n]+\n`)
 
+// hints is the end of a refusal: the rule that the program breaks, and perhaps what to write instead.
+var hints = regexp.MustCompile(`^  why: \S[^\n]*\n(  help: \S[^\n]*\n)?$`)
+
 // refused returns the first line of a refusal. It is an error when the rest is not the line of the
-// source and the mark below it, so no compiler can refuse a program without them.
+// source, the mark below it and the hints, so no compiler can refuse a program without them.
 func refused(says string) (string, error) {
 	match := refusal.FindStringSubmatch(says)
 	if match == nil {
@@ -429,8 +432,13 @@ func refused(says string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%q: %w", says, err)
 	}
-	if got := says[len(match[0]):]; got != want {
+	got := says[len(match[0]):]
+	rest, ok := strings.CutPrefix(got, want)
+	if !ok {
 		return "", fmt.Errorf("the compiler shows %q, not %q", got, want)
+	}
+	if !hints.MatchString(rest) {
+		return "", fmt.Errorf("%q does not end with one why, and one help or none", says)
 	}
 	return strings.TrimSuffix(match[0], "\n"), nil
 }

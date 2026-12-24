@@ -37,7 +37,7 @@ C. These are in `GRAMMAR`, but not in `zerg0`:
 - a number in hex, a FLOAT, a RUNE and a BYTE
 - an `import` with `as` or `pub`, or of a file in another folder, and a name with two `.`
 - [`print`](language.md#print), [sugar](language.md#the-sugar) and [shadowing](language.md#shadowing)
-- [`break` and `continue`](language.md#break-and-continue)
+- [`break` and `continue`](language.md#break-and-continue), and a [`list`](language.md#list)
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it.
@@ -57,7 +57,7 @@ The C has a `#line` for each line, so an error of `cc` names the file and the li
 ## The first zerg
 
 `zerg` can do what its own source needs, and little more. It turns the forms of `GRAMMAR` into C one by one, without a
-tree: a token is a position in the source, because there is no list yet. It refuses every program that has
+tree: a token is a position in the source, because `zerg0` cannot read a list. It refuses every program that has
 [an error](errors.md).
 
 ### The files of zerg
@@ -93,7 +93,8 @@ error comes only from the recognizer. The C generator refuses nothing.
   files that wait for `src`, which is how a cycle is found.
 - `number`, `signed` and `whole` are the types of an expression without a type, and tell what it can become: any type of
   a number, only an `int` or a `float`, or only an integer. `settle` gives it the type of what is beside it, or `int`,
-  and checks each number. The C generator leaves a gap where the C depends on the type, and `typed` fills it.
+  and checks each number. `list[number]` is a list of them, and `list[]` one without an item, which `settle` gives a
+  type too. The C generator leaves a gap where the C depends on the type, and `typed` fills it.
 - `expr_type` works a type out from the source and keeps nothing. The C generator does not ask it: each step it writes
   carries its type, so no expression is typed twice.
 - Integers are worked out as decimal digits, since `zerg.zg` has only `int`, which cannot hold every `uint`.
@@ -141,17 +142,23 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
   not make the C deeper. The value is a step before the loop, and its `str` is released before the statements of a case.
 - A `break` and a `continue` become a `goto`, since a `break` of C would only leave the `for (;;)` of a `match`. They
   release the variables inside the loop first. A label that nothing goes to is not written.
+- Each item of a list is a step, and the list one more, which takes all of them over. A change of an item asks
+  `zg_change` for its place, and stores the new value there.
 - A `print` is a call of `zg_print` with the step of `str(x)`.
 - The C `main` calls `zg_start`, the `main` of the program, and `zg_end`.
 
 ## The runtime
 
-`src/runtime` holds `str`, the checked integer types, `float`, their conversions and the builtins. It is compiled into
-every binary.
+`src/runtime` holds `str`, `list`, the checked integer types, `float`, their conversions and the builtins. It is
+compiled into every binary.
 
 - A `str` has a count of its owners, and a literal is never released. One rule covers ownership: each step that gives a
   `str` owns it, and the step that uses it takes it over. A variable releases its `str` when it gets another value, when
   its block ends, and before a `return`, a `break` or a `continue` that leaves the block.
+- A list has a count of its owners too, and follows the same rule, so a copy is one more owner. `zg_change` makes a list
+  of its own first when there is another owner, so no copy shows the change.
+- A list is the same C type for every `T`. It points to a `zg_items`, which tells the size of an item, and how to keep,
+  release and compare one and give its text. A new type needs one of its own.
 - The runtime finds the digits of a `float` with integers alone, and never calls `pow`, so they are the same on every
   system.
 

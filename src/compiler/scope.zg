@@ -147,8 +147,10 @@ pub fn type_of(names: str, word: str) -> str {
 
 pub fn type_at(names: str, pos: int) -> str {
 	mut end := pos
-	for bytes.is_word(byte_at(names, end)) {
+	mut c := byte_at(names, end)
+	for bytes.is_word(c) or c == 91 or c == 93 {
 		end = end + 1
+		c = byte_at(names, end)
 	}
 	return slice(names, pos, end)
 }
@@ -186,11 +188,46 @@ fn is_marked(variables: str, word: str, mark: str) -> bool {
 	return start + len(mark) <= len(meaning) and slice(meaning, start, start + len(mark)) == mark
 }
 
-# Every type. Each has a str(x), which print writes: make print proves it.
+# Every type but the lists, which are list[T] for each type T. Each has a str(x), which print writes:
+# make print proves it.
 const TYPES := ":int:uint:byte:rune:float:bool:str:"
 
 pub fn is_type(word: str) -> bool {
 	return has(TYPES, word)
+}
+
+pub fn is_list(typ: str) -> bool {
+	return len(typ) > 4 and byte_at(typ, 4) == 91
+}
+
+# The type of the items of the list typ, or "" for list[], an empty one without a type.
+pub fn item_of(typ: str) -> str {
+	return slice(typ, 5, len(typ) - 1)
+}
+
+pub fn list_of(typ: str) -> str {
+	return "list[" + typ + "]"
+}
+
+# The type that the type at pos of the source means, which has no space in it.
+pub fn named_type(src: str, pos: int) -> str {
+	word := token.text(src, pos)
+	if word == "list" {
+		return list_of(named_type(src, token.next(src, token.next(src, pos))))
+	}
+	return word
+}
+
+# Refuses the type at pos unless it is one.
+pub fn check_type(src: str, pos: int) {
+	word := token.text(src, pos)
+	if word == "list" {
+		check_type(src, token.next(src, token.next(src, pos)))
+	} else {
+		if not is_type(word) {
+			source.refuse(src, pos, word + " is not a type", "the types are int, uint, byte, rune, float, bool and str, and list[T] for the lists of each type T", "")
+		}
+	}
 }
 
 pub fn is_integer(word: str) -> bool {

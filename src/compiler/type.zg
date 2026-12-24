@@ -14,6 +14,9 @@
 # "signed"  an int or a float: it has a '-' with one side
 # "whole"   any integer type: it has an operator that gives no float
 #
+# A list of such items is open too, as "list[number]", and settle gives them all one type. An empty
+# list is "list[]" until something tells the type of its items.
+#
 # What can only be an int is one at once. A FLOAT is a float from the start.
 
 import "pkg:bytes"
@@ -25,23 +28,73 @@ import "pkg:syntax"
 import "pkg:token"
 
 pub fn is_open(typ: str) -> bool {
+	if scope.is_list(typ) {
+		return typ == "list[]" or is_open(scope.item_of(typ))
+	}
 	return typ == "number" or typ == "signed" or typ == "whole"
+}
+
+# The type inside of every list of typ: int for list[list[int]], and "" for list[].
+pub fn innermost(typ: str) -> str {
+	if scope.is_list(typ) {
+		return innermost(scope.item_of(typ))
+	}
+	return typ
 }
 
 # What an expression can be that is both one and other, two types that are open.
 pub fn common_open(one: str, other: str) -> str {
-	if one == other or other == "number" {
+	if one == other or other == "number" or other == "list[]" {
 		return one
 	}
-	if one == "number" {
+	if one == "number" or one == "list[]" {
 		return other
+	}
+	if scope.is_list(one) {
+		return scope.list_of(common_open(scope.item_of(one), scope.item_of(other)))
 	}
 	return "int"
 }
 
+# The type that two values both can have, or "" when there is none.
+fn common_type(one: str, other: str) -> str {
+	if is_open(one) and is_open(other) {
+		if scope.is_list(one) != scope.is_list(other) {
+			return ""
+		}
+		if scope.is_list(one) and one != "list[]" and other != "list[]" {
+			item := common_type(scope.item_of(one), scope.item_of(other))
+			if item == "" {
+				return ""
+			}
+			return scope.list_of(item)
+		}
+		return common_open(one, other)
+	}
+	if one == other or (is_open(one) and settled(one, other) == other) {
+		return other
+	}
+	if is_open(other) and settled(other, one) == one {
+		return one
+	}
+	return ""
+}
+
 # The type that an expression of the open type typ gets where wanted is needed: int when it cannot
-# be that.
+# be that. An empty list gets none where no list is needed.
 pub fn settled(typ: str, wanted: str) -> str {
+	if scope.is_list(typ) {
+		if typ == "list[]" and scope.is_list(wanted) {
+			return wanted
+		}
+		if typ == "list[]" {
+			return typ
+		}
+		if scope.is_list(wanted) {
+			return scope.list_of(settled(scope.item_of(typ), scope.item_of(wanted)))
+		}
+		return scope.list_of(settled(scope.item_of(typ), "int"))
+	}
 	if (scope.is_integer(wanted) and typ != "signed") or (wanted == "float" and typ != "whole") {
 		return wanted
 	}
@@ -97,9 +150,14 @@ fn compare_type(src: str, pos: int, functions: str, variables: str) -> str {
 	mut types := NUMBERS
 	if sign == "==" or sign == "!=" {
 		types = ":bool:str" + types
+		both := common_type(left, right)
+		if scope.is_list(both) {
+			types = ":" + both + ":"
+		}
 	}
-	if is_open(same(src, pos, op, left, right, end, types)) {
-		check_numbers(src, pos, end, "int")
+	found := same(src, pos, op, left, right, end, types)
+	if is_open(found) {
+		check_alone(src, pos, end, found)
 	}
 	return "bool"
 }
@@ -152,8 +210,8 @@ fn mul_type(src: str, pos: int, functions: str, variables: str) -> str {
 # int. The two sides need not have the same type.
 fn check_shift(src: str, op: int, left: str, right: str) {
 	check_bits(src, op, left, right)
-	if not is_open(left) and not scope.is_integer(left) {
-		source.refuse(src, op, token.text(src, op) + " cannot take " + left, takes_whole(token.text(src, op), left), "")
+	if scope.is_list(left) or (not is_open(left) and not scope.is_integer(left)) {
+		source.refuse(src, op, token.text(src, op) + " cannot take " + settled_alone(left), takes_whole(token.text(src, op), left), "")
 	}
 	want_int(src, token.next(src, op), right, "the count of a shift is always an int")
 }
@@ -246,6 +304,9 @@ fn takes(word: str) -> str {
 # How a value of the type found becomes one of the type wanted, as the rule for a message.
 fn converts(found: str, wanted: str) -> str {
 	never := "Zerg never converts by itself"
+	if scope.is_list(wanted) or (scope.is_list(found) and wanted != "str") {
+		return never + ", and only str(...) takes a list"
+	}
 	if wanted == "bool" {
 		return never + "; a comparison gives a bool, as in n != 0"
 	}
@@ -269,7 +330,7 @@ const SIDES := "each side of and, or and not is a bool"
 
 # Refuses the operand at pos, of the type typ, unless it is an int. rule says why it has to be one.
 fn want_int(src: str, pos: int, typ: str, rule: str) {
-	if is_open(typ) {
+	if is_open(typ) and not scope.is_list(typ) {
 		check_numbers(src, pos, syntax.read_unary(src, pos, 0), "int")
 	} else {
 		want(src, pos, typ, "int", rule)
@@ -295,8 +356,8 @@ pub fn unary_type(src: str, pos: int, functions: str, variables: str) -> str {
 		at := token.next(src, pos)
 		typ := unary_type(src, at, functions, variables)
 		check_bits(src, pos, typ, typ)
-		if not is_open(typ) and not scope.is_integer(typ) {
-			source.refuse(src, pos, "~ cannot take " + typ, takes_whole("~", typ), "")
+		if scope.is_list(typ) or (not is_open(typ) and not scope.is_integer(typ)) {
+			source.refuse(src, pos, "~ cannot take " + settled_alone(typ), takes_whole("~", typ), "")
 		}
 		return only_whole(src, at, syntax.read_unary(src, at, 0), typ)
 	}
@@ -316,7 +377,7 @@ fn power_type(src: str, pos: int, functions: str, variables: str) -> str {
 			want_int(src, at, right, "the exponent of a float is always an int, and no exponent is a float")
 			return typ
 		}
-		if is_open(typ) and is_open(right) and right != "signed" {
+		if is_open(typ) and is_open(right) and right != "signed" and not scope.is_list(typ) and not scope.is_list(right) {
 			return typ
 		}
 		return same(src, pos, op, typ, right, syntax.read_unary(src, at, 0), INTEGERS)
@@ -325,10 +386,90 @@ fn power_type(src: str, pos: int, functions: str, variables: str) -> str {
 }
 
 fn primary_type(src: str, pos: int, functions: str, variables: str) -> str {
+	return index_type(src, pos, syntax.read_operand(src, pos, 0), operand_type(src, pos, functions, variables), functions, variables)
+}
+
+# Checks every index from at on, after a value of the type given that starts at pos, and returns the type
+# of the item. Nothing beside an item tells the type of its list, so an open one is a list of int.
+pub fn index_type(src: str, pos: int, at: int, given: str, functions: str, variables: str) -> str {
+	mut typ := given
+	mut open := at
+	for token.text(src, open) == "[" {
+		if is_open(typ) {
+			check_alone(src, pos, open, typ)
+			typ = settled_alone(typ)
+		}
+		if not scope.is_list(typ) {
+			mut why := "an index gives one item of a list, and this value is of type " + typ
+			if typ == "str" {
+				why = why + "; byte_at(s, i) gives a byte of a str"
+			}
+			source.refuse(src, open, typ + " has no items; only a list does", why, "")
+		}
+		value := token.next(src, open)
+		want(src, value, expr_type(src, value, functions, variables), "int", "an index is always an int")
+		typ = scope.item_of(typ)
+		open = syntax.index_end(src, open)
+	}
+	return typ
+}
+
+# Checks the list at pos, and returns its type: every item has the type of those before it.
+fn list_type(src: str, pos: int, functions: str, variables: str) -> str {
+	first := syntax.first_item(src, pos)
+	if token.text(src, first) == "]" {
+		return "list[]"
+	}
+	mut typ := expr_type(src, first, functions, variables)
+	mut at := syntax.next_item(src, first)
+	for token.text(src, at) != "]" {
+		found := expr_type(src, at, functions, variables)
+		both := common_type(typ, found)
+		if both == "" {
+			wanted := settled_alone(typ)
+			want(src, at, settled_alone(found), wanted, "all items of a list have one type, and the one before this is " + wanted)
+		}
+		if is_open(typ) and not is_open(both) {
+			check_numbers(src, first, at, innermost(both))
+		}
+		if is_open(found) and not is_open(both) {
+			check_numbers(src, at, syntax.read_add(src, at, 0), innermost(both))
+		}
+		typ = both
+		at = syntax.next_item(src, at)
+	}
+	return scope.list_of(typ)
+}
+
+# The type of a value of the type typ that nothing beside it gives one.
+fn settled_alone(typ: str) -> str {
+	if is_open(typ) {
+		return settled(typ, "int")
+	}
+	return typ
+}
+
+# Checks the expression from pos up to end, of the open type typ, as the type that settled_alone gives.
+# An empty list has none.
+fn check_alone(src: str, pos: int, end: int, typ: str) {
+	check_numbers(src, pos, end, innermost(settled_alone(typ)))
+	if is_open(settled_alone(typ)) {
+		mut at := pos
+		for token.text(src, at) != "[" or token.text(src, token.next(src, at)) != "]" {
+			at = token.next(src, at)
+		}
+		source.refuse(src, at, "the type of [] is not known", "a list has the type of its items, and this one has none; a declaration with a type tells it, and so does a parameter or a result", "declare it with its type, as in xs: list[int] = []")
+	}
+}
+
+fn operand_type(src: str, pos: int, functions: str, variables: str) -> str {
 	word := token.text(src, pos)
 	c := byte_at(src, pos)
 	if word == "(" {
 		return expr_type(src, token.next(src, pos), functions, variables)
+	}
+	if word == "[" {
+		return list_type(src, pos, functions, variables)
 	}
 	if bytes.is_digit(c) and scan.is_float(src, pos) {
 		check_float(src, pos)
@@ -394,8 +535,18 @@ pub fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
 		count = count + 1
 		typ := scope.type_at(types, i)
 		found := fitted(src, at, expr_type(src, at, functions, variables), typ)
-		if found != typ {
-			want(src, at, found, typ, declared(src, pos, functions) + ", and argument " + str(count) + " is " + typ)
+		if word == "len" and scope.is_list(found) {
+			if is_open(found) {
+				check_alone(src, at, syntax.read_add(src, at, 0), found)
+			}
+		} else {
+			if found != typ {
+				mut rule := declared(src, pos, functions) + ", and argument " + str(count) + " is " + typ
+				if word == "len" {
+					rule = rule + " or a list"
+				}
+				want(src, at, found, typ, rule)
+			}
 		}
 		i = i + len(typ) + 1
 		at = token.next(src, syntax.read_expr(src, at, 0))
@@ -420,6 +571,10 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 	check_count(src, pos, 1, rule)
 	at := token.next(src, token.next(src, pos))
 	mut found := expr_type(src, at, functions, variables)
+	if is_open(found) and scope.is_list(found) {
+		check_alone(src, at, syntax.read_add(src, at, 0), found)
+		found = settled_alone(found)
+	}
 	if is_open(found) {
 		found = settle(src, at, syntax.read_add(src, at, 0), found, word)
 	}
@@ -430,6 +585,9 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 		if found == "str" {
 			help = "write x != \"\" in place of bool(x)"
+		}
+		if scope.is_list(found) {
+			help = "write len(x) != 0 in place of bool(x)"
 		}
 		if found == "bool" {
 			help = "write x in place of bool(x), since it is a bool already"
@@ -450,6 +608,9 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 		source.refuse(src, pos, word + " cannot take float; round it down to an int with x // 1", why, in_function(variables, help))
 	}
+	if scope.is_list(found) and word != "str" {
+		source.refuse(src, pos, word + " cannot take " + found, "only str(x) takes a list; every other conversion takes a number", "")
+	}
 	if found == "str" and word != "str" {
 		source.refuse(src, pos, word + " cannot take str", "only str(x) takes a str; every other conversion takes a number, and a str is none, also with nothing but digits in it", "")
 	}
@@ -468,8 +629,9 @@ fn check_embedded(src: str, pos: int, functions: str, variables: str) {
 # Checks the value at pos, of which only the text is used. It is of any type, and a number without one
 # is an int.
 pub fn check_text(src: str, pos: int, functions: str, variables: str) {
-	if is_open(expr_type(src, pos, functions, variables)) {
-		check_numbers(src, pos, syntax.read_add(src, pos, 0), "int")
+	typ := expr_type(src, pos, functions, variables)
+	if is_open(typ) {
+		check_alone(src, pos, syntax.read_add(src, pos, 0), typ)
 	}
 }
 
@@ -546,9 +708,9 @@ pub fn check_case(src: str, pos: int, wanted: str, functions: str, variables: st
 pub fn value_type(src: str, pos: int, functions: str, variables: str) -> str {
 	typ := expr_type(src, pos, functions, variables)
 	if is_open(typ) {
-		return settle(src, pos, syntax.read_add(src, pos, 0), typ, "int")
+		check_alone(src, pos, syntax.read_add(src, pos, 0), typ)
 	}
-	return typ
+	return settled_alone(typ)
 }
 
 # Refuses the operator at op unless its two sides have the same type, one of types, and returns
@@ -559,7 +721,7 @@ fn same(src: str, pos: int, op: int, left: str, right: str, end: int, types: str
 	if is_whole(sign) and (left == "float" or right == "float") {
 		source.refuse(src, op, sign + " cannot take float", takes_whole(sign, "float"), "")
 	}
-	if is_open(left) and is_open(right) {
+	if is_open(left) and is_open(right) and not scope.is_list(left) and not scope.is_list(right) {
 		mut typ := common_open(left, right)
 		if is_whole(sign) or sign == "//" {
 			typ = common_open(typ, "whole")
@@ -568,6 +730,10 @@ fn same(src: str, pos: int, op: int, left: str, right: str, end: int, types: str
 			check_numbers(src, pos, end, typ)
 		}
 		return typ
+	}
+	both := common_type(left, right)
+	if is_open(both) and scope.has(types, both) {
+		return both
 	}
 	mut one := left
 	if is_open(left) {
@@ -603,7 +769,7 @@ const NUMBERS := INTEGERS + "float:"
 # be that, or else int, and returns the type they get.
 fn settle(src: str, pos: int, end: int, typ: str, wanted: str) -> str {
 	found := settled(typ, wanted)
-	check_numbers(src, pos, end, found)
+	check_numbers(src, pos, end, innermost(found))
 	return found
 }
 

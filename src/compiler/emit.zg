@@ -7,6 +7,7 @@
 import "pkg:bytes"
 import "pkg:constant"
 import "pkg:integer"
+import "pkg:package"
 import "pkg:scan"
 import "pkg:scope"
 import "pkg:source"
@@ -16,23 +17,23 @@ import "pkg:type"
 
 pub fn signature(src: str, pos: int) -> str {
 	end := syntax.params_end(src, pos)
-	mut list := ""
+	mut params := ""
 	mut at := token.next(src, syntax.params(src, pos))
 	for at < end {
-		list = list + c_type(syntax.param_type(src, at)) + "v_" + token.text(src, at)
+		params = params + c_type(scope.named_type(src, syntax.type_after(src, at))) + "v_" + token.text(src, at)
 		at = syntax.next_param(src, at)
 		if at < end {
-			list = list + ", "
+			params = params + ", "
 		}
 	}
-	if list == "" {
-		list = "void"
+	if params == "" {
+		params = "void"
 	}
 	mut result := "void "
 	if token.text(src, token.next(src, end)) == "->" {
-		result = c_type(token.text(src, token.next(src, token.next(src, end))))
+		result = c_type(scope.named_type(src, token.next(src, token.next(src, end))))
 	}
-	return result + c_name(source.module(src), token.text(src, syntax.name_of(src, pos))) + "(" + list + ")"
+	return result + c_name(source.module(src), token.text(src, syntax.name_of(src, pos))) + "(" + params + ")"
 }
 
 # The C name of a function: f_f in the file zerg is given, m1a1b_f in a/b.zg, and std2io_f in io.zg of
@@ -90,6 +91,9 @@ fn c_type(typ: str) -> str {
 	if typ == "float" {
 		return "double "
 	}
+	if scope.is_list(typ) {
+		return "zg_list *"
+	}
 	if type.is_open(typ) {
 		return "number\t"
 	}
@@ -107,7 +111,7 @@ pub fn function(src: str, pos: int, functions: str) -> str {
 	mut at := token.next(src, syntax.params(src, pos))
 	for at < end {
 		word := token.text(src, at)
-		typ := syntax.param_type(src, at)
+		typ := scope.named_type(src, syntax.type_after(src, at))
 		code = code + unused("v_" + word)
 		variables = scope.declare(variables, word, typ)
 		own = release("v_" + word, typ) + own
@@ -139,12 +143,26 @@ fn unused(name: str) -> str {
 	return "(void)" + name + ";\n"
 }
 
-# The C that releases the variable name: only a str has owners.
+# The C that releases the variable name: only a str and a list have owners.
 fn release(name: str, typ: str) -> str {
 	if typ == "str" {
 		return "zg_drop(" + name + ");\n"
 	}
+	if scope.is_list(typ) {
+		return "zg_drop_list(" + name + ");\n"
+	}
 	return ""
+}
+
+# The C of the value in the C place name, with one more owner.
+fn kept(name: str, typ: str) -> str {
+	if typ == "str" {
+		return "zg_keep(" + name + ")"
+	}
+	if scope.is_list(typ) {
+		return "zg_keep_list(" + name + ")"
+	}
+	return name
 }
 
 # ---- Statements ----
@@ -167,7 +185,7 @@ fn block(src: str, start: int, functions: str, around: str, live: str, own: str,
 		} else {
 			mut wanted := "int"
 			if syntax.declared_type(src, name) >= 0 {
-				wanted = token.text(src, syntax.declared_type(src, name))
+				wanted = scope.named_type(src, syntax.declared_type(src, name))
 			}
 			value := typed(expr(src, syntax.declared_value(src, name), functions, variables), wanted)
 			word := token.text(src, name)
@@ -242,7 +260,31 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 		variable := c_variable(variables, word)
 		return step_code(value) + release(variable, step_type(value)) + variable + " = " + step_name(value) + ";\n"
 	}
+	if token.text(src, after) == "[" {
+		return change(src, pos, functions, variables)
+	}
 	return step_code(call(src, pos, functions, variables))
+}
+
+# The C of the statement at pos, which changes an item of a list. Its indexes run first, and then the
+# value. t<n> at the last '[' is where the item is.
+fn change(src: str, pos: int, functions: str, variables: str) -> str {
+	word := token.text(src, pos)
+	mut typ := scope.type_of(variables, word)
+	mut code := ""
+	mut place := "&" + c_variable(variables, word)
+	mut name := ""
+	mut open := token.next(src, pos)
+	for token.text(src, open) == "[" {
+		index := typed(expr(src, token.next(src, open), functions, variables), "int")
+		code = code + step_code(index)
+		place = "zg_change(" + place + ", " + step_name(index) + ")"
+		typ = scope.item_of(typ)
+		name = "t" + str(open)
+		open = syntax.index_end(src, open)
+	}
+	value := typed(expr(src, token.next(src, open), functions, variables), typ)
+	return code + step_code(value) + c_type(typ) + "*" + name + " = " + place + ";\n" + release("*" + name, typ) + "*" + name + " = " + step_name(value) + ";\n"
 }
 
 # The label name, when the C in body goes to it: C warns about any other one. No literal has a line end in it.
@@ -339,6 +381,7 @@ fn equal_step(src: str, pos: int, name: str, typ: str, functions: str, variables
 # The steps of an expression made only of INTs have an open type, as in type.zg, and their C has a
 # gap where it depends on the type: "number\t", "_number\t(" and "_number\t;". typed fills them once
 # the type is known. In an exponent they are named after "exponent", since that of a float is an int.
+# The items of a list have the gap "&number\t" too, and those of an empty list "&empty\t".
 # No other C has a tab after a word, so the count of a shift, which may be any expression, holds none.
 
 # The step at pos, after the C in code. Without a type it only runs value.
@@ -364,6 +407,9 @@ fn step_code(last: str) -> str {
 
 # The step last where the type typ is needed: a step without a type gets the one that settled tells.
 fn typed(last: str, typ: str) -> str {
+	if scope.is_list(step_type(last)) {
+		return typed_list(last, typ)
+	}
 	if not type.is_open(step_type(last)) or type.is_open(typ) {
 		return last
 	}
@@ -376,9 +422,47 @@ fn typed(last: str, typ: str) -> str {
 	return found + ":" + step_name(last) + ":" + code
 }
 
+# The same for a list. typ may be open too, when it tells more than the type of the step.
+fn typed_list(last: str, typ: str) -> str {
+	if not type.is_open(step_type(last)) {
+		return last
+	}
+	mut found := typ
+	if not type.is_open(typ) {
+		found = type.settled(step_type(last), typ)
+	}
+	mut from := step_type(last)
+	mut to := found
+	for scope.is_list(from) and scope.is_list(to) {
+		from = scope.item_of(from)
+		to = scope.item_of(to)
+	}
+	mut code := step_code(last)
+	if from == "" {
+		code = bytes.replace(code, "&empty\t", items(to))
+	} else {
+		code = step_code(typed(from + ":" + step_name(last) + ":" + code, to))
+	}
+	return found + ":" + step_name(last) + ":" + code
+}
+
+# The C that tells the runtime the type of the items of a list.
+fn items(typ: str) -> str {
+	if scope.is_list(typ) {
+		return "&zg_list_items"
+	}
+	if typ == "" {
+		return "&empty\t"
+	}
+	if type.is_open(typ) {
+		return "&number\t"
+	}
+	return "&zg_" + typ + "_items"
+}
+
 # The C in code with the gaps named mark filled for typ, or renamed when that is "exponent".
 fn fill(code: str, mark: str, typ: str) -> str {
-	calls := bytes.replace(code, "_" + mark + "\t(", open_call(typ))
+	calls := bytes.replace(bytes.replace(code, "&" + mark + "\t", items(typ)), "_" + mark + "\t(", open_call(typ))
 	return bytes.replace(bytes.replace(calls, "_" + mark + "\t;", number_end(typ)), mark + "\t", c_type(typ))
 }
 
@@ -468,13 +552,16 @@ fn compare_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	second := add_expr(src, token.next(src, op), functions, variables)
 	mut typ := common(first, second)
 	if type.is_open(typ) {
-		typ = "int"
+		typ = type.settled(typ, "int")
 	}
 	left := typed(first, typ)
 	right := typed(second, typ)
 	mut value := step_name(left) + " " + sign + " " + step_name(right)
-	if typ == "str" {
+	if typ == "str" or scope.is_list(typ) {
 		value = "zg_same(" + step_name(left) + ", " + step_name(right) + ")"
+		if scope.is_list(typ) {
+			value = "zg_same_list(" + step_name(left) + ", " + step_name(right) + ")"
+		}
 		if sign == "!=" {
 			value = "!" + value
 		}
@@ -643,11 +730,66 @@ fn power_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	return left
 }
 
+# The step of an index is at its '['. It takes the list over, and keeps only the item.
 fn primary(src: str, pos: int, functions: str, variables: str) -> str {
+	mut left := operand(src, pos, functions, variables)
+	mut open := syntax.read_operand(src, pos, 0)
+	for token.text(src, open) == "[" {
+		values := typed(left, "list[int]")
+		index := typed(expr(src, token.next(src, open), functions, variables), "int")
+		typ := scope.item_of(step_type(values))
+		item := kept("*(" + c_type(typ) + "*)zg_item(" + step_name(values) + ", " + step_name(index) + ")", typ)
+		left = step(typ, open, step_code(values) + step_code(index), item) + release(step_name(values), step_type(values))
+		open = syntax.index_end(src, open)
+	}
+	return left
+}
+
+# The step of the list at pos. The type of its items is known only after the last one, so their steps
+# wait in one str, each after its size.
+fn list_step(src: str, pos: int, functions: str, variables: str) -> str {
+	mut typ := ""
+	mut count := 0
+	mut steps := ""
+	mut at := syntax.first_item(src, pos)
+	for token.text(src, at) != "]" {
+		item := expr(src, at, functions, variables)
+		if count == 0 {
+			typ = step_type(item)
+		} else {
+			typ = common(typ + ":", item)
+		}
+		steps = steps + package.sized(item)
+		count = count + 1
+		at = syntax.next_item(src, at)
+	}
+	if count == 0 {
+		return step("list[]", pos, "", "zg_list_of(&empty\t, 0, 0)")
+	}
+	mut code := ""
+	mut names := ""
+	at = 0
+	for at < len(steps) {
+		item := package.file_at(steps, at)
+		at = at + len(package.sized(item))
+		value := typed(item, typ)
+		code = code + step_code(value)
+		if names != "" {
+			names = names + ", "
+		}
+		names = names + step_name(value)
+	}
+	return step(scope.list_of(typ), pos, code, "zg_list_of(" + items(typ) + ", " + str(count) + ", (" + c_type(typ) + "[]){" + names + "})")
+}
+
+fn operand(src: str, pos: int, functions: str, variables: str) -> str {
 	word := token.text(src, pos)
 	c := byte_at(src, pos)
 	if word == "(" {
 		return expr(src, token.next(src, pos), functions, variables)
+	}
+	if word == "[" {
+		return list_step(src, pos, functions, variables)
 	}
 	if scan.is_hex(src, pos) {
 		return step("number", pos, "", "(number\t)UINT64_C(0x0" + integer.hex_digits(word) + ")")
@@ -681,10 +823,7 @@ fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 		return constant_step(pos, scope.constant(functions, name))
 	}
 	typ := scope.type_of(variables, word)
-	if typ == "str" {
-		return step(typ, pos, "", "zg_keep(" + c_variable(variables, word) + ")")
-	}
-	return step(typ, pos, "", c_variable(variables, word))
+	return step(typ, pos, "", kept(c_variable(variables, word), typ))
 }
 
 # The step of the FSTR at pos. Each value is a str(x) at its '{', joined at its '}' to what is before
@@ -736,22 +875,28 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 	word := scope.known_as(src, pos, functions)
 	types := scope.param_types(functions, word)
 	mut code := ""
-	mut list := ""
+	mut args := ""
+	mut found := ""
 	mut i := 0
 	mut at := token.next(src, token.next(src, syntax.called_name(src, pos)))
 	for token.text(src, at) != ")" {
 		typ := scope.type_at(types, i)
 		i = i + len(typ) + 1
 		value := typed(expr(src, at, functions, variables), typ)
+		found = step_type(value)
 		code = code + step_code(value)
-		list = list + step_name(value)
+		args = args + step_name(value)
 		at = syntax.read_expr(src, at, 0)
 		if token.text(src, at) == "," {
-			list = list + ", "
+			args = args + ", "
 			at = token.next(src, at)
 		}
 	}
-	return step(scope.type_of(functions, word), pos, code, c_called(src, pos, functions) + "(" + list + ")")
+	mut called := c_called(src, pos, functions)
+	if word == "len" and scope.is_list(found) {
+		called = "zg_len_list"
+	}
+	return step(scope.type_of(functions, word), pos, code, called + "(" + args + ")")
 }
 
 # The step of the conversion T(x) at pos.
@@ -766,6 +911,9 @@ fn converted(pos: int, last: str, typ: str) -> str {
 	mut from := step_type(value)
 	if from == typ {
 		return value
+	}
+	if scope.is_list(from) {
+		return step(typ, pos, step_code(value), "zg_list_to_str(" + step_name(value) + ")")
 	}
 	if from != "int" and from != "float" and from != "bool" and not (from == "rune" and typ == "str") {
 		from = "unsigned"
@@ -783,7 +931,7 @@ fn literal(chars: str, id: str) -> str {
 	if len(chars) <= 4095 {
 		return "ZG_LITERAL(l" + id + ", \"" + chars + "\");\n"
 	}
-	mut list := ""
+	mut all := ""
 	mut i := 0
 	for i < len(chars) {
 		mut size := 1
@@ -793,8 +941,8 @@ fn literal(chars: str, id: str) -> str {
 				size = 4
 			}
 		}
-		list = list + "'" + slice(chars, i, i + size) + "', "
+		all = all + "'" + slice(chars, i, i + size) + "', "
 		i = i + size
 	}
-	return "static const char d" + id + "[] = {" + list + "0};\nZG_LITERAL(l" + id + ", d" + id + ");\n"
+	return "static const char d" + id + "[] = {" + all + "0};\nZG_LITERAL(l" + id + ", d" + id + ");\n"
 }

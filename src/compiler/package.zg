@@ -203,12 +203,12 @@ fn is_name(word: str) -> bool {
 
 # The files from the one that is loading already back to it, as "a.zg -> b.zg -> a.zg".
 pub fn cycle(loading: str, again: str) -> str {
-	mut list := ""
+	mut files := ""
 	mut rest := slice(loading, bytes.after_part(loading, "//" + again + "//"), len(loading))
 	for rest != "" {
 		end := bytes.after_part(rest, "//")
-		list = list + slice(rest, 0, end - 2) + " -> "
+		files = files + slice(rest, 0, end - 2) + " -> "
 		rest = slice(rest, end, len(rest))
 	}
-	return again + " -> " + list + again
+	return again + " -> " + files + again
 }

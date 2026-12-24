@@ -10,11 +10,11 @@ endif
 
 " ---- Keywords ----
 
-syntax keyword zergKeyword mut pub const object
+syntax keyword zergKeyword mut pub const object struct enum impl spec in
 syntax keyword zergInclude import as
 syntax keyword zergKeyword fn skipwhite nextgroup=zergFunction
 syntax keyword zergConditional if else match _
-syntax keyword zergRepeat for
+syntax keyword zergRepeat for break continue
 syntax keyword zergStatement print return
 syntax keyword zergWordOperator and or not
 syntax keyword zergBoolean true false

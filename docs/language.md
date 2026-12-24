@@ -97,6 +97,9 @@ What raises says why on stderr, and the program exits 2. A program cannot handle
 A variable ends with its block, and its name may then be declared again. The value of a declaration comes before the
 name it declares. A type is not a function, so a variable may be named `str`; `str(x)` is then a call of the variable.
 
+A keyword is never a name. `struct`, `enum`, `impl`, `spec`, `in`, `break` and `continue` are keywords for a syntax that
+Zerg does not have yet, so a program cannot write them.
+
 ### Shadowing
 
 A name in scope may be declared again when it never changes. The new variable shadows the old one:

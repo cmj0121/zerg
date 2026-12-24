@@ -12,11 +12,13 @@ can build them. `make contract`, a part of `make test`, checks it with the `cc` 
 
 ## The rules
 
-1. **The language is ISO C17**, without extensions of a compiler.
-2. **The library is ISO C17 and the POSIX functions listed below**, and nothing else of the platform.
-3. **No warning.** The C passes `-std=c17 -Wall -Wextra -pedantic -Werror`.
-4. **No name meets another.** A name of a program never meets a keyword of C, or a name of its library or of the runtime.
-5. **No implementation-defined behaviour changes what a program does**, except for what is listed below.
+| Rule | What it asks                 | In detail                                                                 |
+| ---- | ---------------------------- | ------------------------------------------------------------------------- |
+| 1    | **The language is ISO C17**  | without extensions of a compiler                                          |
+| 2    | **The library is ISO C17**   | and the POSIX functions listed below, nothing else of the platform        |
+| 3    | **No warning**               | the C passes `-std=c17 -Wall -Wextra -pedantic -Werror`                   |
+| 4    | **No name meets another**    | no name of a program meets a keyword or library name of C, or the runtime |
+| 5    | **The behaviour is defined** | what C leaves to a compiler changes no program, except as listed below    |
 
 ## What it covers
 

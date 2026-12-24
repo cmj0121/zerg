@@ -19,8 +19,7 @@ const (
 var cTypes = map[string]string{Int: "int64_t ", Bool: "bool ", Str: "zg_str *", Nothing: "void "}
 
 // An emitter writes the functions of a program as C. Names of Zerg get a prefix: f_ for a
-// function of the main file, m<size><module>_ for one of a module, as zerg writes it, and v_ for a
-// variable.
+// function of the main file, m<size><module>_ for one of a module, and v_ for a variable.
 //
 // Every step of an expression goes to a C variable of its own, so the order is from left to
 // right. Every step that gives a str owns it, and the step that uses it takes it over.
@@ -39,8 +38,9 @@ type emitter struct {
 	strs    [][]string // the variables to release, for each open block
 }
 
+// builtins are the functions of the runtime. Those that start with zg_ are for the standard library.
 var builtins = map[string]string{
-	"arg": Str, "read_file": Str, "len": Int, "byte_at": Int, "slice": Str, "cc": Int, "fail": Nothing,
+	"arg": Str, "zg_read_file": Str, "program_folder": Str, "len": Int, "byte_at": Int, "slice": Str, "cc": Int, "fail": Nothing,
 	"internal_error": Nothing, "file_exists": Bool, "str": Str,
 }
 
@@ -73,6 +73,9 @@ func Emit(program []*File) string {
 
 // cName is the name in C of a function.
 func cName(module, name string) string {
+	if module == "" && strings.HasPrefix(name, "zg_") {
+		return name
+	}
 	if module == "" {
 		return "f_" + name
 	}

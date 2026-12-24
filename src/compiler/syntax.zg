@@ -516,10 +516,14 @@ pub fn import_string(src: str, pos: int) -> int {
 	return token.next(src, pos)
 }
 
-# The path in the import at pos: "a/b" of "pkg:a/b".
+# The path in the import at pos: "a/b" of "pkg:a/b", and "@io" of "io".
 pub fn import_path(src: str, pos: int) -> str {
-	path := token.text(src, import_string(src, pos))
-	return slice(path, 5, len(path) - 1)
+	text := token.text(src, import_string(src, pos))
+	path := slice(text, 1, len(text) - 1)
+	if bytes.up_to(path, 0, 58) == "pkg" and path != "pkg" {
+		return slice(path, 4, len(path))
+	}
+	return "@" + path
 }
 
 # The token that names the module of the import at pos: the name after as, or the path.
@@ -539,6 +543,9 @@ pub fn import_word(src: str, pos: int) -> str {
 	}
 	path := import_path(src, pos)
 	mut start := 0
+	if source.is_std(path) {
+		start = 1
+	}
 	for start + len(bytes.up_to(path, start, 47)) < len(path) {
 		start = start + len(bytes.up_to(path, start, 47)) + 1
 	}

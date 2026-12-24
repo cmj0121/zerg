@@ -229,7 +229,7 @@ Only the text of a path tells where a module is from, and never what is on the d
 | -------------------------------------- | ------------------------------------------------------ |
 | starts with `pkg:`                     | this package: a file below the folder of the main file |
 | otherwise, has a `.` in its first part | a remote repository, which `zerg` cannot read yet      |
-| any other                              | the standard library, which has no module yet          |
+| any other                              | [the standard library](#the-standard-library)          |
 
 `import "pkg:a/b"` names the module `b`, and `import "pkg:a/b" as c` names it `c`. The module is the file `a/b.zg`, or
 `a/b/mod.zg` when [the folder](#a-folder-with-a-modzg) `a/b` has one. Each import is checked in this order:
@@ -239,7 +239,7 @@ Only the text of a path tells where a module is from, and never what is on the d
 | `only a mod.zg makes a module public; ...`             | the `pub` | `pub import` in any other file                  |
 | `a path is never relative; ...`                        | the path  | its first part is `.` or `..`                   |
 | `a module of a remote repository is not supported yet` | the path  | see above                                       |
-| `the standard library has no such module; ...`         | the path  | see above                                       |
+| `the standard library has no such module; ...`         | the path  | see above; also when only the case differs      |
 | `<part> is a keyword, not a name`                      | the path  | a part after `pkg:` is a keyword                |
 | `a path of this package is names with ...`             | the path  | a part is not a NAME, also an empty one         |
 | `the mod.zg beside the main file is ...`               | the path  | it is `pkg:mod`                                 |
@@ -253,7 +253,8 @@ Only the text of a path tells where a module is from, and never what is on the d
 | `<name> is a type; name the module with as`            | the name  | the module would have the name of a type        |
 | `<name> is already a module; name this one with as`    | the name  | an import before it has the name                |
 
-- `<file>` is the path from the folder of the main file, as `a/b.zg` or `a/b/mod.zg`. The name is the one after `as`,
+- `<file>` is the path from the folder of the main file, as `a/b.zg` or `a/b/mod.zg`, and `io of the standard library`
+  for `io`. The name is the one after `as`,
   or else the path.
 - In a `pub import` the last three end with `rename its file, since pub import keeps the name`.
 - `file_exists` reads the names in each folder, so the wrong case is refused on macOS as on Linux. How the path of the
@@ -335,12 +336,14 @@ Then each function is checked in the order of its source, its parameters first:
 | `this value already has a case`           | the value           | a case before it, or this one, has the value    |
 | `<name> can end without a return`         | the function's name | it has a result, and a path without a `return`  |
 
+A call of `read_file` that is not declared adds what to write: `import "io" and write io.read_file`.
+
 In a call `b.f()`, and in the use `b.f` of a constant, these are checked in this order. The place of every error of the
 name, also of those below, is the `f`. In `a.b.f` the module is `a.b`, and each `.b` is checked before the `f`:
 
 | Message                                                | At      | When                                      |
 | ------------------------------------------------------ | ------- | ----------------------------------------- |
-| `b is not an imported module`                          | the `b` | the file has no import with the name      |
+| `b is not an imported module`                          | the `b` | the file has no import with the name ¹    |
 | `a.b is private; write pub before its import in ...`   | the `b` | the `mod.zg` of `a` has no `pub` there    |
 | `<file> has no public module b`                        | the `b` | there is none, or the file is no `mod.zg` |
 | `main cannot be called from another file`              | the `f` | `f` is `main`, and the file has one       |
@@ -351,6 +354,8 @@ name, also of those below, is the `f`. In `a.b.f` the module is `a.b`, and each 
 | `a.b is a module; ...`                                 | the `b` | a module without `.` after it             |
 | `<file> has no function f`                             | the `f` | there is none, or it is a builtin         |
 | `<file> has no constant f`                             | the `f` | there is none, without `(` after it       |
+
+¹ When the standard library has a module `b`, the message goes on: `; write import "b"`.
 
 - The value of a declaration comes before the name it declares, so without another `a` in scope, `a := a` is refused at
   the second `a`.
@@ -531,7 +536,8 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
   on the type, and `typed` fills it.
 - Each file has functions of its own. `:import b:=a/b:` among them is the module `b`, `:a/b.f:=int(str,):` a `pub`
   function of `a/b.zg`, and `:private a/b.g:` one that is not. `:module a.b:=a/b:` is the module `b` that `a/mod.zg` makes
-  public, and `:private module a.c:` one that it does not. No name of Zerg has a space, a `/` or a `.` in it.
+  public, and `:private module a.c:` one that it does not. `:@io.f:=int(str,):` is a function of the standard library: its
+  paths start with an `@`, so `io` and `pkg:io` never meet. No name of Zerg has a space, a `/`, a `.` or an `@` in it.
 - `:at C:=12:` is a constant of this file, whose name is at 12, and `:const C:=int 9:` is its value, which `work_out` adds.
   `:const a/b.C:=int 9:` is a `pub` constant of `a/b.zg`, and `:private const a/b.D:` one that is not. A value is an
   integer in decimal, a `float` as the source has it, `true` or `false`, or the text of a `str` in C, where a `:` is
@@ -685,6 +691,7 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 - The function `f` of the module `a/b` becomes `m1a1b_f`: `m`, each part of the path after its size, `_` and the name. A
   part never starts with a digit, so two functions never get one name. The name depends on nothing else, not on the
   file with the import or its `as`. A function of `a/mod.zg` is one of the module `a`: `m1a_f`.
+  One of the module `io` of the standard library is `std2io_f`, and in the C of `zerg0` `m2io_f`.
 - A constant has no name in C: each use of it is a step with its value.
 - Each step of an expression goes to a C variable of its own, with its type. In `zerg` it is named after the offset of
   its token, so no counter is needed. In an f-string these are the offsets of its braces and its texts. C leaves
@@ -732,7 +739,7 @@ The builtins are what the source of `zerg` needs and Zerg cannot express:
 | Builtin                                        | What it does                                                       |
 | ---------------------------------------------- | ------------------------------------------------------------------ |
 | `arg(i: int) -> str`                           | an argument of the program, from 0; empty when there are fewer     |
-| `read_file(path: str) -> str`                  | the whole file                                                     |
+| `program_folder() -> str`                      | the folder of the program, with its `/`; empty when not found      |
 | `file_exists(folder: str, path: str) -> bool`  | a file below `folder`, by its exact case; `folder` may be empty    |
 | `len(s: str) -> int`                           | the number of bytes                                                |
 | `byte_at(s: str, i: int) -> int`               | one byte                                                           |
@@ -741,6 +748,33 @@ The builtins are what the source of `zerg` needs and Zerg cannot express:
 | `fail(why: str)`                               | says why on stderr and exits 1                                     |
 | `internal_error(why: str)`                     | says `internal error:` and why on stderr, and exits 3              |
 
+## The standard library
+
+`src/std` holds the standard library, written in Zerg. `import "io"` reads `src/std/io.zg`, and compiles it into the
+program as any other module:
+
+| Module | Function                      | What it does                                               |
+| ------ | ----------------------------- | ---------------------------------------------------------- |
+| `io`   | `read_file(path: str) -> str` | the whole file; a runtime exception when it cannot be read |
+
+```zerg
+import "io"
+
+fn size(path: str) -> int {
+    return len(io.read_file(path))
+}
+```
+
+- `make install` puts the library in `lib/zerg/std`. `zerg` looks for it as it looks for
+  [the runtime](#the-call-to-the-c-compiler): in `../lib/zerg/std` and then in `../src/std`, both from its own folder, and
+  never in the current one. Without a library, a program that imports none of it still compiles; any other is refused
+  with `no standard library: ...`.
+- Its files may call functions of the runtime that no other file can: those of `RUNTIME` in `scope.zg`, such as
+  `zg_read_file`, under their names in C. In a program, `zg_read_file` is a name like any other, and is not declared.
+- A new function of this kind goes into `zerg.c`, `zerg.h`, `RUNTIME` and the names that `scripts/contract` knows, and
+  into the builtins of `zerg0` when `zerg.zg` uses it.
+- `zerg0` reads the library from `src/std`, since `zerg.zg` uses it too.
+
 ## The call to the C compiler
 
 Both call `cc`, found in `PATH`.
@@ -748,11 +782,11 @@ Both call `cc`, found in `PATH`.
 `zerg0` finds the runtime from the root of this repository, so it runs only there, and `make install` does not
 install it.
 
-`zerg` runs from any folder. It holds no path of its own, so every build of it is the same: it looks for the runtime
-in `../lib/zerg`, where `make install` puts it, and then in `../src/runtime`, both from the folder of the `zerg`
-that runs, after links. POSIX cannot tell which program runs, so it follows the name `zerg` was started by, and looks a
-name without a `/` up in `PATH`. It never looks in the current folder, where anyone may have put a runtime. Without a
-runtime `zerg` says so, and does not call `cc`.
+`zerg` runs from any folder. It holds no path of its own, so every build of it is the same: it looks for the runtime in
+`../lib/zerg`, where `make install` puts it, and then in `../src/runtime`, both from the folder of the `zerg` that runs,
+after links. The builtin `program_folder` gives that folder. POSIX cannot tell which program runs, so it follows the
+name `zerg` was started by, and looks a name without a `/` up in `PATH`. It never looks in the current folder, where
+anyone may have put a runtime. Without a runtime `zerg` says so, and does not call `cc`.
 
 `zerg` builds the program in a folder beside `out`, and moves it to `out` only when `cc` succeeds, so a build
 that fails leaves `out` as it was. It replaces an `out` only when it is a program already, and never a file that
@@ -760,7 +794,7 @@ appears at `out`, or takes the place of the program there, while `cc` runs. It r
 
 | Exit code of `zerg` | Meaning                                                                |
 | ------------------- | ---------------------------------------------------------------------- |
-| 1                   | the program or command line is refused, or there is no `cc` or runtime |
+| 1                   | the program or command line is refused, or no `cc`, runtime or library |
 | 2                   | a runtime exception, such as a file that cannot be read or written     |
 | 3                   | an internal error: `cc` failed on the C that `zerg` wrote              |
 

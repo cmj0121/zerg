@@ -86,11 +86,15 @@ zg_str *zg_bool_to_str(bool b); // "true" or "false"
 zg_str *zg_join(zg_str *a, zg_str *b);
 bool zg_same(zg_str *a, zg_str *b);
 
+// The files of the system, for the standard library: no other file of Zerg can call these.
+zg_str *zg_read_file(zg_str *path); // the whole file
+
 // The builtins: what Zerg cannot express. They have the names that a compiler gives to the
 // functions of a program, so a call needs no special case.
 
 zg_str *f_arg(int64_t i); // an argument of the program; empty when there are fewer
-zg_str *f_read_file(zg_str *path);
+// The folder of the running program, after links and with its "/"; empty when it cannot be found.
+zg_str *f_program_folder(void);
 // Tells whether path is a file below a folder, an empty one for the current folder. Each part of
 // path has the case it has on the disk; that of the folder does not matter.
 bool f_file_exists(zg_str *folder, zg_str *path);

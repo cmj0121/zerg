@@ -14,9 +14,13 @@ import "pkg:token"
 import "pkg:type"
 
 # Refuses the first thing in a file that has no meaning, and returns the functions and the
-# constants it can use. known holds the builtins and what the files before it define.
+# constants it can use. known holds the builtins and what the files before it define. Only a file of
+# the standard library gets the functions of the runtime for it.
 pub fn check(src: str, known: str) -> str {
 	mut functions := known
+	if source.is_std(source.module(src)) {
+		functions = functions + scope.RUNTIME
+	}
 	mut pos := syntax.first_token(src)
 	for syntax.is_import(src, pos) {
 		functions = functions + scope.import_entry(src, pos)

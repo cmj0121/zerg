@@ -10,13 +10,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/alecthomas/kong"
 	"github.com/rs/zerolog"
 )
 
-// The runtime is found from the root of the repository, so zerg0 only runs there.
-const runtimeDir = "src/runtime"
+// The runtime and the standard library are found from the root of the repository, so zerg0 only
+// runs there.
+const (
+	runtimeDir = "src/runtime"
+	stdDir     = "src/std"
+)
 
 // cli is the command line. The word build may be left out.
 type cli struct {
@@ -77,21 +82,25 @@ func (b *buildCmd) run(log zerolog.Logger) error {
 	return nil
 }
 
-// load reads the main file of a program, and once each file that one of its files imports.
+// load reads the main file of a program, and once each file that one of its files imports: "io" is
+// one of the standard library, and "pkg:<name>" one beside the main file. zerg.zg never uses one
+// name for both, so the name alone is enough for a module.
 func load(path string, log zerolog.Logger) ([]*File, error) {
 	var program []*File
 	loaded := map[string]bool{}
-	modules := []string{""} // the main file has no name
-	for len(modules) > 0 {
-		module := modules[0]
-		modules = modules[1:]
+	imports := []string{""} // the main file has no name
+	for len(imports) > 0 {
+		module, own := strings.CutPrefix(imports[0], "pkg:")
+		imports = imports[1:]
 		if loaded[module] {
 			continue
 		}
 		loaded[module] = true
 		file := path
-		if module != "" {
+		if own {
 			file = filepath.Join(filepath.Dir(path), module+".zg")
+		} else if module != "" {
+			file = filepath.Join(stdDir, module+".zg")
 		}
 		f, err := parse(file, log)
 		if err != nil {
@@ -99,7 +108,7 @@ func load(path string, log zerolog.Logger) ([]*File, error) {
 		}
 		f.Module = module
 		program = append(program, f)
-		modules = append(modules, f.Imports...)
+		imports = append(imports, f.Imports...)
 	}
 	return program, nil
 }

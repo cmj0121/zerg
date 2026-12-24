@@ -37,6 +37,7 @@ C. These are in `GRAMMAR`, but not in `zerg0`:
 - a number in hex, a FLOAT, a RUNE and a BYTE
 - an `import` with `as` or `pub`, or of a file in another folder, and a name with two `.`
 - [`print`](language.md#print), [sugar](language.md#the-sugar) and [shadowing](language.md#shadowing)
+- [`break` and `continue`](language.md#break-and-continue)
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it.
@@ -101,18 +102,19 @@ error comes only from the recognizer. The C generator refuses nothing.
 
 They are one `str`, each between two `:`, with its type after a `=`:
 
-| Entry                  | What it is                                                                |
-| ---------------------- | ------------------------------------------------------------------------- |
-| `f:=int(str,)`         | `fn f(a: str) -> int`                                                     |
-| `a:=str`, `a:=str mut` | a variable, and one that may change                                       |
-| `return:=int`          | among the variables, the result of the function they are in               |
-| `import b:=a/b`        | the module `b` of this file                                               |
-| `a/b.f:=int(str,)`     | a `pub` function of `a/b.zg`                                              |
-| `module a.b:=a/b`      | the module `b` that `a/mod.zg` makes public                               |
-| `@io.f:=int(str,)`     | a function of the standard library, so `io` and `pkg:io` never meet       |
-| `at C:=12`             | a constant of this file, whose name is at 12                              |
-| `const C:=int 9`       | its value, which `work_out` adds; `const a/b.C:=int 9` is one of `a/b.zg` |
-| `private a/b.g`        | what is not `pub`; also `private module a.c` and `private const a/b.D`    |
+| Entry                  | What it is                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------ |
+| `f:=int(str,)`         | `fn f(a: str) -> int`                                                          |
+| `a:=str`, `a:=str mut` | a variable, and one that may change                                            |
+| `return:=int`          | among the variables, the result of the function they are in                    |
+| `for:=57 <C>`          | among the variables, the loop at 57, and the C that releases what is around it |
+| `import b:=a/b`        | the module `b` of this file                                                    |
+| `a/b.f:=int(str,)`     | a `pub` function of `a/b.zg`                                                   |
+| `module a.b:=a/b`      | the module `b` that `a/mod.zg` makes public                                    |
+| `@io.f:=int(str,)`     | a function of the standard library, so `io` and `pkg:io` never meet            |
+| `at C:=12`             | a constant of this file, whose name is at 12                                   |
+| `const C:=int 9`       | its value, which `work_out` adds; `const a/b.C:=int 9` is one of `a/b.zg`      |
+| `private a/b.g`        | what is not `pub`; also `private module a.c` and `private const a/b.D`         |
 
 - No name of Zerg has a `:`, a `=`, a space, a `/`, a `.` or an `@` in it, and none is a keyword, so no entry is read as
   another one.
@@ -137,6 +139,8 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 - `and` and `or` become an `if`, so the right side runs only when it is needed.
 - A `match` becomes a `for (;;)` that runs once, and each case in it an `if` that ends with a `break`. So more cases do
   not make the C deeper. The value is a step before the loop, and its `str` is released before the statements of a case.
+- A `break` and a `continue` become a `goto`, since a `break` of C would only leave the `for (;;)` of a `match`. They
+  release the variables inside the loop first. A label that nothing goes to is not written.
 - A `print` is a call of `zg_print` with the step of `str(x)`.
 - The C `main` calls `zg_start`, the `main` of the program, and `zg_end`.
 
@@ -147,7 +151,7 @@ every binary.
 
 - A `str` has a count of its owners, and a literal is never released. One rule covers ownership: each step that gives a
   `str` owns it, and the step that uses it takes it over. A variable releases its `str` when it gets another value, when
-  its block ends, and before a `return`.
+  its block ends, and before a `return`, a `break` or a `continue` that leaves the block.
 - The runtime finds the digits of a `float` with integers alone, and never calls `pow`, so they are the same on every
   system.
 

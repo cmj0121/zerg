@@ -237,10 +237,11 @@ Then each function is checked in the order of its source, its parameters first:
 | `<name> is not a function`                | the used name       | a variable or a constant with `(` after it      |
 | `<name> is a constant, and never changes` | the used name       | assigned to                                     |
 | `<name> is not mut`                       | the used name       | assigned to, but a parameter or without `mut`   |
-| `this is never reached`                   | the statement       | the statement before it returns on every path   |
+| `this is never reached`                   | the statement       | the statement before it ends every path         |
 | `this is never reached`                   | the case            | a `_` without a condition is before it          |
 | `<name> is a variable; ...`               | the used name       | a variable as the value of a case               |
 | `this value already has a case`           | the value           | a case before it, or this one, has the value    |
+| `<keyword> is outside every loop`         | the keyword         | a `break` or a `continue` without a `for`       |
 | `<name> can end without a return`         | the function's name | it has a result, and a path without a `return`  |
 
 A call of `read_file` that is not declared adds what to write: `import "io" and write io.read_file`.
@@ -267,7 +268,7 @@ name, also of those below, is the `f`. In `a.b.f` the module is `a.b`, and each 
 - The value of a declaration comes before the name it declares, so without another `a` in scope, `a := a` is refused at
   the second `a`.
 - Only a `return` without an `if`, an `if` whose two blocks return, or a `match` whose cases all return and cover every
-  value ends a path: a loop may run no time.
+  value ends a path: a loop may run no time. Inside a loop, a `break` or a `continue` ends a path as a `return` does.
 
 ## The constants
 

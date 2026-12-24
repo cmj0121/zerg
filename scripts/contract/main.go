@@ -195,11 +195,11 @@ var (
 	quoted  = regexp.MustCompile("`([^`]+)`")
 	own     = regexp.MustCompile(`^(zg_|f_|ZG_)`)
 	hidden  = regexp.MustCompile(`^_[_A-Z]`)
-	made    = regexp.MustCompile(`^(f_\w+|v[0-9]*_\w+|(m|std)[0-9]\w+|[tclds][0-9]+|zg_(start|end|str|keep|drop|join|same|(add|sub|mul|div|mod|pow|and|or|xor|not|shl|shr)(_unsigned)?|(add|sub|mul|div|pow|neg)_float|neg|quotient|(int|unsigned|float)_to_(int|unsigned|float|str)|(rune|bool)_to_str|print|(read|write)_file))$`)
+	made    = regexp.MustCompile(`^(f_\w+|v[0-9]*_\w+|(m|std)[0-9]\w+|[tcbnlds][0-9]+|zg_(start|end|str|keep|drop|join|same|(add|sub|mul|div|mod|pow|and|or|xor|not|shl|shr)(_unsigned)?|(add|sub|mul|div|pow|neg)_float|neg|quotient|(int|unsigned|float)_to_(int|unsigned|float|str)|(rune|bool)_to_str|print|(read|write)_file))$`)
 )
 
 // keywords are the words of C and its types in generated C.
-var keywords = strings.Fields("bool break char const double else false for if int int64_t return sizeof static true uint8_t uint32_t uint64_t void")
+var keywords = strings.Fields("bool break char const double else false for goto if int int64_t return sizeof static true uint8_t uint32_t uint64_t void")
 
 // checkNames refuses a name in generated C that could meet one of C or of its library.
 func checkNames(c string) error {

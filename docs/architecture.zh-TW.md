@@ -37,6 +37,7 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 - 十六進位數字、FLOAT、RUNE 與 BYTE
 - 帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，以及有兩個 `.` 的名稱
 - [`print`](language.zh-TW.md#print)、[sugar](language.zh-TW.md#sugar) 與 [shadow](language.zh-TW.md#shadow)
+- [`break` 與 `continue`](language.zh-TW.md#break-與-continue)
 
 `zerg0` 不做任何檢查，因此錯誤的程式它也會建置：所有錯誤都由 `zerg` 找出。它只在 C 取決於型別時才求出型別。
 
@@ -101,6 +102,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | `f:=int(str,)`         | `fn f(a: str) -> int`                                             |
 | `a:=str`、`a:=str mut` | 變數，以及可以改變的變數                                          |
 | `return:=int`          | 在變數之中，是所在函式的結果                                      |
+| `for:=57 <C>`          | 在變數之中，是位於 57 的迴圈，以及釋放迴圈外變數的 C              |
 | `import b:=a/b`        | 這個檔案的模組 `b`                                                |
 | `a/b.f:=int(str,)`     | `a/b.zg` 的 `pub` 函式                                            |
 | `module a.b:=a/b`      | `a/mod.zg` 公開的模組 `b`                                         |
@@ -128,6 +130,8 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 - `and` 與 `or` 變成 `if`，所以右側只在需要時才執行。
 - `match` 變成只執行一次的 `for (;;)`，其中每種情況是一個以 `break` 結尾的 `if`，因此情況再多，C 也不會更深。
   比對的值是迴圈之前的一步，它的 `str` 在情況的述句之前釋放。
+- `break` 與 `continue` 變成 `goto`，因為 C 的 `break` 只會離開 `match` 的 `for (;;)`。它們會先釋放迴圈內的變數。
+  沒有 `goto` 會跳到的標籤不會寫出。
 - `print` 是以 `str(x)` 那一步呼叫 `zg_print`。
 - C 的 `main` 依序呼叫 `zg_start`、程式的 `main` 與 `zg_end`。
 
@@ -136,7 +140,8 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 `src/runtime` 包含 `str`、有檢查的整數型別、`float`、它們的轉型與 builtin。它會編譯進每個執行檔。
 
 - `str` 帶有擁有者計數，字面值永遠不會被釋放。所有權只有一條規則：產生 `str` 的每一步擁有它，使用它的那一步則接手它。
-  變數在取得另一個值時、所在區塊結束時，以及 `return` 之前釋放它的 `str`。
+  變數在取得另一個值時、所在區塊結束時，以及離開該區塊的 `return`、`break` 或
+  `continue` 之前釋放它的 `str`。
 - runtime 只用整數找出 `float` 的各位數字，也不呼叫 `pow`，因此每個系統的結果都相同。
 
 ## 函式庫

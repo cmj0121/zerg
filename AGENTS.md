@@ -23,6 +23,8 @@ place for them. `CLAUDE.md` only imports it, so change this file and never add a
 ## Work on a change
 
 1. Start a branch from `main`, named after the type of the change, such as `feat/f-string`.
+   A worktree, also one of a sub-agent, goes into the folder of your tool in this repository:
+   `.claude/worktrees/<name>`, `.grok/worktrees/<name>` or `.codex/worktrees/<name>`. Never put it outside of it.
 2. Run `git submodule update --init`. Without `testdata`, `make test` skips the tests written in Zerg and still passes.
    It is a private repository: when you cannot read it, say that these tests did not run.
 3. Define the spec in `docs/` first, before any code. Keep it compact, and only about what you are doing: the happy path

@@ -698,7 +698,7 @@ fn conversion(src: str, pos: int, functions: str, variables: str) -> str {
 	if from == typ {
 		return value
 	}
-	if from != "int" and from != "float" and not (from == "rune" and typ == "str") {
+	if from != "int" and from != "float" and from != "bool" and not (from == "rune" and typ == "str") {
 		from = "unsigned"
 	}
 	mut run := "zg_" + from + "_to_" + typ + "("

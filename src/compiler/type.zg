@@ -335,13 +335,13 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 	if word == "bool" {
 		source.refuse(src, pos, "there is no bool(x); compare instead, as in x != 0")
 	}
-	if found == "bool" {
+	if found == "bool" and word != "str" {
 		source.refuse(src, pos, word + " cannot take bool; choose the value with an if")
 	}
 	if found == "float" and scope.is_integer(word) {
 		source.refuse(src, pos, word + " cannot take float; round it down to an int with x // 1")
 	}
-	if found == "str" {
+	if found == "str" and word != "str" {
 		source.refuse(src, pos, word + " cannot take str")
 	}
 	return word

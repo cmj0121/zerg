@@ -39,7 +39,7 @@ One warning is about the program and not its C: Clang warns about a function tha
 | `m<n><part>_<name>`    | a function of a module: each part of its path comes after its size, `<n>`  |
 | `v_<name>`             | a variable of Zerg                                                         |
 | `v<n>_<name>`          | in `zerg`, one that shadows another; `<n>` is the offset of its name       |
-| `t<n>`                 | a step of an expression; in `zerg`, `<n>` is the offset of its token       |
+| `t<n>`                 | a step of an expression; in `zerg`, `<n>` is an offset in its token        |
 | `c<n>`                 | in `zerg`, whether the value at the offset `<n>` of a case fits            |
 | `l<n>`, `s<n>`, `d<n>` | a literal of `zerg`, a literal of `zerg0`, and the bytes of a long literal |
 | `zg_<name>`            | the runtime                                                                |

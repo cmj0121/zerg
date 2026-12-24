@@ -249,8 +249,8 @@ fn converts(found: str, wanted: str) -> str {
 	if wanted == "bool" {
 		return never + "; a comparison gives a bool, as in n != 0"
 	}
-	if found == "bool" or found == "str" {
-		return never + ", and no conversion takes a " + found
+	if (found == "bool" or found == "str") and wanted != "str" {
+		return never + ", and " + wanted + "(...) takes no " + found
 	}
 	if found == "float" and wanted == "int" {
 		return never + "; " + ROUND
@@ -338,6 +338,10 @@ fn primary_type(src: str, pos: int, functions: str, variables: str) -> str {
 		return "number"
 	}
 	if c == 34 {
+		return "str"
+	}
+	if scan.is_fstr(src, pos) {
+		check_embedded(src, pos, functions, variables)
 		return "str"
 	}
 	if c == 39 {
@@ -432,8 +436,8 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 		source.refuse(src, pos, "there is no bool(x); compare instead, as in x != 0", NO_BOOL, help)
 	}
-	if found == "bool" {
-		source.refuse(src, pos, word + " cannot take bool; choose the value with an if", "a conversion takes only a number, and a bool is none", "")
+	if found == "bool" and word != "str" {
+		source.refuse(src, pos, word + " cannot take bool; choose the value with an if", "only str(x) takes a bool; every other conversion takes a number", "")
 	}
 	if found == "float" and scope.is_integer(word) {
 		mut help := "write x // 1 in place of int(x)"
@@ -446,14 +450,23 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 		source.refuse(src, pos, word + " cannot take float; round it down to an int with x // 1", why, in_function(variables, help))
 	}
-	if found == "str" {
-		mut help := ""
-		if word == "str" {
-			help = "write x in place of str(x), since it is a str already"
-		}
-		source.refuse(src, pos, word + " cannot take str", "a conversion takes only a number, also when a str has nothing but digits in it", help)
+	if found == "str" and word != "str" {
+		source.refuse(src, pos, word + " cannot take str", "only str(x) takes a str; every other conversion takes a number, and a str is none, also with nothing but digits in it", "")
 	}
 	return word
+}
+
+# Checks the values in the FSTR at pos. Each one is an x of str(x), which takes every type.
+fn check_embedded(src: str, pos: int, functions: str, variables: str) {
+	mut at := syntax.first_brace(src, pos)
+	for byte_at(src, at) == 123 {
+		value := syntax.embedded(src, at)
+		found := expr_type(src, value, functions, variables)
+		if is_open(found) {
+			check_numbers(src, value, syntax.read_add(src, value, 0), "int")
+		}
+		at = syntax.next_brace(src, at)
+	}
 }
 
 # The help of a message, or "" in the value of a constant, which cannot compute with float.

@@ -31,9 +31,24 @@ pub fn work_out(src: str, pos: int, functions: str, loading: str) -> str {
 	waiting := loading + word + "//"
 	start := token.next(src, token.next(src, pos))
 	end := syntax.read_expr(src, start, 0)
-	mut all := functions
+	all := use_constants(src, start, end, functions, functions, waiting)
+	typ := type.value_type(src, start, all, ":")
+	return all + "const " + word + ":=" + typ + " " + or_value(src, start, all, typ) + ":"
+}
+
+# Returns all with the values of the constants that the source from start up to end uses: a part of
+# the last constant in waiting.
+fn use_constants(src: str, start: int, end: int, functions: str, known: str, waiting: str) -> str {
+	mut all := known
 	mut at := start
 	for at < end {
+		if syntax.kind(src, at) == "FSTR" {
+			mut brace := syntax.first_brace(src, at)
+			for byte_at(src, brace) == 123 {
+				all = use_constants(src, syntax.embedded(src, brace), syntax.close_brace(src, brace), functions, all, waiting)
+				brace = syntax.next_brace(src, brace)
+			}
+		}
 		if syntax.kind(src, at) == "NAME" {
 			name := syntax.called_name(src, at)
 			if syntax.is_call(src, at) and not scope.is_type(token.text(src, at)) {
@@ -50,8 +65,7 @@ pub fn work_out(src: str, pos: int, functions: str, loading: str) -> str {
 		}
 		at = token.next(src, at)
 	}
-	typ := type.value_type(src, start, all, ":")
-	return all + "const " + word + ":=" + typ + " " + or_value(src, start, all, typ) + ":"
+	return all
 }
 
 # Each function below returns the value of the expression that starts at pos, as in emit.zg.
@@ -234,6 +248,9 @@ fn primary_value(src: str, pos: int, functions: str, typ: str) -> str {
 	if c == 34 {
 		return c_text(slice(word, 1, len(word) - 1))
 	}
+	if scan.is_fstr(src, pos) {
+		return fstr_value(src, pos, functions)
+	}
 	if scan.is_char(src, pos) {
 		return str(token.char_value(word))
 	}
@@ -253,6 +270,25 @@ fn primary_value(src: str, pos: int, functions: str, typ: str) -> str {
 	return slice(value, len(scope.type_at(value, 0)) + 1, len(value))
 }
 
+# The text of the FSTR at pos, with the value of each str(x) in it.
+fn fstr_value(src: str, pos: int, functions: str) -> str {
+	mut at := syntax.first_brace(src, pos)
+	mut text := fstr_text(src, pos + 2, at)
+	for byte_at(src, at) == 123 {
+		value := syntax.embedded(src, at)
+		start := syntax.close_brace(src, at) + 1
+		at = syntax.next_brace(src, at)
+		text = text + text_value(src, value, value, functions) + fstr_text(src, start, at)
+	}
+	return text
+}
+
+# The characters from from up to to of an FSTR, as c_text gives them. Each "{{" is a '{', and each
+# "}}" a '}'.
+pub fn fstr_text(src: str, from: int, to: int) -> str {
+	return c_text(bytes.replace(bytes.replace(slice(src, from, to), "{{", "{"), "}}", "}"))
+}
+
 # The value of an INT.
 fn integer_value(word: str) -> str {
 	if scan.is_hex(word, 0) {
@@ -270,12 +306,12 @@ fn as_float(n: str) -> str {
 fn conversion_value(src: str, pos: int, functions: str) -> str {
 	word := token.text(src, pos)
 	at := token.next(src, token.next(src, pos))
+	if word == "str" {
+		return text_value(src, pos, at, functions)
+	}
 	mut from := type.expr_type(src, at, functions, ":")
 	if type.is_open(from) {
 		from = type.settled(from, word)
-	}
-	if word == "str" and from == "float" {
-		refuse_float(src, pos)
 	}
 	value := or_value(src, at, functions, from)
 	if word == "float" and from != "float" {
@@ -284,9 +320,19 @@ fn conversion_value(src: str, pos: int, functions: str) -> str {
 	if word == "float" {
 		return value
 	}
-	if word != "str" {
-		return in_range(src, pos, word, value)
+	return in_range(src, pos, word, value)
+}
+
+# The value of str(x), for the x at at. What cannot be worked out is refused at pos.
+fn text_value(src: str, pos: int, at: int, functions: str) -> str {
+	mut from := type.expr_type(src, at, functions, ":")
+	if type.is_open(from) {
+		from = type.settled(from, "str")
 	}
+	if from == "float" {
+		refuse_float(src, pos)
+	}
+	value := or_value(src, at, functions, from)
 	if from == "rune" {
 		return rune_text(src, pos, integer.number(value))
 	}

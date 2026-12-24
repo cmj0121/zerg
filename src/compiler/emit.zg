@@ -631,6 +631,9 @@ fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 	if c == 34 {
 		return step("str", pos, literal(constant.c_text(slice(word, 1, len(word) - 1)), str(pos)), "&l" + str(pos))
 	}
+	if scan.is_fstr(src, pos) {
+		return fstr(src, pos, functions, variables)
+	}
 	if c == 39 {
 		return step("rune", pos, "", str(token.char_value(word)))
 	}
@@ -652,6 +655,31 @@ fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 		return step(typ, pos, "", "zg_keep(" + c_variable(variables, word) + ")")
 	}
 	return step(typ, pos, "", c_variable(variables, word))
+}
+
+# The step of the FSTR at pos. Each value is a str(x) at its '{', joined at its '}' to what is before
+# it, and each text is joined at its first character.
+fn fstr(src: str, pos: int, functions: str, variables: str) -> str {
+	mut at := syntax.first_brace(src, pos)
+	mut left := ""
+	if at > pos + 2 or byte_at(src, at) != 123 {
+		left = step("str", pos, literal(constant.fstr_text(src, pos + 2, at), str(pos)), "&l" + str(pos))
+	}
+	for byte_at(src, at) == 123 {
+		value := converted(at, expr(src, syntax.embedded(src, at), functions, variables), "str")
+		close := syntax.close_brace(src, at)
+		if left == "" {
+			left = value
+		} else {
+			left = step("str", close, step_code(left) + step_code(value), "zg_join(" + step_name(left) + ", " + step_name(value) + ")")
+		}
+		at = syntax.next_brace(src, at)
+		if at > close + 1 {
+			id := str(close + 1)
+			left = step("str", close + 1, step_code(left) + literal(constant.fstr_text(src, close + 1, at), id), "zg_join(" + step_name(left) + ", &l" + id + ")")
+		}
+	}
+	return left
 }
 
 # The step of a constant used at pos: value is its type and its value, as in constant.zg.
@@ -696,16 +724,20 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 	return step(scope.type_of(functions, word), pos, code, c_called(src, pos, functions) + "(" + list + ")")
 }
 
-# The step of the conversion T(x) at pos. A uint, a byte and a rune are the same to the runtime,
-# except that the str of a rune is its character.
+# The step of the conversion T(x) at pos.
 fn conversion(src: str, pos: int, functions: str, variables: str) -> str {
-	typ := token.text(src, pos)
-	value := typed(expr(src, token.next(src, token.next(src, pos)), functions, variables), typ)
+	return converted(pos, expr(src, token.next(src, token.next(src, pos)), functions, variables), token.text(src, pos))
+}
+
+# The step at pos that converts the step last to typ. A uint, a byte and a rune are the same to the
+# runtime, except that the str of a rune is its character.
+fn converted(pos: int, last: str, typ: str) -> str {
+	value := typed(last, typ)
 	mut from := step_type(value)
 	if from == typ {
 		return value
 	}
-	if from != "int" and from != "float" and not (from == "rune" and typ == "str") {
+	if from != "int" and from != "float" and from != "bool" and not (from == "rune" and typ == "str") {
 		from = "unsigned"
 	}
 	mut run := "zg_" + from + "_to_" + typ + "("

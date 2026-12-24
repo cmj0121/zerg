@@ -81,6 +81,7 @@ zg_str *zg_int_to_str(int64_t n); // in decimal
 zg_str *zg_unsigned_to_str(uint64_t n);
 zg_str *zg_float_to_str(double x); // the fewest digits that no other float is nearer to
 zg_str *zg_rune_to_str(uint32_t c); // the character itself, in UTF-8
+zg_str *zg_bool_to_str(bool b); // "true" or "false"
 
 zg_str *zg_join(zg_str *a, zg_str *b);
 bool zg_same(zg_str *a, zg_str *b);

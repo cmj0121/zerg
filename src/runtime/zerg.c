@@ -620,6 +620,10 @@ zg_str *zg_rune_to_str(uint32_t c) {
 	return copy((const char *)bytes, more + 1);
 }
 
+zg_str *zg_bool_to_str(bool b) {
+	return b ? copy("true", 4) : copy("false", 5);
+}
+
 zg_str *zg_join(zg_str *a, zg_str *b) {
 	if (b->len > INT64_MAX - a->len) {
 		raise_error("str too long");

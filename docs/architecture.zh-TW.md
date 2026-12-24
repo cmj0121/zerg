@@ -167,6 +167,8 @@ demo.zg:3:5: i is not mut
 - FLOAT 的 `.` 兩側都有數字；指數是 `e`，之後可以有一個 `-`，再接數字。不符合的部分不屬於該數字：
   `1e+9` 與 `1E9` 在該字母處被拒絕，`1.` 則由 parser 在 `.` 處拒絕。
 - 字串由左到右讀取，第一個問題優先，所以只有有結束的字串才會檢查 UTF-8。
+- f-string 從 `f` 到最後的 `"` 是一個 token。它有字串的訊息，位置在 `f`，另外還有[大括號](#fx)的訊息。
+  這些問題都在 parser 讀取 `{}` 的內容之前找到。
 - 字元從它的 `'` 開始，或從緊接在前的 `b` 開始。它的問題依表格的順序尋找。
 
 `<byte>` 是被拒絕內容的第一個位元組，以單引號括住：
@@ -181,7 +183,8 @@ demo.zg:3:5: i is not mut
 ### parser
 
 每個拒絕都是 `expected <wanted>, found <found>`，位於找到的 token 的第一個位元組。該 token 是壞 token 時，
-改為給出它的 lexer 訊息。`<found>` 是 NAME、INT 或 FLOAT 的文字、`a string`、`a rune`、`a byte`、`the end of the line`、`the end of the file`，
+改為給出它的 lexer 訊息。`<found>` 是 NAME、INT 或 FLOAT 的文字、`a string`、`an f-string`、`a rune`、`a byte`、
+`the end of the line`、`the end of the file`，
 或以單引號括住的關鍵字或運算子，如 `'fn'` 或 `':='`。`_` 是關鍵字。
 
 NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格與註解。檔案不以 `\n` 結尾時，結尾會有一個 NEWLINE，
@@ -201,6 +204,7 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `'{'`                      | `block`                                 | signature、條件或 `else` 之後        |
 | `'{'`                      | `match_stmt`                            | `match` 的值之後                     |
 | `'}'`                      | `block`                                 | `{` 之後沒有換行                     |
+| `'}'`                      | FSTR                                    | f-string 的 `{}` 裡的值之後          |
 | `':='`                     | `mut_stmt`、`constant`                  | `mut` 或 `const` 與名稱之後          |
 | `':=', '=', '.' or '('`    | `name_stmt`                             | 開始述句的名稱之後                   |
 | `a statement or '}'`       | `stmt`                                  | 區塊中一行的開頭                     |
@@ -224,7 +228,7 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `const is only for a constant of a file, ...`       | 該 `const` | 區塊中一行的開頭                                 |
 
 `nested more than 100 levels deep` 讓 `zerg` 與 C 編譯器的 stack 保持很小。一層是一個區塊、一個運算式
-（述句的值、條件、引數，或括號中的運算式）、一個 `not`、一個一元 `-` 或 `~`，或一個 `**`（它的右側在這一層裡）。
+（述句的值、條件、引數，或括號與 `{}` 中的運算式）、一個 `not`、一個一元 `-` 或 `~`，或一個 `**`（它的右側在這一層裡）。
 每個函式與每個常數都從 0 開始，第 101 層在進入時、讀取其第一個 token 之前就被拒絕：位於運算式的第一個 token，
 或位於 `not`、`-`、`~` 或 `**`。被拒絕的永遠不會是區塊：
 函式本體位於第 1 層，其他區塊都跟在同一層的條件之後，而條件會先被拒絕。`match` 與以同一個值為條件的 `if` 一樣深，
@@ -423,7 +427,7 @@ fn show(n: int) -> str {
 | ------------------------------------------- | ------------------------------ |
 | `a constant cannot compute with float; ...` | 該運算子，或 `str(x)` 的 `str` |
 
-它們是每個 `/`、一元 `-` 以外任何一側或結果是 `float` 的運算子，以及 `float` 的 `str(x)`。
+它們是每個 `/`、一元 `-` 以外任何一側或結果是 `float` 的運算子，以及 `float` 的 `str(x)`。f-string 裡的 `float` 在該值處被拒絕。
 
 ### 型別
 
@@ -439,9 +443,9 @@ fn show(n: int) -> str {
 | `<name> returns nothing`                               | 函式的名稱  | 把沒有結果的呼叫當成值使用                   |
 | `the number is too large for <type>`                   | 該數字      | 大於該型別的最大值                           |
 | `the number is too small for float`                    | 該數字      | 不是 0，卻會變成 0                           |
-| `<type> cannot take <type>`                            | 型別的名稱  | 轉換 `str`                                   |
+| `<type> cannot take <type>`                            | 型別的名稱  | 把 `str` 轉換成數字的型別                    |
 | `<type> cannot take float; round it down ...`          | 型別的名稱  | 把 `float` 轉換成整數型別                    |
-| `<type> cannot take bool; choose the value with an if` | 型別的名稱  | 轉換 `bool`                                  |
+| `<type> cannot take bool; choose the value with an if` | 型別的名稱  | 把 `bool` 轉換成數字的型別                   |
 | `there is no bool(x); compare instead, as in x != 0`   | 該 `bool`   | `bool` 之後有 `(`                            |
 | `this function returns nothing`                        | 該 `return` | 函式沒有結果                                 |
 | `match cannot take float; ...`                         | 該 `match`  | 它的值是 `float`                             |
@@ -472,7 +476,8 @@ fn show(n: int) -> str {
   結果是左側的型別，只有一側時就是該側的型別。旁邊是 `bool` 時，訊息會說出 Zerg 的寫法：
   `&` 是 `'and'`，`|` 是 `'or'`，`~` 是 `'not'`，其他運算子則三者都列出。先檢查有沒有 `bool`，再檢查有沒有 `float`（`%` 也是），
   例如 `& cannot take float`，最後才是兩側的其他問題。
-- `int`、`uint`、`byte`、`rune`、`float` 與 `str` 能轉換任何整數，後兩者也能轉換 `float`。其他型別都不接受 `float`，
+- `int`、`uint`、`byte`、`rune`、`float` 與 `str` 能轉換任何整數，後兩者也能轉換 `float`。
+  `str` 接受所有型別，包括 `bool` 與 `str`。其他型別都不接受 `float`，
   因為如何取整是一種選擇：`x // 1` 是向下取整。轉型依序檢查引數的數量、引數，再檢查引數的型別。
 - 運算式的位置是略過所有 `(` 之後的第一個 token，因此 `(1) + 2` 位於 `1`。
 - `and` 與 `or` 檢查完一側才讀取下一側；其他運算子在讀完兩側之後才檢查兩側。
@@ -583,6 +588,7 @@ Sugar 是 Zerg 既有寫法的簡短形式：
 | --------------- | ------------------- |
 | `return x if c` | `if c { return x }` |
 | `match`         | 一層包一層的 `if`   |
+| `f"a {x}"`      | `"a " + str(x)`     |
 
 ### return x if c
 
@@ -617,6 +623,36 @@ match c {                               # v := c，然後：
 - 先檢查比對的值，再依原始碼的順序檢查每種情況：能否執行到、由左到右的值、條件，最後是述句。
 - `match` 與 `_` 是關鍵字，因此都不能當成名稱。
 
+### f"{x}"
+
+f-string 是帶有值的文字，寫出來就像它的結果：
+
+| f-string               | 等同於                      |
+| ---------------------- | --------------------------- |
+| `f"{word} is not mut"` | `str(word) + " is not mut"` |
+| `f"line {n + 1}"`      | `"line " + str(n + 1)`      |
+| `f"{{{n}}}"`           | `"{" + str(n) + "}"`        |
+
+- 每個 `{}` 裡是一個任何型別的運算式，顯示為 `str(x)` 的文字。這些值由左到右求值，每個只求一次。
+- `{{` 是字元 `{`，`}}` 是 `}`。其他 escape 與字串相同。沒有 `f` 的字串中，大括號只是一般字元。
+- `{}` 裡不能有字串、另一個 f-string 或註解：請先把文字存成變數。rune 與 byte 可以使用，`'}'` 與 `'"'` 也可以。
+  因此不必讀取運算式就能找到 token 的結尾。
+- `f` 緊接在 `"` 之前。變數仍然可以叫 `f`。
+- 常數可以是 f-string，內容限於常數能有的值。
+- `import` 與 `match` 的情況只接受字串，不接受 f-string。
+
+運算式裡的錯誤指向它在運算式中的位置。以下是大括號的錯誤：
+
+| 訊息                                                    | 位置   | 時機                                  |
+| ------------------------------------------------------- | ------ | ------------------------------------- |
+| `this '{' has no '}'; ...`                              | 該 `{` | 在它的 `}` 之前先遇到行尾或另一個 `{` |
+| `this '}' has no '{'; ...`                              | 該 `}` | 文字中有單獨的 `}`                    |
+| `a string cannot be inside {...}; give it a name first` | 該 `"` | `{}` 裡有 `"`，且同一行之後還有 `}`   |
+| `a comment cannot be inside {...}`                      | 該 `#` | `{}` 裡有 `#`，且同一行之後還有 `}`   |
+| `this {} is empty; ...`                                 | 該 `{` | `{}` 裡沒有內容，或只有空格           |
+
+最後一個由 parser 找到，其他由 lexer 找到。`{}` 裡有 `"` 或 `#`，但同一行之後沒有 `}` 時，視為 `{` 沒有對應的 `}`。
+
 ### 新的 sugar
 
 符合以下所有條件才加入新的 sugar，加入它的變更也要把它列進上表：
@@ -637,6 +673,7 @@ match c {                               # v := c，然後：
   `a/mod.zg` 的函式屬於模組 `a`：`m1a_f`。標準函式庫的模組 `io` 的函式是 `std2io_f`，在 `zerg0` 的 C 中是 `m2io_f`。
 - 常數在 C 中沒有名稱：每個使用處都是帶著它的值的一步。
 - 運算式的每一步都放進自己的 C 變數，並帶有型別。在 `zerg` 中，變數以 token 的位移命名，因此不需要計數器。
+  在 f-string 中則是它的大括號與各段文字的位移。
   C 不規定引數的求值順序；Zerg 由左到右執行。
 - `and` 與 `or` 變成 `if`，所以右側只在需要時才執行。
 - `match` 變成只執行一次的 `for (;;)`，其中每種情況是一個以 `break` 結尾的 `if`，因此情況再多，C 也不會更深。
@@ -664,6 +701,7 @@ match c {                               # v := c，然後：
 - `float` 的 `str(x)` 是一個 FLOAT，小於 0 時前面有 `-`，並使用能讀回 `x` 的最少位數：`3.0`、`0.1`、`-0.0`。
   從 `1e16` 起，以及小於 `0.0001` 時使用指數，如 `1.5e-7`。其餘是 `Inf`、`-Inf` 與 `NaN`。
   runtime 只用整數找出這些數字，因此每個系統的結果都相同。
+- `bool` 的 `str(x)` 是 `true` 或 `false`，`str` 的 `str(x)` 是 `x` 本身。
 - 整數的 `str(x)` 是 `x` 的十進位文字，但 `rune` 得到的是該字元的 UTF-8。`rune` 可能存有不是字元的數字，
   也就是 surrogate 或大於 0x10FFFF，而只有 `str(x)` 會引發 `invalid rune`。
 - `str` 是一串永不改變的位元組，帶有擁有者計數。字面值永遠不會被釋放。

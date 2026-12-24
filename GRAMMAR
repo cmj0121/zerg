@@ -28,11 +28,17 @@
 # of the file.
 #
 # A RUNE is one character. A BYTE is one too, and holds only ASCII.
+#
+# An FSTR is text with values in it. '{{' and '}}' are the characters '{' and '}', and the longest
+# match takes a '{{' as these. Any other '{' starts a value, up to its '}', which is not one in a
+# RUNE or a BYTE. What is between them is read as one 'expr', in the same tokens as everything else.
+# It never holds a STR, an FSTR or a COMMENT.
 
 NAME    ::= [A-Za-z_] [A-Za-z0-9_]*
 INT     ::= '0' | [1-9] [0-9]* | '0x' [0-9A-Fa-f] [0-9A-Fa-f]*
 FLOAT   ::= ( '0' | [1-9] [0-9]* ) ( '.' [0-9] [0-9]* ( 'e' '-'? [0-9] [0-9]* )? | 'e' '-'? [0-9] [0-9]* )
 STR     ::= '"' ( [^"\\\n\r] | '\' ( 'n' | 't' | '"' | '\' ) )* '"'
+FSTR    ::= 'f"' ( [^"\\\n\r{}] | '\' ( 'n' | 't' | '"' | '\' ) | '{{' | '}}' | '{' ( [^"'#{}\n\r] | ['] ( [^'\\\n\r] | '\' [nt'\\] ) ['] )* '}' )* '"'
 RUNE    ::= ['] ( [^'\\\n\r] | '\' [nt'\\] ) [']
 BYTE    ::= 'b' ['] ( [^'\\\n\r] | '\' [nt'\\] ) [']
 NEWLINE ::= [\n]
@@ -92,6 +98,6 @@ add_expr     ::= mul_expr ( ( '+' | '-' | '|' | '^' ) mul_expr )*
 mul_expr     ::= unary_expr ( ( '*' | '/' | '//' | '%' | '<<' | '>>' | '&' ) unary_expr )*
 unary_expr   ::= ( '-' | '~' ) unary_expr | power_expr
 power_expr   ::= primary_expr ( '**' unary_expr )?
-primary_expr ::= INT | FLOAT | STR | RUNE | BYTE | 'true' | 'false' | NAME ( '.' NAME )* call_args? | '(' expr ')'
+primary_expr ::= INT | FLOAT | STR | FSTR | RUNE | BYTE | 'true' | 'false' | NAME ( '.' NAME )* call_args? | '(' expr ')'
 call         ::= ( '.' NAME )* call_args
 call_args    ::= '(' ( expr ( ',' expr )* )? ')'

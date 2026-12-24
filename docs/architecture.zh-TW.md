@@ -217,7 +217,7 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | -------------------------- | -------------------------------------- |
 | 以 `pkg:` 開頭             | 目前的 package：主檔案資料夾之下的檔案 |
 | 不是上者，且第一段含有 `.` | 遠端 repo，`zerg` 目前還無法讀取       |
-| 其他                       | 標準函式庫，目前還沒有任何模組         |
+| 其他                       | [標準函式庫](#標準函式庫)              |
 
 `import "pkg:a/b"` 的模組名稱是 `b`，`import "pkg:a/b" as c` 的是 `c`。
 模組是檔案 `a/b.zg`；[資料夾](#有-modzg-的資料夾) `a/b` 有 `mod.zg` 時，則是 `a/b/mod.zg`。每個 import 依此順序檢查：
@@ -227,7 +227,7 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `only a mod.zg makes a module public; ...`             | 該 `pub` | 其他檔案中的 `pub import`                  |
 | `a path is never relative; ...`                        | 該路徑   | 第一段是 `.` 或 `..`                       |
 | `a module of a remote repository is not supported yet` | 該路徑   | 見上方                                     |
-| `the standard library has no such module; ...`         | 該路徑   | 見上方                                     |
+| `the standard library has no such module; ...`         | 該路徑   | 見上方；只有大小寫不同時也是               |
 | `<part> is a keyword, not a name`                      | 該路徑   | `pkg:` 之後的某一段是關鍵字                |
 | `a path of this package is names with ...`             | 該路徑   | 某一段不是 NAME，包括空的一段              |
 | `the mod.zg beside the main file is ...`               | 該路徑   | 它是 `pkg:mod`                             |
@@ -241,7 +241,8 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `<name> is a type; name the module with as`            | 該名稱   | 模組會與型別同名                           |
 | `<name> is already a module; name this one with as`    | 該名稱   | 之前的 import 已有這個名稱                 |
 
-- `<file>` 是從主檔案的資料夾算起的路徑，例如 `a/b.zg` 或 `a/b/mod.zg`。名稱是 `as` 之後的那一個，沒有 `as` 時是該路徑。
+- `<file>` 是從主檔案的資料夾算起的路徑，例如 `a/b.zg` 或 `a/b/mod.zg`；`io` 則是 `io of the standard library`。
+  名稱是 `as` 之後的那一個，沒有 `as` 時是該路徑。
 - 在 `pub import` 中，最後三個訊息的結尾是 `rename its file, since pub import keeps the name`。
 - `file_exists` 會讀取每一層資料夾中的名稱，因此大小寫錯誤在 macOS 與 Linux 都會被拒絕。主檔案的路徑怎麼輸入都沒有影響。
 - 被引入的檔案不需要 `main`；它可以有，但不會執行。
@@ -319,12 +320,14 @@ fn main() {
 | `this value already has a case`           | 該值       | 它之前的情況或同一個情況已有這個值    |
 | `<name> can end without a return`         | 函式的名稱 | 它有結果，且有一條路徑沒有 `return`   |
 
+呼叫沒有宣告的 `read_file` 時，訊息會加上應有的寫法：`import "io" and write io.read_file`。
+
 呼叫 `b.f()` 與使用常數 `b.f` 都依此順序檢查。與該名稱有關的錯誤，包括下方的，位置都在 `f`。
 在 `a.b.f` 中，模組是 `a.b`，每個 `.b` 都在 `f` 之前檢查：
 
 | 訊息                                                   | 位置   | 時機                                |
 | ------------------------------------------------------ | ------ | ----------------------------------- |
-| `b is not an imported module`                          | 該 `b` | 該檔案沒有這個名稱的 import         |
+| `b is not an imported module`                          | 該 `b` | 該檔案沒有這個名稱的 import ¹       |
 | `a.b is private; write pub before its import in ...`   | 該 `b` | `a` 的 `mod.zg` 在那裡沒有寫 `pub`  |
 | `<file> has no public module b`                        | 該 `b` | 沒有這個模組，或該檔案不是 `mod.zg` |
 | `main cannot be called from another file`              | 該 `f` | `f` 是 `main`，且該檔案有它         |
@@ -335,6 +338,8 @@ fn main() {
 | `a.b is a module; ...`                                 | 該 `b` | 模組之後沒有 `.`                    |
 | `<file> has no function f`                             | 該 `f` | 沒有這個函式，或它是 builtin        |
 | `<file> has no constant f`                             | 該 `f` | 沒有這個名稱，且之後沒有 `(`        |
+
+¹ 標準函式庫有模組 `b` 時，訊息會接著寫 `; write import "b"`。
 
 - 宣告的值先於它宣告的名稱，因此 scope 內沒有其他 `a` 時，`a := a` 在第二個 `a` 處被拒絕。
 - 型別不是函式，因此變數可以叫 `str`。在它的範圍內，`str(x)` 是呼叫該變數，而不是轉型。
@@ -497,7 +502,8 @@ expected(src: str, pos: int, wanted: str)               # refuses expected <want
   在 C 取決於型別的地方留下空格，由 `typed` 填入。
 - 每個檔案有自己的函式。其中 `:import b:=a/b:` 是模組 `b`，`:a/b.f:=int(str,):` 是 `a/b.zg` 的 `pub` 函式，
   `:private a/b.g:` 則是沒有 `pub` 的。`:module a.b:=a/b:` 是 `a/mod.zg` 公開的模組 `b`，
-  `:private module a.c:` 則是沒有公開的。Zerg 的名稱不含空格、`/` 或 `.`。
+  `:private module a.c:` 則是沒有公開的。`:@io.f:=int(str,):` 是標準函式庫的函式：
+  它的路徑以 `@` 開頭，因此 `io` 與 `pkg:io` 不會混淆。Zerg 的名稱不含空格、`/`、`.` 或 `@`。
 - `:at C:=12:` 是這個檔案的常數，名稱位於 12；`:const C:=int 9:` 是它的值，由 `work_out` 加入。
   `:const a/b.C:=int 9:` 是 `a/b.zg` 的 `pub` 常數，`:private const a/b.D:` 則是沒有 `pub` 的。值是十進位整數、
   原始碼中的 `float`、`true` 或 `false`，或 `str` 在 C 中的文字，其中的 `:` 一律寫成跳脫字元。
@@ -604,7 +610,7 @@ match c {                               # v := c，然後：
   兩者可能同時存在於一個區塊，而 C 在同一個區塊中不允許兩個同名的變數。
 - 模組 `a/b` 的函式 `f` 變成 `m1a1b_f`：`m`、路徑的每一段並在前面寫上它的大小、`_` 與名稱。每一段都不以數字開頭，
   因此兩個函式不會得到同一個名稱。這個名稱不取決於其他東西，包括寫 import 的檔案與它的 `as`。
-  `a/mod.zg` 的函式屬於模組 `a`：`m1a_f`。
+  `a/mod.zg` 的函式屬於模組 `a`：`m1a_f`。標準函式庫的模組 `io` 的函式是 `std2io_f`，在 `zerg0` 的 C 中是 `m2io_f`。
 - 常數在 C 中沒有名稱：每個使用處都是帶著它的值的一步。
 - 運算式的每一步都放進自己的 C 變數，並帶有型別。在 `zerg` 中，變數以 token 的位移命名，因此不需要計數器。
   C 不規定引數的求值順序；Zerg 由左到右執行。
@@ -646,7 +652,7 @@ builtin 是 `zerg` 的原始碼需要、而 Zerg 無法表達的功能：
 | Builtin                                        | 作用                                                             |
 | ---------------------------------------------- | ---------------------------------------------------------------- |
 | `arg(i: int) -> str`                           | 程式的一個引數，從 0 起算；數量不足時為空                        |
-| `read_file(path: str) -> str`                  | 整個檔案                                                         |
+| `program_folder() -> str`                      | 程式所在的資料夾，以 `/` 結尾；找不到時為空                      |
 | `file_exists(folder: str, path: str) -> bool`  | `folder` 之下的檔案，大小寫須完全相同；`folder` 可以是空的       |
 | `len(s: str) -> int`                           | 位元組數                                                         |
 | `byte_at(s: str, i: int) -> int`               | 一個位元組                                                       |
@@ -654,6 +660,31 @@ builtin 是 `zerg` 的原始碼需要、而 Zerg 無法表達的功能：
 | `cc(code: str, runtime: str, out: str) -> int` | 編譯 C；回傳 `cc` 的結束碼，沒有 `cc` 為 127，沒有 runtime 為 -1 |
 | `fail(why: str)`                               | 在 stderr 說明原因並以 1 結束                                    |
 | `internal_error(why: str)`                     | 在 stderr 印出 `internal error:` 與原因，並以 3 結束             |
+
+## 標準函式庫
+
+`src/std` 是以 Zerg 寫成的標準函式庫。`import "io"` 讀取 `src/std/io.zg`，並和其他模組一樣編譯進程式：
+
+| 模組 | 函式                          | 作用                                       |
+| ---- | ----------------------------- | ------------------------------------------ |
+| `io` | `read_file(path: str) -> str` | 整個檔案；無法讀取時引發 runtime exception |
+
+```zerg
+import "io"
+
+fn size(path: str) -> int {
+    return len(io.read_file(path))
+}
+```
+
+- `make install` 把標準函式庫放在 `lib/zerg/std`。`zerg` 尋找它的方式與 [runtime](#呼叫-c-編譯器) 相同：從自己的資料夾
+  先找 `../lib/zerg/std`，再找 `../src/std`，絕不在目前資料夾尋找。沒有標準函式庫時，不使用它的程式仍能編譯，
+  使用它的程式則以 `no standard library: ...` 拒絕。
+- 它的檔案可以呼叫其他檔案不能呼叫的 runtime 函式，也就是 `scope.zg` 的 `RUNTIME` 所列的函式，例如 `zg_read_file`，
+  名稱與在 C 中相同。在一般程式中，`zg_read_file` 只是一個普通的名稱，而且沒有宣告。
+- 新增這種函式時，要加入 `zerg.c`、`zerg.h`、`RUNTIME` 與 `scripts/contract` 認得的名稱；
+  `zerg.zg` 用到它時，也要加入 `zerg0` 的 builtin。
+- `zerg0` 從 `src/std` 讀取標準函式庫，因為 `zerg.zg` 也使用它。
 
 ## 呼叫 C 編譯器
 
@@ -663,6 +694,7 @@ builtin 是 `zerg` 的原始碼需要、而 Zerg 無法表達的功能：
 
 `zerg` 可以在任何資料夾執行。它不記住任何路徑，因此每次建出的 `zerg` 都相同：它從執行中的 `zerg` 所在的資料夾
 （解開連結之後）先找 `../lib/zerg`，也就是 `make install` 放置 runtime 的位置，再找 `../src/runtime`。
+builtin `program_folder` 提供這個資料夾。
 POSIX 無法得知執行中的是哪個程式，所以它依照啟動 `zerg` 時所用的名稱，沒有 `/` 的名稱則在 `PATH` 中尋找。
 它絕不在目前資料夾尋找，因為任何人都可能在那裡放一份 runtime。找不到 runtime 時，`zerg` 會說明，且不呼叫 `cc`。
 
@@ -670,11 +702,11 @@ POSIX 無法得知執行中的是哪個程式，所以它依照啟動 `zerg` 時
 它只在 `out` 已經是程式時才取代它，絕不取代在 `cc` 執行期間出現在 `out`、或取代那裡程式的檔案。
 它也拒絕含有零位元組的路徑。
 
-| `zerg` 的結束碼 | 意義                                          |
-| --------------- | --------------------------------------------- |
-| 1               | 程式或命令列被拒絕，或沒有 `cc` 或 runtime    |
-| 2               | runtime exception，例如無法讀取或寫入檔案     |
-| 3               | internal error：`cc` 無法編譯 `zerg` 寫出的 C |
+| `zerg` 的結束碼 | 意義                                                  |
+| --------------- | ----------------------------------------------------- |
+| 1               | 程式或命令列被拒絕，或沒有 `cc`、runtime 或標準函式庫 |
+| 2               | runtime exception，例如無法讀取或寫入檔案             |
+| 3               | internal error：`cc` 無法編譯 `zerg` 寫出的 C         |
 
 `zerg0` 讓 `cc` 直接寫入 `out`，不論那裡原本是什麼：只有 `make build` 會呼叫它。
 

@@ -33,6 +33,11 @@ exec >&2
 echo
 for commit in $(git rev-list --abbrev-commit -n 10 HEAD -- src); do
 	if builds "$commit" >/dev/null 2>&1; then
+		# The mistake may be in the standard library, or in a use of what is new in it.
+		if [ -d src/std ]; then
+			rm -rf "$last/src/std"
+			cp -R src/std "$last/src/std"
+		fi
 		echo "zerg1 of $commit, the last commit that builds, says:"
 		code=0
 		limited "$last/bin/zerg1" src/compiler/zerg.zg -o "$last/bin/zerg" || code=$?

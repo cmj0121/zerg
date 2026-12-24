@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 cmj
 
-# Proves that zerg finds its runtime from any folder, also when scripts/install.sh installed it,
-# and says so when there is none, and that an import starts at the folder of the source. It runs
-# from the root of the repository, after make build.
+# Proves that zerg finds its runtime and the standard library from any folder, also when
+# scripts/install.sh installed them, and says so when there is none, and that an import starts at the
+# folder of the source. It runs from the root of the repository, after make build.
 set -eu
 unset ZERG_DEBUG_CC # as a user runs zerg
 
@@ -27,6 +27,33 @@ builds() {
 	echo "ok    $1"
 }
 
+# reads <what> <zerg>: a program that uses the standard library reads a file back, byte for byte
+printf 'import "io"\n\nfn main() {\n\tfail(io.read_file("big") + io.read_file("empty"))\n}\n' >io_main.zg
+awk 'BEGIN { for (i = 0; i < 2000; i++) print "line", i, "\303\251" }' >big
+: >empty
+reads() {
+	rm -f io_main
+	"$2" io_main.zg -o io_main || fail "io with $1: zerg does not compile"
+	code=0
+	./io_main >said 2>&1 || code=$?
+	[ "$code" = 1 ] || fail "io with $1: the program exits $code"
+	{ cat big && echo; } | cmp - said || fail "io with $1: the program reads something else"
+	echo "ok    io with $1"
+}
+
+# has_no_library <what> <zerg>: without the standard library only a program that uses it is refused
+has_no_library() {
+	builds "$1" "$2"
+	rm -f io_main
+	code=0
+	"$2" io_main.zg -o io_main >said 2>&1 || code=$?
+	[ "$code" = 1 ] || fail "io with $1: zerg exits $code"
+	[ "$(cat said)" = "no standard library: zerg looks for std/io.zg in ../lib/zerg and ../src, from its own folder" ] ||
+		fail "io with $1: zerg says: $(cat said)"
+	[ ! -e io_main ] || fail "io with $1: zerg writes a program"
+	echo "ok    io with $1"
+}
+
 # refuses <what> <zerg>: the whole message is compared, so nothing of the C compiler is in it
 refuses() {
 	rm -f main
@@ -40,6 +67,7 @@ refuses() {
 }
 
 builds "the zerg of the repository" "$root/bin/zerg"
+reads "the zerg of the repository" "$root/bin/zerg"
 
 # The folder of the source is where an import starts, however its path is typed.
 imports() {
@@ -73,6 +101,7 @@ rm -r a
 
 ln -s "$root/bin/zerg" link
 builds "a link to zerg" ./link
+reads "a link to zerg" ./link
 
 # installs: the editors get their syntax in a home of the test, not in the one of the user.
 installs() {
@@ -84,9 +113,12 @@ installs() {
 
 prefix="a user's prefix"
 installs
+cmp "$root/src/std/io.zg" "$prefix/lib/zerg/std/io.zg" || fail "scripts/install.sh installs another io.zg"
 builds "an installed zerg" "$prefix/bin/zerg"
+reads "an installed zerg" "$prefix/bin/zerg"
 PATH="$dir/$prefix/bin:$PATH"
 builds "an installed zerg, found in PATH" zerg
+reads "an installed zerg, found in PATH" zerg
 (
 	PATH="a prefix/bin:$PATH"
 	builds "a zerg in a relative folder of PATH" zerg
@@ -102,6 +134,15 @@ installs
 old" ] || fail "scripts/install.sh changes a file that is not its own"
 grep -q "zerg0 is from an earlier install" said || fail "scripts/install.sh does not tell of the old zerg0"
 builds "a zerg installed over an earlier one" "$prefix/bin/zerg"
+
+# A library in the current folder may be from anyone.
+mkdir -p src lib/zerg
+cp -R "$root/src/std" src/std
+cp -R "$root/src/std" lib/zerg/std
+cp src/std/io.zg io.zg
+rm -r "$prefix/lib/zerg/std"
+has_no_library "a library only in the current folder" "$prefix/bin/zerg"
+rm -r src lib io.zg
 
 rm "$prefix/lib/zerg/zerg.h"
 refuses "a runtime without zerg.h" "$prefix/bin/zerg"

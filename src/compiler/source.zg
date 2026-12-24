@@ -5,7 +5,8 @@
 #
 # There is no list yet, so there is no list of tokens: a token is the position where it starts
 # in the source, and src always ends with a line end. It starts with the module it is, before a
-# ':', so every position knows its file: "a/b:" for a/b.zg, and ":" for the file zerg is given.
+# ':', so every position knows its file: "a/b:" for a/b.zg, "@io:" for io.zg of the standard
+# library, and ":" for the file zerg is given. No name has an '@', so io and @io never meet.
 
 import "pkg:bytes"
 import "pkg:scan"
@@ -119,12 +120,55 @@ fn file(src: str) -> str {
 	if path == "" {
 		return source()
 	}
-	return folder() + file_of(path)
+	return root(path) + file_of(path)
 }
 
-# The file of the module path, from the folder of the file zerg is given: a/b.zg, or a/b/mod.zg when
-# the folder a/b has one.
+# Tells whether the module path is one of the standard library.
+pub fn is_std(path: str) -> bool {
+	return path != "" and byte_at(path, 0) == 64
+}
+
+# The module path as a message names it. No two modules have the same.
+pub fn title(path: str) -> str {
+	if is_std(path) {
+		return slice(path, 1, len(path)) + " of the standard library"
+	}
+	return file_of(path)
+}
+
+# The folder where the file of the module path is looked for.
+pub fn root(path: str) -> str {
+	if is_std(path) {
+		return std_folder()
+	}
+	return folder()
+}
+
+# The folder of the standard library, or "" without one: where make install puts it, or else the one
+# of the repository. As for the runtime, both start at the folder of zerg: in the current folder
+# anyone may have put a library.
+pub fn std_folder() -> str {
+	home := program_folder()
+	if home != "" and file_exists(home + "../lib/zerg/std", "io.zg") {
+		return home + "../lib/zerg/std/"
+	}
+	if home != "" and file_exists(home + "../src/std", "io.zg") {
+		return home + "../src/std/"
+	}
+	return ""
+}
+
+# Tells whether the standard library has the module name.
+pub fn has_std(name: str) -> bool {
+	std := std_folder()
+	return std != "" and file_exists(std, name + ".zg")
+}
+
+# The file of the module path, from its root: a/b.zg, or a/b/mod.zg when the folder a/b has one.
 pub fn file_of(path: str) -> str {
+	if is_std(path) {
+		return slice(path, 1, len(path)) + ".zg"
+	}
 	if has_mod(path) {
 		return path + "/mod.zg"
 	}
@@ -132,9 +176,9 @@ pub fn file_of(path: str) -> str {
 }
 
 # Tells whether the folder path has a mod.zg, so that only the folder itself can be imported from
-# outside it.
+# outside it. The standard library has none.
 pub fn has_mod(path: str) -> bool {
-	return file_exists(folder(), path + "/mod.zg")
+	return not is_std(path) and file_exists(folder(), path + "/mod.zg")
 }
 
 # Tells whether src is a mod.zg, the file zerg is given too.
@@ -144,7 +188,7 @@ pub fn is_mod(src: str) -> bool {
 }
 
 # The folder of the file zerg is given, with its '/', or "" for the current one. Every path of a
-# module starts there.
+# module of this package starts there.
 pub fn folder() -> str {
 	mut end := len(source())
 	for end > 0 and byte_at(source(), end - 1) != 47 {

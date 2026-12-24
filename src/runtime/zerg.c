@@ -640,15 +640,7 @@ bool zg_same(zg_str *a, zg_str *b) {
 	return same;
 }
 
-zg_str *f_arg(int64_t i) {
-	// The first one of C is the name of the program.
-	if (i < 0 || i >= (int64_t)arg_count - 1) {
-		return copy("", 0);
-	}
-	return copy(arg_values[i + 1], strlen(arg_values[i + 1]));
-}
-
-zg_str *f_read_file(zg_str *path) {
+zg_str *zg_read_file(zg_str *path) {
 	FILE *file = fopen(path_of(path), "rb");
 	if (!file) {
 		raise_about(path, strerror(errno));
@@ -674,6 +666,14 @@ zg_str *f_read_file(zg_str *path) {
 	free(text);
 	zg_drop(path);
 	return s;
+}
+
+zg_str *f_arg(int64_t i) {
+	// The first one of C is the name of the program.
+	if (i < 0 || i >= (int64_t)arg_count - 1) {
+		return copy("", 0);
+	}
+	return copy(arg_values[i + 1], strlen(arg_values[i + 1]));
 }
 
 // lists tells whether a folder holds a name, byte for byte: a file system may take another case of
@@ -802,18 +802,27 @@ static char *program_path(void) {
 	return path;
 }
 
+zg_str *f_program_folder(void) {
+	char *program = program_path();
+	if (!program) {
+		return copy("", 0);
+	}
+	zg_str *folder = copy(program, (size_t)(strrchr(program, '/') - program + 1));
+	free(program);
+	return folder;
+}
+
 // find_runtime gives the folder of the runtime, or NULL when a file of it is not there. A path
 // that does not start with "/" starts at the folder of the program: in the current folder anyone
 // may have put a runtime.
 static zg_str *find_runtime(zg_str *runtime) {
 	zg_str *dir = zg_keep(runtime);
 	if (path_of(runtime)[0] != '/') {
-		char *program = program_path();
-		if (!program) {
+		zg_str *folder = f_program_folder();
+		if (folder->len == 0) {
 			raise_error("cannot find the folder of the program");
 		}
-		dir = zg_join(copy(program, (size_t)(strrchr(program, '/') - program + 1)), dir);
-		free(program);
+		dir = zg_join(folder, dir);
 	}
 	static const char *const names[] = {"/zerg.c", "/zerg.h"};
 	bool found = true;

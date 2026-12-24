@@ -31,7 +31,8 @@ bin/zerg hello.zg -o hello          # 把 hello.zg 編譯成程式 hello
 `mod.zg` 中的 `pub import "pkg:parser/expr"` 會公開該檔案，外面以 `parser.expr.f()` 使用。
 
 沒有 `pkg:` 的 `import "io"` 是標準函式庫的模組，標準函式庫以 Zerg 寫成，放在 `src/std`：
-`io.read_file(path)` 取得 `path` 的整個檔案，無法讀取時程式以錯誤結束。
+`io.read_file(path)` 取得 `path` 的整個檔案，`io.write_file(path, s)` 把整個檔案的內容換成 `s`。
+任一個失敗時程式以錯誤結束；無法寫入的檔案保持原樣。
 
 在所有函式之外寫 `const TAB := 9`，就為編譯器算好的一個值取了名稱。整個檔案都能使用它；寫成 `pub const` 時，
 其他檔案也能以 `b.TAB` 使用。
@@ -55,13 +56,14 @@ bin/zerg hello.zg -o hello          # 把 hello.zg 編譯成程式 hello
 | `make selfhost` | 證明 `zerg` 能編譯自己，且結果逐位元組相同                                         |
 | `make anywhere` | 證明 `zerg` 在任何資料夾都找得到 runtime 與標準函式庫                              |
 | `make failures` | 證明 C compiler 失敗時 `zerg` 的回報，以及它隱藏 `cc` 的訊息                       |
+| `make files`    | 證明 `io.write_file` 寫入整個檔案，否則什麼都不改變                                |
 | `make why`      | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因                             |
 | `make contract` | 證明產生的 C 與 runtime 都遵循 [C 契約](docs/c-contract.zh-TW.md)                  |
 | `make programs` | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試                                     |
 | `make install`  | 把 `zerg`、其 runtime 與標準函式庫安裝到 `PREFIX`（`~/.local`）下，並安裝 Vim 語法 |
 
 `testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 與 macOS 上以 GCC 與 Clang
-執行 `make build selfhost anywhere failures contract`。`zerg-testdata` 的 CI 每週以相同的 compiler 執行這些測試。
+執行 `make build selfhost anywhere failures files contract`。`zerg-testdata` 的 CI 每週以相同的 compiler 執行這些測試。
 `scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
 
 ## DDD (Dream-Driven Development)

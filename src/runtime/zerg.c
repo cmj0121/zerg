@@ -672,6 +672,93 @@ zg_str *zg_read_file(zg_str *path) {
 	return s;
 }
 
+// folder_beside makes a new folder beside target, which only this user can open, and gives its path.
+// What is built in it can take the place of target in one step. An error names path.
+static zg_str *folder_beside(zg_str *target, zg_str *path) {
+	const char *slash = strrchr(target->data, '/');
+	size_t len = slash ? (size_t)(slash - target->data + 1) : 0;
+	zg_str *dir = zg_join(copy(target->data, len), copy(".zerg-XXXXXX", 12));
+	if (!mkdtemp((char *)dir->data)) {
+		raise_about(path, strerror(errno));
+	}
+	return dir;
+}
+
+// follow gives the path of what path leads to in the end, which may not be there yet. The caller
+// knows that the links have an end.
+static zg_str *follow(zg_str *path) {
+	zg_str *at = zg_keep(path);
+	struct stat st;
+	while (lstat(at->data, &st) == 0 && S_ISLNK(st.st_mode)) {
+		char to[4096]; // no system has a longer link
+		ssize_t len = readlink(at->data, to, sizeof to);
+		if (len < 0) {
+			raise_about(path, strerror(errno));
+		}
+		// A link that does not start with "/" starts at its own folder.
+		const char *slash = strrchr(at->data, '/');
+		size_t folder = slash && to[0] != '/' ? (size_t)(slash - at->data + 1) : 0;
+		zg_str *next = zg_join(copy(at->data, folder), copy(to, (size_t)len));
+		zg_drop(at);
+		at = next;
+	}
+	return at;
+}
+
+// fill writes a new file, and gives why it cannot, or NULL. The file belongs to the owner and the
+// group of old, with its permissions, unless old is NULL. It has them before it holds a byte.
+static const char *fill(const char *path, zg_str *s, const struct stat *old) {
+	FILE *file = fopen(path, "wb");
+	if (!file) {
+		return strerror(errno);
+	}
+	bool done = !old || (fchown(fileno(file), old->st_uid, old->st_gid) == 0 && fchmod(fileno(file), old->st_mode & 0777) == 0);
+	done = done && fwrite(s->data, 1, (size_t)s->len, file) == (size_t)s->len;
+	const char *why = done ? NULL : strerror(errno);
+	// The last bytes may only be written now.
+	if (fclose(file) != 0 && !why) {
+		why = strerror(errno);
+	}
+	return why;
+}
+
+void zg_write_file(zg_str *path, zg_str *s) {
+	struct stat old;
+	bool exists = stat(path_of(path), &old) == 0;
+	if (!exists && errno != ENOENT) {
+		raise_about(path, strerror(errno));
+	}
+	// To take the place of a device would break it for every program.
+	if (exists && !S_ISREG(old.st_mode)) {
+		raise_about(path, "is not a file");
+	}
+	// The folder alone decides whether a file can be replaced, but a file may forbid to be written.
+	if (exists && access(path->data, W_OK) != 0) {
+		raise_about(path, strerror(errno));
+	}
+	zg_str *target = follow(path);
+	zg_str *dir = folder_beside(target, path);
+	zg_str *build = zg_join(zg_keep(dir), copy("/file", 5));
+
+	// A file that grows too large is an error of the write, not a signal that leaves the folder behind.
+	void (*handler)(int) = signal(SIGXFSZ, SIG_IGN);
+	const char *why = fill(build->data, s, exists ? &old : NULL);
+	if (!why && rename(build->data, target->data) != 0) {
+		why = strerror(errno);
+	}
+	unlink(build->data);
+	rmdir(dir->data);
+	signal(SIGXFSZ, handler);
+	if (why) {
+		raise_about(path, why);
+	}
+	zg_drop(build);
+	zg_drop(dir);
+	zg_drop(target);
+	zg_drop(path);
+	zg_drop(s);
+}
+
 zg_str *f_arg(int64_t i) {
 	// The first one of C is the name of the program.
 	if (i < 0 || i >= (int64_t)arg_count - 1) {
@@ -883,10 +970,7 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	// fails changes nothing. cc takes a name that starts with "@" for a list of arguments.
 	zg_str *target = out->data[0] == '/' ? zg_keep(out) : zg_join(copy("./", 2), zg_keep(out));
 	const char *slash = strrchr(target->data, '/');
-	zg_str *dir = zg_join(copy(target->data, (size_t)(slash - target->data + 1)), copy(".zerg-XXXXXX", 12));
-	if (!mkdtemp((char *)dir->data)) {
-		raise_about(out, strerror(errno));
-	}
+	zg_str *dir = folder_beside(target, out);
 	zg_str *build = zg_join(zg_keep(dir), copy(slash, strlen(slash)));
 
 	// Whoever starts the program may ignore SIGCHLD, and then no exit code arrives.

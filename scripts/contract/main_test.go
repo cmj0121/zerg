@@ -18,7 +18,8 @@ func TestCheckNames(t *testing.T) {
 			"int64_t t12 = INT64_C(1);\nreturn t12;\n}\n", ""},
 		{"what zerg0 writes", "#line 3 \"a.zg\"\nint64_t t1 = INT64_C(1);\n", ""},
 		{"a function of a module", "int64_t t1 = m1a1b_f();\n", ""},
-		{"a function of the standard library", "zg_str *std2io_read_file(zg_str *v_path) {\nreturn zg_read_file(v_path);\n}\n", ""},
+		{"a function of the standard library", "zg_str *std2io_read_file(zg_str *v_path) {\nreturn zg_read_file(v_path);\n}\n" +
+			"void std2io_write_file(zg_str *v_path, zg_str *v_s) {\nzg_write_file(v_path, v_s);\n}\n", ""},
 		{"a variable that shadows another", "int64_t v57_a = v_a;\n", ""},
 		{"a name without a size", "mab_f();\n", "mab_f"},
 		{"the arithmetic", "int64_t t3 = zg_pow(zg_mul(t1, t2), zg_mod(t1, zg_div(t1, t2)));", ""},

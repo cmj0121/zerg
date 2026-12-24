@@ -29,7 +29,7 @@ jobs:
           go-version-file: src/bootstrap/go.mod
           cache: false
       - name: gcc
-        run: scripts/with-cc.sh gcc make build selfhost anywhere failures contract
+        run: scripts/with-cc.sh gcc make build selfhost anywhere failures files contract
       - name: clang
         if: ${{ !cancelled() }} # both compilers report, also when the first one fails
-        run: scripts/with-cc.sh clang make build selfhost anywhere failures contract
+        run: scripts/with-cc.sh clang make build selfhost anywhere failures files contract

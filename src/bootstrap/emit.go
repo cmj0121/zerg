@@ -41,7 +41,7 @@ type emitter struct {
 // builtins are the functions of the runtime. Those that start with zg_ are for the standard library.
 var builtins = map[string]string{
 	"arg": Str, "zg_read_file": Str, "program_folder": Str, "len": Int, "byte_at": Int, "slice": Str, "cc": Int, "fail": Nothing,
-	"internal_error": Nothing, "file_exists": Bool, "str": Str,
+	"internal_error": Nothing, "file_exists": Bool, "str": Str, "zg_write_file": Nothing,
 }
 
 // Emit writes a program as C. The program is right, or zerg is about to refuse it.

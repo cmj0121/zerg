@@ -32,8 +32,9 @@ compiles itself: `zerg` rebuilds `zerg.zg` into the same file, byte for byte.
 
 `zerg0` reads only the forms that `zerg.zg` uses: `{}` on one line, `not not a`, `/`, `**`, a `-` with one side, the
 operators on bits, a number in hex, a FLOAT, an `import` with `as` or `pub` or of a file in another folder, a name with
-two `.`, and [sugar](#the-sugar) are in `GRAMMAR`, but not in `zerg0`. Neither is [shadowing](#shadowing). When
-`zerg.zg` starts to use a form, a builtin or an escape that differs in C, `zerg0` grows by it.
+two `.`, [`print`](#print) and [sugar](#the-sugar) are in `GRAMMAR`, but not in `zerg0`. Neither is
+[shadowing](#shadowing). When `zerg.zg` starts to use a form, a builtin or an escape that differs in C, `zerg0` grows by
+it.
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it, for the type of a C variable and for what a `str` does.
@@ -718,8 +719,8 @@ expected ':=', '=', '.' or '(', found ...
   help: [write <name> = <name> <operator> ...]
 
 expected a statement or '}', found ...
-  why: [<word> is a keyword, so no variable has it as its name; ]a statement starts with a name, mut, if, for, match
-       or return
+  why: [<word> is a keyword, so no variable has it as its name; ]a statement starts with a name, mut, if, for, match,
+       print or return
   why: an else belongs to an if, and is on the line of the '}' before it
   help: write } else {
   why: functions and imports are only outside every function, and the function around this line has not ended
@@ -734,9 +735,11 @@ expected a value, found ...
   help: write (not ...)
   why: a return always gives a value, also before an if, as in return x if c; a function without a result ends only at
        its '}'
-  why: match is a keyword, so no variable has it as its name
+  why: a print takes one value, as in print x; an empty line is print ""
+  why: <word> is a keyword, so no variable has it as its name
   why: match is a keyword that starts a statement: it gives no value, but its cases can change a variable, as in 1 =>
        a = 2, and no name is match
+  why: print is a keyword that starts a statement: it gives no value, and no name is print
   why: _ is a keyword and never a name: it is only a case of a match, as in _ => f()
   why: a '{' follows the condition of an if or a for, or the value of a match, and there is none before this one
   why: the if of a case has a whole condition before the '=>', as in _ if n > 9 => f()
@@ -1127,13 +1130,14 @@ refuse(src: str, pos: int, message: str, why: str, help: str)           # refuse
 the two folders it takes the kinds or the tests to run, such as `run`, `run/a.zg` or `run/two_files`.
 
 - A test is a file `<kind>/<name>.zg`, or a folder `<kind>/<name>/` for a program of several files. Only the `main.zg` of
-  a folder is built; no other `.zg` in it is a test. `<kind>/<name>.err` is beside either one.
+  a folder is built; no other `.zg` in it is a test. `<kind>/<name>.err` is beside either one, with what the program says
+  on stderr, and `<kind>/<name>.out` with what it prints; without the file it prints nothing.
 - In `compile-fail`, the `.err` of a file starts with the line. That of a folder starts with the path of the wrong file
   from the folder on, such as `a/b.zg:3:5: reason`. [The line of the source](#the-line-of-the-source) comes after it.
 - `bin/testdata` works out that line and its mark from the source, for every refusal of a test and of a cut. A refusal
   without them fails, whatever its `.err` says.
 - What would never run, or could be read in two ways, fails: a folder without a `main.zg`, a `.err` without a test or
-  inside a folder, and a file and a folder with the same name.
+  inside a folder, a `.out` in `compile-fail`, and a file and a folder with the same name.
 
 ### The cuts
 
@@ -1162,6 +1166,25 @@ a test that is a folder, only the `main.zg` is built.
 
 `make same` runs it on the tests and on `src/compiler/zerg.zg`. A difference means that the C of `zerg0` and the C of
 `zerg` do not do the same with one source.
+
+## print
+
+`print x` is a statement. It writes the text of `x` and a line end to stdout:
+
+```zerg
+fn main() {
+    print "Hello, Zerg!"
+    print 7 / 2             # 3.5
+    print ""                # an empty line
+}
+```
+
+- The text is that of `str(x)`, so it is the value alone, without its type.
+- It takes one value of any type. That type is `object`, which every type is. So far only `print` has it: `object` is a
+  keyword that no rule of `GRAMMAR` uses, so a program cannot write it.
+- The text is written before the next statement runs, so nothing is lost, however the program ends. A write that fails
+  raises, as in `stdout: No space left on device`.
+- `TYPES` in `scope.zg` has every type. `make print` prints a value of each, and fails for a type that it has no value of.
 
 ## The sugar
 
@@ -1273,6 +1296,7 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 - `and` and `or` become an `if`, so the right side runs only when it is needed.
 - A `match` becomes a `for (;;)` that runs once, and each case in it an `if` that ends with a `break`. So more cases do
   not make the C deeper. The value is a step before the loop, and its `str` is released before the statements of a case.
+- A `print` is a call of `zg_print` with the step of `str(x)`.
 - The C `main` calls `zg_start`, the `main` of the program, and `zg_end`.
 
 ## The runtime

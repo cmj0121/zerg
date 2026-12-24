@@ -32,7 +32,7 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 
 `zerg0` 只讀取 `zerg.zg` 用到的語法形式：寫在同一行的 `{}`、`not not a`、`/`、`**`、一元 `-`、位元運算子、
 十六進位數字、FLOAT，帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，有兩個 `.` 的名稱，
-以及 [sugar](#sugar) 在 `GRAMMAR` 中，但 `zerg0` 沒有。
+[`print`](#print)，以及 [sugar](#sugar) 在 `GRAMMAR` 中，但 `zerg0` 沒有。
 `zerg0` 也沒有 [shadow](#shadow)。
 `zerg.zg` 開始使用新的形式、builtin，或在 C 中意義不同的跳脫字元時，`zerg0` 才隨之增加。
 
@@ -546,13 +546,14 @@ refuse(src: str, pos: int, message: str, why: str, help: str)           # refuse
 後面可以加上要執行的種類或測試，例如 `run`、`run/a.zg` 或 `run/two_files`。
 
 - 一個測試是檔案 `<kind>/<name>.zg`，或是資料夾 `<kind>/<name>/`，用於由多個檔案組成的程式。
-  資料夾中只建置 `main.zg`，其他 `.zg` 都不是測試。兩者的 `<kind>/<name>.err` 都放在旁邊。
+  資料夾中只建置 `main.zg`，其他 `.zg` 都不是測試。兩者的 `<kind>/<name>.err` 都放在旁邊，
+  內容是程式寫到 stderr 的文字；`<kind>/<name>.out` 則是它印出的文字，沒有這個檔案就表示什麼都不印。
 - 在 `compile-fail` 中，檔案的 `.err` 以行號開頭；資料夾的 `.err` 以出錯檔案的路徑開頭，從該資料夾算起，
   例如 `a/b.zg:3:5: reason`。之後是[原始碼的那一行](#原始碼的那一行)。
 - `bin/testdata` 對測試與切割結果的每個拒絕，都從原始碼算出那一行與它的標示。沒有它們的拒絕就算失敗，
   不論 `.err` 寫了什麼。
-- 永遠不會執行，或有兩種解讀的東西都算失敗：沒有 `main.zg` 的資料夾、沒有對應測試或放在資料夾裡的 `.err`，
-  以及同名的檔案與資料夾。
+- 永遠不會執行，或有兩種解讀的東西都算失敗：沒有 `main.zg` 的資料夾、沒有對應測試或放在資料夾裡的 `.err`、
+  `compile-fail` 中的 `.out`，以及同名的檔案與資料夾。
 
 ### 切割檢查
 
@@ -579,6 +580,25 @@ refuse(src: str, pos: int, message: str, why: str, help: str)           # refuse
 資料夾測試只建置其中的 `main.zg`。
 
 `make same` 對測試與 `src/compiler/zerg.zg` 執行它。出現差異，表示同一份原始碼由 `zerg0` 產生的 C 與由 `zerg` 產生的 C 行為不同。
+
+## print
+
+`print x` 是述句，把 `x` 的文字與換行寫到 stdout：
+
+```zerg
+fn main() {
+    print "Hello, Zerg!"
+    print 7 / 2             # 3.5
+    print ""                # an empty line
+}
+```
+
+- 文字與 `str(x)` 相同，所以只有值，不含型別。
+- 它接受一個任何型別的值。這個型別是 `object`，所有型別都屬於它。目前只有 `print` 使用它：`object` 是 `GRAMMAR`
+  中沒有任何規則使用的關鍵字，因此程式不能寫出它。
+- 文字在下一個述句執行之前就已寫出，因此不論程式如何結束，都不會遺失。寫入失敗時會 raise，
+  例如 `stdout: No space left on device`。
+- `scope.zg` 的 `TYPES` 列出所有型別。`make print` 印出每種型別的一個值，遇到它沒有準備值的型別就會失敗。
 
 ## Sugar
 
@@ -678,6 +698,7 @@ f-string 是帶有值的文字，寫出來就像它的結果：
 - `and` 與 `or` 變成 `if`，所以右側只在需要時才執行。
 - `match` 變成只執行一次的 `for (;;)`，其中每種情況是一個以 `break` 結尾的 `if`，因此情況再多，C 也不會更深。
   比對的值是迴圈之前的一步，它的 `str` 在情況的述句之前釋放。
+- `print` 是以 `str(x)` 那一步呼叫 `zg_print`。
 - C 的 `main` 依序呼叫 `zg_start`、程式的 `main` 與 `zg_end`。
 
 ## runtime

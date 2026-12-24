@@ -624,6 +624,17 @@ zg_str *zg_bool_to_str(bool b) {
 	return b ? copy("true", 4) : copy("false", 5);
 }
 
+// Nothing stays in the buffer of stdout: however the program ends, what it printed is written, and
+// what cannot be written raises here.
+void zg_print(zg_str *text) {
+	size_t len = (size_t)text->len;
+	if (fwrite(text->data, 1, len, stdout) != len || fwrite("\n", 1, 1, stdout) != 1 || fflush(stdout) != 0) {
+		const char *why = strerror(errno);
+		raise_about(copy("stdout", 6), why);
+	}
+	zg_drop(text);
+}
+
 zg_str *zg_join(zg_str *a, zg_str *b) {
 	if (b->len > INT64_MAX - a->len) {
 		raise_error("str too long");

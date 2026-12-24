@@ -83,6 +83,8 @@ zg_str *zg_float_to_str(double x); // the fewest digits that no other float is n
 zg_str *zg_rune_to_str(uint32_t c); // the character itself, in UTF-8
 zg_str *zg_bool_to_str(bool b); // "true" or "false"
 
+void zg_print(zg_str *text); // writes text and a line end to stdout, at once
+
 zg_str *zg_join(zg_str *a, zg_str *b);
 bool zg_same(zg_str *a, zg_str *b);
 

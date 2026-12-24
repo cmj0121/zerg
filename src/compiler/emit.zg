@@ -205,6 +205,10 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 	if word == "match" {
 		return match_cases(src, pos, functions, variables, live)
 	}
+	if word == "print" {
+		value := converted(pos, expr(src, after, functions, variables), "str")
+		return step_code(value) + "zg_print(" + step_name(value) + ");\n"
+	}
 	if word == "return" {
 		value := typed(expr(src, after, functions, variables), scope.type_of(variables, "return"))
 		code := step_code(value) + live + "return " + step_name(value) + ";\n"

@@ -13,24 +13,26 @@ import (
 
 // compiler stands in for a compiler of Zerg: its programs are shell scripts. It refuses a
 // program that starts with "refuse", and wrongly writes one that starts with "refuse both" or
-// hides the name of the file for "refuse it" or the line of the source for "refuse bare". For
-// "refuse other" the mistake is in a/b.zg beside it.
+// hides the name of the file for "refuse it", the line of the source for "refuse bare" or the why for
+// "refuse only". For "refuse other" the mistake is in a/b.zg beside it.
 const compiler = `#!/bin/sh
 case $(head -n 1 "$2") in
-"refuse both") cp "$2" "$4"; printf '%s:1:1: no\n  |\n1 | refuse both\n  | ^^^^^^\n' "$2" >&2; exit 1 ;;
+"refuse both") cp "$2" "$4"; printf '%s:1:1: no\n  |\n1 | refuse both\n  | ^^^^^^\n  why: so\n' "$2" >&2; exit 1 ;;
 "refuse it") echo "1:1: no" >&2; exit 1 ;;
 "refuse bare") echo "$2:1:1: no" >&2; exit 1 ;;
-"refuse other") printf '%s/a/b.zg:3:5: no\n  |\n3 | the end\n  |     ^^^\n' "$(dirname "$2")" >&2; exit 1 ;;
-refuse) printf '%s:1:1: no\n  |\n1 | refuse\n  | ^^^^^^\n' "$2" >&2; exit 1 ;;
+"refuse only") printf '%s:1:1: no\n  |\n1 | refuse only\n  | ^^^^^^\n' "$2" >&2; exit 1 ;;
+"refuse other") printf '%s/a/b.zg:3:5: no\n  |\n3 | the end\n  |     ^^^\n  why: so\n' "$(dirname "$2")" >&2; exit 1 ;;
+refuse) printf '%s:1:1: no\n  |\n1 | refuse\n  | ^^^^^^\n  why: so\n' "$2" >&2; exit 1 ;;
 esac
 cp "$2" "$4" && chmod +x "$4"
 `
 
 // What compiler shows below the first line of a refusal.
 const (
-	marked      = "  |\n1 | refuse\n  | ^^^^^^\n"
-	markedBoth  = "  |\n1 | refuse both\n  | ^^^^^^\n"
-	markedOther = "  |\n3 | the end\n  |     ^^^\n"
+	marked      = "  |\n1 | refuse\n  | ^^^^^^\n  why: so\n"
+	markedBoth  = "  |\n1 | refuse both\n  | ^^^^^^\n  why: so\n"
+	markedOnly  = "  |\n1 | refuse only\n  | ^^^^^^\n"
+	markedOther = "  |\n3 | the end\n  |     ^^^\n  why: so\n"
 )
 
 func TestRunAll(t *testing.T) {
@@ -61,6 +63,7 @@ func TestRunAll(t *testing.T) {
 		{"is refused without a file", map[string]string{"compile-fail/a.zg": "refuse it", "compile-fail/a.err": "1:1: no\n"}, 1, `says "1:1: no\n"`},
 		{"is refused and written", map[string]string{"compile-fail/a.zg": "refuse both", "compile-fail/a.err": "1:1: no\n" + markedBoth}, 1, "still wrote"},
 		{"is refused without the line", map[string]string{"compile-fail/a.zg": "refuse bare", "compile-fail/a.err": "1:1: no\n"}, 1, "the compiler shows"},
+		{"is refused without a why", map[string]string{"compile-fail/a.zg": "refuse only", "compile-fail/a.err": "1:1: no\n" + markedOnly}, 1, "does not end with one why"},
 		{"is refused without a reason", map[string]string{"compile-fail/a.zg": "refuse"}, 1, "a.err"},
 		{"is not refused", map[string]string{"compile-fail/a.zg": sh, "compile-fail/a.err": ""}, 1, "exits 0, not 1"},
 
@@ -264,7 +267,8 @@ func TestExcerpt(t *testing.T) {
 func TestAnswer(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.zg")
 	write(t, path, "fn (")
-	const shown = "  |\n1 | fn (\n  |    ^\n"
+	const marked = "  |\n1 | fn (\n  |    ^\n"
+	const shown = marked + "  why: so\n"
 	for _, test := range []struct {
 		name string
 		got  result
@@ -275,6 +279,12 @@ func TestAnswer(t *testing.T) {
 		{"says no line", result{code: 1, stderr: path + ":1:4: no\n"}, ""},
 		{"marks another place", result{code: 1, stderr: path + ":1:4: no\n  |\n1 | fn (\n  | ^^\n"}, ""},
 		{"shows a color", result{code: 1, stderr: path + ":1:4: no\n  |\n1 | fn (\n  |    \x1b[31m^\x1b[0m\n"}, ""},
+		{"says how to go on", result{code: 1, stderr: path + ":1:4: no\n" + shown + "  help: write f\n"}, "1:4: no"},
+		{"says no why", result{code: 1, stderr: path + ":1:4: no\n" + marked}, ""},
+		{"says an empty why", result{code: 1, stderr: path + ":1:4: no\n" + marked + "  why: \n"}, ""},
+		{"says only a help", result{code: 1, stderr: path + ":1:4: no\n" + marked + "  help: write f\n"}, ""},
+		{"says an empty help", result{code: 1, stderr: path + ":1:4: no\n" + shown + "  help: \n"}, ""},
+		{"says two whys", result{code: 1, stderr: path + ":1:4: no\n" + shown + "  why: so\n"}, ""},
 		{"says more", result{code: 1, stderr: path + ":1:4: no\n" + shown + "more\n"}, ""},
 		{"refuses with another exit code", result{code: 3, stderr: path + ":1:4: no\n" + shown}, ""},
 		{"refuses on stdout", result{code: 1, stdout: "no\n", stderr: path + ":1:4: no\n" + shown}, ""},
@@ -292,7 +302,7 @@ func TestAnswer(t *testing.T) {
 // The compilers of the cuts: each refuses a program without "main". Such a cut is empty, or starts
 // with "fn".
 const (
-	showCut  = `case $(head -n 1 "$2") in "") printf '  |\n1 |\n  | ^\n' ;; *) printf '  |\n1 | %s\n  | ^^\n' "$(head -n 1 "$2")" ;; esac >&2; `
+	showCut  = `case $(head -n 1 "$2") in "") printf '  |\n1 |\n  | ^\n  why: so\n' ;; *) printf '  |\n1 | %s\n  | ^^\n  why: so\n' "$(head -n 1 "$2")" ;; esac >&2; `
 	cutter   = "#!/bin/sh\ngrep -q main \"$2\" || { echo \"$2:1:1: expected a function\" >&2; " + showCut + "exit 1; }\n"
 	reworded = "#!/bin/sh\ngrep -q main \"$2\" || { echo \"$2:1:1: no function\" >&2; " + showCut + "exit 1; }\n"
 	crashes  = "#!/bin/sh\ngrep -q main \"$2\" || { echo \"internal error\" >&2; exit 3; }\n"

@@ -1,0 +1,75 @@
+---
+SPDX-License-Identifier: CC-BY-SA-4.0
+SPDX-FileCopyrightText: 2026 cmj
+---
+
+# Zerg 的測試
+
+[English](testing.md) | 繁體中文
+
+本文譯自 [testing.md](testing.md)；兩者不一致時，以英文版為準。
+
+`make test` 執行什麼，以及以 Zerg 寫成的測試如何運作。
+
+## make test 執行的檢查
+
+每個步驟都是獨立的 target，`make help` 不列出它們：
+
+| 指令            | 作用                                                         |
+| --------------- | ------------------------------------------------------------ |
+| `make lint`     | 對所有檔案執行 `pre-commit` hooks，並執行 `go vet`           |
+| `make grammar`  | 證明 [`GRAMMAR`](../GRAMMAR) 只有一種讀法                    |
+| `make testdata` | 執行以 Zerg 寫成的測試；未取得 `testdata` submodule 時略過   |
+| `make same`     | 證明 `zerg1` 與 `zerg` 的行為與產生的 C 都相同               |
+| `make selfhost` | 證明 `zerg` 能編譯自己，且結果逐位元組相同                   |
+| `make anywhere` | 證明 `zerg` 在任何資料夾都找得到 runtime 與標準函式庫        |
+| `make failures` | 證明 C compiler 失敗時 `zerg` 的回報，以及它隱藏 `cc` 的訊息 |
+| `make files`    | 證明 `io.write_file` 寫入整個檔案，否則什麼都不改變          |
+| `make print`    | 證明 `print` 能寫出每種型別的值，而且不會遺失文字            |
+| `make why`      | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因       |
+| `make contract` | 證明產生的 C 與 runtime 都遵循 [C 契約](c-contract.zh-TW.md) |
+| `make programs` | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試               |
+
+`testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
+執行 `make build selfhost anywhere failures files print contract`。`zerg-testdata` 的 CI 每週以相同的 compiler
+執行這些測試，也包括 macOS。`scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
+
+## 測試
+
+`bin/testdata <zerg> <testdata>` 建置並執行測試中 `run`、`run-fail` 與 `compile-fail` 的每個測試。
+後面可以加上要執行的種類或測試，例如 `run`、`run/a.zg` 或 `run/two_files`。
+
+- 一個測試是檔案 `<kind>/<name>.zg`，或是資料夾 `<kind>/<name>/`，用於由多個檔案組成的程式。
+  資料夾中只建置 `main.zg`，其他 `.zg` 都不是測試。兩者的 `<kind>/<name>.err` 都放在旁邊，
+  內容是程式寫到 stderr 的文字；`<kind>/<name>.out` 則是它印出的文字，沒有這個檔案就表示什麼都不印。
+- 在 `compile-fail` 中，檔案的 `.err` 以行號開頭；資料夾的 `.err` 以出錯檔案的路徑開頭，從該資料夾算起，
+  例如 `a/b.zg:3:5: reason`。之後是[原始碼的那一行](errors.zh-TW.md#原始碼的那一行)。
+- `bin/testdata` 對測試與切割結果的每個拒絕，都從原始碼算出那一行與它的標示。沒有它們的拒絕就算失敗，
+  不論 `.err` 寫了什麼。
+- 永遠不會執行，或有兩種解讀的東西都算失敗，例如沒有 `main.zg` 的資料夾、沒有對應測試的 `.err`，以及同名的檔案與資料夾。
+
+## 切割檢查
+
+`bin/testdata -cuts <zerg> <testdata>` 切割每個 `run/*.zg`，編譯每個切割結果，並與測試中 `cuts/<name>.txt` 的答案比對。
+資料夾測試不做切割。
+
+- 邊界是某個 token 開始或結束的位移，以及字串或字元內的每個位移；0 與檔案結尾也是邊界。
+  NEWLINE 就是它那一個 `\n`；結尾補上的 NEWLINE 與 EOF 沒有位元組。
+- 切割結果是到某個邊界為止的原始碼，或移除某一個 token 的位元組後的原始碼。
+- 答案是 `ok`，或拒絕的位置與原因。其他結果都算失敗，例如 `cc` 拒絕產生的 C。
+  原始碼的那一行會檢查，但不在紀錄中。
+
+紀錄中每個切割結果占一行：它如何產生，以及答案。改動 `run/*.zg` 或錯誤訊息之後，以 `make record` 重寫紀錄；
+請像審查測試的改動一樣閱讀紀錄的差異。
+
+`make testdata` 以在 `scripts/testdata/strict` 的 sanitizer 下建出的 `zerg` 執行測試與切割檢查。
+未取得 `testdata` submodule 時兩者都略過。沒有任何測試向 `zerg0` 詢問答案：它只需要能編譯 `zerg.zg`。
+
+## zerg1 與 zerg 的行為相同
+
+`bin/testdata -same <zerg1> <zerg> <folder>...` 以兩個編譯器建置各資料夾下的每個 `.zg`；檔案可以代替資料夾。
+兩者給出相同的結束碼與輸出、
+交給 `cc` 相同的 C，建出的程式行為也相同。C 是在途中取得的：`PATH` 最前面的 `cc` 保留它的標準輸入，再呼叫真正的 `cc`。
+資料夾測試只建置其中的 `main.zg`。
+
+`make same` 對測試與 `src/compiler/zerg.zg` 執行它。出現差異，表示同一份原始碼由 `zerg0` 產生的 C 與由 `zerg` 產生的 C 行為不同。

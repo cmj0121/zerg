@@ -1,0 +1,302 @@
+---
+SPDX-License-Identifier: CC-BY-SA-4.0
+SPDX-FileCopyrightText: 2026 cmj
+---
+
+# The language
+
+English | [繁體中文](language.zh-TW.md)
+
+What a program of Zerg means. The syntax is in [`GRAMMAR`](../GRAMMAR), and what the compiler refuses is in
+[errors.md](errors.md).
+
+## The types
+
+| Type    | What it holds                                                        |
+| ------- | -------------------------------------------------------------------- |
+| `int`   | a signed integer of 64 bits                                          |
+| `uint`  | an integer of 64 bits, without a sign                                |
+| `byte`  | an integer of 8 bits, without a sign; `b'a'` is one                  |
+| `rune`  | an integer of 32 bits, without a sign, for a character; `'a'` is one |
+| `float` | the binary64 of IEEE-754                                             |
+| `bool`  | `true` or `false`                                                    |
+| `str`   | bytes that never change                                              |
+
+Nothing changes its type but a conversion `T(x)`. A number takes the type of what is beside it, or of the place it is
+for, and is an `int` where nothing gives it one:
+
+```zerg
+fn half(b: byte) -> float {
+    n := 1              # an int
+    c := b + 1          # the 1 is a byte
+    x := 1.5            # a FLOAT is always a float
+    return x + 7        # the 7 is a float
+}
+```
+
+- An expression made only of numbers takes a type as one number does. With a `//`, a `%` or an operator on bits in it,
+  it is never a `float`, so for a `float` `x` write `x + float(7 // 2)`. With a `-` with one side, it is an `int` or a
+  `float`.
+- A number in hex is a number like any other: `0xFFFFFFFFFFFFFFFF` is too large for an `int`, and is not `-1`.
+- A number in decimal becomes the nearest `float`.
+
+### The operators
+
+Both sides have the same type, but for a shift and for the `**` of a `float`:
+
+| Operator             | Takes                                        | Gives                            |
+| -------------------- | -------------------------------------------- | -------------------------------- |
+| `+`                  | the integer types, `float`, `str`            | the same type                    |
+| `-`, `*`             | the integer types, `float`                   | the same type                    |
+| `/`                  | the integer types, `float`                   | a `float`                        |
+| `//`                 | the integer types, `float`                   | the same type; `int` for `float` |
+| `%`                  | the integer types                            | the same type                    |
+| `**`                 | the integer types, or a `float` and an `int` | the type of its left side        |
+| `-` with one side    | `int`, `float`                               | the same type                    |
+| `&`, `\|`, `^`, `~`  | the integer types                            | the same type                    |
+| `<<`, `>>`           | an integer, and an `int` for the count       | the type of its left side        |
+| `<`, `<=`, `>`, `>=` | the integer types, `float`                   | a `bool`                         |
+| `==`, `!=`           | every type                                   | a `bool`                         |
+| `and`, `or`, `not`   | `bool`                                       | a `bool`                         |
+
+- The steps of an expression run from left to right. `and` and `or` run their right side only when it is needed.
+- **Integers.** A result that its type cannot hold raises, as `int overflow`. `a // b` rounds so that `a % b` is never
+  negative: `-7 // 2` is `-4`, and `7 // -2` is `-3`. A `b` of 0 raises `division by zero`. A `**` with a right side
+  below 0 raises `negative exponent`, and `0 ** 0` is 1.
+- **Shifts.** `a << n` loses the bits that it moves out, and never overflows. `a >> n` keeps the sign of an `int`. Both
+  raise `shift count out of range` when `n` is below 0, or not below the number of bits of the type.
+- **Floats.** `/` never raises: `1.0 / 0` and `7 / 0` are an infinity, and `0.0 / 0` is a NaN. `/` of two integers is
+  that of their `float(x)`. `x ** n` multiplies, so it is the same on every system; below 0 it is `1 / x ** -n`.
+- **`//` of two `float`** is `a / b` rounded to an `int`: down when `b` is above 0, and up when it is below. So
+  `-3.7 // 1` is `-4`. It raises `division by zero`, `NaN is not an int` or `int overflow`.
+
+### The conversions
+
+- `int`, `uint`, `byte` and `rune` take any integer, and raise when they cannot hold it. `float` takes any integer or
+  `float`, and gives the nearest one.
+- No integer type takes a `float`, since each way to round it is a choice: `x // 1` rounds down.
+- There is no `bool(x)`: compare instead, as in `x != 0`.
+- `str` takes every type:
+
+| `str(x)` of | Gives                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------- |
+| an integer  | `x` in decimal                                                                                    |
+| a `rune`    | the character in UTF-8; raises `invalid rune` for a surrogate, or above 0x10FFFF                  |
+| a `float`   | the fewest digits that are read as `x` again: `3.0`, `-0.0`, `1.5e-7`, or `Inf`, `-Inf` and `NaN` |
+| a `bool`    | `true` or `false`                                                                                 |
+| a `str`     | `x`                                                                                               |
+
+A `float` has an exponent from `1e16` on, and below `0.0001`.
+
+### A runtime exception
+
+What raises says why on stderr, and the program exits 2. A program cannot handle it yet.
+
+## The names
+
+A variable ends with its block, and its name may then be declared again. The value of a declaration comes before the
+name it declares. A type is not a function, so a variable may be named `str`; `str(x)` is then a call of the variable.
+
+### Shadowing
+
+A name in scope may be declared again when it never changes. The new variable shadows the old one:
+
+| The name in scope                           | May be shadowed                                           |
+| ------------------------------------------- | --------------------------------------------------------- |
+| a variable without `mut`, or a parameter    | yes, in the same block and in a block inside              |
+| a `mut` variable                            | no, not in a block inside either                          |
+| a constant, a function, a module, a builtin | no, wherever the file defines it, also after the variable |
+
+```zerg
+fn show(n: int) -> str {
+    n := n + 1          # the n on the right is the parameter
+    if n > 9 {
+        n := "many"     # another type, up to the end of this block
+        return n
+    }
+    return str(n)       # the int again
+}
+```
+
+- The new variable may be `mut`, as in `mut x := x`, and is then protected itself.
+- Each turn of a loop starts with the variable around the loop again.
+- A `mut` variable is protected because `i := i + 1` in a loop is most likely `i = i + 1`: the loop would never end.
+
+### The constants
+
+`const TAB := 9` defines a constant of a file, and `pub const` one that other files use as `lexer.TAB`. Its value holds
+literals, operators, conversions `T(x)` and other constants, in any order in the file.
+
+- `zerg` works it out, exactly as the program would, so an import runs nothing. What would raise in the program is an
+  error of the compiler, also when nothing uses the constant.
+- A constant may be a `float`: a number, a `-` before it, another constant, or `float(x)` of an integer. Nothing else is
+  computed with a `float`, since `zerg` does not round as IEEE-754 does.
+
+## The modules
+
+| The path                               | The source                                             |
+| -------------------------------------- | ------------------------------------------------------ |
+| starts with `pkg:`                     | this package: a file below the folder of the main file |
+| otherwise, has a `.` in its first part | a remote repository, which `zerg` cannot read yet      |
+| any other                              | [the standard library](#the-standard-library)          |
+
+`import "pkg:a/b"` names the module `b`, and `import "pkg:a/b" as c` names it `c`. The module is the file `a/b.zg`, or
+`a/b/mod.zg` when [the folder](#a-folder-with-a-modzg) `a/b` has one.
+
+- A module gives other files only what is `pub`, its functions and its constants.
+- Only the file with the import has the module: it is not passed on, unless it is a `pub import`.
+- The case of a path is exact, on macOS as on Linux. The imports form no cycle.
+- A file that is imported may have a `main`, which does not run.
+
+### A folder with a mod.zg
+
+A `mod.zg` makes its folder one module, and decides what the folder makes public:
+
+```zerg
+# parser/mod.zg
+pub import "pkg:parser/expr"
+
+pub fn parse(src: str) -> int {
+    return expr.read(src)
+}
+
+# main.zg
+import "pkg:parser"
+
+fn main() {
+    a := parser.parse("1 + 2")
+    b := parser.expr.read("1 + 2")
+}
+```
+
+- The path of the module is that of the folder, and this is the only way to write it. No path ends in `mod`.
+- The folder is closed: a file outside it imports only the folder itself. A file anywhere below it is inside, and
+  imports the others as in any folder. A folder in it may have a `mod.zg` of its own, and is then closed to the rest.
+- The folder of the main file is the package, so a `mod.zg` there closes nothing, and no file can import it.
+- `pub import` also makes the module public, under its own name, so it takes no `as`. It may name every module that
+  `mod.zg` can import, also one outside the folder.
+- The modules and the definitions of `mod.zg` share their names, as in any file.
+
+## print
+
+`print x` is a statement. It writes the text of `x` and a line end to stdout:
+
+```zerg
+fn main() {
+    print "Hello, Zerg!"
+    print 7 / 2             # 3.5
+    print ""                # an empty line
+}
+```
+
+- It takes one value of any type, and writes what `str(x)` gives. The type of its value is `object`, which every type
+  is. `object` is a keyword that no rule of `GRAMMAR` uses, so a program cannot write it.
+- The text is written before the next statement runs, so nothing is lost, however the program ends. A write that fails
+  raises, as in `stdout: No space left on device`.
+
+## The sugar
+
+Sugar is a shorter way to write what Zerg can already say:
+
+| Sugar           | The same as         |
+| --------------- | ------------------- |
+| `return x if c` | `if c { return x }` |
+| `match`         | one `if` in another |
+| `f"a {x}"`      | `"a " + str(x)`     |
+
+### return x if c
+
+`return x if c` runs `c` first, and `x` only when `c` is true. The function goes on when it is false, so this never ends
+a path. The `if` belongs to the `return`: it follows no other statement, and has no `else`.
+
+### match
+
+`match` tells apart the cases of one value, each on a line of its own:
+
+```zerg
+match c {                               # v := c, and then:
+    TAB => return "tab"                 # if v == TAB { return "tab" } else {
+    10 | 13 => return "line"            # if v == 10 or v == 13 { return "line" } else {
+    _ if c < 32 => return "control"     # if c < 32 { return "control" } else {
+    _ => {                              # n = n + 1
+        n = n + 1                       # return "other"
+        return "other"                  # } } }
+    }
+}
+```
+
+- The value is worked out once. The first case that fits runs, and no other one. When none fits, nothing happens.
+- A case is one or more values with a `|` between them, or `_` for every value, perhaps with an `if`. After the `=>` is
+  one statement or a block.
+- The value has any type but `float`. A case holds an integer, a string, a rune, a byte, `true`, `false`, or the name of
+  a constant, as `TAB` or `lexer.TAB`. A name never declares a variable.
+- A case that never runs is an error: a value that already has a case without an `if`, also when it is written in
+  another way, as `10` and `0xA`, and any case after a `_` without an `if`.
+- The cases cover every value with a `_` without an `if`, or with both `true` and `false` without one. Only then can a
+  `match` end every path.
+
+### f"{x}"
+
+An f-string is text that looks like its result, with the values in it:
+
+| f-string               | The same as                 |
+| ---------------------- | --------------------------- |
+| `f"{word} is not mut"` | `str(word) + " is not mut"` |
+| `f"line {n + 1}"`      | `"line " + str(n + 1)`      |
+| `f"{{{n}}}"`           | `"{" + str(n) + "}"`        |
+
+- In each `{}` is one expression of any type. `{{` is the character `{`, and `}}` is `}`.
+- No string, no other f-string and no comment is inside a `{}`: give the text a name first. A rune or a byte is allowed.
+  So the end of the token is found without reading an expression.
+- A constant may be an f-string. An `import` and a case of a `match` take none.
+
+### A new sugar
+
+A new sugar is added only when all of these hold, and the change that adds it puts it in the table:
+
+1. It is the same as one longer form that Zerg already has.
+2. It does exactly what that form does: the same parts run, in the same order.
+3. Real programs write the longer form again and again.
+
+## The builtins
+
+They are what the source of `zerg` needs and Zerg cannot express:
+
+| Builtin                                        | What it does                                                       |
+| ---------------------------------------------- | ------------------------------------------------------------------ |
+| `arg(i: int) -> str`                           | an argument of the program, from 0; empty when there are fewer     |
+| `program_folder() -> str`                      | the folder of the program, with its `/`; empty when not found      |
+| `file_exists(folder: str, path: str) -> bool`  | a file below `folder`, by its exact case; `folder` may be empty    |
+| `len(s: str) -> int`                           | the number of bytes                                                |
+| `byte_at(s: str, i: int) -> int`               | one byte                                                           |
+| `slice(s: str, from: int, to: int) -> str`     | the bytes from `from` up to, but not including, `to`               |
+| `cc(code: str, runtime: str, out: str) -> int` | compiles C: the code of `cc`, 127 with no `cc`, -1 with no runtime |
+| `fail(why: str)`                               | says why on stderr and exits 1                                     |
+| `internal_error(why: str)`                     | says `internal error:` and why on stderr, and exits 3              |
+
+## The standard library
+
+`import "io"` gives a module of the standard library, which is written in Zerg:
+
+| Module | Function                        | What it does                                                 |
+| ------ | ------------------------------- | ------------------------------------------------------------ |
+| `io`   | `read_file(path: str) -> str`   | the whole file; a runtime exception when it cannot be read   |
+| `io`   | `write_file(path: str, s: str)` | makes `s` the whole file; a runtime exception when it cannot |
+
+```zerg
+import "io"
+
+fn size(path: str) -> int {
+    return len(io.read_file(path))
+}
+```
+
+`io.write_file` changes the whole file or nothing:
+
+- It writes to a new folder `.zerg-XXXXXX` beside the file, and then renames what it wrote over the file. So another
+  program never sees a part. Only a signal that ends the program can leave the folder behind.
+- A link stays, and the file it leads to is written.
+- A file that is there keeps its owner, its group and its permissions; when it cannot keep them, the write raises. A new
+  file gets the permissions that the umask leaves.
+- It raises for a folder or a device, and for a file or a folder of the file that the user may not write.
+- The file is a new one for the system: another hard link keeps the old bytes, and an ACL is lost.

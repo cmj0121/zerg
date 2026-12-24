@@ -21,12 +21,14 @@ zerg hello.zg -o hello && ./hello
 
 ## Highlights
 
-- **One way to do it.** One form for each idea, and a [grammar](GRAMMAR) with only one reading.
-- **Errors that teach.** Each one shows the line, says why it is wrong, and often how to fix it.
-- **Safe by default.** Types are static and inferred, and never convert by themselves. A variable changes only with
-  `mut`. An `int` that overflows ends the program, and never wraps.
-- **Small and portable.** A program becomes C17, and GCC or Clang makes it a native binary.
-- **Written in itself.** The compiler is a Zerg program, and rebuilds itself byte for byte.
+| Highlight              | What it means                                                                            |
+| ---------------------- | ---------------------------------------------------------------------------------------- |
+| **One way to do it**   | one form for each idea, and a [grammar](GRAMMAR) with only one reading                   |
+| **Errors that teach**  | each one shows the line, says why it is wrong, and often how to fix it                   |
+| **Static types**       | they are inferred, and never convert by themselves                                       |
+| **Safe by default**    | only a `mut` variable changes, and an `int` that overflows ends the program, never wraps |
+| **Small and portable** | a program becomes C17, and GCC or Clang makes it a native binary                         |
+| **Written in itself**  | the compiler is a Zerg program, and rebuilds itself byte for byte                        |
 
 A mistake looks like this:
 
@@ -52,7 +54,10 @@ make install    # ~/.local/bin/zerg
 
 ## Read more
 
-- [docs/architecture.md](docs/architecture.md): how the compiler works, and every error message
+- [docs/language.md](docs/language.md): the language and its standard library
+- [docs/errors.md](docs/errors.md): every error message
+- [docs/architecture.md](docs/architecture.md): how the compiler works
+- [docs/testing.md](docs/testing.md): what `make test` runs
 - [docs/c-contract.md](docs/c-contract.md): the C that it writes
 - [editors/vim](editors/vim/README.md): the syntax for Vim and Neovim
 

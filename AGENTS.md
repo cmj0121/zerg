@@ -5,13 +5,16 @@ place for them. `CLAUDE.md` only imports it, so change this file and never add a
 
 ## Read first
 
-| File                                         | What it tells                                                   |
-| -------------------------------------------- | --------------------------------------------------------------- |
-| [README.md](README.md)                       | what Zerg is, and how to start                                  |
-| [GRAMMAR](GRAMMAR)                           | the syntax                                                      |
-| [docs/architecture.md](docs/architecture.md) | the compilers, the checks, every error message, and the runtime |
-| [docs/c-contract.md](docs/c-contract.md)     | the C that the compiler and the runtime may use                 |
-| [.cardout.yaml](.cardout.yaml)               | how a card of the CardOut board is worked on                    |
+| File                                         | What it tells                                    |
+| -------------------------------------------- | ------------------------------------------------ |
+| [README.md](README.md)                       | what Zerg is, and how to start                   |
+| [GRAMMAR](GRAMMAR)                           | the syntax                                       |
+| [docs/language.md](docs/language.md)         | what a program means, and the standard library   |
+| [docs/errors.md](docs/errors.md)             | every error message, and which one comes first   |
+| [docs/architecture.md](docs/architecture.md) | how the compilers work                           |
+| [docs/testing.md](docs/testing.md)           | what `make test` runs, and how a test is written |
+| [docs/c-contract.md](docs/c-contract.md)     | the C that the compiler and the runtime may use  |
+| [.cardout.yaml](.cardout.yaml)               | how a card of the CardOut board is worked on     |
 
 ## Never
 
@@ -39,19 +42,19 @@ place for them. `CLAUDE.md` only imports it, so change this file and never add a
 
 ## What changes together
 
-| When you change                            | Also change                                                             |
-| ------------------------------------------ | ----------------------------------------------------------------------- |
-| the syntax                                 | `GRAMMAR` (it stays LL(1)), `docs/`, `editors/vim` and the tests        |
-| `src/compiler`, to use a new form          | `src/bootstrap`, since `zerg0` has to read it                           |
-| an error message                           | its `why`, a test that shows it, and its line in `docs/architecture.md` |
-| a message, or a program in `testdata/run/` | the cuts, with `make record`; read their diff                           |
-| the C functions that the runtime uses      | the tables of both languages of `docs/c-contract.md`                    |
-| a document with a `.zh-TW.md` beside it    | the other language, in the same change                                  |
+| When you change                            | Also change                                                       |
+| ------------------------------------------ | ----------------------------------------------------------------- |
+| the syntax                                 | `GRAMMAR` (it stays LL(1)), `docs/`, `editors/vim` and the tests  |
+| `src/compiler`, to use a new form          | `src/bootstrap`, since `zerg0` has to read it                     |
+| an error message                           | its `why`, a test that shows it, and its line in `docs/errors.md` |
+| a message, or a program in `testdata/run/` | the cuts, with `make record`; read their diff                     |
+| the C functions that the runtime uses      | the tables of both languages of `docs/c-contract.md`              |
+| a document with a `.zh-TW.md` beside it    | the other language, in the same change                            |
 
 A test in `testdata` changes in that repository first, on a branch with a pull request of its own. Then a `test(...)`
 commit here moves the submodule to it.
 
-A new sugar has to meet [the three conditions](docs/architecture.md#a-new-sugar) first.
+A new sugar has to meet [the three conditions](docs/language.md#a-new-sugar) first.
 
 ## Style
 

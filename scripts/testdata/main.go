@@ -454,7 +454,7 @@ func refused(says string) (string, error) {
 
 // excerpt returns what a refusal shows of a source: the line, and below it a mark for each character
 // of the token at col, or for one character when no whole token is there. It is worked out from
-// the rules of docs/architecture.md, not from what a compiler does.
+// the rules of docs/errors.md, not from what a compiler does.
 func excerpt(src string, line, col int) (string, error) {
 	src += "\n" // the end of a file is on a line too
 	lines := strings.SplitAfter(src, "\n")

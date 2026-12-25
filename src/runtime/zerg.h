@@ -126,6 +126,7 @@ zg_str *zg_bool_to_str(bool b); // "true" or "false"
 
 zg_str *zg_object_to_str(zg_object o); // "()"
 zg_str *zg_list_to_str(zg_list *list); // "[1, 2]"
+zg_str *zg_bytes_to_str(zg_list *bytes); // the text that a list[byte] holds
 // s as it is inside of another value: in quotes, with the escapes of a string in Zerg.
 zg_str *zg_quote(zg_str *s);
 
@@ -153,6 +154,7 @@ void zg_remove(zg_list **list, int64_t i, void *to);
 
 // The files of the system, for the standard library: no other file of Zerg can call these.
 zg_str *zg_read_file(zg_str *path); // the whole file
+zg_list *zg_read_bytes(zg_str *path); // the whole file, as a list[byte]
 // Makes s all that the file at path holds, or changes nothing and leaves nothing behind.
 void zg_write_file(zg_str *path, zg_str *s);
 

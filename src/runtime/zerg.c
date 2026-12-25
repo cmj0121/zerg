@@ -92,6 +92,33 @@ static zg_str *copy(const char *from, size_t len) {
 	return s;
 }
 
+// Tells whether len bytes are UTF-8: no overlong form, no surrogate and nothing above U+10FFFF.
+static bool is_utf8(const char *from, size_t len) {
+	const unsigned char *bytes = (const unsigned char *)from;
+	size_t i = 0;
+	while (i < len) {
+		unsigned char c = bytes[i++];
+		if (c < 0x80) {
+			continue;
+		}
+		size_t more = c >= 0xC2 && c <= 0xDF ? 1 : c >= 0xE0 && c <= 0xEF ? 2 : c >= 0xF0 && c <= 0xF4 ? 3 : 0;
+		if (more == 0 || more > len - i) {
+			return false;
+		}
+		// Only the second byte is ever narrower than the others.
+		unsigned char low = c == 0xE0 ? 0xA0 : c == 0xF0 ? 0x90 : 0x80;
+		unsigned char high = c == 0xED ? 0x9F : c == 0xF4 ? 0x8F : 0xBF;
+		for (; more > 0; more--, i++) {
+			if (bytes[i] < low || bytes[i] > high) {
+				return false;
+			}
+			low = 0x80;
+			high = 0xBF;
+		}
+	}
+	return true;
+}
+
 void zg_start(int argc, char **argv) {
 	arg_count = argc;
 	arg_values = argv;
@@ -986,7 +1013,18 @@ zg_str *zg_list_to_str(zg_list *list) {
 	return s;
 }
 
-zg_str *zg_read_file(zg_str *path) {
+zg_str *zg_bytes_to_str(zg_list *bytes) {
+	size_t len = (size_t)bytes->len;
+	if (!is_utf8(bytes->data, len)) {
+		raise_error("list[byte] is not UTF-8");
+	}
+	zg_str *s = len > 0 ? copy(bytes->data, len) : copy("", 0); // an empty list may have no data
+	zg_drop_list(bytes);
+	return s;
+}
+
+// read_all gives the bytes of the whole file at path, which the caller releases, and their number in length.
+static char *read_all(zg_str *path, size_t *length) {
 	FILE *file = fopen(path_of(path), "rb");
 	if (!file) {
 		raise_about(path, strerror(errno));
@@ -1008,10 +1046,26 @@ zg_str *zg_read_file(zg_str *path) {
 		raise_about(path, strerror(errno));
 	}
 	fclose(file);
+	*length = len;
+	return text;
+}
+
+zg_str *zg_read_file(zg_str *path) {
+	size_t len;
+	char *text = read_all(path, &len);
 	zg_str *s = copy(text, len);
 	free(text);
 	zg_drop(path);
 	return s;
+}
+
+zg_list *zg_read_bytes(zg_str *path) {
+	size_t len;
+	char *text = read_all(path, &len);
+	zg_list *bytes = zg_list_of(&zg_byte_items, (int64_t)len, text);
+	free(text);
+	zg_drop(path);
+	return bytes;
 }
 
 // folder_beside makes a new folder beside target, which only this user can open, and gives its path.

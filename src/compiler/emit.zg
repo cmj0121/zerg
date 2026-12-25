@@ -502,6 +502,9 @@ fn block(src: str, start: int, functions: str, around: str, live: str, own: str,
 fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 	word := token.text(src, pos)
 	after := token.next(src, pos)
+	if word == "for" and syntax.list_of(src, pos) >= 0 {
+		return each(src, pos, functions, variables, live)
+	}
 	if word == "for" {
 		value := expr(src, after, functions, variables)
 		inside := scope.declare(variables, "for", str(pos) + " " + live)
@@ -554,6 +557,29 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 		return change(src, pos, functions, variables)
 	}
 	return step_code(call(src, pos, functions, variables))
+}
+
+# The C of the for at pos over the items of a list. The step of the list owns it up to the end of the loop, so
+# no change of a variable shows in it. t<pos> is the place of the next item.
+fn each(src: str, pos: int, functions: str, variables: str, live: str) -> str {
+	held := typed(expr(src, syntax.list_of(src, pos), functions, variables), "list[int]")
+	dropped := release(step_name(held), step_type(held))
+	typ := scope.item_of(step_type(held))
+	name := token.next(src, pos)
+	word := token.text(src, name)
+	inside := scope.declare(scope.declare(variables, "for", str(pos) + " " + dropped + live), word, meaning(src, name, typ, variables))
+	variable := c_variable(inside, word)
+	next := "t" + str(pos)
+	body := block(src, syntax.block_of(src, pos), functions, inside, dropped + live, release(variable, typ), "")
+	start := step_code(held) + "int64_t " + next + " = 0;\n" + label(body, "n" + str(pos))
+	ended := "if (" + next + " == zg_len_list(" + kept(step_name(held), step_type(held)) + ")) {\nbreak;\n}\n"
+	item := c_type(typ) + variable + " = " + item_at(step_name(held), next, typ) + ";\n" + unused(variable) + next + "++;\n"
+	return start + "for (;;) {\n" + ended + item + body + label(body, "b" + str(pos)) + dropped
+}
+
+# The C of the item at the place i of a list, with one more owner. typ is the type of the item.
+fn item_at(values: str, i: str, typ: str) -> str {
+	return kept("*(" + c_type(typ) + "*)zg_item(" + values + ", " + i + ")", typ)
 }
 
 # The C of the assignment at pos. The indexes on its left side run first, and then the value.
@@ -1199,7 +1225,7 @@ fn parts(src: str, start: int, last: str, functions: str, variables: str) -> str
 			values := typed(left, "list[int]")
 			index := typed(expr(src, token.next(src, at), functions, variables), "int")
 			typ := scope.item_of(step_type(values))
-			item := kept("*(" + c_type(typ) + "*)zg_item(" + step_name(values) + ", " + step_name(index) + ")", typ)
+			item := item_at(step_name(values), step_name(index), typ)
 			left = step(typ, at, step_code(values) + step_code(index), item) + release(step_name(values), step_type(values))
 		}
 		at = syntax.part_end(src, at)

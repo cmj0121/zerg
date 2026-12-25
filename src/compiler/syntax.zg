@@ -68,9 +68,10 @@ const TYPE := "a list has the type of its items in [ ] after it, as in list[int]
 const LIST := "a list is written on one line, with a ',' between its items, as in [1, 2]; [] is an empty one"
 const INDEX := "an index is one value in [ ] after a list, as in xs[0]"
 const ITEM := "a statement that starts with an item of a list changes it, as in xs[0] = 1, or calls a function of it when it is a list too, as in xs[0].append(1); a field of the item is used the same way, as in ps[0].x = 1"
+const IN := "in is a keyword and never a name: it is only in a for, between one name and a list, as in for x in xs"
 const COMPARE := "a comparison has two sides, and is no side of another one; the word and joins two of them"
 
-# No rule of GRAMMAR has some of them: impl, spec and in are kept for a later syntax.
+# No rule of GRAMMAR has some of them: impl and spec are kept for a later syntax.
 pub fn is_keyword(word: str) -> bool {
 	return word == "_" or word == "and" or word == "as" or word == "break" or word == "const" or word == "continue" or word == "else" or word == "enum" or word == "false" or word == "fn" or word == "for" or word == "if" or word == "impl" or word == "import" or word == "in" or word == "list" or word == "match" or word == "mut" or word == "not" or word == "object" or word == "or" or word == "print" or word == "pub" or word == "return" or word == "spec" or word == "struct" or word == "true"
 }
@@ -205,6 +206,9 @@ fn refuse_line(src: str, pos: int) {
 	}
 	if k == "if" {
 		why = IF
+	}
+	if k == "in" {
+		why = IN
 	}
 	if k == "}" {
 		why = "each statement ends where its line ends, and so the '}' of its block is on a line below"
@@ -494,7 +498,7 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 		expected(src, at, "':=', ':', '=', '.', '[' or '('", "a statement that starts with a name declares it with := or a type, changes it or an item of it with =, or calls it with ( ), as in a := 1, a: int = 1, a = 1 or f(1)", help)
 	}
 	if k == "if" or k == "for" {
-		end := read_block(src, read_condition(src, token.next(src, pos), depth, "{"), depth)
+		end := read_block(src, read_head(src, pos, depth), depth)
 		if k == "if" and kind(src, end) == "else" {
 			if kind(src, token.next(src, end)) == "if" {
 				expected(src, token.next(src, end), describe("{"), "there is no else if: an else is followed by a block, which can hold another if", "write else {, then the if on the next line, and one more '}' at the end")
@@ -559,6 +563,21 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 	return pos
 }
 
+# Reads what is between the if or the for at pos and its block.
+fn read_head(src: str, pos: int, depth: int) -> int {
+	first := token.next(src, pos)
+	if kind(src, pos) == "for" and kind_below(src, first, depth) == "NAME" {
+		at := token.next(src, first)
+		if kind(src, at) == "in" {
+			items := token.next(src, at)
+			end := read_expr(src, items, depth)
+			refuse_fields(src, items, end)
+			return end
+		}
+	}
+	return read_condition(src, first, depth, "{")
+}
+
 # Reads the condition at pos, which ends before a token of the kind end.
 fn read_condition(src: str, pos: int, depth: int, end: str) -> int {
 	at := read_expr(src, pos, depth)
@@ -572,7 +591,17 @@ fn read_condition(src: str, pos: int, depth: int, end: str) -> int {
 	if is_compare(k) {
 		expected(src, at, describe(end), COMPARE, "")
 	}
+	if k == "in" {
+		expected(src, at, describe(end), IN, "")
+	}
 	return at
+}
+
+# Refuses the '{' at at, after the expression at pos, when it creates a struct and starts no block or cases.
+fn refuse_fields(src: str, pos: int, at: int) {
+	if kind(src, at) == "{" and is_fields(src, at) and is_named(src, pos, at) {
+		refuse_struct(src, last_operand(src, pos, at))
+	}
 }
 
 # A match has at least one case.
@@ -583,9 +612,7 @@ fn read_match(src: str, pos: int, depth: int) -> int {
 	}
 	value := token.next(src, pos)
 	mut at := read_expr(src, value, depth)
-	if kind(src, at) == "{" and is_fields(src, at) and is_named(src, value, at) {
-		refuse_struct(src, last_operand(src, value, at))
-	}
+	refuse_fields(src, value, at)
 	at = take(src, take(src, at, "{", MATCH), "NEWLINE", MATCH)
 	if not is_case(kind(src, at)) {
 		refuse_case(src, at, pos, "a case")
@@ -987,7 +1014,7 @@ fn refuse_no_value(src: str, pos: int) {
 		why = k + " is between two values, and there is none before it"
 	}
 	if k == "{" {
-		why = "a '{' follows the condition of an if or a for, or the value of a match, and there is none before this one"
+		why = "a '{' follows the condition of an if or a for, the list of a for, or the value of a match, and there is none before this one"
 	}
 	if k == "=>" {
 		why = "the if of a case has a whole condition before the '=>', as in _ if n > 9 => f()"
@@ -1006,6 +1033,9 @@ fn refuse_no_value(src: str, pos: int) {
 	}
 	if k == "list" {
 		why = "list is a keyword and never a name: it is only a type, as in list[int], and a value of it is written [1, 2]"
+	}
+	if k == "in" {
+		why = IN
 	}
 	if k == "]" {
 		why = "each index has a value, and each item of a list has one after its ','"
@@ -1466,7 +1496,22 @@ pub fn case_body(src: str, pos: int) -> int {
 	return token.next(src, read_pattern(src, pos))
 }
 
+# The list that the for at pos takes the items of, or -1 when it has a condition.
+pub fn list_of(src: str, pos: int) -> int {
+	if token.text(src, pos) == "for" {
+		at := token.next(src, token.next(src, pos))
+		if token.text(src, at) == "in" {
+			return token.next(src, at)
+		}
+	}
+	return 0 - 1
+}
+
 # The block of an if or a for at pos, or the '{' of a match.
 pub fn block_of(src: str, pos: int) -> int {
+	items := list_of(src, pos)
+	if items >= 0 {
+		return read_expr(src, items, 0)
+	}
 	return read_expr(src, token.next(src, pos), 0)
 }

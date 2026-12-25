@@ -145,9 +145,10 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 - Each step of an expression goes to a C variable of its own, with its type, since C leaves the order of arguments open.
   In `zerg` it is named after the offset of its token, so no counter is needed.
 - `and` and `or` become an `if`, so the right side runs only when it is needed.
-- A `struct` is a C struct that a variable holds whole, so C copies it. Three functions belong to each: `keep_` adds an
-  owner to every `str` in it, `drop_` takes one away, and `text_` gives its `str(x)`. A list of them uses these
-  through `items_`.
+- A `struct` is a C struct that a variable holds whole, so C copies it. Four functions belong to each: `keep_` adds an
+  owner to every `str` in it, `drop_` takes one away, `text_` gives its `str(x)`, and `same_` tells whether two are
+  equal. As `zg_same` does, `same_` takes over both, so it compares every field, also after one that differs. A list of
+  them uses these through `items_`.
 - A `match` becomes a `for (;;)` that runs once, and each case in it an `if` that ends with a `break`. So more cases do
   not make the C deeper. The value is a step before the loop, and its `str` is released before the statements of a case.
 - A `break` and a `continue` become a `goto`, since a `break` of C would only leave the `for (;;)` of a `match`. They

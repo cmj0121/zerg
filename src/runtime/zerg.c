@@ -739,6 +739,13 @@ static bool same_list(const void *a, const void *b) {
 	return zg_same_list(zg_keep_list(*(zg_list *const *)a), zg_keep_list(*(zg_list *const *)b));
 }
 
+// An object has only one value.
+static bool same_object(const void *a, const void *b) {
+	(void)a;
+	(void)b;
+	return true;
+}
+
 static zg_str *text_int(const void *item) {
 	return zg_int_to_str(*(const int64_t *)item);
 }
@@ -783,7 +790,7 @@ const zg_items zg_float_items = {sizeof(double), NULL, NULL, same_float, text_fl
 const zg_items zg_bool_items = {sizeof(bool), NULL, NULL, same_bool, text_bool};
 const zg_items zg_str_items = {sizeof(zg_str *), keep_str, drop_str, same_str, text_str};
 const zg_items zg_list_items = {sizeof(zg_list *), keep_list, drop_list, same_list, text_list};
-const zg_items zg_object_items = {sizeof(zg_object), NULL, NULL, NULL, text_object};
+const zg_items zg_object_items = {sizeof(zg_object), NULL, NULL, same_object, text_object};
 
 zg_list *zg_list_of(const zg_items *items, int64_t len, const void *from) {
 	zg_list *list = malloc(sizeof *list);

@@ -10,19 +10,22 @@ verify:
 blocked:
   max_retries: 3
   on_missing_ac: true
-# A passed card waits for a person to merge its pull request: about four days before it is blocked.
+# A pull request that waits for a person, such as a change to the language, is blocked after about four days.
 merge_check:
   interval: 1h
   limit: 100
 agents:
-  parallel: 3
-  auto_merge: false # open the pull request, and never merge it
+  parallel: 5
+  # Merge a pull request once every check passes. The design-gate check holds a change to the language for a person.
+  auto_merge: true
   auto_queued_by: any
   language: zh-TW
   # The steps of wisdom:smith, which itself stops for approval and makes its own branch.
   skills:
     - wisdom:architecture
+    - wisdom:spec # the spec in docs/, before any code
     - wisdom:code
     - wisdom:test
     - wisdom:review
     - wisdom:commit
+    - wisdom:history # each commit a whole step, before the pull request

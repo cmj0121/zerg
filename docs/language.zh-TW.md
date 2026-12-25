@@ -177,7 +177,7 @@ fn main() {
 ```
 
 - 每個欄位各佔一行，可以是任何型別，包括另一個 `struct`、[list](#struct-裡的-list) 或 `enum`。
-  檔案中定義的順序沒有影響，但型別不能包含自己，也不能透過其他型別包含自己。
+  檔案中定義的順序沒有影響。`struct` 只能透過 list 或 `enum` [包含自己](#包含自己的型別)。
 - 建立值時，在同一行依定義的順序寫出每個欄位的名稱與值。
 - 只有 `mut` 變數的欄位可以修改，包括更內層的欄位，例如 `line.from.x = 1`。
 - 賦值、傳入參數與 `return` 都會複製這個值：修改其中一個，另一個永遠不變。
@@ -340,7 +340,7 @@ fn main() {
 
 - 每個 `.` 與每個 `[ ]` 都遵循各自的規則：只有 `mut` 變數能改變、欄位只有宣告該 `struct` 的檔案能使用、索引超出範圍會引發例外。
   賦值時先求左側的索引，再求值。
-- 型別也不能透過 list 包含自己，因此 `Tree` 不能有型別是 `list[Tree]` 的欄位。
+- `struct` 可以有自己型別的 list，例如 [`Tree`](#包含自己的型別) 可以有型別是 `list[Tree]` 的欄位。
 - `==` 與 `!=` 比較 `list[Point]` 的項目時，與比較兩個 `Point` 相同；list 是欄位時也一樣。
 
 ## enum
@@ -368,8 +368,8 @@ fn main() {
 }
 ```
 
-- 每種變體各佔一行，可以不帶值，或帶有任何型別的值，包括 `struct`、list 或另一個 `enum`。至少要有一種變體，
-  `enum` 不能包含自己，也不能透過其他型別包含自己。
+- 每種變體各佔一行，可以不帶值，或帶有任何型別的值，包括 `struct`、list 或另一個 `enum`。至少要有一種變體。
+  `enum` 可以[包含自己](#包含自己的型別)。
 - 變體一律寫出型別的名稱，例如 `Shape.Empty`，因此兩個型別可以有同名的變體。
 - 建立值時，依定義的順序寫出該變體的每個值。它與其他運算式相同，因此可以寫 `s == Shape.Empty`。`( )` 中可以直接建立
   `struct`，例如 `Shape.Dot(Point{x: 1, y: 2})`。
@@ -391,6 +391,52 @@ fn main() {
 
 `str(x)` 與 `print x` 顯示變體的名稱與它的值，例如 `Rect(2, 3)`，不顯示型別的名稱。不帶值的變體只有名稱。
 裡面的 `str` 有引號，[與 `struct` 相同](#struct-的文字)。
+
+### 包含自己的型別
+
+型別可以透過 `enum` 的變體或 list 包含自己，中間也可以經過其他型別。因此樹狀的資料不需要指標：
+
+```zerg
+enum Expr {
+    Num(int)
+    Add(Expr, Expr)
+}
+
+fn value(e: Expr) -> int {
+    match e {
+        Expr.Num(n) => return n
+        Expr.Add(a, b) => return value(a) + value(b)
+    }
+}
+
+fn main() {
+    print value(Expr.Add(Expr.Num(1), Expr.Num(2)))    # 3
+}
+```
+
+```zerg
+struct Node {
+    name: str
+    kids: list[Node]
+}
+
+fn main() {
+    mut n := Node{name: "a", kids: []}
+    n.kids.append(Node{name: "b", kids: []})
+    old := n
+    n.kids[0].kids.append(n)    # n 的複製
+    print len(n.kids[0].kids)   # 1
+    print len(old.kids[0].kids) # 0
+}
+```
+
+- 每個型別都必須有能建立的值：`struct` 需要每個欄位的值，`enum` 需要其中一種變體的值，list 可以是空的，所以不需要任何值。
+  因此 `struct` 有自己型別的欄位是錯誤，每種變體都包含自己的 `enum` 也是，除非是透過 list。
+- 它與其他值一樣會複製，修改其中一個，另一個永遠不變。複製時共用它帶有的內容，因此不論樹有多大，花的時間都相同。
+- 值不可能包含自己：它在它帶有的所有值之後才建立，而放進 list 的是複製，`n.kids.append(n)` 也一樣。
+  因此不會有循環，最後一個擁有者離開時，值就會釋放。
+- 值可以有任何深度：建立、複製、比對與釋放都不需要更多 stack。`==`、`!=`、`str(x)` 與 `print x` 則像呼叫自己的函式一樣
+  逐層處理，因此值太深而超出 stack 時，程式會中止。
 
 ## 模組
 

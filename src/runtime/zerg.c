@@ -26,7 +26,7 @@ _Static_assert(FLT_EVAL_METHOD == 0, "a double is computed with more bits than i
 
 static int arg_count;
 static char **arg_values;
-static int64_t live; // strs and lists that are not released
+static int64_t live; // strs and boxes that are not released
 
 // raise_error ends the program, until a program can handle an exception.
 static _Noreturn void raise_error(const char *why) {
@@ -100,7 +100,7 @@ void zg_start(int argc, char **argv) {
 int zg_end(void) {
 #ifdef ZG_COUNT // only in the tests
 	if (live != 0) {
-		fprintf(stderr, "%" PRId64 " str or list never released\n", live);
+		fprintf(stderr, "%" PRId64 " values never released\n", live);
 		return 4;
 	}
 #endif
@@ -119,6 +119,45 @@ void zg_drop(zg_str *s) {
 		live--;
 		free(s);
 	}
+}
+
+void *zg_box_of(const void *from, uint64_t size, void (*empty)(zg_box *box)) {
+	zg_box *box = malloc((size_t)size);
+	if (!box) {
+		raise_error("out of memory");
+	}
+	memcpy(box, from, (size_t)size);
+	*box = (zg_box){1, NULL, empty};
+	live++;
+	return box;
+}
+
+void zg_keep_box(zg_box *box) {
+	box->refs++;
+}
+
+// To empty a box drops the boxes in it, also those that start a list. They only wait here, and the first call
+// releases them one after another, so the calls are never deeper than for one box.
+void zg_drop_box(zg_box *box) {
+	static zg_box *waiting;
+	static bool releasing;
+	if (--box->refs > 0) {
+		return;
+	}
+	box->next = waiting;
+	waiting = box;
+	if (releasing) {
+		return;
+	}
+	releasing = true;
+	while (waiting) {
+		box = waiting;
+		waiting = box->next;
+		(*box->empty)(box);
+		live--;
+		free(box);
+	}
+	releasing = false;
 }
 
 int64_t zg_add(int64_t a, int64_t b) {
@@ -792,6 +831,14 @@ const zg_items zg_str_items = {sizeof(zg_str *), keep_str, drop_str, same_str, t
 const zg_items zg_list_items = {sizeof(zg_list *), keep_list, drop_list, same_list, text_list};
 const zg_items zg_object_items = {sizeof(zg_object), NULL, NULL, same_object, text_object};
 
+static void empty_list(zg_box *box) {
+	zg_list *list = (zg_list *)box;
+	for (int64_t i = 0; list->items->drop && i < list->len; i++) {
+		(*list->items->drop)(zg_item(list, i));
+	}
+	free(list->data);
+}
+
 zg_list *zg_list_of(const zg_items *items, int64_t len, const void *from) {
 	zg_list *list = malloc(sizeof *list);
 	char *data = NULL;
@@ -804,26 +851,18 @@ zg_list *zg_list_of(const zg_items *items, int64_t len, const void *from) {
 	if (len > 0) {
 		memcpy(data, from, (size_t)(len * items->size));
 	}
-	*list = (zg_list){1, len, len, items, data};
+	*list = (zg_list){{1, NULL, empty_list}, len, len, items, data};
 	live++;
 	return list;
 }
 
 zg_list *zg_keep_list(zg_list *list) {
-	list->refs++;
+	zg_keep_box(&list->box);
 	return list;
 }
 
 void zg_drop_list(zg_list *list) {
-	if (--list->refs > 0) {
-		return;
-	}
-	for (int64_t i = 0; list->items->drop && i < list->len; i++) {
-		(*list->items->drop)(zg_item(list, i));
-	}
-	live--;
-	free(list->data);
-	free(list);
+	zg_drop_box(&list->box);
 }
 
 int64_t zg_len_list(zg_list *list) {
@@ -852,12 +891,12 @@ void *zg_item(const zg_list *list, int64_t i) {
 // own makes *list a list with only one owner, and returns it.
 static zg_list *own(zg_list **list) {
 	zg_list *old = *list;
-	if (old->refs > 1) {
+	if (old->box.refs > 1) {
 		*list = zg_list_of(old->items, old->len, old->data);
 		for (int64_t k = 0; old->items->keep && k < old->len; k++) {
 			(*old->items->keep)(zg_item(old, k));
 		}
-		old->refs--;
+		old->box.refs--;
 	}
 	return *list;
 }

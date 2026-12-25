@@ -121,6 +121,7 @@ They are one `str`, each between two `:`, with its type after a `=`:
 | `enum a/b.S:=Empty,Rect,`       | the variants of an `enum`                                                      |
 | `a/b.S.Rect:=a/b.S(int,int,)5`  | a variant, as a function that gives its `enum`                                 |
 | `type a/b.P:=3`                 | the line of a `struct` or an `enum`                                            |
+| `boxed a/b.S:=`                 | an `enum` that contains itself, and not only through a list                    |
 
 - A type is `int` and the like, `object`, or a `struct` or an `enum`: the path of its module, a `.` and its name, as
   `a/b.P`, or `.P` in the main file. So two of one name in two files are two types, and none is mistaken for another
@@ -154,6 +155,10 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
   them uses these through `items_`.
 - An `enum` is a C struct with the same four functions. `v_case` is the place of its variant, and `v_held` a union
   with one struct for each variant that holds something. What a case takes out is a variable with an owner of its own.
+- An `enum` that [contains itself](language.md#a-type-that-contains-itself) cannot be held whole. Its `type_` is a
+  pointer to a `box_`, which starts with a `zg_box` and has a count of its owners, as a `str` has. Its content never
+  changes, so `keep_` only adds an owner. Every cycle of types goes through such an `enum` or through a list, which is a
+  pointer already, so a `struct` and any other `enum` are held whole.
 - A `match` becomes a `for (;;)` that runs once, and each case in it an `if` that ends with a `break`. So more cases do
   not make the C deeper. The value is a step before the loop, and its `str` is released before the statements of a case.
 - A `break` and a `continue` become a `goto`, since a `break` of C would only leave the `for (;;)` of a `match`. They
@@ -177,6 +182,8 @@ compiled into every binary.
   of its own first when there is another owner, so no copy shows it. The room of a list doubles when it is full.
 - A list is the same C type for every `T`. It points to a `zg_items`, which tells the size of an item, and how to keep,
   release and compare one and give its text. The C of a program has one more for each `struct` and each `enum`.
+- A list and a `box_` start with a `zg_box`. Its last owner puts it on a list of those that wait, and `zg_drop_box`
+  empties them one after another. One inside another waits there too, so a deep value does not make the calls deeper.
 - The runtime finds the digits of a `float` with integers alone, and never calls `pow`, so they are the same on every
   system.
 

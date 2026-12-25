@@ -25,11 +25,25 @@ import "pkg:type"
 #
 # An enum is a C struct too, with the same functions: v_case is the place of its variant, and v_held a
 # union with one struct for each variant that holds something. v_0 is the first value in that.
+#
+# An enum that contains itself is boxed: its type is a pointer to that struct, which starts with a zg_box and
+# has a count of its owners. Its content never changes, so all owners share it. empty_ releases what it
+# holds. A list is a pointer in C already, so it boxes nothing, and each cycle of types goes through one of
+# the two: C can hold every other type whole.
 
-# The C that declares the types of src and their functions. C needs a type before one that holds it.
+# The C that declares the types of src and their functions. C needs a type before one that holds it, and of
+# a boxed one only its name.
 pub fn declarations(src: str, functions: str) -> str {
 	mut code := ""
 	mut pos := syntax.first_definition(src)
+	for pos < len(src) {
+		typ := source.module(src) + "." + token.text(src, syntax.name_of(src, pos))
+		if scope.is_boxed(functions, typ) {
+			code = code + "typedef struct box_" + c_defined(typ) + " *type_" + c_defined(typ) + ";\n"
+		}
+		pos = token.next(src, syntax.read_definition(src, pos))
+	}
+	pos = syntax.first_definition(src)
 	for pos < len(src) {
 		if syntax.definition(src, pos) == "struct" or syntax.definition(src, pos) == "enum" {
 			code = with_type(source.module(src) + "." + token.text(src, syntax.name_of(src, pos)), functions, code)
@@ -50,7 +64,7 @@ fn with_type(typ: str, functions: str, code: str) -> str {
 	mut at := 0
 	for at < len(held) {
 		found := scope.type_at(held, at)
-		if scope.is_defined(found) and scope.module_of(found) == scope.module_of(typ) {
+		if scope.is_beside(found, typ) and not scope.is_boxed(functions, found) {
 			before = with_type(found, functions, before)
 		}
 		at = at + len(found) + 1
@@ -61,7 +75,11 @@ fn with_type(typ: str, functions: str, code: str) -> str {
 	} else {
 		members = struct_members(typ, functions)
 	}
-	return before + "typedef struct {\n" + members + "} type_" + name + ";\n" + c_type(typ) + "keep_" + name + "(" + c_type(typ) + "v_all);\nvoid drop_" + name + "(" + c_type(typ) + "v_all);\nzg_str *text_" + name + "(" + c_type(typ) + "v_all);\nbool same_" + name + "(" + c_type(typ) + "v_all, " + c_type(typ) + "v_other);\n" + type_items(name)
+	mut declared := "typedef struct {\n" + members + "} type_" + name + ";\n"
+	if scope.is_boxed(functions, typ) {
+		declared = "struct box_" + name + " {\n\tzg_box v_box;\n" + members + "};\nvoid empty_" + name + "(zg_box *v_box);\n"
+	}
+	return before + declared + c_type(typ) + "keep_" + name + "(" + c_type(typ) + "v_all);\nvoid drop_" + name + "(" + c_type(typ) + "v_all);\nzg_str *text_" + name + "(" + c_type(typ) + "v_all);\nbool same_" + name + "(" + c_type(typ) + "v_all, " + c_type(typ) + "v_other);\n" + type_items(name)
 }
 
 fn struct_members(typ: str, functions: str) -> str {
@@ -177,17 +195,26 @@ fn item_functions(name: str) -> str {
 pub fn enum_functions(src: str, pos: int, functions: str) -> str {
 	typ := source.module(src) + "." + token.text(src, syntax.name_of(src, pos))
 	name := c_defined(typ)
+	boxed := scope.is_boxed(functions, typ)
+	all := "v_all" + dot(functions, typ)
+	other := "v_other" + dot(functions, typ)
 	variants := scope.variants(functions, typ)
 	mut keeps := ""
 	mut drops := ""
 	mut texts := unused("v_all")
-	mut sames := "bool t0 = v_all.v_case == v_other.v_case;\nif (!t0) {\ndrop_" + name + "(v_all);\ndrop_" + name + "(v_other);\n}\n"
+	mut sames := "bool t0 = " + all + "v_case == " + other + "v_case;\n"
+	mut last := ""
+	if boxed {
+		last = "drop_" + name + "(v_all);\n"
+	} else {
+		sames = sames + "if (!t0) {\ndrop_" + name + "(v_all);\ndrop_" + name + "(v_other);\n}\n"
+	}
 	mut number := 0
 	mut at := 0
 	for at < len(variants) {
 		word := bytes.up_to(variants, at, 44)
 		types := scope.param_types(functions, typ + "." + word)
-		is_this := "v_all.v_case == " + str(number)
+		is_this := all + "v_case == " + str(number)
 		mut keep := ""
 		mut drop := ""
 		mut text := ""
@@ -197,14 +224,21 @@ pub fn enum_functions(src: str, pos: int, functions: str) -> str {
 		mut n := 0
 		for byte_at(types, i) != 41 {
 			found := scope.type_at(types, i)
-			value := held_value("v_all", word, n)
+			value := held_value(all, word, n)
+			beside := held_value(other, word, n)
 			if has_owner(found) {
 				keep = keep + kept(value, found) + ";\n"
 				drop = drop + release(value, found)
 			}
-			text = text + join_text(n, before, value, found)
-			# As in a struct, each value is taken over, also after one that differs.
-			same = same + "t0 = " + compared("==", found, value, held_value("v_other", word, n)) + " && t0;\n"
+			if boxed {
+				# The box keeps its values, since it may have another owner.
+				text = text + join_text(n, before, kept(value, found), found)
+				same = same + "t0 = t0 && " + compared("==", found, kept(value, found), kept(beside, found)) + ";\n"
+			} else {
+				text = text + join_text(n, before, value, found)
+				# As in a struct, each value is taken over, also after one that differs.
+				same = same + "t0 = " + compared("==", found, value, beside) + " && t0;\n"
+			}
 			before = ", "
 			i = i + len(found) + 1
 			n = n + 1
@@ -222,17 +256,29 @@ pub fn enum_functions(src: str, pos: int, functions: str) -> str {
 			texts = texts + "if (" + is_this + ") "
 		}
 		if n == 0 {
-			texts = texts + "{\n" + literal(word, "0") + "return &l0;\n}\n"
+			texts = texts + "{\n" + literal(word, "0") + last + "return &l0;\n}\n"
 		} else {
-			texts = texts + "{\n" + text + literal(")", str(n)) + "return zg_join(t0, &l" + str(n) + ");\n}\n"
+			texts = texts + "{\n" + text + literal(")", str(n)) + last + "return zg_join(t0, &l" + str(n) + ");\n}\n"
 		}
+	}
+	if boxed {
+		empty := "void empty_" + name + "(zg_box *v_box) {\n" + c_type(typ) + "v_all = (type_" + name + ")v_box;\n" + drops + "}\n"
+		return empty + type_functions(typ, "zg_keep_box(&v_all->v_box);\n", "zg_drop_box(&v_all->v_box);\n", texts, sames + last + "drop_" + name + "(v_other);\n")
 	}
 	return type_functions(typ, keeps, drops, texts, sames)
 }
 
-# The C of the value n of the variant word in the C variable name.
-fn held_value(name: str, word: str, n: int) -> str {
-	return name + ".v_held.v_" + word + ".v_" + str(n)
+# What C has between a variable of the enum typ and a member of it.
+fn dot(functions: str, typ: str) -> str {
+	if scope.is_boxed(functions, typ) {
+		return "->"
+	}
+	return "."
+}
+
+# The C of the value n of the variant word, after the C variable and its dot in start.
+fn held_value(start: str, word: str, n: int) -> str {
+	return start + "v_held.v_" + word + ".v_" + str(n)
 }
 
 # The C name of a struct or an enum, after type_, keep_, drop_, text_ or same_: that of a function with
@@ -600,7 +646,7 @@ fn match_cases(src: str, pos: int, functions: str, variables: str, live: str) ->
 				if word != "_" {
 					inner = scope.declare(inner, word, meaning(src, taken, found, inner))
 					variable := c_variable(inner, word)
-					takes = takes + c_type(found) + variable + " = " + kept(held_value(name, variant, n), found) + ";\n" + unused(variable)
+					takes = takes + c_type(found) + variable + " = " + kept(held_value(name + dot(functions, typ), variant, n), found) + ";\n" + unused(variable)
 					own = release(variable, found) + own
 				}
 				i = i + len(found) + 1
@@ -663,7 +709,7 @@ fn case_step(src: str, pos: int, name: str, typ: str, guard: str, functions: str
 fn equal_step(src: str, pos: int, name: str, typ: str, functions: str, variables: str) -> str {
 	if scope.is_defined(typ) {
 		number := scope.variant_number(functions, typ, token.text(src, syntax.called_name(src, pos)))
-		return "bool:c" + str(pos) + ":bool c" + str(pos) + " = " + name + ".v_case == " + str(number) + ";\n"
+		return "bool:c" + str(pos) + ":bool c" + str(pos) + " = " + name + dot(functions, typ) + "v_case == " + str(number) + ";\n"
 	}
 	value := typed(unary_expr(src, pos, functions, variables), typ)
 	equal := compared("==", typ, kept(name, typ), step_name(value))
@@ -1310,11 +1356,16 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 	if scope.is_variant(src, pos, functions) {
 		typ := scope.type_of(functions, word)
 		variant := token.text(src, syntax.called_name(src, pos))
-		mut value := "(type_" + c_defined(typ) + "){.v_case = " + str(scope.variant_number(functions, typ, variant))
+		mut value := "{.v_case = " + str(scope.variant_number(functions, typ, variant))
 		if args != "" {
 			value = value + ", .v_held.v_" + variant + " = {" + args + "}"
 		}
-		return step(typ, pos, code, value + "}")
+		value = value + "}"
+		if scope.is_boxed(functions, typ) {
+			box := "struct box_" + c_defined(typ)
+			return step(typ, pos, code, "zg_box_of(&(" + box + ")" + value + ", sizeof(" + box + "), empty_" + c_defined(typ) + ")")
+		}
+		return step(typ, pos, code, "(type_" + c_defined(typ) + ")" + value)
 	}
 	mut called := c_called(src, pos, functions)
 	if word == "len" and scope.is_list(found) {

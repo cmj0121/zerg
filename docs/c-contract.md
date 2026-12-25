@@ -42,6 +42,8 @@ One warning is about the program and not its C: Clang warns about a function tha
 | `std<n><part>_<name>`  | in `zerg`, a function of a module of the standard library                  |
 | `type_<f>`             | a `struct` or an `enum`; `<f>` is as for a function, as in `f_Point`       |
 | `keep_<f>`, `drop_<f>` | the functions that copy and release that type                              |
+| `box_<f>`              | what an `enum` that contains itself points to; it starts with `v_box`      |
+| `empty_<f>`            | the function that releases what a `box_<f>` holds                          |
 | `text_<f>`             | the function that gives its `str(x)`                                       |
 | `same_<f>`             | the function that tells whether two of them are equal                      |
 | `items_<f>`            | the `zg_items` of a list of that type                                      |

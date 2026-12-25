@@ -17,6 +17,14 @@ typedef struct {
 
 #define ZG_LITERAL(name, text) static zg_str name = {-1, (int64_t)sizeof(text) - 1, text}
 
+// The start of a value that may hold others of its own type: a list, and an enum that contains itself. It is
+// counted by its owners as a str is. empty releases what it holds.
+typedef struct zg_box {
+	int64_t refs;
+	struct zg_box *next; // the next one that waits for its release
+	void (*empty)(struct zg_box *box);
+} zg_box;
+
 // What the runtime has to know about the type of an item, to hold items of any type. keep and drop are
 // NULL for a type without owners.
 typedef struct {
@@ -31,10 +39,11 @@ extern const zg_items zg_int_items, zg_uint_items, zg_byte_items, zg_rune_items,
 extern const zg_items zg_str_items, zg_list_items; // a list knows its own items, so one is enough for every list
 extern const zg_items zg_object_items;
 
-// A list: len items one after another, with room for more, counted by their owners like a str. It changes
+// A list: len items one after another, with room for more, counted by their owners. It changes
 // only while it has one owner, so no owner sees what another one changes.
 typedef struct {
-	int64_t refs, len, room;
+	zg_box box;
+	int64_t len, room;
 	const zg_items *items;
 	char *data;
 } zg_list;
@@ -55,6 +64,11 @@ int zg_end(void);
 
 zg_str *zg_keep(zg_str *s); // one more owner
 void zg_drop(zg_str *s);    // one owner less
+
+// A copy of the size bytes at from, which start with a zg_box; that one is filled in here.
+void *zg_box_of(const void *from, uint64_t size, void (*empty)(zg_box *box));
+void zg_keep_box(zg_box *box);
+void zg_drop_box(zg_box *box); // needs no more of the C stack for a deep value
 
 int64_t zg_add(int64_t a, int64_t b);
 int64_t zg_sub(int64_t a, int64_t b);

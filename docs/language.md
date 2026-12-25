@@ -181,7 +181,8 @@ fn main() {
 ```
 
 - Each field is on a line of its own, and has any type, also another `struct`, [a list](#a-list-in-a-struct) or an
-  `enum`. The order of the definitions in a file does not matter, but no type contains itself, also not through others.
+  `enum`. The order of the definitions in a file does not matter. A `struct` may
+  [contain itself](#a-type-that-contains-itself) only through a list or an `enum`.
 - A value is created with the name and the value of every field, in the order of the definition, on one line.
 - Only a field of a `mut` variable can change, also one further inside, as in `line.from.x = 1`.
 - An assignment, an argument and a `return` copy the value: a change of one never shows in the other.
@@ -353,7 +354,7 @@ fn main() {
 
 - The rules of both hold at each `.` and each `[ ]`: only a `mut` variable changes, a field is only for the file of its
   `struct`, and an index out of range raises. An assignment runs the indexes on its left side first, then the value.
-- No type contains itself through a list either, so a `Tree` has no field of the type `list[Tree]`.
+- A `struct` may have a list of its own type, as [a `Tree`](#a-type-that-contains-itself) with a `list[Tree]`.
 - `==` and `!=` compare the items of a `list[Point]` as they compare two `Point`, also when the list is a field.
 
 ## enum
@@ -382,7 +383,7 @@ fn main() {
 ```
 
 - Each variant is on a line of its own, and holds no value, or values of any type, also a `struct`, a list or another
-  `enum`. There is at least one variant, and no `enum` contains itself, also not through others.
+  `enum`. There is at least one variant. An `enum` may [contain itself](#a-type-that-contains-itself).
 - A variant always has the name of its type before it, as `Shape.Empty`, so two types may have variants of one name.
 - A value is created with every value of its variant, in the order of the definition. It is an expression as any other,
   so `s == Shape.Empty` is allowed. A `struct` can be created in the `( )`, as in `Shape.Dot(Point{x: 1, y: 2})`.
@@ -406,6 +407,55 @@ This [`match`](#match) is no sugar: nothing else tells which variant a value is 
 
 `str(x)` and `print x` show the name of the variant and its values, as `Rect(2, 3)`, and not the name of the type. A
 variant without values is only its name. A `str` inside is in quotes, [as in a `struct`](#the-text-of-a-struct).
+
+### A type that contains itself
+
+A type may contain itself through a variant of an `enum` or through a list, also with other types between. So a tree
+needs no pointer:
+
+```zerg
+enum Expr {
+    Num(int)
+    Add(Expr, Expr)
+}
+
+fn value(e: Expr) -> int {
+    match e {
+        Expr.Num(n) => return n
+        Expr.Add(a, b) => return value(a) + value(b)
+    }
+}
+
+fn main() {
+    print value(Expr.Add(Expr.Num(1), Expr.Num(2)))    # 3
+}
+```
+
+```zerg
+struct Node {
+    name: str
+    kids: list[Node]
+}
+
+fn main() {
+    mut n := Node{name: "a", kids: []}
+    n.kids.append(Node{name: "b", kids: []})
+    old := n
+    n.kids[0].kids.append(n)    # a copy of n
+    print len(n.kids[0].kids)   # 1
+    print len(old.kids[0].kids) # 0
+}
+```
+
+- Every type has a value that can be created: a `struct` needs one of each field, an `enum` those of one variant, and a
+  list needs none, since it may be empty. So a `struct` with a field of its own type is an error, and so is an `enum`
+  that contains itself in every variant, unless it does so through a list.
+- It is copied as any other value, and a change of one never shows in the other. The copy shares what it holds, so it
+  takes the same time for a tree of any size.
+- No value contains itself: it is created after all that it holds, and a list takes in a copy, also with
+  `n.kids.append(n)`. So nothing forms a cycle, and each value is released with its last owner.
+- A value may be of any depth: to create, copy, match and release it needs no more of the stack. But `==`, `!=`,
+  `str(x)` and `print x` go through it as a recursive function does, so a value too deep for it ends the program.
 
 ## The modules
 

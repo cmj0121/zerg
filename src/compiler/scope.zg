@@ -237,7 +237,7 @@ pub fn innermost(typ: str) -> str {
 	return typ
 }
 
-# Tells whether typ has fields and no operators: a struct, or object, which has none of both.
+# Tells whether typ is made of fields, so only == and != take it: a struct, or object, which has none.
 pub fn is_composed(typ: str) -> bool {
 	return typ == "object" or is_struct(typ)
 }

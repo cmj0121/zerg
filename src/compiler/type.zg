@@ -1007,11 +1007,17 @@ fn same(src: str, pos: int, op: int, left: str, right: str, end: int, types: str
 	if is_open(right) {
 		other = settle(src, token.next(src, op), end, right, left)
 	}
-	if scope.is_list(one) and scope.is_list(other) and scope.is_composed(scope.innermost(one)) and (sign == "==" or sign == "!=") {
-		source.refuse(src, op, sign + " cannot take " + scope.type_name(src, one) + " and " + scope.type_name(src, other), sign + " compares each item of two lists, and no operator takes a struct or an object; one takes the fields, as in p.x == 1", "")
-	}
 	if scope.is_composed(one) or scope.is_composed(other) {
-		source.refuse(src, op, sign + " cannot take " + scope.type_name(src, one) + " and " + scope.type_name(src, other), "no operator takes a struct or an object; one takes the fields, as in p.x + 1", "")
+		mut why := "only == and != take a struct or an object; any other operator takes the fields, as in p.x + 1"
+		if sign == "==" or sign == "!=" {
+			if one == other {
+				# Every type has an ==. A struct with a field of one that has none is to be refused here, and
+				# the message is to name that field. A list of such a struct is to be refused too.
+				return one
+			}
+			why = takes(sign) + "; " + converts(other, one)
+		}
+		source.refuse(src, op, sign + " cannot take " + scope.type_name(src, one) + " and " + scope.type_name(src, other), why, "")
 	}
 	if one != other or not scope.has(types, one) {
 		mut why := takes(sign)

@@ -18,8 +18,9 @@ import "pkg:type"
 # ---- Structs ----
 #
 # A struct is a C struct, and a variable of C holds all of it. It owns each str and each list in it, as a
-# variable does its own: keep_ adds an owner to each of them, drop_ takes one away, and text_ gives the
-# str(x) of the struct it takes over. items_ tells a list how to do the same with an item, by its place.
+# variable does its own: keep_ adds an owner to each of them, drop_ takes one away, text_ gives the
+# str(x) of the struct it takes over, and same_ tells whether the two that it takes over are equal.
+# items_ tells a list how to do the same with an item, by its place.
 
 # The C that declares the structs of src and their functions. C needs a struct before one that holds it.
 pub fn structs(src: str, functions: str) -> str {
@@ -57,7 +58,7 @@ fn with_struct(typ: str, functions: str, code: str) -> str {
 		# C has no struct without a member.
 		members = "\tbool v_none;\n"
 	}
-	return before + "typedef struct {\n" + members + "} type_" + name + ";\n" + c_type(typ) + "keep_" + name + "(" + c_type(typ) + "v_all);\nvoid drop_" + name + "(" + c_type(typ) + "v_all);\nzg_str *text_" + name + "(" + c_type(typ) + "v_all);\n" + struct_items(name)
+	return before + "typedef struct {\n" + members + "} type_" + name + ";\n" + c_type(typ) + "keep_" + name + "(" + c_type(typ) + "v_all);\nvoid drop_" + name + "(" + c_type(typ) + "v_all);\nzg_str *text_" + name + "(" + c_type(typ) + "v_all);\nbool same_" + name + "(" + c_type(typ) + "v_all, " + c_type(typ) + "v_other);\n" + struct_items(name)
 }
 
 # The C of the functions of the struct at pos.
@@ -68,6 +69,7 @@ pub fn struct_functions(src: str, pos: int, functions: str) -> str {
 	mut keeps := ""
 	mut drops := ""
 	mut texts := ""
+	mut sames := ""
 	mut before := "("
 	mut at := 0
 	for at < len(fields) {
@@ -78,6 +80,8 @@ pub fn struct_functions(src: str, pos: int, functions: str) -> str {
 			keeps = keeps + kept(value, found) + ";\n"
 			drops = drops + release(value, found)
 		}
+		# It comes before the &&, so each field is taken over, also after one that differs.
+		sames = sames + "t0 = " + compared("==", found, value, "v_other.v_" + word) + " && t0;\n"
 		mut text := as_text(found) + value + ")"
 		if found == "str" {
 			text = "zg_quote(" + value + ")"
@@ -96,24 +100,24 @@ pub fn struct_functions(src: str, pos: int, functions: str) -> str {
 		all = unused("v_all") + literal("()", "0") + "return &l0;\n"
 	}
 	taken := "(" + c_type(typ) + "v_all) {\n"
-	return c_type(typ) + "keep_" + name + taken + keeps + "return v_all;\n}\nvoid drop_" + name + taken + unused("v_all") + drops + "}\nzg_str *text_" + name + taken + all + "}\n" + item_functions(name)
+	return c_type(typ) + "keep_" + name + taken + keeps + "return v_all;\n}\nvoid drop_" + name + taken + unused("v_all") + drops + "}\nzg_str *text_" + name + taken + all + "}\nbool same_" + name + "(" + c_type(typ) + "v_all, " + c_type(typ) + "v_other) {\n" + unused("v_all") + unused("v_other") + "bool t0 = true;\n" + sames + "return t0;\n}\n" + item_functions(name)
 }
 
-# The C that tells the runtime how to hold items of the struct with the C name. No list of them has a
-# '==', since a struct has none.
+# The C that tells the runtime how to hold items of the struct with the C name.
 fn struct_items(name: str) -> str {
 	taken := "_" + name + "(const void *v_item);\n"
-	return "void item_keep" + taken + "void item_drop" + taken + "zg_str *item_text" + taken + "const zg_items items_" + name + " = {sizeof(type_" + name + "), item_keep_" + name + ", item_drop_" + name + ", 0, item_text_" + name + "};\n"
+	return "void item_keep" + taken + "void item_drop" + taken + "bool item_same_" + name + "(const void *v_item, const void *v_other);\nzg_str *item_text" + taken + "const zg_items items_" + name + " = {sizeof(type_" + name + "), item_keep_" + name + ", item_drop_" + name + ", item_same_" + name + ", item_text_" + name + "};\n"
 }
 
 # The C of the functions that struct_items names.
 fn item_functions(name: str) -> str {
 	taken := "_" + name + "(const void *v_item) {\n"
 	item := "_" + name + "(*(const type_" + name + " *)v_item)"
-	return "void item_keep" + taken + "keep" + item + ";\n}\nvoid item_drop" + taken + "drop" + item + ";\n}\nzg_str *item_text" + taken + "return text_" + name + "(keep" + item + ");\n}\n"
+	other := "_" + name + "(*(const type_" + name + " *)v_other)"
+	return "void item_keep" + taken + "keep" + item + ";\n}\nvoid item_drop" + taken + "drop" + item + ";\n}\nbool item_same_" + name + "(const void *v_item, const void *v_other) {\nreturn same_" + name + "(keep" + item + ", keep" + other + ");\n}\nzg_str *item_text" + taken + "return text_" + name + "(keep" + item + ");\n}\n"
 }
 
-# The C name of a struct, after type_, keep_, drop_ or text_: that of a function with its name.
+# The C name of a struct, after type_, keep_, drop_, text_ or same_: that of a function with its name.
 fn c_struct(typ: str) -> str {
 	return c_name(scope.module_of(typ), scope.word_of(typ))
 }
@@ -510,10 +514,7 @@ fn case_step(src: str, pos: int, name: str, typ: str, functions: str, variables:
 # pos too, so this one is c<pos>. The variable keeps its str for the next case.
 fn equal_step(src: str, pos: int, name: str, typ: str, functions: str, variables: str) -> str {
 	value := typed(unary_expr(src, pos, functions, variables), typ)
-	mut equal := name + " == " + step_name(value)
-	if typ == "str" {
-		equal = "zg_same(zg_keep(" + name + "), " + step_name(value) + ")"
-	}
+	equal := compared("==", typ, kept(name, typ), step_name(value))
 	return "bool:c" + str(pos) + ":" + step_code(value) + "bool c" + str(pos) + " = " + equal + ";\n"
 }
 
@@ -737,17 +738,37 @@ fn compare_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	}
 	left := typed(first, typ)
 	right := typed(second, typ)
-	mut value := step_name(left) + " " + sign + " " + step_name(right)
-	if typ == "str" or scope.is_list(typ) {
-		value = "zg_same(" + step_name(left) + ", " + step_name(right) + ")"
-		if scope.is_list(typ) {
-			value = "zg_same_list(" + step_name(left) + ", " + step_name(right) + ")"
-		}
-		if sign == "!=" {
-			value = "!" + value
-		}
+	mut code := step_code(left) + step_code(right)
+	if typ == "object" {
+		code = code + unused(step_name(left)) + unused(step_name(right))
 	}
-	return step("bool", op, step_code(left) + step_code(right), value)
+	return step("bool", op, code, compared(sign, typ, step_name(left), step_name(right)))
+}
+
+# The C of the comparison sign of two values of the type typ in C, which it takes over.
+fn compared(sign: str, typ: str, left: str, right: str) -> str {
+	mut value := "zg_same("
+	if scope.is_list(typ) {
+		value = "zg_same_list("
+	}
+	if scope.is_struct(typ) {
+		value = "same_" + c_struct(typ) + "("
+	}
+	if has_owner(typ) {
+		value = value + left + ", " + right + ")"
+		if sign == "!=" {
+			return "!" + value
+		}
+		return value
+	}
+	if typ == "object" {
+		# It has only one value, so the C uses none of the two.
+		if sign == "==" {
+			return "true"
+		}
+		return "false"
+	}
+	return left + " " + sign + " " + right
 }
 
 fn add_expr(src: str, pos: int, functions: str, variables: str) -> str {

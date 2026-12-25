@@ -58,7 +58,7 @@ Both sides have the same type, but for a shift and for the `**` of a `float`:
 | `&`, `\|`, `^`, `~`  | the integer types                            | the same type                    |
 | `<<`, `>>`           | an integer, and an `int` for the count       | the type of its left side        |
 | `<`, `<=`, `>`, `>=` | the integer types, `float`                   | a `bool`                         |
-| `==`, `!=`           | every type but `object` and a `struct`       | a `bool`                         |
+| `==`, `!=`           | every type                                   | a `bool`                         |
 | `and`, `or`, `not`   | `bool`                                       | a `bool`                         |
 
 - The steps of an expression run from left to right. `and` and `or` run their right side only when it is needed.
@@ -184,7 +184,8 @@ fn main() {
 - Only a field of a `mut` variable can change, also one further inside, as in `line.from.x = 1`.
 - An assignment, an argument and a `return` copy the value: a change of one never shows in the other.
 - `Point(...)` is kept for a function that creates a `Point`, which Zerg does not have yet.
-- A `struct` has no operators, a `match` takes none, and no constant is one.
+- No operator but [`==` and `!=`](#the-comparison-of-two-structs) takes a `struct`, a `match` takes none, and no
+  constant is one.
 
 ### Where a value is created
 
@@ -227,6 +228,26 @@ pub struct Counter {
   a function of `shape.zg`.
 - A copy and the text of a value have every field, also a private one.
 
+### The comparison of two structs
+
+`p == q` is `true` when every field of `p` is equal to that of `q`, and `p != q` is its opposite:
+
+```zerg
+fn main() {
+    p := Point{x: 1, y: 2}
+    origin := Point{x: 0, y: 0}
+    if p != origin {
+        print "moved"
+    }
+}
+```
+
+- Both sides have the same type. Two types with the same fields are still two types, and cannot be compared.
+- Each field is compared by the `==` of its own type: a `struct` inside by its fields, a list by its items, and
+  a NaN is not equal to itself.
+- Another file can compare two values too, and all of their fields count, also a private one.
+- `<`, `<=`, `>` and `>=` take no `struct`.
+
 ### The text of a struct
 
 `str(x)` and `print x` show the names and the values of the fields, and not the name of the type:
@@ -237,8 +258,8 @@ pub struct Counter {
 
 ### object
 
-`object` is the type without fields, and `object{}` its only value. It holds no value of another type. A `struct` of a
-program may have no fields too, as `struct Empty {}`.
+`object` is the type without fields, and `object{}` its only value, so two of them are always equal. It holds no value
+of another type. A `struct` of a program may have no fields too, as `struct Empty {}`.
 
 ## list
 
@@ -331,7 +352,7 @@ fn main() {
 - The rules of both hold at each `.` and each `[ ]`: only a `mut` variable changes, a field is only for the file of its
   `struct`, and an index out of range raises. An assignment runs the indexes on its left side first, then the value.
 - No `struct` contains itself through a list either, so a `Tree` has no field of the type `list[Tree]`.
-- `==` and `!=` take no list of an `object` or of a `struct`, since neither one has them.
+- `==` and `!=` compare the items of a `list[Point]` as they compare two `Point`, also when the list is a field.
 
 ## The modules
 

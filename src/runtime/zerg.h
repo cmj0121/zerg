@@ -18,7 +18,7 @@ typedef struct {
 #define ZG_LITERAL(name, text) static zg_str name = {-1, (int64_t)sizeof(text) - 1, text}
 
 // What the runtime has to know about the type of an item, to hold items of any type. keep and drop are
-// NULL for a type without owners, and same is for a type that has no ==.
+// NULL for a type without owners.
 typedef struct {
 	int64_t size;
 	void (*keep)(const void *item); // one more owner

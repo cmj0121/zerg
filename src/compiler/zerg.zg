@@ -53,7 +53,7 @@ fn program() -> str {
 	for at < len(files) {
 		src := package.file_at(files, at)
 		functions := check.check(src, known)
-		head = head + emit.structs(src, functions)
+		head = head + emit.declarations(src, functions)
 		mut pos := syntax.first_definition(src)
 		for pos < len(src) {
 			if syntax.definition(src, pos) == "fn" {
@@ -62,6 +62,9 @@ fn program() -> str {
 			}
 			if syntax.definition(src, pos) == "struct" {
 				body = body + "\n" + emit.struct_functions(src, pos, functions)
+			}
+			if syntax.definition(src, pos) == "enum" {
+				body = body + "\n" + emit.enum_functions(src, pos, functions)
 			}
 			pos = token.next(src, syntax.read_definition(src, pos))
 		}

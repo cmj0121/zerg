@@ -77,11 +77,11 @@ imports() {
 	code=0
 	"$root/bin/zerg" "$2" -o main >said 2>&1 || code=$?
 	[ "$code" = 1 ] || fail "import from $2: zerg exits $code"
-	[ "$(cat said)" = "$3a/wrong.zg:1:1: expected a function, a constant or a struct, found wrong
+	[ "$(cat said)" = "$3a/wrong.zg:1:1: expected a function, a constant, a struct or an enum, found wrong
   |
 1 | wrong
   | ^^^^^
-  why: outside every function, a file has only imports, functions, constants and structs" ] ||
+  why: outside every function, a file has only imports, functions, constants, structs and enums" ] ||
 		fail "import from $2: zerg says: $(cat said)"
 	echo "ok    import from $1"
 }

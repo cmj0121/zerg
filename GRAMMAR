@@ -34,8 +34,8 @@
 # RUNE or a BYTE. What is between them is read as one 'expr', in the same tokens as everything else.
 # It never holds a STR, an FSTR or a COMMENT.
 #
-# 'enum', 'impl', 'spec' and 'in' are keywords that no rule has yet: a program cannot use them, and none
-# is a NAME.
+# 'impl', 'spec' and 'in' are keywords that no rule has yet: a program cannot use them, and none is a
+# NAME.
 
 NAME    ::= [A-Za-z_] [A-Za-z0-9_]*
 INT     ::= '0' | [1-9] [0-9]* | '0x' [0-9A-Fa-f] [0-9A-Fa-f]*
@@ -50,19 +50,21 @@ COMMENT ::= '#' [^\n\r]*
 
 # ---- Program ----
 #
-# Every 'import' comes before the first function, constant or struct. 'head' reads both, since only
+# Every 'import' comes before the first function, constant, struct or enum. 'head' reads both, since only
 # the token after a 'pub' tells an import from a definition. A 'pub_import' is only for a file mod.zg.
-# A name with a '.' is one of an imported file, or a field of a variable.
+# A name with a '.' is one of an imported file, a field of a variable, or a variant of an enum.
 
 program     ::= NEWLINE? head EOF
 head        ::= ( import_stmt NEWLINE head | 'pub' ( pub_import NEWLINE head | body ) | body )?
 import_stmt ::= 'import' STR ( 'as' NAME )?
 pub_import  ::= 'import' STR
-body        ::= ( constant | function | struct ) NEWLINE ( definition NEWLINE )*
-definition  ::= 'pub'? ( constant | function | struct )
+body        ::= ( constant | function | struct | enum ) NEWLINE ( definition NEWLINE )*
+definition  ::= 'pub'? ( constant | function | struct | enum )
 constant    ::= 'const' NAME ':=' expr
 struct      ::= 'struct' NAME '{' ( NEWLINE ( field NEWLINE )* )? '}'
 field       ::= 'pub'? NAME ':' type
+enum        ::= 'enum' NAME '{' NEWLINE variant NEWLINE ( variant NEWLINE )* '}'
+variant     ::= NAME ( '(' type ( ',' type )* ')' )?
 function    ::= 'fn' NAME '(' params? ')' ( '->' type )? block
 params      ::= param ( ',' param )*
 param       ::= NAME ':' type
@@ -80,7 +82,8 @@ block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 # starts a block, and 'if a {}' has only one reading.
 #
 # A 'match' runs the first case that its value fits. '_' fits every value, and is a keyword, so no
-# NAME is '_'. A NAME in a case is a constant, and never a new variable.
+# NAME is '_'. A NAME in a case is a constant, and one with a '.' may be a variant too. Only a 'taken' is a
+# new variable: it has a value that the variant holds, and '_' takes none.
 #
 # A 'print' takes a value of any type. 'object' is a type without fields, and 'object{}' its only value.
 #
@@ -101,7 +104,9 @@ if_stmt     ::= 'if' expr block ( 'else' block )?
 for_stmt    ::= 'for' expr block
 match_stmt  ::= 'match' expr '{' NEWLINE match_case NEWLINE ( match_case NEWLINE )* '}'
 match_case  ::= ( '_' | case_value ( '|' case_value )* ) ( 'if' expr )? '=>' ( stmt | block )
-case_value  ::= '-'? INT | STR | RUNE | BYTE | 'true' | 'false' | NAME ( '.' NAME )*
+case_value  ::= '-'? INT | STR | RUNE | BYTE | 'true' | 'false' | NAME ( '.' NAME ( '.' NAME )* takes? )?
+takes       ::= '(' taken ( ',' taken )* ')'
+taken       ::= NAME | '_'
 print_stmt  ::= 'print' value
 return_stmt ::= 'return' value ( 'if' expr )?
 value       ::= expr fields? | 'object' '{' '}'

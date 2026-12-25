@@ -24,8 +24,9 @@ What a program of Zerg means. The syntax is in [`GRAMMAR`](../GRAMMAR), and what
 | `object`  | nothing: its only value is `object{}`                                |
 | `list[T]` | any number of values of the type `T`; see [list](#list)              |
 
-A program adds types of its own with [`struct`](#struct). Nothing changes its type but a conversion `T(x)`. A number
-takes the type of what is beside it, or of the place it is for, and is an `int` where nothing gives it one:
+A program adds types of its own with [`struct`](#struct) and [`enum`](#enum). Nothing changes its type but a conversion
+`T(x)`. A number takes the type of what is beside it, or of the place it is for, and is an `int` where nothing gives it
+one:
 
 ```zerg
 fn half(b: byte) -> float {
@@ -88,6 +89,7 @@ Both sides have the same type, but for a shift and for the `**` of a `float`:
 | a `bool`    | `true` or `false`                                                                                 |
 | a `str`     | `x`                                                                                               |
 | a `struct`  | [its fields](#the-text-of-a-struct), as `(x: 1, y: 2)`; `()` for an `object{}`                    |
+| an `enum`   | [its variant](#the-text-of-an-enum), as `Rect(2, 3)` or `Empty`                                   |
 | a `list[T]` | the `str(x)` of each item, as `[1, 2]`; a `str` inside is in quotes, as `["a", "b"]`              |
 
 A `float` has an exponent from `1e16` on, and below `0.0001`.
@@ -101,8 +103,8 @@ What raises says why on stderr, and the program exits 2. A program cannot handle
 A variable ends with its block, and its name may then be declared again. The value of a declaration comes before the
 name it declares. A type is not a function, so a variable may be named `str`; `str(x)` is then a call of the variable.
 
-A keyword is never a name. `enum`, `impl`, `spec` and `in` are keywords for a syntax that Zerg does not have yet, so a
-program cannot write them.
+A keyword is never a name. `impl`, `spec` and `in` are keywords for a syntax that Zerg does not have yet, so a program
+cannot write them.
 
 ### The type of a variable
 
@@ -178,8 +180,8 @@ fn main() {
 }
 ```
 
-- Each field is on a line of its own, and has any type, also another `struct` or [a list](#a-list-in-a-struct). The order
-  of the definitions in a file does not matter, but no `struct` contains itself, also not through others.
+- Each field is on a line of its own, and has any type, also another `struct`, [a list](#a-list-in-a-struct) or an
+  `enum`. The order of the definitions in a file does not matter, but no type contains itself, also not through others.
 - A value is created with the name and the value of every field, in the order of the definition, on one line.
 - Only a field of a `mut` variable can change, also one further inside, as in `line.from.x = 1`.
 - An assignment, an argument and a `return` copy the value: a change of one never shows in the other.
@@ -283,7 +285,7 @@ fn main() {
 }
 ```
 
-- `T` is any type, also a `struct` or another list. The type is known when `zerg` builds the program.
+- `T` is any type, also a `struct`, an `enum` or another list. The type is known when `zerg` builds the program.
 - All items have one type. A list made only of numbers takes a type as one number does, so `[1, 2]` is a `list[byte]`
   beside one, and a `list[int]` where nothing gives it a type.
 - `[]` takes its type from its place: a declaration with a type, an assignment, an argument, a `return`, or what is
@@ -351,8 +353,59 @@ fn main() {
 
 - The rules of both hold at each `.` and each `[ ]`: only a `mut` variable changes, a field is only for the file of its
   `struct`, and an index out of range raises. An assignment runs the indexes on its left side first, then the value.
-- No `struct` contains itself through a list either, so a `Tree` has no field of the type `list[Tree]`.
+- No type contains itself through a list either, so a `Tree` has no field of the type `list[Tree]`.
 - `==` and `!=` compare the items of a `list[Point]` as they compare two `Point`, also when the list is a field.
+
+## enum
+
+An `enum` is a type of its own. A value of it is one of its variants, and holds the values of that variant:
+
+```zerg
+enum Shape {
+    Empty
+    Circle(int)
+    Rect(int, int)
+}
+
+fn area(s: Shape) -> int {
+    match s {
+        Shape.Empty => return 0
+        Shape.Circle(r) => return 3 * r * r
+        Shape.Rect(w, h) => return w * h
+    }
+}
+
+fn main() {
+    print area(Shape.Rect(2, 3))    # 6
+    print Shape.Circle(1)           # Circle(1)
+}
+```
+
+- Each variant is on a line of its own, and holds no value, or values of any type, also a `struct`, a list or another
+  `enum`. There is at least one variant, and no `enum` contains itself, also not through others.
+- A variant always has the name of its type before it, as `Shape.Empty`, so two types may have variants of one name.
+- A value is created with every value of its variant, in the order of the definition. It is an expression as any other,
+  so `s == Shape.Empty` is allowed. A `struct` can be created in the `( )`, as in `Shape.Dot(Point{x: 1, y: 2})`.
+- An assignment, an argument and a `return` copy the value, and only a [`match`](#match-on-an-enum) takes out what it
+  holds. No constant is an `enum`.
+- `a == b` is `true` when both are the same variant, and each value is equal to that of the other by the `==` of its own
+  type. Both sides have the same type, and `<`, `<=`, `>` and `>=` take no `enum`.
+
+### match on an enum
+
+This [`match`](#match) is no sugar: nothing else tells which variant a value is and gives what it holds.
+
+- A case is one variant with a name for each of its values, as `Shape.Rect(w, h)`, and `_` for one that is not needed.
+- Each name is a new variable without `mut`, for the condition and the statements of its case. It may
+  [shadow](#shadowing) another one.
+- A case with a `|` takes no value out, as in `Shape.Circle(_) | Shape.Empty`.
+- There is a case for every variant, or a `_`. One with an `if` counts for none, since it may not run. So a variant that
+  is added later is an error in each `match` that does not know it.
+
+### The text of an enum
+
+`str(x)` and `print x` show the name of the variant and its values, as `Rect(2, 3)`, and not the name of the type. A
+variant without values is only its name. A `str` inside is in quotes, [as in a `struct`](#the-text-of-a-struct).
 
 ## The modules
 
@@ -365,9 +418,10 @@ fn main() {
 `import "pkg:a/b"` names the module `b`, and `import "pkg:a/b" as c` names it `c`. The module is the file `a/b.zg`, or
 `a/b/mod.zg` when [the folder](#a-folder-with-a-modzg) `a/b` has one.
 
-- A module gives other files only what is `pub`: its functions, its constants and its `struct` types.
+- A module gives other files only what is `pub`: its functions, its constants, and its `struct` and `enum` types.
 - Another file uses a `pub struct` as a type, as in `fn area(p: shape.Point) -> int`, and
   [its `pub` fields](#the-fields-of-another-file).
+- The variants of a `pub enum` are public with it: another file creates and matches them, as `shape.Shape.Rect(2, 3)`.
 - Only the file with the import has the module: it is not passed on, unless it is a `pub import`.
 - The case of a path is exact, on macOS as on Linux. The imports form no cycle.
 - A file that is imported may have a `main`, which does not run.
@@ -476,11 +530,12 @@ match c {                               # v := c, and then:
 - A case is one or more values with a `|` between them, or `_` for every value, perhaps with an `if`. After the `=>` is
   one statement or a block.
 - The value has any type but `float`, `object`, a `struct` or a list. A case holds an integer, a string, a rune, a byte,
-  `true`, `false`, or the name of a constant, as `TAB` or `lexer.TAB`. A name never declares a variable.
+  `true`, `false`, or the name of a constant, as `TAB` or `lexer.TAB`. A name never declares a variable. An
+  [`enum`](#match-on-an-enum) has cases of its own.
 - A case that never runs is an error: a value that already has a case without an `if`, also when it is written in
   another way, as `10` and `0xA`, and any case after a `_` without an `if`.
-- The cases cover every value with a `_` without an `if`, or with both `true` and `false` without one. Only then can a
-  `match` end every path.
+- The cases cover every value with a `_` without an `if`, or with both `true` and `false`, or every variant, without
+  one. Only then can a `match` end every path.
 
 ### f"{x}"
 

@@ -3,9 +3,9 @@
 
 # The checks of a file, from its signatures to its statements.
 #
-# They run in this order: every signature, every name of a constant and the fields of every struct, then
-# main, then that no struct contains itself, then the value of each constant, then each function from its
-# first token to its last.
+# They run in this order: every signature, every name of a constant, the fields of every struct and the
+# variants of every enum, then main, then that none of these contains itself, then the value of each
+# constant, then each function from its first token to its last.
 
 import "pkg:bytes"
 import "pkg:constant"
@@ -16,9 +16,9 @@ import "pkg:syntax"
 import "pkg:token"
 import "pkg:type"
 
-# Refuses the first thing in a file that has no meaning, and returns the functions, the constants and
-# the structs it can use. known holds the builtins and what the files before it define. Only a file of
-# the standard library gets the functions of the runtime for it.
+# Refuses the first thing in a file that has no meaning, and returns the functions, the constants, the
+# structs and the enums it can use. known holds the builtins and what the files before it define. Only a
+# file of the standard library gets the functions of the runtime for it.
 pub fn check(src: str, known: str) -> str {
 	mut functions := known
 	if source.is_std(source.module(src)) {
@@ -29,7 +29,7 @@ pub fn check(src: str, known: str) -> str {
 		functions = functions + scope.import_entry(src, pos)
 		pos = token.next(src, syntax.read_import(src, pos))
 	}
-	functions = functions + struct_names(src)
+	functions = functions + type_names(src)
 	for pos < len(src) {
 		name := syntax.name_of(src, pos)
 		kind := syntax.definition(src, pos)
@@ -39,6 +39,9 @@ pub fn check(src: str, known: str) -> str {
 		}
 		if kind == "struct" {
 			functions = functions + "struct " + scope.named_type(src, name, functions) + ":=" + check_fields(src, pos, functions) + ":"
+		}
+		if kind == "enum" {
+			functions = functions + check_variants(src, pos, functions)
 		}
 		if kind == "fn" {
 			functions = check_signature(src, pos, functions)
@@ -51,7 +54,7 @@ pub fn check(src: str, known: str) -> str {
 	pos = syntax.first_definition(src)
 	mut finite := ":"
 	for pos < len(src) {
-		if syntax.definition(src, pos) == "struct" {
+		if is_type(src, pos) {
 			finite = check_finite(src, pos, functions, finite, "//")
 		}
 		pos = token.next(src, syntax.read_definition(src, pos))
@@ -73,13 +76,18 @@ pub fn check(src: str, known: str) -> str {
 	return functions
 }
 
-# The structs of src among the names, each with its line. A type may name any of them, so they come
-# before the checks of the definitions.
-fn struct_names(src: str) -> str {
+# Tells whether the definition at pos is that of a type.
+fn is_type(src: str, pos: int) -> bool {
+	return syntax.definition(src, pos) == "struct" or syntax.definition(src, pos) == "enum"
+}
+
+# The structs and the enums of src among the names, each with its line. A type may name any of them, so
+# they come before the checks of the definitions.
+fn type_names(src: str) -> str {
 	mut names := ""
 	mut pos := syntax.first_definition(src)
 	for pos < len(src) {
-		if syntax.definition(src, pos) == "struct" {
+		if is_type(src, pos) {
 			name := syntax.name_of(src, pos)
 			names = names + "type " + source.module(src) + "." + token.text(src, name) + ":=" + str(source.line_of(src, name)) + ":"
 		}
@@ -120,9 +128,35 @@ fn field_at(src: str, pos: int, word: str) -> int {
 	return at
 }
 
-# Refuses the struct at pos when it contains itself, and returns finite with it and those it contains:
-# finite holds the structs that are known not to, as ":Point:Line:". loading holds the ones that
-# contain this one, as "//Shape//Line//". Only the structs of one file can form a cycle.
+# Checks the variants of the enum at pos, and returns it with them as scope.zg has them.
+fn check_variants(src: str, pos: int, functions: str) -> str {
+	typ := scope.named_type(src, syntax.name_of(src, pos), functions)
+	mut names := ":"
+	mut variants := ""
+	mut at := syntax.first_field(src, pos)
+	for token.text(src, at) != "}" {
+		word := token.text(src, at)
+		if scope.has(names, typ + "." + word) {
+			source.refuse(src, at, word + " is already a variant", "line " + scope.line_of(names, typ + "." + word) + " declares " + word + ", and each variant of an enum has a name of its own", "")
+		}
+		end := syntax.read_variant(src, at)
+		mut types := ""
+		mut place := syntax.next_type(src, at)
+		for place < end {
+			scope.check_type(src, place, functions)
+			types = types + scope.named_type(src, place, functions) + ","
+			place = syntax.next_type(src, place)
+		}
+		names = names + typ + "." + word + ":=" + typ + "(" + types + ")" + str(source.line_of(src, at)) + ":"
+		variants = variants + word + ","
+		at = token.next(src, end)
+	}
+	return "enum " + typ + ":=" + variants + names
+}
+
+# Refuses the struct or the enum at pos when it contains itself, and returns finite with it and those it
+# contains: finite holds the ones that are known not to, as ":Point:Line:". loading holds the ones that
+# contain this one, as "//Shape//Line//". Only the types of one file can form a cycle.
 fn check_finite(src: str, pos: int, functions: str, finite: str, loading: str) -> str {
 	word := token.text(src, syntax.name_of(src, pos))
 	if scope.has(finite, word) {
@@ -130,35 +164,34 @@ fn check_finite(src: str, pos: int, functions: str, finite: str, loading: str) -
 	}
 	waiting := loading + word + "//"
 	mut known := finite
-	mut at := syntax.first_field(src, pos)
-	for token.text(src, at) != "}" {
-		field := syntax.type_after(src, syntax.field_name(src, at))
+	mut field := syntax.next_type(src, syntax.name_of(src, pos))
+	for token.text(src, field) != "}" {
 		place := syntax.innermost(src, field)
 		typ := scope.named_type(src, place, functions)
-		if scope.is_struct(typ) and scope.module_of(typ) == source.module(src) {
+		if scope.is_defined(typ) and scope.module_of(typ) == source.module(src) {
 			inner := scope.word_of(typ)
 			if bytes.after_part(waiting, "//" + inner + "//") >= 0 {
-				source.refuse(src, place, "the struct contains itself: " + package.cycle(waiting, inner), endless(src, field, inner), "")
+				source.refuse(src, place, "the " + syntax.definition(src, type_at(src, inner)) + " contains itself: " + package.cycle(waiting, inner), endless(src, field), "")
 			}
-			known = check_finite(src, struct_at(src, inner), functions, known, waiting)
+			known = check_finite(src, type_at(src, inner), functions, known, waiting)
 		}
-		at = token.next(src, syntax.read_field(src, at))
+		field = syntax.next_type(src, field)
 	}
 	return known + word + ":"
 }
 
-# Why the struct word cannot contain itself through a field of the type at pos, as the rule for a message.
-fn endless(src: str, pos: int, word: str) -> str {
+# Why no type can contain itself through a value of the type at pos, as the rule for a message.
+fn endless(src: str, pos: int) -> str {
 	if token.text(src, pos) == "list" {
-		return "no struct has a field that holds values of its own type, also not in a list"
+		return "no struct and no enum holds values of its own type, also not in a list"
 	}
-	return "a value holds the values of all its fields, so a value of " + word + " would never end"
+	return "a value holds every value inside of it, so no type can contain itself"
 }
 
-# The definition of the struct word of src.
-fn struct_at(src: str, word: str) -> int {
+# The definition of the struct or the enum word of src.
+fn type_at(src: str, word: str) -> int {
 	mut pos := syntax.first_definition(src)
-	for syntax.definition(src, pos) != "struct" or token.text(src, syntax.name_of(src, pos)) != word {
+	for not is_type(src, pos) or token.text(src, syntax.name_of(src, pos)) != word {
 		pos = token.next(src, syntax.read_definition(src, pos))
 	}
 	return pos
@@ -174,7 +207,7 @@ fn check_new(src: str, pos: int, functions: str) {
 		source.refuse(src, pos, word + " is already a module", "line " + scope.line_of(functions, word) + " imports a module as " + word + ", and a file has each name only once", "")
 	}
 	typ := source.module(src) + "." + word
-	if scope.has(functions, "struct " + typ) {
+	if scope.has(functions, "struct " + typ) or scope.has(functions, "enum " + typ) {
 		source.refuse(src, pos, word + " is already declared", word + " is declared on line " + scope.value_of(functions, "type " + typ) + ", and a file has each name only once", "")
 	}
 	if scope.has(functions, word) or scope.has(functions, "at " + word) {
@@ -236,7 +269,8 @@ fn check_function(src: str, pos: int, functions: str) {
 }
 
 # Returns variables with the name at pos, of the type typ, as "int", "int mut" or "int param".
-# It may shadow a variable, but not one that is mut: that is most likely a '=' written as ':='.
+# "int case" is one that a case takes out of a variant. It may shadow a variable, but not one that is
+# mut: that is most likely a '=' written as ':='.
 fn declare(src: str, pos: int, typ: str, functions: str, variables: str) -> str {
 	word := token.text(src, pos)
 	if scope.has(functions, word) {
@@ -247,7 +281,13 @@ fn declare(src: str, pos: int, typ: str, functions: str, variables: str) -> str 
 	}
 	owner := source.module(src) + "." + word
 	if scope.has(functions, "type " + owner) {
-		source.refuse(src, pos, word + " is already a struct", "struct " + word + " is on line " + scope.value_of(functions, "type " + owner) + ", and a variable or a parameter never hides a struct", "")
+		mut kind := "struct"
+		mut what := "a struct"
+		if scope.is_enum(functions, owner) {
+			kind = "enum"
+			what = "an enum"
+		}
+		source.refuse(src, pos, word + " is already " + what, kind + " " + word + " is on line " + scope.value_of(functions, "type " + owner) + ", and a variable or a parameter never hides " + what, "")
 	}
 	if scope.has(functions, "import " + word) {
 		source.refuse(src, pos, word + " is already a module", "line " + scope.line_of(functions, word) + " imports a module as " + word + ", and a variable or a parameter never hides a module", "")
@@ -289,10 +329,12 @@ fn check_block(src: str, start: int, functions: str, around: str) -> bool {
 }
 
 # Checks the match at pos. Like an if without an else, it may do nothing, unless its cases cover
-# every value. The values of the cases without a condition are in seen, as ":9:10:".
+# every value, and those on an enum have to. The values of the cases without a condition are in seen, as
+# ":9:10:" or ":Empty:Rect:".
 fn check_match(src: str, pos: int, functions: str, variables: str) -> bool {
 	typ := type.matched_type(src, token.next(src, pos), functions, variables)
-	if scope.is_composed(typ) {
+	is_enum := scope.is_enum(functions, typ)
+	if scope.is_composed(typ) and not is_enum {
 		source.refuse(src, pos, "match cannot take " + scope.type_name(src, typ) + "; match one of its fields", "a case is an integer, a string, a character, true, false or a constant, and none of them is a struct or an object", "")
 	}
 	if typ == "float" {
@@ -315,34 +357,71 @@ fn check_match(src: str, pos: int, functions: str, variables: str) -> bool {
 			source.refuse(src, at, "this is never reached", "the case _ on line " + str(source.line_of(src, every)) + " takes every value, and only the first case that fits runs", help)
 		}
 		mut values := seen
+		mut inner := variables
 		if token.text(src, at) != "_" {
 			values = check_values(src, pos, at, typ, seen, functions, variables)
+			if is_enum {
+				inner = take_values(src, at, functions, variables)
+			}
 		}
 		condition := syntax.case_condition(src, at)
 		if condition >= 0 {
-			type.want(src, condition, type.expr_type(src, condition, functions, variables), "bool", "the condition of a case is a bool")
+			type.want(src, condition, type.expr_type(src, condition, functions, inner), "bool", "the condition of a case is a bool")
 		} else {
 			seen = values
 			covered = token.text(src, at) == "_"
 			every = at
 		}
-		if not check_block(src, syntax.case_body(src, at), functions, variables) {
+		if not check_block(src, syntax.case_body(src, at), functions, inner) {
 			done = false
 		}
 		at = token.next(src, syntax.read_case(src, at, 0))
 	}
-	return done and (covered or constant.is_every_bool(typ, seen))
+	if is_enum and not covered and scope.missing(functions, typ, seen) != "" {
+		source.refuse(src, pos, "the match has no case for " + scope.missing(functions, typ, seen), "a match on an enum has a case for every variant, or a _ for the others, and a case with an if counts for none, since it may not run", "")
+	}
+	return done and (covered or constant.covers(functions, typ, seen))
+}
+
+# Returns variables with those that the case at pos takes out of its variant.
+fn take_values(src: str, pos: int, functions: str, variables: str) -> str {
+	types := scope.param_types(functions, scope.known_as(src, pos, functions))
+	mut all := variables
+	mut names := ":"
+	mut i := 0
+	mut at := syntax.called_name(src, pos)
+	for byte_at(types, i) != 41 {
+		at = token.next(src, token.next(src, at))
+		word := token.text(src, at)
+		typ := scope.type_at(types, i)
+		i = i + len(typ) + 1
+		if word != "_" {
+			if scope.has(names, word) {
+				source.refuse(src, at, word + " is already declared", "a name before it in this case is " + word + " too, and each one has a name of its own", "")
+			}
+			if scope.is_mut(variables, word) {
+				source.refuse(src, at, word + " is already a mut variable; give the value another name", "line " + scope.line_of(variables, word) + " declares " + word + " with mut, and no new variable hides one that is mut", "")
+			}
+			names = names + word + ":"
+			all = declare(src, at, typ + " case", functions, all)
+		}
+	}
+	return all
 }
 
 # Checks the values of the case at pos, of the match at start, and returns seen with them. Two values are the same when they
 # are equal, however the source writes them.
 fn check_values(src: str, start: int, pos: int, typ: str, seen: str, functions: str, variables: str) -> str {
 	mut values := seen
+	several := token.text(src, syntax.read_case_value(src, pos)) == "|"
 	mut at := pos
 	mut more := true
 	for more {
 		type.check_case(src, at, typ, functions, variables)
-		value := constant.unary_value(src, at, functions, typ)
+		if several and scope.is_defined(typ) {
+			refuse_taken(src, at)
+		}
+		value := constant.case_value(src, at, functions, typ)
 		if scope.has(values, value) {
 			source.refuse(src, at, "this value already has a case", "line " + str(source.line_of(src, same_value(src, start, pos, value, functions, typ))) + " has it, perhaps written in another way, and only the first case with a value runs", "")
 		}
@@ -354,6 +433,17 @@ fn check_values(src: str, start: int, pos: int, typ: str, seen: str, functions: 
 		}
 	}
 	return values
+}
+
+# Refuses the first name in the ( ) of the variant at pos, which has another value of the case beside it.
+fn refuse_taken(src: str, pos: int) {
+	mut at := token.next(src, syntax.called_name(src, pos))
+	for at < syntax.read_case_value(src, pos) {
+		if syntax.kind(src, at) == "NAME" {
+			source.refuse(src, at, "a case with a '|' takes no value out; write _ in place of " + token.text(src, at), "the case runs for each of its variants, and only one of them holds the value " + token.text(src, at), "write _, or give the variant a case of its own")
+		}
+		at = token.next(src, at)
+	}
 }
 
 # The first place in the match at start that has the value, in a case without a condition or in the
@@ -375,7 +465,7 @@ fn same_value(src: str, start: int, pos: int, value: str, functions: str, typ: s
 # The place of the value in the case at pos, or -1.
 fn place_in_case(src: str, pos: int, value: str, functions: str, typ: str) -> int {
 	mut at := pos
-	for constant.unary_value(src, at, functions, typ) != value {
+	for constant.case_value(src, at, functions, typ) != value {
 		at = syntax.read_case_value(src, at)
 		if token.text(src, at) != "|" {
 			return 0 - 1
@@ -470,6 +560,9 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 	if not syntax.is_call(src, pos) {
 		scope.check_used(src, pos, false, functions, variables)
 		name := syntax.called_name(src, pos)
+		if scope.is_variant(src, pos, functions) {
+			source.refuse(src, name, syntax.shown(src, pos) + " is a variant, and never changes", syntax.shown(src, pos) + scope.place_of(src, pos, functions) + "; only a variable declared with mut can change", "")
+		}
 		source.refuse(src, name, syntax.shown(src, pos) + " is a constant, and never changes", "const " + token.text(src, name) + scope.place_of(src, pos, functions) + "; only a variable declared with mut can change", "")
 	}
 	if type.call_type(src, pos, functions, variables) != "" {

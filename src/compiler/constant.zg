@@ -53,12 +53,15 @@ fn use_constants(src: str, start: int, end: int, functions: str, known: str, wai
 			source.refuse(src, at, "a constant cannot be or use a list", "a constant is a number, a bool or a str, which zerg works out when it builds the program", "")
 		}
 		if token.text(src, at) == "object" {
-			syntax.refuse_constant(src, at)
+			syntax.refuse_constant(src, at, "a struct")
 		}
 		if syntax.kind(src, at) == "NAME" {
 			name := syntax.called_name(src, at)
 			if syntax.is_struct(src, at) {
-				syntax.refuse_constant(src, at)
+				syntax.refuse_constant(src, at, "a struct")
+			}
+			if name != at and scope.is_enum(functions, scope.path_of(src, at, functions)) {
+				syntax.refuse_constant(src, at, "an enum")
 			}
 			if syntax.is_call(src, at) and not scope.is_type(token.text(src, at)) {
 				source.refuse(src, name, "a constant cannot call a function", "zerg works a constant out when it builds the program, and runs no function then; a constant holds values, operators, conversions as str(x), and other constants", "")
@@ -115,9 +118,12 @@ fn not_value(src: str, pos: int, functions: str, typ: str) -> str {
 	return compare_value(src, pos, functions, typ)
 }
 
-# Tells whether values, as ":true:false:", holds every value of the type typ. Only a bool has so few
-# that a match can name them all.
-pub fn is_every_bool(typ: str, values: str) -> bool {
+# Tells whether values, as ":true:false:" or ":Empty:Rect:", covers the type typ. Only a bool and an enum
+# have so few values that a match can name them all.
+pub fn covers(functions: str, typ: str, values: str) -> bool {
+	if scope.is_enum(functions, typ) {
+		return scope.missing(functions, typ, values) == ""
+	}
 	return typ == "bool" and scope.has(values, "true") and scope.has(values, "false")
 }
 
@@ -218,8 +224,15 @@ fn mul_value(src: str, pos: int, functions: str, typ: str) -> str {
 	return left
 }
 
-# The value of a case is worked out here too.
-pub fn unary_value(src: str, pos: int, functions: str, typ: str) -> str {
+# The value at pos of a case, or the name of its variant, for a match of the type typ.
+pub fn case_value(src: str, pos: int, functions: str, typ: str) -> str {
+	if scope.is_defined(typ) {
+		return token.text(src, syntax.called_name(src, pos))
+	}
+	return unary_value(src, pos, functions, typ)
+}
+
+fn unary_value(src: str, pos: int, functions: str, typ: str) -> str {
 	if token.text(src, pos) == "-" and typ == "float" {
 		value := unary_value(src, token.next(src, pos), functions, typ)
 		if integer.is_minus(value) {

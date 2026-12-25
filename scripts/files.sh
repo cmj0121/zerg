@@ -3,7 +3,8 @@
 # Copyright (c) 2026 cmj
 
 # Proves that io.write_file writes a file as a whole or changes nothing, and what it keeps of a
-# file that is there. It runs from the root of the repository, after make build.
+# file that is there. Also that io.read_bytes gives every byte of a file, and that nothing from outside of
+# a program becomes a str when it is not UTF-8. It runs from the root of the repository, after make build.
 set -eu
 
 root=$(pwd -P)
@@ -22,9 +23,51 @@ printf 'import "io"\n\nfn main() {\n\tio.write_file(arg(0), io.read_file(arg(1))
 "$root/bin/zerg" write.zg -o write || fail "zerg does not compile"
 
 awk 'BEGIN { for (i = 0; i < 20000; i++) print "line", i, "\303\251" }' >big
-printf 'a\0b\r\n\377' >bytes
+printf 'a\0b\r\n\303\251' >bytes
 : >empty
 echo old >old
+
+# builds <name> <statements>: a program that imports io
+builds() {
+	printf 'import "io"\n\nfn main() {\n%b\n}\n' "$2" >"$1.zg"
+	"$root/bin/zerg" "$1.zg" -o "$1" || fail "zerg does not compile $1.zg"
+}
+
+# reads <what> <file>: io.read_bytes gives each byte of it
+builds bytes_of '\tfor b in io.read_bytes(arg(0)) {\n\t\tprint b\n\t}'
+reads() {
+	./bytes_of "$2" >said || fail "read $1: the program exits $?"
+	od -An -v -tu1 "$2" | tr -s ' ' '\n' | sed '/^$/d' | cmp - said || fail "read $1: it gives something else"
+	echo "ok    read $1"
+}
+printf %b "$(awk 'BEGIN { for (i = 0; i < 256; i++) printf "\\0%03o", i }')" >every
+[ "$(wc -c <every | tr -d ' ')" = 256 ] || fail "printf does not write every byte"
+reads "every byte there is" every
+reads "an empty file" empty
+reads "a file of many blocks" big
+reads "a program" write
+
+# raises <what> <reason> <command>...
+raises() {
+	what=$1 reason=$2
+	shift 2
+	code=0
+	"$@" >said 2>&1 || code=$?
+	[ "$code" = 2 ] || fail "$what: the program exits $code, and says: $(cat said)"
+	[ "$(cat said)" = "runtime error: $reason" ] || fail "$what: the program says: $(cat said)"
+	echo "ok    $what"
+}
+builds text_of '\ta := io.read_file(arg(0))\n\tprint arg(1)'
+raises "a file that is not UTF-8" "every: is not UTF-8" ./text_of every
+raises "an argument that is not UTF-8" "an argument is not UTF-8" ./text_of old "$(printf 'a\377')"
+[ "$(./text_of old "$(printf '\303\251')" "$(printf '\377')")" = "$(printf '\303\251')" ] ||
+	fail "an argument that is not used is read"
+builds folder_of '\tprint program_folder()'
+wrong=$(printf 'a\377')
+if mkdir "$wrong" 2>/dev/null; then # macOS has no such folder
+	cp folder_of "$wrong/"
+	raises "a program in a folder that is not UTF-8" "the program folder is not UTF-8" "./$wrong/folder_of"
+fi
 
 # start: every test has a folder of its own
 start() {

@@ -1053,6 +1053,9 @@ static char *read_all(zg_str *path, size_t *length) {
 zg_str *zg_read_file(zg_str *path) {
 	size_t len;
 	char *text = read_all(path, &len);
+	if (!is_utf8(text, len)) {
+		raise_about(path, "is not UTF-8");
+	}
 	zg_str *s = copy(text, len);
 	free(text);
 	zg_drop(path);
@@ -1160,7 +1163,11 @@ zg_str *f_arg(int64_t i) {
 	if (i < 0 || i >= (int64_t)arg_count - 1) {
 		return copy("", 0);
 	}
-	return copy(arg_values[i + 1], strlen(arg_values[i + 1]));
+	const char *text = arg_values[i + 1];
+	if (!is_utf8(text, strlen(text))) {
+		raise_error("an argument is not UTF-8");
+	}
+	return copy(text, strlen(text));
 }
 
 // lists tells whether a folder holds a name, byte for byte: a file system may take another case of
@@ -1220,9 +1227,17 @@ int64_t f_byte_at(zg_str *s, int64_t i) {
 	return c;
 }
 
+// Tells whether i is inside of a character of s. The zero byte after the data starts one.
+static bool is_inside(const zg_str *s, int64_t i) {
+	return ((unsigned char)s->data[i] & 0xC0) == 0x80;
+}
+
 zg_str *f_slice(zg_str *s, int64_t from, int64_t to) {
 	if (from < 0 || to < from || to > s->len) {
 		raise_error("str slice out of range");
+	}
+	if (is_inside(s, from) || is_inside(s, to)) {
+		raise_error("str slice inside a character");
 	}
 	zg_str *part = copy(s->data + from, (size_t)(to - from));
 	zg_drop(s);
@@ -1294,7 +1309,11 @@ zg_str *f_program_folder(void) {
 	if (!program) {
 		return copy("", 0);
 	}
-	zg_str *folder = copy(program, (size_t)(strrchr(program, '/') - program + 1));
+	size_t len = (size_t)(strrchr(program, '/') - program + 1);
+	if (!is_utf8(program, len)) {
+		raise_error("the program folder is not UTF-8");
+	}
+	zg_str *folder = copy(program, len);
 	free(program);
 	return folder;
 }

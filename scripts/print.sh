@@ -38,6 +38,10 @@ for type in $types; do
 	program "\tprint $value"
 	[ "$(./a)" = "$text" ] || fail "$type: it prints $(./a)"
 	echo "ok    a value of the type $type"
+	[ "$type" != str ] || text='"a b"'
+	program "\tprint [$value, $value]\n\tprint [[$value], []]"
+	[ "$(./a)" = "$(printf '[%s, %s]\n[[%s], []]' "$text" "$text" "$text")" ] || fail "a list of $type: it prints $(./a)"
+	echo "ok    a list of the type $type"
 done
 
 # ends <what> <exit code> <statements>: what the program printed is there, though stdout is a file

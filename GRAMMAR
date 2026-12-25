@@ -64,7 +64,7 @@ constant    ::= 'const' NAME ':=' expr
 function    ::= 'fn' NAME '(' params? ')' ( '->' type )? block
 params      ::= param ( ',' param )*
 param       ::= NAME ':' type
-type        ::= NAME
+type        ::= NAME | 'list' '[' type ']'
 block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 
 # ---- Statements ----
@@ -79,11 +79,13 @@ block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 # A 'print' takes a value of any type. That type is 'object', a keyword that no rule has yet: a program
 # can neither write the type nor use the word as a NAME.
 #
+# An assignment may change one item of a list, as in xs[0] = 1, or of a list inside it, as in xs[0][1] = 1.
+#
 # A 'break' and a 'continue' are only inside a loop, which the compiler checks after the syntax.
 
 stmt        ::= mut_stmt | name_stmt | if_stmt | for_stmt | match_stmt | print_stmt | return_stmt | 'break' | 'continue'
 mut_stmt    ::= 'mut' NAME declare
-name_stmt   ::= NAME ( declare | '=' expr | call )
+name_stmt   ::= NAME ( declare | index* '=' expr | call )
 declare     ::= ':=' expr | ':' type '=' expr
 if_stmt     ::= 'if' expr block ( 'else' block )?
 for_stmt    ::= 'for' expr block
@@ -98,7 +100,8 @@ return_stmt ::= 'return' expr ( 'if' expr )?
 # From the loosest to the tightest. '**' groups from the right, a comparison does not chain, and
 # every other operator with two sides groups from the left. '**' binds tighter than a '-' or a '~'
 # on its left, so -2 ** 2 is -(2 ** 2), and takes one on its right, as in 2 ** -1. The operators
-# on bits bind tighter than a comparison, so a & 1 == 0 is (a & 1) == 0.
+# on bits bind tighter than a comparison, so a & 1 == 0 is (a & 1) == 0. An 'index' binds tightest, so
+# -xs[0] is -(xs[0]). A '[' starts a list where a value starts, and an 'index' after one.
 
 expr         ::= or_expr
 or_expr      ::= and_expr ( 'or' and_expr )*
@@ -109,6 +112,9 @@ add_expr     ::= mul_expr ( ( '+' | '-' | '|' | '^' ) mul_expr )*
 mul_expr     ::= unary_expr ( ( '*' | '/' | '//' | '%' | '<<' | '>>' | '&' ) unary_expr )*
 unary_expr   ::= ( '-' | '~' ) unary_expr | power_expr
 power_expr   ::= primary_expr ( '**' unary_expr )?
-primary_expr ::= INT | FLOAT | STR | FSTR | RUNE | BYTE | 'true' | 'false' | NAME ( '.' NAME )* call_args? | '(' expr ')'
+primary_expr ::= operand index*
+operand      ::= INT | FLOAT | STR | FSTR | RUNE | BYTE | 'true' | 'false' | NAME ( '.' NAME )* call_args? | '(' expr ')' | list
+list         ::= '[' ( expr ( ',' expr )* )? ']'
+index        ::= '[' expr ']'
 call         ::= ( '.' NAME )* call_args
 call_args    ::= '(' ( expr ( ',' expr )* )? ')'

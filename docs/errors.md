@@ -129,33 +129,36 @@ message of the lexer is given instead. `<found>` is the text of a NAME, an INT o
 A NEWLINE is at the first `\n` of line breaks with only spaces and comments between them. A file that does not end
 with `\n` has one at its end, at the offset of the EOF.
 
-| `<wanted>`                   | Rule                                    | Where                                       |
-| ---------------------------- | --------------------------------------- | ------------------------------------------- |
-| `a function or a constant`   | `head`, `body`                          | after the imports or a definition           |
-| `'fn' or 'const'`            | `definition`                            | after `pub`                                 |
-| `the end of the line`        | `head`, `body`, `block`                 | after an import, a definition, a statement  |
-| `a string`                   | `import_stmt`, `pub_import`             | after `import`                              |
-| `a name`                     | `import_stmt`, `call`, `primary_expr`   | after `as`, or after a `.`                  |
-| `a name`                     | `function`, `constant`, `param`, `type` | a definition's name, a parameter, a type    |
-| `'('`                        | `function`, `call`                      | after the name of a function                |
-| `':'`                        | `param`                                 | after the name of a parameter               |
-| `')'`                        | `function`, `primary_expr`, `call_args` | after parameters, `(` expr, or arguments    |
-| `'{'`                        | `block`                                 | after a signature, a condition, or `else`   |
-| `'{'`                        | `match_stmt`                            | after the value of a `match`                |
-| `'}'`                        | `block`                                 | after `{` with no line break                |
-| `'}'`                        | FSTR                                    | after the value in a `{}` of an f-string    |
-| `':='`                       | `constant`                              | after `const` and a name                    |
-| `':=' or ':'`                | `mut_stmt`                              | after `mut` and a name                      |
-| `':=', ':', '=', '.' or '('` | `name_stmt`                             | after the name that starts a statement      |
-| `'='`                        | `declare`                               | after the type of a variable                |
-| `a statement or '}'`         | `stmt`                                  | at the start of a line in a block           |
-| `a value`                    | `primary_expr`                          | where an operand starts                     |
-| `a case`                     | `match_stmt`                            | the first line of a `match`                 |
-| `a case or '}'`              | `match_stmt`                            | at the start of any other line of a `match` |
-| `a value of a case`          | `case_value`                            | after a `\|` in a case                      |
-| `an integer`                 | `case_value`                            | after the `-` in a case                     |
-| `'=>'`                       | `match_case`                            | after the values or the condition of a case |
-| `a statement or '{'`         | `match_case`                            | after `=>`                                  |
+| `<wanted>`                        | Rule                               | Where                                       |
+| --------------------------------- | ---------------------------------- | ------------------------------------------- |
+| `a function or a constant`        | `head`, `body`                     | after the imports or a definition           |
+| `'fn' or 'const'`                 | `definition`                       | after `pub`                                 |
+| `the end of the line`             | `head`, `body`, `block`            | after an import, a definition, a statement  |
+| `a string`                        | `import_stmt`, `pub_import`        | after `import`                              |
+| `a name`                          | `import_stmt`, `call`, `operand`   | after `as`, or after a `.`                  |
+| `a name`                          | `function`, `constant`, `param`    | the name of a definition or a parameter     |
+| `a name`                          | `type`                             | where a type starts                         |
+| `'('`                             | `function`, `call`                 | after the name of a function                |
+| `':'`                             | `param`                            | after the name of a parameter               |
+| `')'`                             | `function`, `operand`, `call_args` | after parameters, `(` expr, or arguments    |
+| `'{'`                             | `block`                            | after a signature, a condition, or `else`   |
+| `'{'`                             | `match_stmt`                       | after the value of a `match`                |
+| `'}'`                             | `block`                            | after `{` with no line break                |
+| `'}'`                             | FSTR                               | after the value in a `{}` of an f-string    |
+| `':='`                            | `constant`                         | after `const` and a name                    |
+| `':=' or ':'`                     | `mut_stmt`                         | after `mut` and a name                      |
+| `':=', ':', '=', '.', '[' or '('` | `name_stmt`                        | after the name that starts a statement      |
+| `'='`                             | `declare`, `name_stmt`             | after the type of a variable, or an index   |
+| `'['`                             | `type`                             | after `list`                                |
+| `']'`                             | `type`, `list`, `index`            | after a type, an item, or an index          |
+| `a statement or '}'`              | `stmt`                             | at the start of a line in a block           |
+| `a value`                         | `operand`                          | where an operand starts                     |
+| `a case`                          | `match_stmt`                       | the first line of a `match`                 |
+| `a case or '}'`                   | `match_stmt`                       | at the start of any other line of a `match` |
+| `a value of a case`               | `case_value`                       | after a `\|` in a case                      |
+| `an integer`                      | `case_value`                       | after the `-` in a case                     |
+| `'=>'`                            | `match_case`                       | after the values or the condition of a case |
+| `a statement or '{'`              | `match_case`                       | after `=>`                                  |
 
 `an import comes before every function and constant` is at an `import` after a definition, also at one with a `pub`
 before it. `pub import keeps the name of the module; write it without as` is at the `as`.
@@ -172,13 +175,14 @@ The first two are refused after `pub` too.
 
 `nested more than 100 levels deep` keeps the stack of `zerg` and of the C compiler small:
 
-- A level is a block, an expression (the value of a statement, a condition, an argument, or one in parentheses or in a
-  `{}`), one `not`, one `-` or `~` with one side, or one `**`, whose level holds its right side.
+- A level is a block, an expression (the value of a statement, a condition, an argument, an item, an index, or one in
+  parentheses or in a `{}`), one `not`, one `-` or `~` with one side, or one `**`, whose level holds its right side.
+  Each `list` of a type is one too.
 - Each function and each constant starts at 0. A `match` is as deep as an `if`, and the statement after a `=>` counts as
   one in a block.
 - The 101st level is refused before its first token is read, so this error wins over any other at that token. It is at
-  the first token of the expression, or at the `not`, the `-`, the `~` or the `**`, and never at a block: a condition at
-  the same level comes before it.
+  the first token of the expression, or at the `list`, the `not`, the `-`, the `~` or the `**`, and never at a block:
+  a condition at the same level comes before it.
 
 ## The imports
 
@@ -239,7 +243,7 @@ Then each function is checked in the order of its source, its parameters first:
 | `<name> is a module; ...`                 | the used name       | a module without `.` after it                   |
 | `<name> is not a function`                | the used name       | a variable or a constant with `(` after it      |
 | `<name> is a constant, and never changes` | the used name       | assigned to                                     |
-| `<name> is not mut`                       | the used name       | assigned to, but a parameter or without `mut`   |
+| `<name> is not mut`                       | the used name       | assigned to, or an item of it, but not `mut`    |
 | `this is never reached`                   | the statement       | the statement before it ends every path         |
 | `this is never reached`                   | the case            | a `_` without a condition is before it          |
 | `<name> is a variable; ...`               | the used name       | a variable as the value of a case               |
@@ -283,6 +287,8 @@ after them. In the value of a constant, from left to right:
 | `a constant cannot call a function`                   | the function's name | a call that is no conversion       |
 | `the constants form a cycle: <name> -> ... -> <name>` | the used name       | it is, or waits for, this constant |
 
+`a constant cannot be or use a list` is at the `[`.
+
 Then its names and its types are checked, as below. At last it is worked out, and what would raise an exception in the
 program is refused with the same words, such as `int overflow` or `division by zero`, at the operator or at the type's
 name of the conversion. Only the sides of `and` and `or` that the program would run are worked out, but all are checked.
@@ -292,7 +298,7 @@ name of the conversion. Only the sides of `and` and `or` that the program would 
 ## The types
 
 These checks run between those of the names, as the source is read. `<type>` is `int`, `uint`, `byte`, `rune`,
-`float`, `bool` or `str`:
+`float`, `bool`, `str` or a list, as `list[int]`. It is `list[]` for an empty list that has no type yet:
 
 | Message                                                | At                  | When                                 |
 | ------------------------------------------------------ | ------------------- | ------------------------------------ |
@@ -304,16 +310,20 @@ These checks run between those of the names, as the source is read. `<type>` is 
 | `<name> returns nothing`                               | the function's name | a call without a result, as a value  |
 | `the number is too large for <type>`                   | the number          | above the largest value of the type  |
 | `the number is too small for float`                    | the number          | not 0, but it would become 0         |
-| `<type> cannot take <type>`                            | the type's name     | a conversion of a `str` to a number  |
+| `<type> cannot take <type>`                            | the type's name     | a `str` or a list, to a number       |
 | `<type> cannot take float; round it down ...`          | the type's name     | an integer type of a `float`         |
 | `<type> cannot take bool; choose the value with an if` | the type's name     | a conversion of a `bool` to a number |
 | `there is no bool(x); compare instead, as in x != 0`   | the `bool`          | `bool` with `(` after it             |
 | `this function returns nothing`                        | the `return`        | the function has no result           |
 | `match cannot take float; ...`                         | the `match`         | its value is a `float`               |
+| `match cannot take <type>; ...`                        | the `match`         | its value is a list                  |
+| `<type> has no items; only a list does`                | the `[`             | an index after any other type        |
+| `the type of [] is not known`                          | the `[`             | nothing gives an empty list a type   |
 | `the result of <name> is not used`                     | the function's name | a call with a result, as a statement |
 
 - A place needs a type: a condition, and each side of `and`, `or` and `not`, a `bool`; an argument that of its
-  parameter; an assignment that of its variable; a declaration with a type that type; a `return` that of the result.
+  parameter; an assignment that of its variable; a declaration with a type that type; a `return` that of the
+  result; an index an `int`; an item of a list the type of those before it.
 - [The operators](language.md#the-operators) tell what each one takes. Beside a `bool`, the message for an operator on
   bits names what Zerg writes instead: `'and'` for `&`, `'or'` for `|`, `'not'` for `~`, and all three for a shift or a
   `^`. A `bool` is looked for before anything else is wrong with the two sides, and then, also for `%`, a `float`.
@@ -333,8 +343,10 @@ The order of the checks in one statement:
 | a call                | its name, the number of its arguments, then each argument from left to right            |
 | a conversion          | the number of its arguments, the argument, then its type                                |
 | a call as a statement | the whole call, then that it has no result                                              |
+| a list                | each item and its type, before the next one is read                                     |
+| an index              | the value before it, that it is a list, then the index                                  |
 | a declaration         | its type when it has one, the value, the type of the value, then the name               |
-| an assignment         | its variable, that it is `mut`, the value, then the type                                |
+| an assignment         | its variable, that it is `mut`, each index, the value, then the type                    |
 | a `return`            | that the function has a result, the value, its type, then the condition after an `if`   |
 | an `if`, a `for`      | the condition, then the block                                                           |
 | a `match`             | its value, then each case: that it can be reached, its values, condition and statements |

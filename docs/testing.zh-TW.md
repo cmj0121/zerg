@@ -25,7 +25,7 @@ SPDX-FileCopyrightText: 2026 cmj
 | `make anywhere` | 證明 `zerg` 在任何資料夾都找得到 runtime 與標準函式庫        |
 | `make failures` | 證明 C compiler 失敗時 `zerg` 的回報，以及它隱藏 `cc` 的訊息 |
 | `make files`    | 證明 `io.write_file` 寫入整個檔案，否則什麼都不改變          |
-| `make print`    | 證明 `print` 能寫出每種型別的值，而且不會遺失文字            |
+| `make print`    | 證明 `print` 能寫出每種型別的值與 list，而且不會遺失文字     |
 | `make why`      | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因       |
 | `make contract` | 證明產生的 C 與 runtime 都遵循 [C 契約](c-contract.zh-TW.md) |
 | `make programs` | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試               |

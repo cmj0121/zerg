@@ -236,6 +236,9 @@ func TestCuts(t *testing.T) {
 	if all, err := cuts("b'a'"); err != nil || len(all) != 6 {
 		t.Errorf("cuts of a character = %v, %v, want 5 places and 1 removal", all, err)
 	}
+	if all, err := cuts("a[0]"); err != nil || len(all) != 9 {
+		t.Errorf("cuts of an index = %v, %v, want 5 places and 4 removals", all, err)
+	}
 	if all, err := cuts(`f"{a}"`); err != nil || len(all) != 8 {
 		t.Errorf("cuts of an f-string = %v, %v, want 7 places and 1 removal", all, err)
 	}

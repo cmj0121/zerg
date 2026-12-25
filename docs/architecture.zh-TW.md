@@ -37,7 +37,7 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 - 十六進位數字、FLOAT、RUNE 與 BYTE
 - 帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，以及有兩個 `.` 的名稱
 - [`print`](language.zh-TW.md#print)、[sugar](language.zh-TW.md#sugar) 與 [shadow](language.zh-TW.md#shadow)
-- [`break` 與 `continue`](language.zh-TW.md#break-與-continue)
+- [`break` 與 `continue`](language.zh-TW.md#break-與-continue)，以及 [`list`](language.zh-TW.md#list)
 
 `zerg0` 不做任何檢查，因此錯誤的程式它也會建置：所有錯誤都由 `zerg` 找出。它只在 C 取決於型別時才求出型別。
 
@@ -55,7 +55,7 @@ C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `src/compile
 ## 第一個 zerg
 
 `zerg` 能做到自身原始碼所需的事，其他的很少。它不建樹，逐一把 `GRAMMAR` 的語法形式轉成 C：token 是原始碼中的一個位置，
-因為還沒有 list。它拒絕所有[有錯誤](errors.zh-TW.md)的程式。
+因為 `zerg0` 無法讀取 list。它拒絕所有[有錯誤](errors.zh-TW.md)的程式。
 
 ### zerg 的檔案
 
@@ -87,7 +87,8 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 - `load` 讓每個檔案各出現一次，全部放在一個 `str` 中，每個都寫在自己的大小之後，並排在它引入的檔案之後。
   `loading` 是正在等待 `src` 的檔案，循環由此找出。
 - `number`、`signed` 與 `whole` 是還沒有型別的運算式的型別，說明它能成為什麼：任何數字型別、只有 `int` 或 `float`，
-  或只有整數。`settle` 讓它取得旁邊的型別，或是 `int`，並檢查每個數字。C 產生器在 C 取決於型別的地方留下空格，
+  或只有整數。`settle` 讓它取得旁邊的型別，或是 `int`，並檢查每個數字。
+  `list[number]` 是由它們組成的 list，`list[]` 是沒有項目的 list，`settle` 也會讓它們取得型別。C 產生器在 C 取決於型別的地方留下空格，
   由 `typed` 填入。
 - `expr_type` 從原始碼求出型別，不保存任何東西。C 產生器不詢問它：產生器寫出的每一步都帶著型別，
   因此沒有運算式會求兩次型別。
@@ -132,16 +133,21 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
   比對的值是迴圈之前的一步，它的 `str` 在情況的述句之前釋放。
 - `break` 與 `continue` 變成 `goto`，因為 C 的 `break` 只會離開 `match` 的 `for (;;)`。它們會先釋放迴圈內的變數。
   沒有 `goto` 會跳到的標籤不會寫出。
+- list 的每個項目是一步，list 本身再一步，並接手所有的項目。改變項目時，先向 `zg_change` 取得它的位置，再存入新的值。
 - `print` 是以 `str(x)` 那一步呼叫 `zg_print`。
 - C 的 `main` 依序呼叫 `zg_start`、程式的 `main` 與 `zg_end`。
 
 ## runtime
 
-`src/runtime` 包含 `str`、有檢查的整數型別、`float`、它們的轉型與 builtin。它會編譯進每個執行檔。
+`src/runtime` 包含 `str`、`list`、有檢查的整數型別、`float`、它們的轉型與 builtin。它會編譯進每個執行檔。
 
 - `str` 帶有擁有者計數，字面值永遠不會被釋放。所有權只有一條規則：產生 `str` 的每一步擁有它，使用它的那一步則接手它。
   變數在取得另一個值時、所在區塊結束時，以及離開該區塊的 `return`、`break` 或
   `continue` 之前釋放它的 `str`。
+- list 也有擁有者計數，並遵循同一條規則，因此複製只是多一個擁有者。還有其他擁有者時，`zg_change` 會先複製出自己的 list，
+  因此改變不會出現在其他複製裡。
+- 不論 `T` 是什麼，list 在 C 中都是同一個型別。它指向一個 `zg_items`，其中有項目的大小，以及如何保留、釋放與比較項目，
+  並得到它的文字。新的型別需要自己的 `zg_items`。
 - runtime 只用整數找出 `float` 的各位數字，也不呼叫 `pow`，因此每個系統的結果都相同。
 
 ## 函式庫

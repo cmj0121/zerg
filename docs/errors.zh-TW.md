@@ -124,33 +124,35 @@ demo.zg:3:5: i is not mut
 NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格與註解。檔案不以 `\n` 結尾時，結尾會有一個 NEWLINE，
 位於 EOF 的位移。
 
-| `<wanted>`                   | 規則                                    | 位置                                 |
-| ---------------------------- | --------------------------------------- | ------------------------------------ |
-| `a function or a constant`   | `head`、`body`                          | import 或定義之後，不是 EOF 的 token |
-| `'fn' or 'const'`            | `definition`                            | `pub` 之後                           |
-| `the end of the line`        | `head`、`body`、`block`                 | import、定義或述句之後               |
-| `a string`                   | `import_stmt`、`pub_import`             | `import` 之後                        |
-| `a name`                     | `import_stmt`、`call`、`primary_expr`   | `as` 或 `.` 之後                     |
-| `a name`                     | `function`、`constant`、`param`、`type` | 定義的名稱、`,` 之後的參數、型別     |
-| `'('`                        | `function`、`call`                      | 函式名稱之後                         |
-| `':'`                        | `param`                                 | 參數名稱之後                         |
-| `')'`                        | `function`、`primary_expr`、`call_args` | 參數、`(` expr 或引數之後            |
-| `'{'`                        | `block`                                 | signature、條件或 `else` 之後        |
-| `'{'`                        | `match_stmt`                            | `match` 的值之後                     |
-| `'}'`                        | `block`                                 | `{` 之後沒有換行                     |
-| `'}'`                        | FSTR                                    | f-string 的 `{}` 裡的值之後          |
-| `':='`                       | `constant`                              | `const` 與名稱之後                   |
-| `':=' or ':'`                | `mut_stmt`                              | `mut` 與名稱之後                     |
-| `':=', ':', '=', '.' or '('` | `name_stmt`                             | 開始述句的名稱之後                   |
-| `'='`                        | `declare`                               | 變數的型別之後                       |
-| `a statement or '}'`         | `stmt`                                  | 區塊中一行的開頭                     |
-| `a value`                    | `primary_expr`                          | 運算元開始的位置                     |
-| `a case`                     | `match_stmt`                            | `match` 的第一行                     |
-| `a case or '}'`              | `match_stmt`                            | `match` 中其他行的開頭               |
-| `a value of a case`          | `case_value`                            | 情況中的 `\|` 之後                   |
-| `an integer`                 | `case_value`                            | 情況中的 `-` 之後                    |
-| `'=>'`                       | `match_case`                            | 情況的值或條件之後                   |
-| `a statement or '{'`         | `match_case`                            | `=>` 之後                            |
+| `<wanted>`                        | 規則                                    | 位置                                 |
+| --------------------------------- | --------------------------------------- | ------------------------------------ |
+| `a function or a constant`        | `head`、`body`                          | import 或定義之後，不是 EOF 的 token |
+| `'fn' or 'const'`                 | `definition`                            | `pub` 之後                           |
+| `the end of the line`             | `head`、`body`、`block`                 | import、定義或述句之後               |
+| `a string`                        | `import_stmt`、`pub_import`             | `import` 之後                        |
+| `a name`                          | `import_stmt`、`call`、`operand`        | `as` 或 `.` 之後                     |
+| `a name`                          | `function`、`constant`、`param`、`type` | 定義的名稱、`,` 之後的參數、型別     |
+| `'('`                             | `function`、`call`                      | 函式名稱之後                         |
+| `':'`                             | `param`                                 | 參數名稱之後                         |
+| `')'`                             | `function`、`operand`、`call_args`      | 參數、`(` expr 或引數之後            |
+| `'{'`                             | `block`                                 | signature、條件或 `else` 之後        |
+| `'{'`                             | `match_stmt`                            | `match` 的值之後                     |
+| `'}'`                             | `block`                                 | `{` 之後沒有換行                     |
+| `'}'`                             | FSTR                                    | f-string 的 `{}` 裡的值之後          |
+| `':='`                            | `constant`                              | `const` 與名稱之後                   |
+| `':=' or ':'`                     | `mut_stmt`                              | `mut` 與名稱之後                     |
+| `':=', ':', '=', '.', '[' or '('` | `name_stmt`                             | 開始述句的名稱之後                   |
+| `'='`                             | `declare`、`name_stmt`                  | 變數的型別或索引之後                 |
+| `'['`                             | `type`                                  | `list` 之後                          |
+| `']'`                             | `type`、`list`、`index`                 | 項目的型別、項目或索引之後           |
+| `a statement or '}'`              | `stmt`                                  | 區塊中一行的開頭                     |
+| `a value`                         | `operand`                               | 運算元開始的位置                     |
+| `a case`                          | `match_stmt`                            | `match` 的第一行                     |
+| `a case or '}'`                   | `match_stmt`                            | `match` 中其他行的開頭               |
+| `a value of a case`               | `case_value`                            | 情況中的 `\|` 之後                   |
+| `an integer`                      | `case_value`                            | 情況中的 `-` 之後                    |
+| `'=>'`                            | `match_case`                            | 情況的值或條件之後                   |
+| `a statement or '{'`              | `match_case`                            | `=>` 之後                            |
 
 `an import comes before every function and constant` 位於定義之後的 `import`，前面有 `pub` 時也一樣。
 `pub import keeps the name of the module; write it without as` 位於該 `as`。
@@ -165,11 +167,11 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 
 `nested more than 100 levels deep` 讓 `zerg` 與 C 編譯器的 stack 保持很小：
 
-- 一層是一個區塊、一個運算式（述句的值、條件、引數，或括號與 `{}` 中的運算式）、一個 `not`、一個一元 `-` 或 `~`，
-  或一個 `**`（它的右側在這一層裡）。
+- 一層是一個區塊、一個運算式（述句的值、條件、引數、項目、索引，或括號與 `{}` 中的運算式）、一個 `not`、
+  一個一元 `-` 或 `~`，或一個 `**`（它的右側在這一層裡）。在型別中，每個 `list` 是一層。
 - 每個函式與每個常數都從 0 開始。`match` 與 `if` 一樣深，`=>` 之後的述句視為在一個區塊中。
 - 第 101 層在讀取其第一個 token 之前就被拒絕，因此這個錯誤優先於該 token 上的任何其他錯誤。它位於運算式的第一個 token，
-  或位於 `not`、`-`、`~` 或 `**`，永遠不會是區塊：同一層的條件會先被拒絕。
+  或位於 `list`、`not`、`-`、`~` 或 `**`，永遠不會是區塊：同一層的條件會先被拒絕。
 
 ## import
 
@@ -230,7 +232,7 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `<name> is a module; ...`                 | 使用的名稱 | 模組之後沒有 `.`                      |
 | `<name> is not a function`                | 使用的名稱 | 變數或常數之後有 `(`                  |
 | `<name> is a constant, and never changes` | 使用的名稱 | 指派給常數                            |
-| `<name> is not mut`                       | 使用的名稱 | 指派給參數，或宣告時沒有 `mut` 的變數 |
+| `<name> is not mut`                       | 使用的名稱 | 它或它的項目被指派，但它不是 `mut`    |
 | `this is never reached`                   | 該述句     | 它之前的述句結束了每條路徑            |
 | `this is never reached`                   | 該情況     | 它之前有不帶條件的 `_`                |
 | `<name> is a variable; ...`               | 使用的名稱 | 以變數作為情況的值                    |
@@ -272,6 +274,8 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `a constant cannot call a function`                   | 函式的名稱 | 不是轉型的呼叫                         |
 | `the constants form a cycle: <name> -> ... -> <name>` | 使用的名稱 | 該常數正在等待這個常數，或就是這個常數 |
 
+`a constant cannot be or use a list` 位於該 `[`。
+
 接著如下檢查它的名稱與型別。最後才計算，程式執行時會引發 exception 的運算，以相同的文字被拒絕，例如 `int overflow` 或
 `division by zero`，位於該運算子，或轉型的型別名稱。`and` 與 `or` 只計算程式會執行的那一側，但兩側都會檢查。
 
@@ -279,7 +283,8 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 
 ## 型別
 
-這些檢查依讀取原始碼的順序，穿插在名稱的檢查之間。`<type>` 是 `int`、`uint`、`byte`、`rune`、`float`、`bool` 或 `str`：
+這些檢查依讀取原始碼的順序，穿插在名稱的檢查之間。`<type>` 是 `int`、`uint`、`byte`、`rune`、`float`、`bool`、
+`str`，或如 `list[int]` 的 list。還沒有型別的空 list 是 `list[]`：
 
 | 訊息                                                   | 位置        | 時機                                         |
 | ------------------------------------------------------ | ----------- | -------------------------------------------- |
@@ -291,16 +296,19 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `<name> returns nothing`                               | 函式的名稱  | 把沒有結果的呼叫當成值使用                   |
 | `the number is too large for <type>`                   | 該數字      | 大於該型別的最大值                           |
 | `the number is too small for float`                    | 該數字      | 不是 0，卻會變成 0                           |
-| `<type> cannot take <type>`                            | 型別的名稱  | 把 `str` 轉換成數字的型別                    |
+| `<type> cannot take <type>`                            | 型別的名稱  | 把 `str` 或 list 轉換成數字的型別            |
 | `<type> cannot take float; round it down ...`          | 型別的名稱  | 把 `float` 轉換成整數型別                    |
 | `<type> cannot take bool; choose the value with an if` | 型別的名稱  | 把 `bool` 轉換成數字的型別                   |
 | `there is no bool(x); compare instead, as in x != 0`   | 該 `bool`   | `bool` 之後有 `(`                            |
 | `this function returns nothing`                        | 該 `return` | 函式沒有結果                                 |
 | `match cannot take float; ...`                         | 該 `match`  | 它的值是 `float`                             |
+| `match cannot take <type>; ...`                        | 該 `match`  | 它的值是 list                                |
+| `<type> has no items; only a list does`                | 該 `[`      | 索引在其他型別之後                           |
+| `the type of [] is not known`                          | 該 `[`      | 沒有東西決定空 list 的型別                   |
 | `the result of <name> is not used`                     | 函式的名稱  | 有結果的呼叫單獨成為述句                     |
 
 - 有些位置需要特定的型別：條件，以及 `and`、`or` 與 `not` 的每一側是 `bool`；引數是其參數的型別；指派是其變數的型別；
-  寫出型別的宣告是該型別；`return` 是函式結果的型別。
+  寫出型別的宣告是該型別；`return` 是函式結果的型別；索引是 `int`；list 的項目是它之前的項目的型別。
 - 各運算子接受的型別見[運算子](language.zh-TW.md#運算子)。旁邊是 `bool` 時，位元運算子的訊息會說出 Zerg 的寫法：
   `&` 是 `'and'`，`|` 是 `'or'`，`~` 是 `'not'`，位移與 `^` 則三者都列出。先檢查有沒有 `bool`，
   再檢查有沒有 `float`（`%` 也是），最後才是兩側的其他問題。
@@ -318,8 +326,10 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | 呼叫               | 名稱、引數的數量，再由左到右檢查每個引數                     |
 | 轉型               | 引數的數量、引數，再檢查引數的型別                           |
 | 單獨成為述句的呼叫 | 整個呼叫，再檢查它沒有結果                                   |
+| list               | 每個項目與它的型別，檢查完才讀取下一個                       |
+| 索引               | 它之前的值、該值是否為 list，再檢查索引                      |
 | 宣告               | 寫出的型別、值、值的型別，再檢查名稱                         |
-| 指派               | 變數、它是否為 `mut`、值，再檢查型別                         |
+| 指派               | 變數、它是否為 `mut`、每個索引、值，再檢查型別               |
 | `return`           | 函式是否有結果、值、值的型別，再檢查 `if` 之後的條件         |
 | `if`、`for`        | 條件，再檢查區塊                                             |
 | `match`            | 比對的值，再依序檢查每種情況：能否執行到、它的值、條件與述句 |

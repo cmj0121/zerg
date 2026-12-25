@@ -16,6 +16,7 @@ syntax keyword zergKeyword fn skipwhite nextgroup=zergFunction
 syntax keyword zergConditional if else match _
 syntax keyword zergRepeat for break continue
 syntax keyword zergStatement print return
+syntax keyword zergList list skipwhite nextgroup=zergItems
 syntax keyword zergWordOperator and or not
 syntax keyword zergBoolean true false
 
@@ -30,6 +31,8 @@ syntax match zergBuiltin "\<\%(arg\|program_folder\|file_exists\|len\|byte_at\|s
 " A type follows ':' or '->', or converts a value, as in str(1). Anywhere else, 'str' is just a
 " name.
 syntax match zergType "\<\%(int\|uint\|byte\|rune\|float\|bool\|str\)\>" contained
+" The type of the items of a list follows its '[', and is perhaps a list too.
+syntax match zergItems "\[" contained skipwhite nextgroup=zergType,zergList
 syntax match zergConversion "\<\%(int\|uint\|byte\|rune\|float\|str\)\>\ze\s*("
 
 " ---- Operators ----
@@ -78,6 +81,7 @@ highlight default link zergFunction Function
 highlight default link zergCall Function
 highlight default link zergBuiltin Special
 highlight default link zergType Type
+highlight default link zergList Type
 highlight default link zergConversion Type
 highlight default link zergOperator Operator
 highlight default link zergColon Delimiter

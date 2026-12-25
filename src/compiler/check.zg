@@ -80,17 +80,17 @@ fn check_signature(src: str, pos: int, functions: str) -> str {
 	mut types := ""
 	mut at := first
 	for at < end {
-		typ := token.next(src, token.next(src, at))
-		check_type(src, typ)
-		types = types + token.text(src, typ) + ","
+		typ := syntax.type_after(src, at)
+		scope.check_type(src, typ)
+		types = types + scope.named_type(src, typ) + ","
 		at = syntax.next_param(src, at)
 	}
 	arrow := token.next(src, end)
 	result := token.next(src, arrow)
 	mut returned := ""
 	if token.text(src, arrow) == "->" {
-		check_type(src, result)
-		returned = token.text(src, result)
+		scope.check_type(src, result)
+		returned = scope.named_type(src, result)
 	}
 	if word == "main" and token.text(src, pos) == "pub" {
 		source.refuse(src, pos, "main cannot be pub", "main starts the program, and no other file can call it", "write fn main()")
@@ -104,13 +104,6 @@ fn check_signature(src: str, pos: int, functions: str) -> str {
 	return functions + word + ":=" + returned + "(" + types + ")" + str(source.line_of(src, name)) + ":"
 }
 
-fn check_type(src: str, pos: int) {
-	word := token.text(src, pos)
-	if not scope.is_type(word) {
-		source.refuse(src, pos, word + " is not a type", "the types are int, uint, byte, rune, float, bool and str", "")
-	}
-}
-
 fn check_function(src: str, pos: int, functions: str) {
 	end := syntax.params_end(src, pos)
 	name := syntax.name_of(src, pos)
@@ -122,7 +115,7 @@ fn check_function(src: str, pos: int, functions: str) {
 		if scope.has(variables, word) {
 			source.refuse(src, at, word + " is already declared", "a parameter before it, on line " + scope.line_of(variables, word) + ", is " + word + " too, and each one has a name of its own", "")
 		}
-		variables = declare(src, at, token.text(src, token.next(src, token.next(src, at))) + " param", functions, variables)
+		variables = declare(src, at, scope.named_type(src, syntax.type_after(src, at)) + " param", functions, variables)
 		at = syntax.next_param(src, at)
 	}
 	done := check_block(src, syntax.signature_end(src, pos), functions, variables)
@@ -186,6 +179,9 @@ fn check_match(src: str, pos: int, functions: str, variables: str) -> bool {
 	typ := type.value_type(src, token.next(src, pos), functions, variables)
 	if typ == "float" {
 		source.refuse(src, pos, "match cannot take float; compare it with an if", "a case fits a value that is exactly equal, and a float is rounded, so it seldom is", "")
+	}
+	if scope.is_list(typ) {
+		source.refuse(src, pos, "match cannot take " + typ + "; match one of its items", "a case is an integer, a string, a character, true, false or a constant, and none of them is a list", "")
 	}
 	mut seen := ":"
 	mut covered := false
@@ -297,8 +293,8 @@ fn check_declared(src: str, pos: int, functions: str, variables: str) -> str {
 	if at < 0 {
 		return type.value_type(src, value, functions, variables)
 	}
-	check_type(src, at)
-	typ := token.text(src, at)
+	scope.check_type(src, at)
+	typ := scope.named_type(src, at)
 	type.want(src, value, type.expr_type(src, value, functions, variables), typ, "this line declares " + token.text(src, pos) + " as " + typ)
 	return typ
 }
@@ -339,8 +335,7 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 		return declare(src, name, typ, functions, variables)
 	}
-	value := token.next(src, after)
-	if token.text(src, after) == "=" {
+	if token.text(src, after) == "=" or token.text(src, after) == "[" {
 		scope.check_name(src, pos, false, functions, variables)
 		if scope.has(functions, "at " + word) {
 			source.refuse(src, pos, word + " is a constant, and never changes", "const " + word + " is on line " + scope.line_of(functions, word) + "; only a variable declared with mut can change", "")
@@ -353,7 +348,10 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 			}
 			source.refuse(src, pos, word + " is not mut", "only a variable declared with mut can change, and line " + line + " declares " + word + " without it", help)
 		}
-		type.want(src, value, type.expr_type(src, value, functions, variables), scope.type_of(variables, word), "line " + scope.line_of(variables, word) + " declares " + word + " as " + scope.type_of(variables, word))
+		declared := scope.type_of(variables, word)
+		typ := type.index_type(src, pos, after, declared, functions, variables)
+		value := token.next(src, syntax.read_indexes(src, after, 0))
+		type.want(src, value, type.expr_type(src, value, functions, variables), typ, "line " + scope.line_of(variables, word) + " declares " + word + " as " + declared)
 		return variables
 	}
 	if type.call_type(src, pos, functions, variables) != "" {

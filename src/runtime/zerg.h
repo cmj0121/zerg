@@ -17,13 +17,34 @@ typedef struct {
 
 #define ZG_LITERAL(name, text) static zg_str name = {-1, (int64_t)sizeof(text) - 1, text}
 
+// What the runtime has to know about the type of an item, to hold items of any type. keep and drop are
+// NULL for a type without owners.
+typedef struct {
+	int64_t size;
+	void (*keep)(const void *item); // one more owner
+	void (*drop)(const void *item); // one owner less
+	bool (*same)(const void *a, const void *b);
+	zg_str *(*text)(const void *item); // as the text of a list shows it
+} zg_items;
+
+extern const zg_items zg_int_items, zg_uint_items, zg_byte_items, zg_rune_items, zg_float_items, zg_bool_items;
+extern const zg_items zg_str_items, zg_list_items; // a list knows its own items, so one is enough for every list
+
+// A list: len items one after another, counted by their owners like a str. It changes only while it
+// has one owner, so no owner sees what another one changes.
+typedef struct {
+	int64_t refs, len;
+	const zg_items *items;
+	char *data;
+} zg_list;
+
 // Called once before the program's main, with the arguments of the C main.
 void zg_start(int argc, char **argv);
 
 // Called once after the program's main. Returns the exit code of the program.
 int zg_end(void);
 
-// Every function below takes over the strs it is given, and gives its result to the caller.
+// Every function below takes over the strs and the lists it is given, and gives its result to the caller.
 // What cannot be done raises a runtime exception: the program says why and exits 2.
 
 zg_str *zg_keep(zg_str *s); // one more owner
@@ -83,10 +104,25 @@ zg_str *zg_float_to_str(double x); // the fewest digits that no other float is n
 zg_str *zg_rune_to_str(uint32_t c); // the character itself, in UTF-8
 zg_str *zg_bool_to_str(bool b); // "true" or "false"
 
+zg_str *zg_list_to_str(zg_list *list); // "[1, 2]"
+// s as it is inside of another value: in quotes, with the escapes of a string in Zerg.
+zg_str *zg_quote(zg_str *s);
+
 void zg_print(zg_str *text); // writes text and a line end to stdout, at once
 
 zg_str *zg_join(zg_str *a, zg_str *b);
 bool zg_same(zg_str *a, zg_str *b);
+
+zg_list *zg_keep_list(zg_list *list);
+void zg_drop_list(zg_list *list);
+// A list of the len values at from, which it takes over.
+zg_list *zg_list_of(const zg_items *items, int64_t len, const void *from);
+int64_t zg_len_list(zg_list *list);
+bool zg_same_list(zg_list *a, zg_list *b);
+// Where the item at i is. Neither one takes the list over. zg_change is for a change of the item: it
+// first makes *list a list with only one owner.
+void *zg_item(const zg_list *list, int64_t i);
+void *zg_change(zg_list **list, int64_t i);
 
 // The files of the system, for the standard library: no other file of Zerg can call these.
 zg_str *zg_read_file(zg_str *path); // the whole file

@@ -12,15 +12,16 @@ What a program of Zerg means. The syntax is in [`GRAMMAR`](../GRAMMAR), and what
 
 ## The types
 
-| Type    | What it holds                                                        |
-| ------- | -------------------------------------------------------------------- |
-| `int`   | a signed integer of 64 bits                                          |
-| `uint`  | an integer of 64 bits, without a sign                                |
-| `byte`  | an integer of 8 bits, without a sign; `b'a'` is one                  |
-| `rune`  | an integer of 32 bits, without a sign, for a character; `'a'` is one |
-| `float` | the binary64 of IEEE-754                                             |
-| `bool`  | `true` or `false`                                                    |
-| `str`   | bytes that never change                                              |
+| Type      | What it holds                                                        |
+| --------- | -------------------------------------------------------------------- |
+| `int`     | a signed integer of 64 bits                                          |
+| `uint`    | an integer of 64 bits, without a sign                                |
+| `byte`    | an integer of 8 bits, without a sign; `b'a'` is one                  |
+| `rune`    | an integer of 32 bits, without a sign, for a character; `'a'` is one |
+| `float`   | the binary64 of IEEE-754                                             |
+| `bool`    | `true` or `false`                                                    |
+| `str`     | bytes that never change                                              |
+| `list[T]` | any number of values of the type `T`; see [list](#list)              |
 
 Nothing changes its type but a conversion `T(x)`. A number takes the type of what is beside it, or of the place it is
 for, and is an `int` where nothing gives it one:
@@ -85,6 +86,7 @@ Both sides have the same type, but for a shift and for the `**` of a `float`:
 | a `float`   | the fewest digits that are read as `x` again: `3.0`, `-0.0`, `1.5e-7`, or `Inf`, `-Inf` and `NaN` |
 | a `bool`    | `true` or `false`                                                                                 |
 | a `str`     | `x`                                                                                               |
+| a `list[T]` | the `str(x)` of each item, as `[1, 2]`; a `str` inside is in quotes, as `["a", "b"]`              |
 
 A `float` has an exponent from `1e16` on, and below `0.0001`.
 
@@ -149,6 +151,41 @@ literals, operators, conversions `T(x)` and other constants, in any order in the
   error of the compiler, also when nothing uses the constant.
 - A constant may be a `float`: a number, a `-` before it, another constant, or `float(x)` of an integer. Nothing else is
   computed with a `float`, since `zerg` does not round as IEEE-754 does.
+
+## list
+
+A `list[T]` holds any number of values of one type `T`, in order:
+
+```zerg
+fn first(xs: list[int]) -> int {
+    return xs[0]
+}
+
+fn main() {
+    mut xs := [1, 2, 3]
+    ys := xs                    # a copy
+    xs[0] = 9
+    print xs                    # [9, 2, 3]
+    print first(ys)             # 1
+    print len(xs)               # 3
+    names: list[str] = []       # an empty list
+    mut grid := [[1, 2], [3]]   # a list[list[int]]
+    grid[0][1] = 5
+}
+```
+
+- `T` is any type, also another list. The type is known when `zerg` builds the program, and the length never changes.
+- All items have one type. A list made only of numbers takes a type as one number does, so `[1, 2]` is a `list[byte]`
+  beside one, and a `list[int]` where nothing gives it a type.
+- `[]` takes its type from its place: a declaration with a type, an assignment, an argument, a `return`, or what is
+  beside it. So `xs := []` is an error; write `xs: list[int] = []`.
+- `xs[i]` is the item at `i`, an `int` that counts from 0. An `i` below 0, or not below the length, raises
+  `list index out of range`.
+- Only an item of a `mut` variable can change, also one further inside. The indexes run first, then the value, and then
+  the item changes.
+- An assignment, an argument and a `return` copy the list: a change of one never shows in the other.
+- `==` and `!=` compare the lengths, and then each item. No other operator takes a list, a `match` takes none, and no
+  constant is one.
 
 ## The modules
 
@@ -270,8 +307,8 @@ match c {                               # v := c, and then:
 - The value is worked out once. The first case that fits runs, and no other one. When none fits, nothing happens.
 - A case is one or more values with a `|` between them, or `_` for every value, perhaps with an `if`. After the `=>` is
   one statement or a block.
-- The value has any type but `float`. A case holds an integer, a string, a rune, a byte, `true`, `false`, or the name of
-  a constant, as `TAB` or `lexer.TAB`. A name never declares a variable.
+- The value has any type but `float` or a list. A case holds an integer, a string, a rune, a byte, `true`, `false`, or
+  the name of a constant, as `TAB` or `lexer.TAB`. A name never declares a variable.
 - A case that never runs is an error: a value that already has a case without an `if`, also when it is written in
   another way, as `10` and `0xA`, and any case after a `_` without an `if`.
 - The cases cover every value with a `_` without an `if`, or with both `true` and `false` without one. Only then can a
@@ -310,6 +347,7 @@ They are what the source of `zerg` needs and Zerg cannot express:
 | `program_folder() -> str`                      | the folder of the program, with its `/`; empty when not found      |
 | `file_exists(folder: str, path: str) -> bool`  | a file below `folder`, by its exact case; `folder` may be empty    |
 | `len(s: str) -> int`                           | the number of bytes                                                |
+| `len(xs: list[T]) -> int`                      | the number of items, for a list of any type                        |
 | `byte_at(s: str, i: int) -> int`               | one byte                                                           |
 | `slice(s: str, from: int, to: int) -> str`     | the bytes from `from` up to, but not including, `to`               |
 | `cc(code: str, runtime: str, out: str) -> int` | compiles C: the code of `cc`, 127 with no `cc`, -1 with no runtime |

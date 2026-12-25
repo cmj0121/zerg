@@ -49,6 +49,9 @@ fn use_constants(src: str, start: int, end: int, functions: str, known: str, wai
 				brace = syntax.next_brace(src, brace)
 			}
 		}
+		if syntax.kind(src, at) == "[" {
+			source.refuse(src, at, "a constant cannot be or use a list", "a constant is a number, a bool or a str, which zerg works out when it builds the program", "")
+		}
 		if syntax.kind(src, at) == "NAME" {
 			name := syntax.called_name(src, at)
 			if syntax.is_call(src, at) and not scope.is_type(token.text(src, at)) {

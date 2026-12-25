@@ -156,7 +156,7 @@ fn operator_size(src: str, pos: int) -> int {
 	if after == c and (c == 38 or c == 124) {
 		return 0
 	}
-	if c == 38 or c == 124 or c == 94 or c == 126 or c == 40 or c == 41 or c == 123 or c == 125 or c == 44 or c == 58 or c == 61 or c == 60 or c == 62 or c == 43 or c == 45 or c == 42 or c == 47 or c == 37 or c == 46 {
+	if c == 38 or c == 124 or c == 94 or c == 126 or c == 40 or c == 41 or c == 91 or c == 93 or c == 123 or c == 125 or c == 44 or c == 58 or c == 61 or c == 60 or c == 62 or c == 43 or c == 45 or c == 42 or c == 47 or c == 37 or c == 46 {
 		return 1
 	}
 	return 0

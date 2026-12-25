@@ -361,6 +361,24 @@ fn sum(xs: list[int]) -> int {
 - `x` 是項目的複製，它與它的欄位、項目都永遠不會改變，並隨區塊結束。
 - 迴圈走訪的是第一輪之前的 list：在區塊中改變 `xs`，不影響走訪的內容。
 
+`for c in s` 以同樣的方式取得 `str` 的每個字元，型別是 `rune`：
+
+```zerg
+fn count(s: str, want: rune) -> int {
+    mut n := 0
+    for c in s {
+        if c == want {
+            n = n + 1
+        }
+    }
+    return n
+}
+```
+
+- `c` 是一個 Unicode code point，從第一個到最後一個。`str` 是空的時，區塊不會執行。
+- 看起來是一個字，可能由多個 code point 組成，例如部分 emoji，這時會分成多輪。
+- 要逐 byte 取得 `str` 的內容，用 `byte_at`。
+
 ### list comprehension
 
 `[v for x in xs if c]` 產生新的 list：`xs` 中每個讓 `c` 為真的項目，各有一個 `v`：
@@ -375,6 +393,7 @@ fn main() {
 ```
 
 - 結果與用 `for x in xs` 把每個 `v` 加到空的 list 相同。因此 `xs` 只求一次，`x` 是複製，永遠不會改變。
+  `xs` 也可以是 `str`，例如 `[c for c in "a中"]` 是 `list[rune]`。
 - `if c` 可以省略。先求 `c`，為真時才求 `v`。
 - `x` 只能在 `v` 與 `c` 中使用，並隨 `]` 結束。
 - 項目的型別是 `v` 的型別；`v` 只由數字組成時，由 list 所在的位置決定。

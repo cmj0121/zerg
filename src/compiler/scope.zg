@@ -290,6 +290,14 @@ pub fn item_of(typ: str) -> str {
 	return slice(typ, 5, len(typ) - 1)
 }
 
+# The type of what a for takes from a value of the type typ: an item of a list, or a rune of a str.
+pub fn each_of(typ: str) -> str {
+	if typ == "str" {
+		return "rune"
+	}
+	return item_of(typ)
+}
+
 pub fn list_of(typ: str) -> str {
 	return "list[" + typ + "]"
 }

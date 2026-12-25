@@ -70,7 +70,8 @@ with `__` or with `_` and a capital.
 | `<stdio.h>`     | `fclose`, `ferror`, `fflush`, `fopen`, `fprintf`, `fread`, `fwrite`                              |
 | `<stdio.h>`     | `rename`, `rewind`, `tmpfile`                                                                    |
 | `<stdlib.h>`    | `exit`, `free`, `getenv`, `malloc`, `realloc`                                                    |
-| `<string.h>`    | `memchr`, `memcmp`, `memcpy`, `strchr`, `strerror`, `strlen`, `strrchr`                          |
+| `<string.h>`    | `memchr`, `memcmp`, `memcpy`, `memmove`                                                          |
+| `<string.h>`    | `strchr`, `strerror`, `strlen`, `strrchr`                                                        |
 
 | Header of POSIX | What is used                                                  | For                              |
 | --------------- | ------------------------------------------------------------- | -------------------------------- |

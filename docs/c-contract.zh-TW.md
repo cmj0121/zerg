@@ -71,7 +71,8 @@ SPDX-FileCopyrightText: 2026 cmj
 | `<stdio.h>`     | `fclose`、`ferror`、`fflush`、`fopen`、`fprintf`、`fread`、`fwrite`                            |
 | `<stdio.h>`     | `rename`、`rewind`、`tmpfile`                                                                  |
 | `<stdlib.h>`    | `exit`、`free`、`getenv`、`malloc`、`realloc`                                                  |
-| `<string.h>`    | `memchr`、`memcmp`、`memcpy`、`strchr`、`strerror`、`strlen`、`strrchr`                        |
+| `<string.h>`    | `memchr`、`memcmp`、`memcpy`、`memmove`                                                        |
+| `<string.h>`    | `strchr`、`strerror`、`strlen`、`strrchr`                                                      |
 
 | POSIX 的 header | 使用的項目                                                    | 用途                 |
 | --------------- | ------------------------------------------------------------- | -------------------- |

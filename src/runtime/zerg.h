@@ -30,10 +30,10 @@ typedef struct {
 extern const zg_items zg_int_items, zg_uint_items, zg_byte_items, zg_rune_items, zg_float_items, zg_bool_items;
 extern const zg_items zg_str_items, zg_list_items; // a list knows its own items, so one is enough for every list
 
-// A list: len items one after another, counted by their owners like a str. It changes only while it
-// has one owner, so no owner sees what another one changes.
+// A list: len items one after another, with room for more, counted by their owners like a str. It changes
+// only while it has one owner, so no owner sees what another one changes.
 typedef struct {
-	int64_t refs, len;
+	int64_t refs, len, room;
 	const zg_items *items;
 	char *data;
 } zg_list;
@@ -123,6 +123,12 @@ bool zg_same_list(zg_list *a, zg_list *b);
 // first makes *list a list with only one owner.
 void *zg_item(const zg_list *list, int64_t i);
 void *zg_change(zg_list **list, int64_t i);
+// Each one first makes *list a list with only one owner. zg_append and zg_insert take the value at from over,
+// and zg_pop and zg_remove move the item to to. An i may be the length only for zg_insert.
+void zg_append(zg_list **list, const void *from);
+void zg_insert(zg_list **list, int64_t i, const void *from);
+void zg_pop(zg_list **list, void *to);
+void zg_remove(zg_list **list, int64_t i, void *to);
 
 // The files of the system, for the standard library: no other file of Zerg can call these.
 zg_str *zg_read_file(zg_str *path); // the whole file

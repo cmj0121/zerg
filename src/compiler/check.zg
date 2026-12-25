@@ -335,19 +335,19 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 		return declare(src, name, typ, functions, variables)
 	}
+	method := scope.method_of(src, pos, variables)
+	if method >= 0 {
+		if type.method_type(src, pos, method, functions, variables) != "" {
+			refuse_unused(src, method, syntax.shown_method(src, pos, method))
+		}
+		return variables
+	}
 	if token.text(src, after) == "=" or token.text(src, after) == "[" {
 		scope.check_name(src, pos, false, functions, variables)
 		if scope.has(functions, "at " + word) {
 			source.refuse(src, pos, word + " is a constant, and never changes", "const " + word + " is on line " + scope.line_of(functions, word) + "; only a variable declared with mut can change", "")
 		}
-		if not scope.is_mut(variables, word) {
-			line := scope.line_of(variables, word)
-			mut help := "declare it as mut " + word + " := ..."
-			if scope.is_param(variables, word) {
-				help = "start the function with mut " + word + " := " + word
-			}
-			source.refuse(src, pos, word + " is not mut", "only a variable declared with mut can change, and line " + line + " declares " + word + " without it", help)
-		}
+		scope.check_mut(src, pos, variables)
 		declared := scope.type_of(variables, word)
 		typ := type.index_type(src, pos, after, declared, functions, variables)
 		value := token.next(src, syntax.read_indexes(src, after, 0))
@@ -355,7 +355,12 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 		return variables
 	}
 	if type.call_type(src, pos, functions, variables) != "" {
-		source.refuse(src, syntax.called_name(src, pos), "the result of " + syntax.shown(src, pos) + " is not used", "a call with a result is a value, and a value alone is no statement: a result is never dropped unseen", "write result := " + syntax.shown(src, pos) + "(...)")
+		refuse_unused(src, syntax.called_name(src, pos), syntax.shown(src, pos))
 	}
 	return variables
+}
+
+# Refuses the call of the function whose name is at pos, a statement though it has a result.
+fn refuse_unused(src: str, pos: int, shown: str) {
+	source.refuse(src, pos, "the result of " + shown + " is not used", "a call with a result is a value, and a value alone is no statement: a result is never dropped unseen", "write result := " + shown + "(...)")
 }

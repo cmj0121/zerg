@@ -80,12 +80,14 @@ block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 # can neither write the type nor use the word as a NAME.
 #
 # An assignment may change one item of a list, as in xs[0] = 1, or of a list inside it, as in xs[0][1] = 1.
+# A 'call' is also one of a function of a list, as in xs.append(1), and after an 'index' this is a 'method',
+# as in xs[0].append(1). The compiler checks after the syntax whether the NAME before a '.' is a module or a variable.
 #
 # A 'break' and a 'continue' are only inside a loop, which the compiler checks after the syntax.
 
 stmt        ::= mut_stmt | name_stmt | if_stmt | for_stmt | match_stmt | print_stmt | return_stmt | 'break' | 'continue'
 mut_stmt    ::= 'mut' NAME declare
-name_stmt   ::= NAME ( declare | index* '=' expr | call )
+name_stmt   ::= NAME ( declare | '=' expr | call | index index* ( '=' expr | method ) )
 declare     ::= ':=' expr | ':' type '=' expr
 if_stmt     ::= 'if' expr block ( 'else' block )?
 for_stmt    ::= 'for' expr block
@@ -112,9 +114,10 @@ add_expr     ::= mul_expr ( ( '+' | '-' | '|' | '^' ) mul_expr )*
 mul_expr     ::= unary_expr ( ( '*' | '/' | '//' | '%' | '<<' | '>>' | '&' ) unary_expr )*
 unary_expr   ::= ( '-' | '~' ) unary_expr | power_expr
 power_expr   ::= primary_expr ( '**' unary_expr )?
-primary_expr ::= operand index*
+primary_expr ::= operand ( index method? )*
 operand      ::= INT | FLOAT | STR | FSTR | RUNE | BYTE | 'true' | 'false' | NAME ( '.' NAME )* call_args? | '(' expr ')' | list
 list         ::= '[' ( expr ( ',' expr )* )? ']'
 index        ::= '[' expr ']'
+method       ::= '.' NAME call_args
 call         ::= ( '.' NAME )* call_args
 call_args    ::= '(' ( expr ( ',' expr )* )? ')'

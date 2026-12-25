@@ -174,7 +174,7 @@ fn main() {
 }
 ```
 
-- `T` is any type, also another list. The type is known when `zerg` builds the program, and the length never changes.
+- `T` is any type, also another list. The type is known when `zerg` builds the program.
 - All items have one type. A list made only of numbers takes a type as one number does, so `[1, 2]` is a `list[byte]`
   beside one, and a `list[int]` where nothing gives it a type.
 - `[]` takes its type from its place: a declaration with a type, an assignment, an argument, a `return`, or what is
@@ -186,6 +186,34 @@ fn main() {
 - An assignment, an argument and a `return` copy the list: a change of one never shows in the other.
 - `==` and `!=` compare the lengths, and then each item. No other operator takes a list, a `match` takes none, and no
   constant is one.
+
+### Add and remove items
+
+```zerg
+fn main() {
+    mut xs: list[int] = []
+    xs.append(1)            # [1]
+    xs.append(3)            # [1, 3]
+    xs.insert(1, 2)         # [1, 2, 3]
+    last := xs.pop()        # 3, and xs is [1, 2]
+    head := xs.remove(0)    # 1, and xs is [2]
+    mut grid := [[1], [2]]
+    grid[0].append(4)       # [[1, 4], [2]]
+}
+```
+
+| Function          | What it does                                              | Raises                    |
+| ----------------- | --------------------------------------------------------- | ------------------------- |
+| `xs.append(v)`    | adds `v` at the end                                       |                           |
+| `xs.insert(i, v)` | adds `v` before the item at `i`, or at the end, `len(xs)` | `list index out of range` |
+| `xs.pop()`        | removes the last item, and gives it                       | `pop from an empty list`  |
+| `xs.remove(i)`    | removes the item at `i`, and gives it                     | `list index out of range` |
+
+- They change the list of a `mut` variable, or a list inside it, and no other one. The indexes run first, then the
+  arguments, and then the list changes.
+- `v` is copied, as in an assignment. The time of `append` and `pop` does not grow with the length of a list that has
+  no copy.
+- The result of `pop` and `remove` has to be used, as that of every function.
 
 ## The modules
 

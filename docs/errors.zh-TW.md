@@ -131,8 +131,9 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `the end of the line`             | `head`、`body`、`block`                 | import、定義或述句之後               |
 | `a string`                        | `import_stmt`、`pub_import`             | `import` 之後                        |
 | `a name`                          | `import_stmt`、`call`、`operand`        | `as` 或 `.` 之後                     |
+| `a name`                          | `method`                                | 索引與 `.` 之後                      |
 | `a name`                          | `function`、`constant`、`param`、`type` | 定義的名稱、`,` 之後的參數、型別     |
-| `'('`                             | `function`、`call`                      | 函式名稱之後                         |
+| `'('`                             | `function`、`call`、`method`            | 函式名稱之後                         |
 | `':'`                             | `param`                                 | 參數名稱之後                         |
 | `')'`                             | `function`、`operand`、`call_args`      | 參數、`(` expr 或引數之後            |
 | `'{'`                             | `block`                                 | signature、條件或 `else` 之後        |
@@ -142,7 +143,8 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `':='`                            | `constant`                              | `const` 與名稱之後                   |
 | `':=' or ':'`                     | `mut_stmt`                              | `mut` 與名稱之後                     |
 | `':=', ':', '=', '.', '[' or '('` | `name_stmt`                             | 開始述句的名稱之後                   |
-| `'='`                             | `declare`、`name_stmt`                  | 變數的型別或索引之後                 |
+| `'='`                             | `declare`                               | 變數的型別之後                       |
+| `'=' or '.'`                      | `name_stmt`                             | 述句開頭的索引之後                   |
 | `'['`                             | `type`                                  | `list` 之後                          |
 | `']'`                             | `type`、`list`、`index`                 | 項目的型別、項目或索引之後           |
 | `a statement or '}'`              | `stmt`                                  | 區塊中一行的開頭                     |
@@ -219,26 +221,26 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 主檔案的所有 signature 之後，`the program has no main` 位於 1:1。接著是[常數](#常數)。
 然後依原始碼順序檢查每個函式，先檢查參數：
 
-| 訊息                                      | 位置       | 時機                                  |
-| ----------------------------------------- | ---------- | ------------------------------------- |
-| `<name> is already a function`            | 宣告的名稱 | 某個函式或 builtin 已有這個名稱       |
-| `<name> is already a constant`            | 宣告的名稱 | 該檔案的某個常數已有這個名稱          |
-| `<name> is already a module`              | 宣告的名稱 | 該檔案的某個 import 已有這個名稱      |
-| `<name> is already declared`              | 宣告的名稱 | 在它之前的參數已有這個名稱            |
-| `<name> is already a mut variable; ...`   | 宣告的名稱 | scope 內的某個 `mut` 變數已有這個名稱 |
-| `<name> is not a type`                    | 該型別     | 變數的型別不是任何一種型別            |
-| `<name> is not declared`                  | 使用的名稱 | 沒有任何函式、常數或變數有這個名稱    |
-| `<name> is a function, not a value`       | 使用的名稱 | 函式之後沒有 `(`，或是指派給函式      |
-| `<name> is a module; ...`                 | 使用的名稱 | 模組之後沒有 `.`                      |
-| `<name> is not a function`                | 使用的名稱 | 變數或常數之後有 `(`                  |
-| `<name> is a constant, and never changes` | 使用的名稱 | 指派給常數                            |
-| `<name> is not mut`                       | 使用的名稱 | 它或它的項目被指派，但它不是 `mut`    |
-| `this is never reached`                   | 該述句     | 它之前的述句結束了每條路徑            |
-| `this is never reached`                   | 該情況     | 它之前有不帶條件的 `_`                |
-| `<name> is a variable; ...`               | 使用的名稱 | 以變數作為情況的值                    |
-| `this value already has a case`           | 該值       | 它之前的情況或同一個情況已有這個值    |
-| `<keyword> is outside every loop`         | 該關鍵字   | `break` 或 `continue` 外面沒有 `for`  |
-| `<name> can end without a return`         | 函式的名稱 | 它有結果，且有一條路徑沒有 `return`   |
+| 訊息                                      | 位置       | 時機                                           |
+| ----------------------------------------- | ---------- | ---------------------------------------------- |
+| `<name> is already a function`            | 宣告的名稱 | 某個函式或 builtin 已有這個名稱                |
+| `<name> is already a constant`            | 宣告的名稱 | 該檔案的某個常數已有這個名稱                   |
+| `<name> is already a module`              | 宣告的名稱 | 該檔案的某個 import 已有這個名稱               |
+| `<name> is already declared`              | 宣告的名稱 | 在它之前的參數已有這個名稱                     |
+| `<name> is already a mut variable; ...`   | 宣告的名稱 | scope 內的某個 `mut` 變數已有這個名稱          |
+| `<name> is not a type`                    | 該型別     | 變數的型別不是任何一種型別                     |
+| `<name> is not declared`                  | 使用的名稱 | 沒有任何函式、常數或變數有這個名稱             |
+| `<name> is a function, not a value`       | 使用的名稱 | 函式之後沒有 `(`，或是指派給函式               |
+| `<name> is a module; ...`                 | 使用的名稱 | 模組之後沒有 `.`                               |
+| `<name> is not a function`                | 使用的名稱 | 變數或常數之後有 `(`                           |
+| `<name> is a constant, and never changes` | 使用的名稱 | 指派給常數                                     |
+| `<name> is not mut`                       | 使用的名稱 | 它、它的項目或它的 list 會改變，但它不是 `mut` |
+| `this is never reached`                   | 該述句     | 它之前的述句結束了每條路徑                     |
+| `this is never reached`                   | 該情況     | 它之前有不帶條件的 `_`                         |
+| `<name> is a variable; ...`               | 使用的名稱 | 以變數作為情況的值                             |
+| `this value already has a case`           | 該值       | 它之前的情況或同一個情況已有這個值             |
+| `<keyword> is outside every loop`         | 該關鍵字   | `break` 或 `continue` 外面沒有 `for`           |
+| `<name> can end without a return`         | 函式的名稱 | 它有結果，且有一條路徑沒有 `return`            |
 
 呼叫沒有宣告的 `read_file` 時，訊息會加上應有的寫法：`import "io" and write io.read_file`。
 
@@ -305,6 +307,8 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `match cannot take <type>; ...`                        | 該 `match`  | 它的值是 list                                |
 | `<type> has no items; only a list does`                | 該 `[`      | 索引在其他型別之後                           |
 | `the type of [] is not known`                          | 該 `[`      | 沒有東西決定空 list 的型別                   |
+| `<type> has no function <name>`                        | 函式的名稱  | 位於變數或它的項目之後                       |
+| `<name> changes only the list of a variable`           | 函式的名稱  | 位於其他值的項目之後                         |
 | `the result of <name> is not used`                     | 函式的名稱  | 有結果的呼叫單獨成為述句                     |
 
 - 有些位置需要特定的型別：條件，以及 `and`、`or` 與 `not` 的每一側是 `bool`；引數是其參數的型別；指派是其變數的型別；
@@ -319,17 +323,18 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 
 一個述句中的檢查順序：
 
-| 對象               | 檢查的順序                                                   |
-| ------------------ | ------------------------------------------------------------ |
-| `and`、`or`        | 每一側，檢查完才讀取下一側                                   |
-| 其他運算子         | 讀完兩側之後，檢查兩側                                       |
-| 呼叫               | 名稱、引數的數量，再由左到右檢查每個引數                     |
-| 轉型               | 引數的數量、引數，再檢查引數的型別                           |
-| 單獨成為述句的呼叫 | 整個呼叫，再檢查它沒有結果                                   |
-| list               | 每個項目與它的型別，檢查完才讀取下一個                       |
-| 索引               | 它之前的值、該值是否為 list，再檢查索引                      |
-| 宣告               | 寫出的型別、值、值的型別，再檢查名稱                         |
-| 指派               | 變數、它是否為 `mut`、每個索引、值，再檢查型別               |
-| `return`           | 函式是否有結果、值、值的型別，再檢查 `if` 之後的條件         |
-| `if`、`for`        | 條件，再檢查區塊                                             |
-| `match`            | 比對的值，再依序檢查每種情況：能否執行到、它的值、條件與述句 |
+| 對象               | 檢查的順序                                                               |
+| ------------------ | ------------------------------------------------------------------------ |
+| `and`、`or`        | 每一側，檢查完才讀取下一側                                               |
+| 其他運算子         | 讀完兩側之後，檢查兩側                                                   |
+| 呼叫               | 名稱、引數的數量，再由左到右檢查每個引數                                 |
+| 呼叫 list 的函式   | 變數、每個索引、該 list 是否有這個函式、變數是否為 `mut`，之後與呼叫相同 |
+| 轉型               | 引數的數量、引數，再檢查引數的型別                                       |
+| 單獨成為述句的呼叫 | 整個呼叫，再檢查它沒有結果                                               |
+| list               | 每個項目與它的型別，檢查完才讀取下一個                                   |
+| 索引               | 它之前的值、該值是否為 list，再檢查索引                                  |
+| 宣告               | 寫出的型別、值、值的型別，再檢查名稱                                     |
+| 指派               | 變數、它是否為 `mut`、每個索引、值，再檢查型別                           |
+| `return`           | 函式是否有結果、值、值的型別，再檢查 `if` 之後的條件                     |
+| `if`、`for`        | 條件，再檢查區塊                                                         |
+| `match`            | 比對的值，再依序檢查每種情況：能否執行到、它的值、條件與述句             |

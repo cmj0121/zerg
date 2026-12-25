@@ -136,9 +136,10 @@ with `\n` has one at its end, at the offset of the EOF.
 | `the end of the line`             | `head`, `body`, `block`            | after an import, a definition, a statement  |
 | `a string`                        | `import_stmt`, `pub_import`        | after `import`                              |
 | `a name`                          | `import_stmt`, `call`, `operand`   | after `as`, or after a `.`                  |
+| `a name`                          | `method`                           | after a `.` that follows an index           |
 | `a name`                          | `function`, `constant`, `param`    | the name of a definition or a parameter     |
 | `a name`                          | `type`                             | where a type starts                         |
-| `'('`                             | `function`, `call`                 | after the name of a function                |
+| `'('`                             | `function`, `call`, `method`       | after the name of a function                |
 | `':'`                             | `param`                            | after the name of a parameter               |
 | `')'`                             | `function`, `operand`, `call_args` | after parameters, `(` expr, or arguments    |
 | `'{'`                             | `block`                            | after a signature, a condition, or `else`   |
@@ -148,7 +149,8 @@ with `\n` has one at its end, at the offset of the EOF.
 | `':='`                            | `constant`                         | after `const` and a name                    |
 | `':=' or ':'`                     | `mut_stmt`                         | after `mut` and a name                      |
 | `':=', ':', '=', '.', '[' or '('` | `name_stmt`                        | after the name that starts a statement      |
-| `'='`                             | `declare`, `name_stmt`             | after the type of a variable, or an index   |
+| `'='`                             | `declare`                          | after the type of a variable                |
+| `'=' or '.'`                      | `name_stmt`                        | after an index at the start of a statement  |
 | `'['`                             | `type`                             | after `list`                                |
 | `']'`                             | `type`, `list`, `index`            | after a type, an item, or an index          |
 | `a statement or '}'`              | `stmt`                             | at the start of a line in a block           |
@@ -243,7 +245,7 @@ Then each function is checked in the order of its source, its parameters first:
 | `<name> is a module; ...`                 | the used name       | a module without `.` after it                   |
 | `<name> is not a function`                | the used name       | a variable or a constant with `(` after it      |
 | `<name> is a constant, and never changes` | the used name       | assigned to                                     |
-| `<name> is not mut`                       | the used name       | assigned to, or an item of it, but not `mut`    |
+| `<name> is not mut`                       | the used name       | it, an item or its list would change, no `mut`  |
 | `this is never reached`                   | the statement       | the statement before it ends every path         |
 | `this is never reached`                   | the case            | a `_` without a condition is before it          |
 | `<name> is a variable; ...`               | the used name       | a variable as the value of a case               |
@@ -319,6 +321,8 @@ These checks run between those of the names, as the source is read. `<type>` is 
 | `match cannot take <type>; ...`                        | the `match`         | its value is a list                  |
 | `<type> has no items; only a list does`                | the `[`             | an index after any other type        |
 | `the type of [] is not known`                          | the `[`             | nothing gives an empty list a type   |
+| `<type> has no function <name>`                        | the function's name | after a variable or an item of it    |
+| `<name> changes only the list of a variable`           | the function's name | after an item of any other value     |
 | `the result of <name> is not used`                     | the function's name | a call with a result, as a statement |
 
 - A place needs a type: a condition, and each side of `and`, `or` and `not`, a `bool`; an argument that of its
@@ -336,17 +340,18 @@ These checks run between those of the names, as the source is read. `<type>` is 
 
 The order of the checks in one statement:
 
-| What                  | Is checked in this order                                                                |
-| --------------------- | --------------------------------------------------------------------------------------- |
-| `and`, `or`           | each side, before the next one is read                                                  |
-| any other operator    | both sides, after both are read                                                         |
-| a call                | its name, the number of its arguments, then each argument from left to right            |
-| a conversion          | the number of its arguments, the argument, then its type                                |
-| a call as a statement | the whole call, then that it has no result                                              |
-| a list                | each item and its type, before the next one is read                                     |
-| an index              | the value before it, that it is a list, then the index                                  |
-| a declaration         | its type when it has one, the value, the type of the value, then the name               |
-| an assignment         | its variable, that it is `mut`, each index, the value, then the type                    |
-| a `return`            | that the function has a result, the value, its type, then the condition after an `if`   |
-| an `if`, a `for`      | the condition, then the block                                                           |
-| a `match`             | its value, then each case: that it can be reached, its values, condition and statements |
+| What                  | Is checked in this order                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------ |
+| `and`, `or`           | each side, before the next one is read                                                     |
+| any other operator    | both sides, after both are read                                                            |
+| a call                | its name, the number of its arguments, then each argument from left to right               |
+| a list's function     | the variable, each index, that the list has it, that the variable is `mut`, then as a call |
+| a conversion          | the number of its arguments, the argument, then its type                                   |
+| a call as a statement | the whole call, then that it has no result                                                 |
+| a list                | each item and its type, before the next one is read                                        |
+| an index              | the value before it, that it is a list, then the index                                     |
+| a declaration         | its type when it has one, the value, the type of the value, then the name                  |
+| an assignment         | its variable, that it is `mut`, each index, the value, then the type                       |
+| a `return`            | that the function has a result, the value, its type, then the condition after an `if`      |
+| an `if`, a `for`      | the condition, then the block                                                              |
+| a `match`             | its value, then each case: that it can be reached, its values, condition and statements    |

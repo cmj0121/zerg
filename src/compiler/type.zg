@@ -386,7 +386,72 @@ fn power_type(src: str, pos: int, functions: str, variables: str) -> str {
 }
 
 fn primary_type(src: str, pos: int, functions: str, variables: str) -> str {
-	return index_type(src, pos, syntax.read_operand(src, pos, 0), operand_type(src, pos, functions, variables), functions, variables)
+	method := scope.method_of(src, pos, variables)
+	mut typ := ""
+	mut at := pos
+	if method >= 0 {
+		typ = method_type(src, pos, method, functions, variables)
+		if typ == "" {
+			source.refuse(src, method, syntax.shown_method(src, pos, method) + " returns nothing", token.text(src, method) + " only changes its list, and has no result, so a call of it is a statement and no value", "")
+		}
+		at = syntax.read_call_args(src, token.next(src, method), 0)
+	} else {
+		typ = operand_type(src, pos, functions, variables)
+		at = syntax.read_operand(src, pos, 0)
+	}
+	typ = index_type(src, pos, at, typ, functions, variables)
+	end := syntax.read_indexes(src, at, 0)
+	if token.text(src, end) == "." {
+		name := token.next(src, end)
+		source.refuse(src, name, token.text(src, name) + " changes only the list of a variable", "a function of a list is called on a mut variable or on an item of it, as in xs.pop() or xs[0].pop(), and this item is of another value", "")
+	}
+	return typ
+}
+
+# Checks the call of a function of the variable at pos, or of an item of it, and returns the type of its
+# result, or "" when it has none. name is where the name of the function is.
+pub fn method_type(src: str, pos: int, name: int, functions: str, variables: str) -> str {
+	word := token.text(src, name)
+	typ := index_type(src, pos, token.next(src, pos), scope.type_of(variables, token.text(src, pos)), functions, variables)
+	types := scope.method_types(typ, word)
+	if types == "" {
+		mut why := "only a list has functions, which are append, insert, pop and remove"
+		if word == "len" {
+			why = why + "; len(...) gives the length of a list or a str"
+		}
+		source.refuse(src, name, typ + " has no function " + word, why, "")
+	}
+	scope.check_mut(src, pos, variables)
+	mut rule := word + " takes the new item"
+	if word == "insert" {
+		rule = "insert takes an index and the new item"
+	}
+	if word == "pop" {
+		rule = "pop removes the last item, and takes nothing"
+	}
+	if word == "remove" {
+		rule = "remove takes the index of an item"
+	}
+	mut wanted := 0
+	mut i := 0
+	for byte_at(types, i) != 41 {
+		wanted = wanted + 1
+		i = i + len(scope.type_at(types, i)) + 1
+	}
+	check_count(src, name, syntax.shown_method(src, pos, name), wanted, rule)
+	mut at := token.next(src, token.next(src, name))
+	i = 0
+	for byte_at(types, i) != 41 {
+		item := scope.type_at(types, i)
+		i = i + len(item) + 1
+		mut why := "an index is always an int"
+		if byte_at(types, i) == 41 and word != "remove" {
+			why = "each item of a " + typ + " is " + item
+		}
+		want(src, at, expr_type(src, at, functions, variables), item, why)
+		at = token.next(src, syntax.read_expr(src, at, 0))
+	}
+	return scope.method_result(typ, word)
 }
 
 # Checks every index from at on, after a value of the type given that starts at pos, and returns the type
@@ -526,7 +591,7 @@ pub fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
 		i = i + 1
 	}
 	if count_args(src, token.next(src, syntax.called_name(src, pos))) != wanted {
-		check_count(src, pos, wanted, declared(src, pos, functions) + ", and a call gives each parameter one argument")
+		check_count(src, syntax.called_name(src, pos), syntax.shown(src, pos), wanted, declared(src, pos, functions) + ", and a call gives each parameter one argument")
 	}
 	mut at := token.next(src, token.next(src, syntax.called_name(src, pos)))
 	mut count := 0
@@ -568,7 +633,7 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 	if word == "bool" {
 		rule = NO_BOOL
 	}
-	check_count(src, pos, 1, rule)
+	check_count(src, pos, word, 1, rule)
 	at := token.next(src, token.next(src, pos))
 	mut found := expr_type(src, at, functions, variables)
 	if is_open(found) and scope.is_list(found) {
@@ -643,12 +708,12 @@ fn in_function(variables: str, help: str) -> str {
 	return help
 }
 
-# Refuses the call at pos unless it has the wanted number of arguments. rule says why it is that one.
-fn check_count(src: str, pos: int, wanted: int, rule: str) {
-	name := syntax.called_name(src, pos)
-	found := count_args(src, token.next(src, name))
+# Refuses the call of the function whose name is at pos unless it has the wanted number of arguments. shown
+# is the function in the message, and rule says why it is that number.
+fn check_count(src: str, pos: int, shown: str, wanted: int, rule: str) {
+	found := count_args(src, token.next(src, pos))
 	if found != wanted {
-		source.refuse(src, name, "arguments of " + syntax.shown(src, pos) + ": expected " + str(wanted) + ", found " + str(found), rule, "")
+		source.refuse(src, pos, "arguments of " + shown + ": expected " + str(wanted) + ", found " + str(found), rule, "")
 	}
 }
 

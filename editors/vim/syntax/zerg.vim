@@ -10,10 +10,11 @@ endif
 
 " ---- Keywords ----
 
-syntax keyword zergKeyword mut pub const enum impl spec in
+syntax keyword zergKeyword mut pub const impl spec in
 syntax keyword zergInclude import as
 syntax keyword zergKeyword fn skipwhite nextgroup=zergFunction
 syntax keyword zergKeyword struct skipwhite nextgroup=zergStruct
+syntax keyword zergKeyword enum skipwhite nextgroup=zergEnum
 syntax keyword zergObject object
 syntax keyword zergConditional if else match _
 syntax keyword zergRepeat for break continue
@@ -30,8 +31,9 @@ syntax match zergFunction "\<\h\w*\>" contained
 syntax match zergCall "\<\h\w*\>\ze\s*("
 syntax match zergBuiltin "\<\%(arg\|program_folder\|file_exists\|len\|byte_at\|slice\|cc\|fail\|internal_error\)\>\ze\s*("
 
-" A struct is a type where it is defined, and before the '{' of its fields.
+" A struct and an enum are types where they are defined, and a struct before the '{' of its fields.
 syntax match zergStruct "\<\h\w*\>" contained
+syntax match zergEnum "\<\h\w*\>" contained skipwhite nextgroup=zergVariants
 syntax match zergCreated "\<\h\w*\>\ze{"
 
 " A type follows ':' or '->', or converts a value, as in str(1). Anywhere else, 'str' is just a
@@ -41,6 +43,10 @@ syntax match zergResult "\<\h\w*\>\%(\.\h\w*\)*" contained contains=zergObject
 " The type of the items of a list follows its '[', and is perhaps a list too.
 syntax match zergItems "\[" contained skipwhite nextgroup=zergList,zergResult
 syntax match zergConversion "\<\%(int\|uint\|byte\|rune\|float\|str\)\>\ze\s*("
+
+" The variants of an enum, each with the types of its values in ( ).
+syntax region zergVariants start="{" end="}" contained contains=zergHeld,zergComment
+syntax region zergHeld start="(" end=")" oneline contained contains=zergType,zergObject,zergList
 
 " ---- Operators ----
 
@@ -91,6 +97,7 @@ highlight default link zergType Type
 highlight default link zergList Type
 highlight default link zergResult Type
 highlight default link zergStruct Type
+highlight default link zergEnum Type
 highlight default link zergCreated Type
 highlight default link zergObject Type
 highlight default link zergConversion Type

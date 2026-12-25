@@ -18,12 +18,15 @@
 # standard library starts with an '@', as in ":@io.f:=int(str,)". A name with a space, a '/', a
 # '.' or an '@' in it is no name of Zerg, so none of them hides one.
 #
-# A type is int, bool and so on, object, or a struct: the path of its module, a '.' and its name, as
-# "a/b.Point", or ".Point" for one of the file zerg is given. So two structs never share one, and no
-# struct has the name of another type. ":struct a/b.Point:=x int 4 pub,y a/b.Q 5,:" has its fields in
+# A type is int, bool and so on, object, or a struct or an enum: the path of its module, a '.' and its
+# name, as "a/b.Point", or ".Point" for one of the file zerg is given. So two of them never share one,
+# and none has the name of another type. ":struct a/b.Point:=x int 4 pub,y a/b.Q 5,:" has its fields in
 # order, each with its type, its line, and a pub when it is public, and ":type a/b.Point:=3:" the line
 # of the struct. Every file gets both for each struct of a file before it, since a value of it may come
-# from a function. ":private struct a/b.Point:=3:" is one that a/b.zg keeps.
+# from a function. ":private type a/b.Point:=3:" is one that a/b.zg keeps.
+#
+# ":enum a/b.Shape:=Empty,Rect,:" has the variants of an enum in order, and it has a ":type " as a
+# struct has. Each variant is a function that gives the enum: ":a/b.Shape.Rect:=a/b.Shape(int,int,)4:".
 #
 # For the messages, each name but a builtin has the line that declares it. A function and a variable
 # have it at the end, as ":f:=int(str,)3:" and ":a:=int mut 3:", and a private name of another file as
@@ -91,15 +94,19 @@ fn where(src: str, pos: int, functions: str) -> str {
 	return syntax.shown(src, pos) + place_of(src, pos, functions)
 }
 
-# The place of the function or the constant used at pos, as place gives it.
+# The place of the function, the constant or the variant used at pos, as place gives it.
 pub fn place_of(src: str, pos: int, functions: str) -> str {
 	if syntax.called_name(src, pos) == pos {
 		return place(functions, "", token.text(src, pos))
 	}
-	return place(functions, path_of(src, pos, functions), known_as(src, pos, functions))
+	mut path := module_of(path_of(src, pos, functions))
+	if path == source.module(src) {
+		path = ""
+	}
+	return place(functions, path, known_as(src, pos, functions))
 }
 
-# The modules, the functions, the constants and the structs of src, as other files know them.
+# The modules, the functions, the constants, the structs and the enums of src, as other files know them.
 pub fn exports(src: str, functions: str) -> str {
 	mut names := ""
 	mut pos := syntax.first_token(src)
@@ -128,19 +135,36 @@ pub fn exports(src: str, functions: str) -> str {
 		}
 		if kind == "struct" {
 			names = names + "type " + path + ":=" + line + ":struct " + path + ":=" + fields(functions, path) + ":"
-			path = "struct " + path
+			path = "type " + path
+		}
+		if kind == "enum" {
+			names = names + "type " + path + ":=" + line + ":" + enum_entries(functions, path)
+			path = "type " + path
 		}
 		if kind == "fn" {
 			meaning = type_of(functions, word) + "(" + param_types(functions, word) + line
 		}
 		if syntax.is_pub(src, pos) {
-			if kind != "struct" {
+			if kind != "struct" and kind != "enum" {
 				names = names + path + ":=" + meaning + ":"
 			}
 		} else {
 			names = names + "private " + path + ":=" + line + ":"
 		}
 		pos = token.next(src, syntax.read_definition(src, pos))
+	}
+	return names
+}
+
+# The enum typ and its variants, as they are among the names.
+fn enum_entries(functions: str, typ: str) -> str {
+	all := variants(functions, typ)
+	mut names := "enum " + typ + ":=" + all + ":"
+	mut at := 0
+	for at < len(all) {
+		word := bytes.up_to(all, at, 44)
+		names = names + typ + "." + word + ":=" + value_of(functions, typ + "." + word) + ":"
+		at = at + len(word) + 1
 	}
 	return names
 }
@@ -193,6 +217,11 @@ pub fn is_param(variables: str, word: str) -> bool {
 	return is_marked(variables, word, " param ")
 }
 
+# Tells whether word is a variable that a case takes out of a variant.
+pub fn is_taken(variables: str, word: str) -> bool {
+	return is_marked(variables, word, " case ")
+}
+
 # Tells whether word is a variable with mark between its type and its line.
 fn is_marked(variables: str, word: str, mark: str) -> bool {
 	if not has(variables, word) {
@@ -224,8 +253,8 @@ pub fn list_of(typ: str) -> str {
 	return "list[" + typ + "]"
 }
 
-# Tells whether typ is a struct that a program defines.
-pub fn is_struct(typ: str) -> bool {
+# Tells whether typ is a type that a program defines: a struct or an enum.
+pub fn is_defined(typ: str) -> bool {
 	return not is_list(typ) and bytes.after_part(typ, ".") >= 0
 }
 
@@ -237,27 +266,32 @@ pub fn innermost(typ: str) -> str {
 	return typ
 }
 
-# Tells whether typ is made of fields, so only == and != take it: a struct, or object, which has none.
-pub fn is_composed(typ: str) -> bool {
-	return typ == "object" or is_struct(typ)
+pub fn is_enum(functions: str, typ: str) -> bool {
+	return is_defined(typ) and has(functions, "enum " + typ)
 }
 
-# The path of the module that defines the struct typ.
+# Tells whether typ holds other values, so only == and != take it: a struct, an enum, or object, which
+# holds none.
+pub fn is_composed(typ: str) -> bool {
+	return typ == "object" or is_defined(typ)
+}
+
+# The path of the module that defines the type typ, or path itself when that is one of a module.
 pub fn module_of(typ: str) -> str {
 	return bytes.up_to(typ, 0, 46)
 }
 
-# The name of the struct typ in its module.
+# The name of the type typ in its module.
 pub fn word_of(typ: str) -> str {
 	return slice(typ, len(module_of(typ)) + 1, len(typ))
 }
 
-# The type typ as a message about src names it: a struct of another file has the path of its module.
+# The type typ as a message about src names it: one of another file has the path of its module.
 pub fn type_name(src: str, typ: str) -> str {
 	if is_list(typ) {
 		return list_of(type_name(src, item_of(typ)))
 	}
-	if is_struct(typ) and module_of(typ) == source.module(src) {
+	if is_defined(typ) and module_of(typ) == source.module(src) {
 		return word_of(typ)
 	}
 	return typ
@@ -272,11 +306,11 @@ pub fn named_type(src: str, pos: int, functions: str) -> str {
 	if is_type(word) {
 		return word
 	}
-	return struct_at(src, pos, functions)
+	return defined_at(src, pos, functions)
 }
 
-# The struct that is named at pos, which may not exist.
-fn struct_at(src: str, pos: int, functions: str) -> str {
+# The struct or the enum that is named at pos, which may not exist.
+fn defined_at(src: str, pos: int, functions: str) -> str {
 	if syntax.called_name(src, pos) == pos {
 		return source.module(src) + "." + token.text(src, pos)
 	}
@@ -298,6 +332,63 @@ pub fn field(functions: str, typ: str, word: str) -> str {
 	return bytes.up_to(all, at, 44)
 }
 
+# The variants of the enum typ, as "Empty,Rect,".
+pub fn variants(functions: str, typ: str) -> str {
+	return value_of(functions, "enum " + typ)
+}
+
+# The place of the variant word among those of the enum typ, from 0.
+pub fn variant_number(functions: str, typ: str, word: str) -> int {
+	all := variants(functions, typ)
+	mut number := 0
+	mut at := 0
+	for bytes.up_to(all, at, 44) != word {
+		at = at + len(bytes.up_to(all, at, 44)) + 1
+		number = number + 1
+	}
+	return number
+}
+
+# The variants of the enum typ that are not in seen, as "Shape.Empty, Shape.Rect". seen is as ":Rect:".
+pub fn missing(functions: str, typ: str, seen: str) -> str {
+	all := variants(functions, typ)
+	mut names := ""
+	mut at := 0
+	for at < len(all) {
+		word := bytes.up_to(all, at, 44)
+		if not has(seen, word) {
+			if names != "" {
+				names = names + ", "
+			}
+			names = names + word_of(typ) + "." + word
+		}
+		at = at + len(word) + 1
+	}
+	return names
+}
+
+# The types that a value of the type typ holds, as "int,a/b.Q,".
+pub fn held(functions: str, typ: str) -> str {
+	mut names := ""
+	mut at := 0
+	if is_enum(functions, typ) {
+		all := variants(functions, typ)
+		for at < len(all) {
+			word := bytes.up_to(all, at, 44)
+			types := param_types(functions, typ + "." + word)
+			names = names + slice(types, 0, len(types) - 1)
+			at = at + len(word) + 1
+		}
+		return names
+	}
+	all := fields(functions, typ)
+	for at < len(all) {
+		names = names + type_at(all, at + len(bytes.up_to(all, at, 32)) + 1) + ","
+		at = at + len(bytes.up_to(all, at, 44)) + 1
+	}
+	return names
+}
+
 # Refuses the type at start unless it is one that this file can use.
 pub fn check_type(src: str, start: int, functions: str) {
 	pos := syntax.innermost(src, start)
@@ -307,16 +398,20 @@ pub fn check_type(src: str, start: int, functions: str) {
 		check_module(src, pos, functions)
 	}
 	if not is_type(word) {
-		typ := struct_at(src, pos, functions)
+		typ := defined_at(src, pos, functions)
 		path := module_of(typ)
-		if name != pos and has(functions, "private struct " + typ) {
-			refuse_private(src, pos, typ, functions)
+		if name != pos and is_defined(path_of(src, pos, functions)) {
+			check_variant(src, pos, functions)
+			source.refuse(src, name, syntax.shown(src, pos) + " is a variant, not a type", "the type is the enum before its last '.', and a value is written as " + example(src, pos, functions), "")
+		}
+		if name != pos and has(functions, "private type " + typ) {
+			refuse_private(src, pos, name, typ, functions)
 		}
 		if name != pos and not has(functions, "type " + typ) {
-			source.refuse(src, name, source.title(path) + " has no struct " + token.text(src, name), "after a module and a '.' comes a struct that its own file defines, and it has nothing that it only imports", "")
+			source.refuse(src, name, source.title(path) + " has no type " + token.text(src, name), "after a module and a '.' comes a struct or an enum that its own file defines, and it has nothing that it only imports", "")
 		}
 		if not has(functions, "type " + typ) {
-			source.refuse(src, pos, word + " is not a type", "the types are int, uint, byte, rune, float, bool, str and object, list[T] for the lists of each type T, and each struct of this file; one of another file has its module before it, as in shape.Point", "")
+			source.refuse(src, pos, word + " is not a type", "the types are int, uint, byte, rune, float, bool, str and object, list[T] for the lists of each type T, and each struct and enum of this file; one of another file has its module before it, as in shape.Point", "")
 		}
 	}
 }
@@ -327,23 +422,55 @@ pub fn check_struct(src: str, pos: int, functions: str, variables: str) {
 	if syntax.called_name(src, pos) != pos and not has(variables, token.text(src, pos)) {
 		check_type(src, pos, functions)
 	} else {
-		if syntax.called_name(src, pos) != pos or not has(functions, "type " + struct_at(src, pos, functions)) {
+		if syntax.called_name(src, pos) != pos or not has(functions, "type " + defined_at(src, pos, functions)) {
 			source.refuse(src, pos, syntax.shown(src, pos) + " is not a struct", "only a struct is created with { }, and no struct of this file has the name", "")
 		}
 	}
+	typ := defined_at(src, pos, functions)
+	if is_enum(functions, typ) {
+		source.refuse(src, syntax.called_name(src, pos), syntax.shown(src, pos) + " is an enum, not a struct", "only a struct is created with { }, and a value of an enum is one of its variants: " + variant_list(src, functions, typ), "")
+	}
 }
 
-# Refuses the use at pos of the struct typ, which another file keeps.
-fn refuse_private(src: str, pos: int, typ: str, functions: str) {
-	name := syntax.shown(src, pos)
+# The variants of the enum typ and its place, as the rest of a message.
+fn variant_list(src: str, functions: str, typ: str) -> str {
+	mut line := value_of(functions, "type " + typ)
+	if module_of(typ) != source.module(src) {
+		line = line + " of " + source.title(module_of(typ))
+	}
+	return word_of(typ) + " is on line " + line + ", and has " + missing(functions, typ, ":")
+}
+
+# How a value of the variant at pos is written, as "Shape.Empty" or "Shape.Rect(...)".
+fn example(src: str, pos: int, functions: str) -> str {
+	if param_types(functions, known_as(src, pos, functions)) == ")" {
+		return syntax.shown(src, pos)
+	}
+	return syntax.shown(src, pos) + "(...)"
+}
+
+# Refuses the use at pos of the struct or the enum typ, named up to last, which another file keeps.
+fn refuse_private(src: str, pos: int, last: int, typ: str, functions: str) {
+	name := syntax.shown_to(src, pos, last)
 	title := source.title(module_of(typ))
-	source.refuse(src, syntax.called_name(src, pos), name + " is private; write pub before its struct in " + title, name + " is on line " + value_of(functions, "type " + typ) + " of " + title + ", without pub, and other files use only what is pub", "write pub struct " + word_of(typ) + " there")
+	mut kind := "struct"
+	if is_enum(functions, typ) {
+		kind = "enum"
+	}
+	source.refuse(src, last, name + " is private; write pub before its " + kind + " in " + title, name + " is on line " + value_of(functions, "type " + typ) + " of " + title + ", without pub, and other files use only what is pub", "write pub " + kind + " " + word_of(typ) + " there")
 }
 
-# Refuses the struct named at pos where a value or a function is needed.
-fn refuse_struct(src: str, pos: int, called: bool, functions: str) {
+# Refuses the struct or the enum named at pos where a value or a function is needed.
+fn refuse_type(src: str, pos: int, called: bool, functions: str) {
 	name := syntax.shown(src, pos)
-	typ := struct_at(src, pos, functions)
+	typ := defined_at(src, pos, functions)
+	if is_enum(functions, typ) {
+		mut wanted := "a value"
+		if called {
+			wanted = "a function"
+		}
+		source.refuse(src, syntax.called_name(src, pos), name + " is an enum, not " + wanted + "; a value of it is one of its variants", variant_list(src, functions, typ), "")
+	}
 	mut help := ""
 	if module_of(typ) == source.module(src) {
 		help = "write " + name + "{...}, with the name and the value of each field"
@@ -369,7 +496,7 @@ pub fn check_name(src: str, pos: int, called: bool, functions: str, variables: s
 		source.refuse(src, pos, word + " is a module; only its functions and constants can be used", "line " + line_of(functions, word) + " imports " + word + ", and after a module comes a '.' and a name of it, as in " + word + ".f(1)", "")
 	}
 	if has(functions, "type " + source.module(src) + "." + word) {
-		refuse_struct(src, pos, called, functions)
+		refuse_type(src, pos, called, functions)
 	}
 	# A type is no function, so a variable may have its name, and then T(x) is no conversion.
 	if not has(functions, word) and not (called and is_type(word) and not has(variables, word)) {
@@ -404,38 +531,57 @@ pub fn check_used(src: str, pos: int, called: bool, functions: str, variables: s
 		check_name(src, pos, called, functions, variables)
 	} else {
 		check_module(src, pos, functions)
-		path := path_of(src, pos, functions)
-		word := known_as(src, pos, functions)
-		if has(functions, "private " + word) {
-			if token.text(src, name) == "main" {
-				source.refuse(src, name, "main cannot be called from another file", where(src, pos, functions) + ", where it starts that file as a program; a module gives no other file its main", "")
-			}
-			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its fn in " + source.title(path), where(src, pos, functions) + ", without pub, and other files use only what is pub", "write pub fn " + token.text(src, name) + " there")
+		if is_defined(path_of(src, pos, functions)) {
+			check_variant(src, pos, functions)
+		} else {
+			check_exported(src, pos, called, functions)
 		}
-		if has(functions, "private struct " + word) {
-			refuse_private(src, pos, word, functions)
+	}
+}
+
+# Refuses the variant at pos unless its enum has it.
+fn check_variant(src: str, pos: int, functions: str) {
+	if not has(functions, known_as(src, pos, functions)) {
+		typ := path_of(src, pos, functions)
+		name := syntax.called_name(src, pos)
+		source.refuse(src, name, word_of(typ) + " has no variant " + token.text(src, name), variant_list(src, functions, typ), "")
+	}
+}
+
+# Refuses the name of a module that is used at pos, as check_used does.
+fn check_exported(src: str, pos: int, called: bool, functions: str) {
+	name := syntax.called_name(src, pos)
+	path := path_of(src, pos, functions)
+	word := known_as(src, pos, functions)
+	if has(functions, "private " + word) {
+		if token.text(src, name) == "main" {
+			source.refuse(src, name, "main cannot be called from another file", where(src, pos, functions) + ", where it starts that file as a program; a module gives no other file its main", "")
 		}
-		if has(functions, "type " + word) {
-			refuse_struct(src, pos, called, functions)
-		}
-		if has(functions, "private const " + word) {
-			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its const in " + source.title(path), where(src, pos, functions) + ", without pub, and other files use only what is pub", "write pub const " + token.text(src, name) + " there")
-		}
-		if called and has(functions, "const " + word) {
-			source.refuse(src, name, syntax.shown(src, pos) + " is not a function", where(src, pos, functions) + " as a constant, and only a function can be called: it is used without the ( )", "")
-		}
-		if not called and has(functions, word) {
-			source.refuse(src, name, syntax.shown(src, pos) + " is a function, not a value", where(src, pos, functions) + ", and a function can only be called: no variable holds one", "")
-		}
-		if has(functions, "module " + word) {
-			source.refuse(src, name, syntax.shown(src, pos) + " is a module; only its functions and constants can be used", source.title(path) + " imports it on line " + line_of(functions, word) + ", and after a module comes a '.' and a name of it, as in " + syntax.shown(src, pos) + ".f(1)", "")
-		}
-		if called and not has(functions, word) {
-			source.refuse(src, name, source.title(path) + " has no function " + token.text(src, name), "after a module and a '.' comes a function that its own file defines; it has no builtin, and nothing that it only imports" + source.std_hint(path), "")
-		}
-		if not called and not has(functions, "const " + word) {
-			source.refuse(src, name, source.title(path) + " has no constant " + token.text(src, name), "after a module and a '.' comes a constant that its own file defines, and it has nothing that it only imports", "")
-		}
+		source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its fn in " + source.title(path), where(src, pos, functions) + ", without pub, and other files use only what is pub", "write pub fn " + token.text(src, name) + " there")
+	}
+	if has(functions, "private type " + word) {
+		refuse_private(src, pos, name, word, functions)
+	}
+	if has(functions, "type " + word) {
+		refuse_type(src, pos, called, functions)
+	}
+	if has(functions, "private const " + word) {
+		source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its const in " + source.title(path), where(src, pos, functions) + ", without pub, and other files use only what is pub", "write pub const " + token.text(src, name) + " there")
+	}
+	if called and has(functions, "const " + word) {
+		source.refuse(src, name, syntax.shown(src, pos) + " is not a function", where(src, pos, functions) + " as a constant, and only a function can be called: it is used without the ( )", "")
+	}
+	if not called and has(functions, word) {
+		source.refuse(src, name, syntax.shown(src, pos) + " is a function, not a value", where(src, pos, functions) + ", and a function can only be called: no variable holds one", "")
+	}
+	if has(functions, "module " + word) {
+		source.refuse(src, name, syntax.shown(src, pos) + " is a module; only its functions and constants can be used", source.title(path) + " imports it on line " + line_of(functions, word) + ", and after a module comes a '.' and a name of it, as in " + syntax.shown(src, pos) + ".f(1)", "")
+	}
+	if called and not has(functions, word) {
+		source.refuse(src, name, source.title(path) + " has no function " + token.text(src, name), "after a module and a '.' comes a function that its own file defines; it has no builtin, and nothing that it only imports" + source.std_hint(path), "")
+	}
+	if not called and not has(functions, "const " + word) {
+		source.refuse(src, name, source.title(path) + " has no constant " + token.text(src, name), "after a module and a '.' comes a constant that its own file defines, and it has nothing that it only imports", "")
 	}
 }
 
@@ -446,6 +592,9 @@ pub fn check_mut(src: str, pos: int, variables: str) {
 		mut help := "declare it as mut " + word + " := ..."
 		if is_param(variables, word) {
 			help = "start the function with mut " + word + " := " + word
+		}
+		if is_taken(variables, word) {
+			help = "start the block of the case with mut " + word + " := " + word
 		}
 		source.refuse(src, pos, word + " is not mut", "only a variable declared with mut can change, and line " + line_of(variables, word) + " declares " + word + " without it", help)
 	}
@@ -498,55 +647,97 @@ pub fn method_result(typ: str, word: str) -> str {
 	return ""
 }
 
-# Refuses the modules in the use b.f or a.b.f at pos unless this file can use them.
+# Refuses the modules in the use b.f or a.b.f at pos unless this file can use them. In Shape.Empty and
+# b.Shape.Empty the last name before the '.' is an enum.
 fn check_module(src: str, pos: int, functions: str) {
 	word := token.text(src, pos)
-	if not has(functions, "import " + word) {
-		why := "a name before a '.' is a variable, or a module that this file imports itself, as in import \"pkg:a/b\" for b, and it has no " + word
-		if source.has_std(word) {
-			source.refuse(src, pos, word + " is not an imported module; write import \"" + word + "\"", why, "write import \"" + word + "\" at the start of the file")
+	if has(functions, "import " + word) {
+		check_modules(src, pos, functions)
+	} else {
+		typ := source.module(src) + "." + word
+		if is_enum(functions, typ) {
+			check_enum(src, pos, pos, typ, functions)
+		} else {
+			refuse_module(src, pos)
 		}
-		source.refuse(src, pos, word + " is not an imported module", why, "")
 	}
-	check_modules(src, pos, functions)
+}
+
+# Refuses the name at pos before a '.', which is no module of this file.
+fn refuse_module(src: str, pos: int) {
+	word := token.text(src, pos)
+	why := "a name before a '.' is a variable, an enum of this file, or a module that it imports itself, as in import \"pkg:a/b\" for b, and it has no " + word
+	if source.has_std(word) {
+		source.refuse(src, pos, word + " is not an imported module; write import \"" + word + "\"", why, "write import \"" + word + "\" at the start of the file")
+	}
+	source.refuse(src, pos, word + " is not an imported module", why, "")
+}
+
+# Refuses the enum typ, whose name is at at in the use at pos, when another file keeps it, and a '.' after
+# its variant.
+fn check_enum(src: str, pos: int, at: int, typ: str, functions: str) {
+	if has(functions, "private type " + typ) {
+		refuse_private(src, pos, at, typ, functions)
+	}
+	variant := syntax.after_dot(src, at)
+	if variant != syntax.called_name(src, pos) {
+		after := syntax.after_dot(src, variant)
+		source.refuse(src, after, syntax.shown_to(src, pos, variant) + " has no field " + token.text(src, after), "a '.' after a variable comes before a field of a struct, and a value of an enum has no fields: a match takes out what it holds", "")
+	}
 }
 
 # Refuses the first module in the use a.b.f at pos that the one before it does not make public.
 fn check_modules(src: str, pos: int, functions: str) {
 	name := syntax.called_name(src, pos)
-	mut path := module_path(functions, "import " + token.text(src, pos))
+	mut path := module_path(functions, "import " + token.text(src, pos), "")
 	mut at := syntax.after_dot(src, pos)
 	for at != name {
 		word := "module " + path + "." + token.text(src, at)
+		typ := path + "." + token.text(src, at)
 		if has(functions, "private " + word) {
 			source.refuse(src, at, syntax.shown_to(src, pos, at) + " is private; write pub before its import in " + source.title(path), "line " + line_of(functions, path + "." + token.text(src, at)) + " of " + source.title(path) + " imports it without pub, so only that file can use it", "write pub import there")
 		}
-		if not has(functions, word) {
-			source.refuse(src, at, source.title(path) + " has no public module " + token.text(src, at), "a file has the modules of another one only when that is the mod.zg of a folder, and has a pub import of them", "")
+		if is_enum(functions, typ) {
+			check_enum(src, pos, at, typ, functions)
+			at = name
+		} else {
+			if not has(functions, word) {
+				source.refuse(src, at, source.title(path) + " has no public module " + token.text(src, at), "a file has the modules of another one only when that is the mod.zg of a folder, and has a pub import of them; it has no enum with the name either", "")
+			}
+			path = module_path(functions, word, "")
+			at = syntax.after_dot(src, at)
 		}
-		path = module_path(functions, word)
-		at = syntax.after_dot(src, at)
 	}
 }
 
-# The path of the module that has the f in the use b.f or a.b.f at pos.
+# The path of the module that has the f in the use b.f or a.b.f at pos, or the enum before the variant
+# there.
 pub fn path_of(src: str, pos: int, functions: str) -> str {
 	name := syntax.called_name(src, pos)
-	mut path := module_path(functions, "import " + token.text(src, pos))
+	mut path := module_path(functions, "import " + token.text(src, pos), source.module(src) + "." + token.text(src, pos))
 	mut at := syntax.after_dot(src, pos)
 	for at != name {
-		path = module_path(functions, "module " + path + "." + token.text(src, at))
+		path = module_path(functions, "module " + path + "." + token.text(src, at), path + "." + token.text(src, at))
 		at = syntax.after_dot(src, at)
 	}
 	return path
 }
 
-# The path of the module that is word among the names.
-fn module_path(functions: str, word: str) -> str {
-	return bytes.up_to(functions, bytes.after_part(functions, ":" + word + ":="), 58)
+# The path of the module that is word among the names, or other when there is none.
+fn module_path(functions: str, word: str, other: str) -> str {
+	at := bytes.after_part(functions, ":" + word + ":=")
+	if at < 0 {
+		return other
+	}
+	return bytes.up_to(functions, at, 58)
 }
 
-# The name used at pos as functions has it: f or a/b.f
+# Tells whether the name used at pos can only be a variant: it has a '.', and no module before it.
+pub fn is_variant(src: str, pos: int, functions: str) -> bool {
+	return syntax.called_name(src, pos) != pos and is_defined(path_of(src, pos, functions))
+}
+
+# The name used at pos as functions has it: f, a/b.f or a/b.Shape.Empty
 pub fn known_as(src: str, pos: int, functions: str) -> str {
 	name := syntax.called_name(src, pos)
 	if name == pos {

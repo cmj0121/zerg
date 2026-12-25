@@ -36,7 +36,7 @@ C. These are in `GRAMMAR`, but not in `zerg0`:
 - `{}` on one line, `not not a`, `/`, `**`, a `-` with one side and the operators on bits
 - a number in hex, a FLOAT, a RUNE and a BYTE
 - an `import` with `as` or `pub`, or of a file in another folder, and a name with two `.`
-- a [`struct`](language.md#struct), its fields and `object{}`
+- a [`struct`](language.md#struct), its fields and `object{}`, and an [`enum`](language.md#enum)
 - [`print`](language.md#print), [sugar](language.md#the-sugar) and [shadowing](language.md#shadowing)
 - [`break` and `continue`](language.md#break-and-continue), and a [`list`](language.md#list)
 
@@ -78,7 +78,7 @@ A file imports only files above it here, since imports never form a cycle:
 | `type.zg`     | the types of expressions                                                        |
 | `constant.zg` | the values of constants                                                         |
 | `check.zg`    | the checks of a file, from its signatures to its statements                     |
-| `emit.zg`     | the C of a function and of a struct                                             |
+| `emit.zg`     | the C of a function, of a struct and of an enum                                 |
 | `zerg.zg`     | `main`: the command line, the order of the work, and the call of the C compiler |
 
 ## How zerg finds the first error
@@ -118,12 +118,15 @@ They are one `str`, each between two `:`, with its type after a `=`:
 | `const C:=int 9`                | its value, which `work_out` adds; `const a/b.C:=int 9` is one of `a/b.zg`      |
 | `private a/b.g`                 | what is not `pub`; also `private module a.c` and `private const a/b.D`         |
 | `struct a/b.P:=size int 4 pub,` | the fields of a `struct`, each with its type, its line, and `pub` or not       |
-| `type a/b.P:=3`                 | the line of a `struct`                                                         |
+| `enum a/b.S:=Empty,Rect,`       | the variants of an `enum`                                                      |
+| `a/b.S.Rect:=a/b.S(int,int,)5`  | a variant, as a function that gives its `enum`                                 |
+| `type a/b.P:=3`                 | the line of a `struct` or an `enum`                                            |
 
-- A type is `int` and the like, `object`, or a `struct`: the path of its module, a `.` and its name, as `a/b.P`, or `.P`
-  in the main file. So two of one name in two files are two types, and none is mistaken for another type. A message
-  shows the `struct` of its own file without the path.
-- Every file knows each `struct` of the files before it, also one that is not `pub`: a function may give a value of it.
+- A type is `int` and the like, `object`, or a `struct` or an `enum`: the path of its module, a `.` and its name, as
+  `a/b.P`, or `.P` in the main file. So two of one name in two files are two types, and none is mistaken for another
+  type. A message shows a type of its own file without the path.
+- Every file knows each `struct` and `enum` of the files before it, also one that is not `pub`: a function may give a
+  value of it.
 - No name of Zerg has a `:`, a `=`, a space, a `/`, a `.` or an `@` in it, and none is a keyword, so no entry is read as
   another one.
 - The newest variable comes first, so it is the one that is found. A block gets the variables around it as a value, so
@@ -149,6 +152,8 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
   owner to every `str` in it, `drop_` takes one away, `text_` gives its `str(x)`, and `same_` tells whether two are
   equal. As `zg_same` does, `same_` takes over both, so it compares every field, also after one that differs. A list of
   them uses these through `items_`.
+- An `enum` is a C struct with the same four functions. `v_case` is the place of its variant, and `v_held` a union
+  with one struct for each variant that holds something. What a case takes out is a variable with an owner of its own.
 - A `match` becomes a `for (;;)` that runs once, and each case in it an `if` that ends with a `break`. So more cases do
   not make the C deeper. The value is a step before the loop, and its `str` is released before the statements of a case.
 - A `break` and a `continue` become a `goto`, since a `break` of C would only leave the `for (;;)` of a `match`. They
@@ -166,12 +171,12 @@ compiled into every binary.
 
 - A `str` has a count of its owners, and a literal is never released. One rule covers ownership: each step that gives a
   `str` owns it, and the step that uses it takes it over. A variable releases its `str` when it gets another value, when
-  its block ends, and before a `return`, a `break` or a `continue` that leaves the block. A `struct` follows the same
-  rule for every `str` and every list in it.
+  its block ends, and before a `return`, a `break` or a `continue` that leaves the block. In a `struct` or an `enum`,
+  every `str` and every list follows the same rule.
 - A list has a count of its owners too, and follows the same rule, so a copy is one more owner. A change makes a list
   of its own first when there is another owner, so no copy shows it. The room of a list doubles when it is full.
 - A list is the same C type for every `T`. It points to a `zg_items`, which tells the size of an item, and how to keep,
-  release and compare one and give its text. The C of a program has one more for each `struct`.
+  release and compare one and give its text. The C of a program has one more for each `struct` and each `enum`.
 - The runtime finds the digits of a `float` with integers alone, and never calls `pow`, so they are the same on every
   system.
 

@@ -20,9 +20,9 @@ only `\n` starts a line. Which error is the first follows from this order:
 3. When a whole file parses, its imports are checked in the order of the source. Then each file it imports goes
    through 1 to 3, in the same order, unless it already did.
 4. After every file of the program, the checker goes through them again, and a file comes after all that it imports. In
-   each it reads every signature, the name of every constant and the fields of every `struct`, in the order of the
-   source, then looks for `main` in the main file, then for a `struct` that contains itself, then works out each
-   constant, and then reads each function from its first token to its last.
+   each it reads every signature, the name of every constant, the fields of every `struct` and the variants of every
+   `enum`, in the order of the source, then looks for `main` in the main file, then for a type that contains itself,
+   then works out each constant, and then reads each function from its first token to its last.
 
 The main file is the one `zerg` is given. `file` is its path as it was typed; for a module it is the folder of the main
 file, as it was typed, and the path of the module: `src/a/b.zg:3:5` for `zerg src/main.zg`.
@@ -133,20 +133,23 @@ with `\n` has one at its end, at the offset of the EOF.
 | `<wanted>`                        | Rule                               | Where                                      |
 | --------------------------------- | ---------------------------------- | ------------------------------------------ |
 | `a function, a constant ...`      | `head`, `body`                     | after the imports or a definition          |
-| `'fn', 'const' or 'struct'`       | `definition`                       | after `pub`                                |
+| `'fn', 'const', ...`              | `definition`                       | after `pub`                                |
 | `the end of the line`             | `head`, `body`, `block`            | after an import, a definition, a statement |
+| `the end of the line`             | `enum`                             | after its `{` or a variant                 |
 | `a string`                        | `import_stmt`, `pub_import`        | after `import`                             |
 | `a name`                          | `import_stmt`, `indexed`           | after `as`, or after a `.`                 |
 | `a name`                          | `primary_expr`, `operand`          | after a `.`                                |
-| `a name`                          | `function`, `constant`, `struct`   | the name of a definition                   |
-| `a name`                          | `param`, `type`                    | a parameter, a type                        |
+| `a name`                          | `function`, `constant`             | the name of a definition                   |
+| `a name`                          | `struct`, `enum`                   | the name of a definition                   |
+| `a name`                          | `param`, `type`                    | a parameter, a type, also of a variant     |
 | `a name`                          | `field`, `fields`                  | a field                                    |
 | `'('`                             | `function`                         | after the name of a function               |
 | `':'`                             | `param`, `field`, `fields`         | after the name of a parameter or a field   |
 | `')'`                             | `function`, `operand`, `call_args` | after parameters, `(` expr, or arguments   |
+| `')'`                             | `variant`, `takes`                 | after a type, or a name in a case          |
 | `'{'`                             | `block`                            | after a signature, a condition, or `else`  |
 | `'{'`                             | `match_stmt`                       | after the value of a `match`               |
-| `'{'`                             | `struct`, `value`                  | after the name of a `struct`, `object`     |
+| `'{'`                             | `struct`, `enum`, `value`          | after the name of a type, or `object`      |
 | `'}'`                             | `block`                            | after `{` with no line break               |
 | `'}'`                             | `struct`, `fields`, `value`        | after a field, or the `{` of `object{}`    |
 | `'}'`                             | FSTR                               | after the value in a `{}` of an f-string   |
@@ -159,17 +162,20 @@ with `\n` has one at its end, at the offset of the EOF.
 | `a field or '}'`                  | `struct`                           | the file ends in a `struct`                |
 | `'['`                             | `type`                             | after `list`                               |
 | `']'`                             | `type`, `list`, `index`            | after a type, an item, or an index         |
+| `a variant`                       | `enum`                             | the first line of an `enum`                |
+| `a variant or '}'`                | `enum`                             | the start of any other line of an `enum`   |
 | `a statement or '}'`              | `stmt`                             | at the start of a line in a block          |
 | `a value`                         | `operand`                          | where an operand starts                    |
 | `a case`                          | `match_stmt`                       | the first line of a `match`                |
 | `a case or '}'`                   | `match_stmt`                       | the start of any other line of a `match`   |
 | `a value of a case`               | `case_value`                       | after a `\|` in a case                     |
+| `a name or '_'`                   | `taken`                            | in the `( )` of a variant in a case        |
 | `an integer`                      | `case_value`                       | after the `-` in a case                    |
 | `'=>'`                            | `match_case`                       | after the values or condition of a case    |
 | `a statement or '{'`              | `match_case`                       | after `=>`                                 |
 
-`an import comes before every function, constant and struct` is at an `import` after a definition, also one with a `pub`
-before it. `pub import keeps the name of the module; write it without as` is at the `as`.
+`an import comes before every function, constant, struct and enum` is at an `import` after a definition, also at one
+with a `pub` before it. `pub import keeps the name of the module; write it without as` is at the `as`.
 
 Three refusals say what to write instead, each at the token that does not fit:
 
@@ -230,7 +236,7 @@ one signature is done before the next. Of a constant, only the first three are c
 | `<name> is a builtin`        | the defined name    | it is the name of a builtin or a type |
 | `<name> is already a module` | the defined name    | an import of the file has the name    |
 | `<name> is already declared` | the defined name    | a definition before it has the name   |
-| `<name> is not a type`       | the type            | no type and no `struct`; result last  |
+| `<name> is not a type`       | the type            | no type of the file; result last      |
 | `main cannot be pub`         | the `pub`           | `pub fn main`, in any file            |
 | `main takes no parameters`   | the first parameter | `main` has one                        |
 | `main returns nothing`       | the type            | `main` has a result                   |
@@ -243,6 +249,7 @@ Then each function is checked in the order of its source, its parameters first:
 | `<name> is already a function`            | the declared name   | a function or a builtin has the name            |
 | `<name> is already a constant`            | the declared name   | a constant of the file has the name             |
 | `<name> is already a struct`              | the declared name   | a `struct` of the file has the name             |
+| `<name> is already an enum`               | the declared name   | an `enum` of the file has the name              |
 | `<name> is already a module`              | the declared name   | an import of the file has the name              |
 | `<name> is already declared`              | the declared name   | a parameter before it has the name              |
 | `<name> is already a mut variable; ...`   | the declared name   | a `mut` variable that is in scope has the name  |
@@ -252,6 +259,7 @@ Then each function is checked in the order of its source, its parameters first:
 | `<name> is a module; ...`                 | the used name       | a module without `.` after it                   |
 | `<name> is not a function`                | the used name       | a variable or a constant with `(` after it      |
 | `<name> is a constant, and never changes` | the used name       | assigned to                                     |
+| `<name> is a variant, and never changes`  | the variant         | assigned to                                     |
 | `<name> is not mut`                       | the used name       | it, an item or its list would change, no `mut`  |
 | `this is never reached`                   | the statement       | the statement before it ends every path         |
 | `this is never reached`                   | the case            | a `_` without a condition is before it          |
@@ -286,21 +294,26 @@ name, also of those below, is the `f`. In `a.b.f` the module is `a.b`, and each 
 - Only a `return` without an `if`, an `if` whose two blocks return, or a `match` whose cases all return and cover every
   value ends a path: a loop may run no time. Inside a loop, a `break` or a `continue` ends a path as a `return` does.
 
-## The structs
+## The structs and the enums
 
-The names and the fields of each `struct` are checked with the signatures, in the order of the source:
+The names and the fields of each `struct`, and the variants of each `enum`, are checked with the signatures, in the
+order of the source:
 
-| Message                                     | At                    | When                           |
-| ------------------------------------------- | --------------------- | ------------------------------ |
-| `<name> is already a field`                 | the field             | a field before it has the name |
-| `the struct contains itself: <name> -> ...` | the type of the field | after the check for `main`     |
+| Message                                     | At          | When                                    |
+| ------------------------------------------- | ----------- | --------------------------------------- |
+| `<name> is already a field`                 | the field   | a field before it has the name          |
+| `<name> is already a variant`               | the variant | a variant before it has the name        |
+| `the struct contains itself: <name> -> ...` | the type    | after the check for `main`              |
+| `the enum contains itself: <name> -> ...`   | the type    | the same, for a cycle from an `enum` on |
 
 A type `b.P` of another file has the errors of [a name of a module](#the-names-the-signatures-and-the-paths), and these:
 
-| Message                                                 | At      | When                      |
-| ------------------------------------------------------- | ------- | ------------------------- |
-| `b.P is private; write pub before its struct in <file>` | the `P` | the `struct` is not `pub` |
-| `<file> has no struct P`                                | the `P` | there is none             |
+| Message                                                 | At          | When                       |
+| ------------------------------------------------------- | ----------- | -------------------------- |
+| `b.P is private; write pub before its struct in <file>` | the `P`     | the `struct` is not `pub`  |
+| `b.P is private; write pub before its enum in <file>`   | the `P`     | the `enum` is not `pub`    |
+| `<file> has no type P`                                  | the `P`     | there is none              |
+| `<name> is a variant, not a type`                       | the variant | a variant in place of both |
 
 In a function, `<name>{...}` is a value that is created:
 
@@ -321,6 +334,29 @@ In a function, `<name>{...}` is a value that is created:
 ¹ [Where a value is created](language.md#where-a-value-is-created). The parser finds it, before any other error here.
 
 The fields are checked one by one, each name before its value.
+
+A variant `Shape.Rect`, or `b.Shape.Rect` of another file, has these errors, where it is created and in a case:
+
+| Message                                             | At          | When                                      |
+| --------------------------------------------------- | ----------- | ----------------------------------------- |
+| `<enum> has no variant <name>`                      | the variant | there is none                             |
+| `values of <name>: expected <count>, found <count>` | the variant | not one value for each type               |
+| `<name> holds no value; write it without ( )`       | the variant | `( )` after a variant without values      |
+| `<name> has no field <field>`                       | the field   | a `.` after a variant, or after its value |
+| `<name> is an enum, not a value; ...`               | the `enum`  | without a variant after it                |
+| `<name> is an enum, not a function; ...`            | the `enum`  | a `(` after it                            |
+| `<name> is an enum, not a struct`                   | the `enum`  | a `{` after it                            |
+| `a constant cannot be or use an enum`               | the variant | in the value of a constant                |
+
+And these are only for a `match` on an `enum`:
+
+| Message                                       | At          | When                                             |
+| --------------------------------------------- | ----------- | ------------------------------------------------ |
+| `the match has no case for <name>, ...`       | the `match` | after its cases, with each variant that has none |
+| `a case with a '\|' takes no value out; ...`  | the name    | a name in the `( )` of such a case               |
+| `<name> is already declared`                  | the name    | the same name twice in one case                  |
+| `<name> is already a mut variable; give ...`  | the name    | a `mut` variable that is in scope has the name   |
+| `<name> is a function; a case takes only ...` | the name    | a function of a module in place of a variant     |
 
 ## The constants
 
@@ -343,8 +379,8 @@ name of the conversion. Only the sides of `and` and `or` that the program would 
 ## The types
 
 These checks run between those of the names, as the source is read. `<type>` is `int`, `uint`, `byte`, `rune`,
-`float`, `bool`, `str`, `object`, a `struct`, which has the path of its module when that is another file, as `a/b.P`, or
-a list of one of them, as `list[int]`. It is `list[]` for an empty list that has no type yet:
+`float`, `bool`, `str`, `object`, a `struct` or an `enum`, which has the path of its module when that is another file,
+as `a/b.P`, or a list of one of them, as `list[int]`. It is `list[]` for an empty list that has no type yet:
 
 | Message                                                | At                  | When                                 |
 | ------------------------------------------------------ | ------------------- | ------------------------------------ |
@@ -356,7 +392,7 @@ a list of one of them, as `list[int]`. It is `list[]` for an empty list that has
 | `<name> returns nothing`                               | the function's name | a call without a result, as a value  |
 | `the number is too large for <type>`                   | the number          | above the largest value of the type  |
 | `the number is too small for float`                    | the number          | not 0, but it would become 0         |
-| `<type> cannot take <type>`                            | the type's name     | of a `str`, `struct`, `object`, list |
+| `<type> cannot take <type>`                            | the type's name     | of a `str`, or a type with values    |
 | `<type> cannot take float; round it down ...`          | the type's name     | an integer type of a `float`         |
 | `<type> cannot take bool; choose the value with an if` | the type's name     | a conversion of a `bool` to a number |
 | `there is no bool(x); compare instead, as in x != 0`   | the `bool`          | `bool` with `(` after it             |
@@ -398,4 +434,6 @@ The order of the checks in one statement:
 | an assignment         | its variable, that it is `mut`, each field and index, the value, then the type             |
 | a `return`            | that the function has a result, the value, its type, then the condition after an `if`      |
 | an `if`, a `for`      | the condition, then the block                                                              |
-| a `match`             | its value, then each case: that it can be reached, its values, condition and statements    |
+| a `match`             | its value, then each case as below; then that an `enum` is covered                         |
+
+A case is checked in the order: that it can be reached, its values, its condition, its statements.

@@ -300,7 +300,7 @@ fn converts(found: str, wanted: str) -> str {
 		return never + ", and only str(...) takes a list"
 	}
 	if scope.is_composed(wanted) or (scope.is_composed(found) and wanted != "str") {
-		return never + ", and only str(...) takes a struct or an object"
+		return never + ", and only str(...) takes a struct, an enum or an object"
 	}
 	if wanted == "bool" {
 		return never + "; a comparison gives a bool, as in n != 0"
@@ -595,6 +595,9 @@ fn operand_type(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 		return typ
 	}
+	if scope.is_variant(src, pos, functions) {
+		return call_type(src, pos, functions, variables)
+	}
 	scope.check_used(src, pos, false, functions, variables)
 	return scope.type_of(functions, "const " + scope.known_as(src, pos, functions))
 }
@@ -605,7 +608,10 @@ pub fn field_type(src: str, pos: int, typ: str, functions: str) -> str {
 	if scope.is_list(typ) {
 		source.refuse(src, pos, scope.type_name(src, typ) + " has no field " + word, "a list has no fields, and its functions append, insert, pop and remove are called with ( ), as in xs.pop()", "")
 	}
-	if not scope.is_struct(typ) {
+	if scope.is_enum(functions, typ) {
+		source.refuse(src, pos, scope.type_name(src, typ) + " has no field " + word, "a '.' after a value comes before a field of a struct, and " + scope.type_name(src, typ) + " is an enum: a match takes out what a value of it holds", "")
+	}
+	if not scope.is_defined(typ) {
 		source.refuse(src, pos, typ + " has no field " + word, "a '.' after a value comes before a field of a struct, and " + typ + " is a type without fields", "")
 	}
 	if scope.field(functions, typ, word) == "" {
@@ -752,7 +758,8 @@ pub fn field_line(functions: str, typ: str, word: str) -> str {
 	return bytes.up_to(meaning, len(scope.type_at(meaning, 0)) + 1, 32)
 }
 
-# Checks the call at pos, and returns the type of its result, or "" when it has none.
+# Checks the call at pos, and returns the type of its result, or "" when it has none. A variant is as a
+# function that gives its enum, also when it holds nothing and has no '('.
 pub fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
 	scope.check_used(src, pos, true, functions, variables)
 	if scope.is_type(token.text(src, pos)) {
@@ -760,20 +767,17 @@ pub fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
 	}
 	word := scope.known_as(src, pos, functions)
 	types := scope.param_types(functions, word)
-	mut wanted := 0
-	mut i := 0
-	for i < len(types) {
-		if byte_at(types, i) == 44 {
-			wanted = wanted + 1
-		}
-		i = i + 1
+	wanted := count_types(types)
+	open := token.next(src, syntax.called_name(src, pos))
+	if scope.is_variant(src, pos, functions) {
+		check_held(src, pos, count_args(src, open), wanted, functions)
 	}
-	if count_args(src, token.next(src, syntax.called_name(src, pos))) != wanted {
+	if count_args(src, open) != wanted {
 		check_count(src, syntax.called_name(src, pos), syntax.shown(src, pos), wanted, declared(src, pos, functions) + ", and a call gives each parameter one argument")
 	}
 	mut at := token.next(src, token.next(src, syntax.called_name(src, pos)))
 	mut count := 0
-	i = 0
+	mut i := 0
 	for byte_at(types, i) != 41 {
 		count = count + 1
 		typ := scope.type_at(types, i)
@@ -797,7 +801,47 @@ pub fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
 	return scope.type_of(functions, word)
 }
 
-# The function called at pos with the types of its parameters, and where it is declared, as
+# The number of types, as scope.param_types gives them.
+fn count_types(types: str) -> int {
+	mut count := 0
+	mut i := 0
+	for i < len(types) {
+		if byte_at(types, i) == 44 {
+			count = count + 1
+		}
+		i = i + 1
+	}
+	return count
+}
+
+# The number of names and '_' in the ( ) of the variant at pos of a case.
+fn count_taken(src: str, pos: int) -> int {
+	mut at := token.next(src, syntax.called_name(src, pos))
+	mut count := 0
+	if token.text(src, at) == "(" {
+		count = 1
+		for token.text(src, at) != ")" {
+			if token.text(src, at) == "," {
+				count = count + 1
+			}
+			at = token.next(src, at)
+		}
+	}
+	return count
+}
+
+# Refuses the variant at pos, created or in a case, unless it has the wanted number of values.
+fn check_held(src: str, pos: int, found: int, wanted: int, functions: str) {
+	name := syntax.called_name(src, pos)
+	if found != wanted {
+		source.refuse(src, name, "values of " + syntax.shown(src, pos) + ": expected " + str(wanted) + ", found " + str(found), declared(src, pos, functions) + ", and a variant is always written with all of its values", "")
+	}
+	if wanted == 0 and syntax.is_call(src, pos) {
+		source.refuse(src, name, syntax.shown(src, pos) + " holds no value; write it without ( )", declared(src, pos, functions) + ", without a type in ( ) after it", "write " + syntax.shown(src, pos))
+	}
+}
+
+# The function or the variant used at pos with the types of its parameters, and where it is declared, as
 # "f(int, str) is on line 3". Only a refusal needs it, so no call that is right waits for it.
 fn declared(src: str, pos: int, functions: str) -> str {
 	types := scope.param_types(functions, scope.known_as(src, pos, functions))
@@ -810,6 +854,9 @@ fn declared(src: str, pos: int, functions: str) -> str {
 		}
 		names = names + scope.type_name(src, typ)
 		i = i + len(typ) + 1
+	}
+	if names == "" and scope.is_variant(src, pos, functions) {
+		return syntax.shown(src, pos) + scope.place_of(src, pos, functions)
 	}
 	return syntax.shown(src, pos) + "(" + names + ")" + scope.place_of(src, pos, functions)
 }
@@ -832,7 +879,7 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 		found = settle(src, at, syntax.read_add(src, at, 0), found, word)
 	}
 	if word != "str" and scope.is_composed(found) {
-		source.refuse(src, pos, word + " cannot take " + scope.type_name(src, found), "only str(x) takes a struct or an object; every other conversion takes a number", "")
+		source.refuse(src, pos, word + " cannot take " + scope.type_name(src, found), "only str(x) takes a struct, an enum or an object; every other conversion takes a number", "")
 	}
 	if word == "bool" {
 		mut help := "write x != 0 in place of bool(x)"
@@ -908,10 +955,10 @@ fn check_count(src: str, pos: int, shown: str, wanted: int, rule: str) {
 	}
 }
 
-# The number of arguments of the call whose '(' is at pos.
+# The number of arguments of the call whose '(' is at pos. There is none when another token is there.
 fn count_args(src: str, pos: int) -> int {
 	mut at := token.next(src, pos)
-	if token.text(src, at) == ")" {
+	if token.text(src, pos) != "(" or token.text(src, at) == ")" {
 		return 0
 	}
 	mut count := 1
@@ -945,18 +992,31 @@ pub fn want(src: str, pos: int, given: str, wanted: str, rule: str) {
 }
 
 # Refuses the value at pos of a case when it does not have the type wanted, that of the match. A name
-# is always a constant, and never a new variable.
+# is always a constant or a variant, and never a new variable but in the ( ) of a variant.
 pub fn check_case(src: str, pos: int, wanted: str, functions: str, variables: str) {
 	word := token.text(src, pos)
 	if scope.has(variables, word) {
 		source.refuse(src, pos, word + " is a variable; a case takes only a constant", "line " + scope.line_of(variables, word) + " declares " + word + " as a variable, and zerg works every value of a case out when it builds the program", "write _ if x == " + word + " => ..., with the value of the match in place of x")
 	}
-	mut found := unary_type(src, pos, functions, variables)
+	if syntax.called_name(src, pos) != pos and syntax.is_call(src, pos) and not scope.is_variant(src, pos, functions) {
+		scope.check_used(src, pos, true, functions, variables)
+		source.refuse(src, syntax.called_name(src, pos), syntax.shown(src, pos) + " is a function; a case takes only a constant or a variant", declared(src, pos, functions) + ", and zerg runs no function when it builds the program", "")
+	}
+	mut found := ""
+	if scope.is_variant(src, pos, functions) {
+		scope.check_used(src, pos, true, functions, variables)
+		found = scope.path_of(src, pos, functions)
+	} else {
+		found = unary_type(src, pos, functions, variables)
+	}
 	if is_open(found) {
 		found = settle(src, pos, syntax.read_case_value(src, pos), found, wanted)
 	}
+	if found == wanted and scope.is_defined(wanted) {
+		check_held(src, pos, count_taken(src, pos), count_types(scope.param_types(functions, scope.known_as(src, pos, functions))), functions)
+	}
 	if found != wanted {
-		source.refuse(src, pos, "expected " + wanted + ", found " + found, "each value of a case has the type of the match, which is " + wanted + " here; a case holds no conversion, and Zerg never converts by itself", "")
+		source.refuse(src, pos, "expected " + scope.type_name(src, wanted) + ", found " + scope.type_name(src, found), "each value of a case has the type of the match, which is " + scope.type_name(src, wanted) + " here; a case holds no conversion, and Zerg never converts by itself", "")
 	}
 }
 
@@ -1008,7 +1068,7 @@ fn same(src: str, pos: int, op: int, left: str, right: str, end: int, types: str
 		other = settle(src, token.next(src, op), end, right, left)
 	}
 	if scope.is_composed(one) or scope.is_composed(other) {
-		mut why := "only == and != take a struct or an object; any other operator takes the fields, as in p.x + 1"
+		mut why := "only == and != take a struct, an enum or an object; any other operator takes what is in it, as in p.x + 1"
 		if sign == "==" or sign == "!=" {
 			if one == other {
 				# Every type has an ==. A struct with a field of one that has none is to be refused here, and

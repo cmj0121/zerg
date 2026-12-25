@@ -199,7 +199,7 @@ var (
 )
 
 // keywords are the words of C and its types in generated C.
-var keywords = strings.Fields("bool break char const double else false for goto if int int64_t return sizeof static struct true uint8_t uint32_t uint64_t typedef void")
+var keywords = strings.Fields("bool break char const double else false for goto if int int64_t return sizeof static struct true typedef uint8_t uint32_t uint64_t union void")
 
 // checkNames refuses a name in generated C that could meet one of C or of its library.
 func checkNames(c string) error {

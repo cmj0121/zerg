@@ -36,7 +36,7 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 - 寫在同一行的 `{}`、`not not a`、`/`、`**`、一元 `-` 與位元運算子
 - 十六進位數字、FLOAT、RUNE 與 BYTE
 - 帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，以及有兩個 `.` 的名稱
-- [`struct`](language.zh-TW.md#struct)、它的欄位與 `object{}`
+- [`struct`](language.zh-TW.md#struct)、它的欄位與 `object{}`，以及 [`enum`](language.zh-TW.md#enum)
 - [`print`](language.zh-TW.md#print)、[sugar](language.zh-TW.md#sugar) 與 [shadow](language.zh-TW.md#shadow)
 - [`break` 與 `continue`](language.zh-TW.md#break-與-continue)，以及 [`list`](language.zh-TW.md#list)
 
@@ -75,7 +75,7 @@ import 不能形成循環，因此每個檔案只引入表中在它上面的檔�
 | `type.zg`     | 運算式的型別                                               |
 | `constant.zg` | 常數的值                                                   |
 | `check.zg`    | 一個檔案的檢查，從簽章到述句                               |
-| `emit.zg`     | 函式與 `struct` 的 C                                       |
+| `emit.zg`     | 函式、`struct` 與 `enum` 的 C                              |
 | `zerg.zg`     | `main`：命令列、工作的順序，以及呼叫 C 編譯器              |
 
 ## zerg 如何找到第一個錯誤
@@ -113,11 +113,13 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | `const C:=int 9`                | 它的值，由 `work_out` 加入；`const a/b.C:=int 9` 則屬於 `a/b.zg`  |
 | `private a/b.g`                 | 沒有 `pub` 的；也有 `private module a.c` 與 `private const a/b.D` |
 | `struct a/b.P:=size int 4 pub,` | `struct` 的欄位，各自帶有型別、行號，以及是否為 `pub`             |
-| `type a/b.P:=3`                 | `struct` 的行號                                                   |
+| `enum a/b.S:=Empty,Rect,`       | `enum` 的變體                                                     |
+| `a/b.S.Rect:=a/b.S(int,int,)5`  | 一種變體，如同回傳該 `enum` 的函式                                |
+| `type a/b.P:=3`                 | `struct` 或 `enum` 的行號                                         |
 
-- 型別是 `int` 等、`object`，或 `struct`：它的模組的路徑、一個 `.` 與它的名稱，例如 `a/b.P`，在主檔案中則是 `.P`。
-  因此兩個檔案中同名的 `struct` 是兩種型別，也不會與其他型別混淆。訊息顯示同一個檔案的 `struct` 時不含路徑。
-- 每個檔案都知道在它之前的檔案的所有 `struct`，包括沒有 `pub` 的：函式可能會給出它的值。
+- 型別是 `int` 等、`object`，或 `struct` 與 `enum`：它的模組的路徑、一個 `.` 與它的名稱，例如 `a/b.P`，在主檔案中則是 `.P`。
+  因此兩個檔案中同名的型別是兩種型別，也不會與其他型別混淆。訊息顯示同一個檔案的型別時不含路徑。
+- 每個檔案都知道在它之前的檔案的所有 `struct` 與 `enum`，包括沒有 `pub` 的：函式可能會給出它的值。
 - Zerg 的名稱不含 `:`、`=`、空格、`/`、`.` 或 `@`，也不會是關鍵字，因此不會把一項誤認為另一項。
 - 最新的變數排在最前面，因此找到的一定是它。區塊以值的形式取得外層的變數，所以它自己的變數會隨它結束。
 - 除了 builtin，每個名稱也帶有宣告它的行號，例如 `a:=int mut 3` 的 3，供拒絕的 `why` 使用。
@@ -138,6 +140,8 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 - `struct` 是 C 的 struct，由變數完整存放，因此 C 會複製它。每個 `struct` 有四個函式：`keep_` 為其中的每個 `str` 增加
   一個擁有者，`drop_` 減少一個，`text_` 給出它的 `str(x)`，`same_` 判斷兩個值是否相等。`same_` 與 `zg_same` 一樣接手兩邊的值，
   因此遇到不同的欄位之後，仍會比較其餘的欄位。它們的 list 透過 `items_` 使用這些函式。
+- `enum` 也是 C 的 struct，並有同樣的四個函式。`v_case` 是變體的位置，`v_held` 是 union，每種帶值的變體在其中有一個 struct。
+  情況取出的值是一個變數，並且是另一個擁有者。
 - `match` 變成只執行一次的 `for (;;)`，其中每種情況是一個以 `break` 結尾的 `if`，因此情況再多，C 也不會更深。
   比對的值是迴圈之前的一步，它的 `str` 在情況的述句之前釋放。
 - `break` 與 `continue` 變成 `goto`，因為 C 的 `break` 只會離開 `match` 的 `for (;;)`。它們會先釋放迴圈內的變數。
@@ -153,11 +157,12 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 
 - `str` 帶有擁有者計數，字面值永遠不會被釋放。所有權只有一條規則：產生 `str` 的每一步擁有它，使用它的那一步則接手它。
   變數在取得另一個值時、所在區塊結束時，以及離開該區塊的 `return`、`break` 或
-  `continue` 之前釋放它的 `str`。`struct` 中的每個 `str` 與每個 list 也遵循同一條規則。
+  `continue` 之前釋放它的 `str`。`struct` 與 `enum` 中的每個 `str` 與每個 list
+  也遵循同一條規則。
 - list 也有擁有者計數，並遵循同一條規則，因此複製只是多一個擁有者。還有其他擁有者時，改變之前會先複製出自己的 list，
   因此改變不會出現在其他複製裡。list 放滿時，空間加倍。
 - 不論 `T` 是什麼，list 在 C 中都是同一個型別。它指向一個 `zg_items`，其中有項目的大小，以及如何保留、釋放與比較項目，
-  並得到它的文字。程式的 C 為每個 `struct` 再寫出一個。
+  並得到它的文字。程式的 C 為每個 `struct` 與每個 `enum` 再寫出一個。
 - runtime 只用整數找出 `float` 的各位數字，也不呼叫 `pow`，因此每個系統的結果都相同。
 
 ## 函式庫

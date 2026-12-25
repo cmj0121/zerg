@@ -24,14 +24,15 @@ Each step is a target of its own, and `make help` leaves it out:
 | `make failures` | prove what `zerg` says when the C compiler fails, and that it hides what `cc` says |
 | `make files`    | prove that `io` reads and writes whole files, and that no `str` is not UTF-8       |
 | `make print`    | prove that `print` writes a value and a list of each type, and loses no text       |
+| `make examples` | run every program in `examples/`, and compare what it prints with its `.out`       |
 | `make why`      | prove that `make build` says why when a mistake keeps `zerg1` from ending          |
 | `make contract` | prove that generated C and the runtime keep the [C contract](c-contract.md)        |
 | `make programs` | run the tests written in Zerg, built with the flags of the C contract              |
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
-`make build selfhost anywhere failures files print contract`, with GCC and Clang on Linux. The CI of `zerg-testdata`
-runs the tests with the same compilers once a week, also on macOS. `scripts/with-cc.sh gcc make programs` runs a command
-with one C compiler as `cc`.
+`make build selfhost anywhere failures files print examples contract`, with GCC and Clang on Linux. The CI of
+`zerg-testdata` runs the tests with the same compilers once a week, also on macOS.
+`scripts/with-cc.sh gcc make programs` runs a command with one C compiler as `cc`.
 
 ## The tests
 
@@ -76,3 +77,18 @@ a test that is a folder, only the `main.zg` is built.
 
 `make same` runs it on the tests and on `src/compiler/zerg.zg`. A difference means that the C of `zerg0` and the C of
 `zerg` do not do the same with one source.
+
+## The examples
+
+[`examples/`](../examples/README.md) holds small programs, from easy to more complex. Each one teaches one or two
+things, and its `README.md` gives the order.
+
+- `examples/<name>.zg` is one program, and starts with its SPDX line. `examples/<name>.out` beside it is exactly what
+  it prints, with no SPDX line.
+- An example exits with 0, prints nothing on stderr, reads no input and takes no argument.
+
+`scripts/examples.sh` runs from the root of the repository after `make build`, as `scripts/print.sh` does. It builds
+each `examples/*.zg` with `bin/zerg`, runs it, and compares what it prints with its `.out`. An example fails when it
+writes on stderr or exits with other than 0. A `.zg` without a `.out`, or a `.out` without a `.zg`, fails. At the first
+failure it prints `FAIL  <name>: <why>` and exits with 1. `make examples` runs it, in `make test` and in GitHub CI with
+both compilers. The examples have no cuts, are not run by `-same`, and are not built with the sanitizers.

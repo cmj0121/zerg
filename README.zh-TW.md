@@ -58,6 +58,7 @@ make install    # ~/.local/bin/zerg
 - [docs/architecture.zh-TW.md](docs/architecture.zh-TW.md)：編譯器如何運作
 - [docs/testing.zh-TW.md](docs/testing.zh-TW.md)：`make test` 執行什麼
 - [docs/c-contract.zh-TW.md](docs/c-contract.zh-TW.md)：它寫出的 C
+- [examples](examples/README.md)：小程式，從簡單到較複雜
 - [editors/vim](editors/vim/README.md)：Vim 與 Neovim 的語法
 
 ## DDD (Dream-Driven Development)

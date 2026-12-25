@@ -135,6 +135,8 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `a name`                          | `function`、`constant`、`struct`、`enum` | 定義的名稱                           |
 | `a name`                          | `param`、`type`                          | `,` 之後的參數、型別                 |
 | `a name`                          | `field`、`fields`                        | 欄位                                 |
+| `a name`                          | `list_for`                               | list 裡的 `for` 之後                 |
+| `'in'`                            | `list_for`                               | 該名稱之後                           |
 | `'('`                             | `function`                               | 函式名稱之後                         |
 | `':'`                             | `param`、`field`、`fields`               | 參數或欄位的名稱之後                 |
 | `')'`                             | `function`、`operand`、`call_args`       | 參數、`(` expr 或引數之後            |
@@ -152,7 +154,7 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `'=' or '('`                      | `change`                                 | 開始述句、帶有 `.` 的名稱之後        |
 | `a field or '}'`                  | `struct`                                 | 檔案在 `struct` 中結束               |
 | `'['`                             | `type`                                   | `list` 之後                          |
-| `']'`                             | `type`、`list`、`index`                  | 項目的型別、項目或索引之後           |
+| `']'`                             | `type`、`list`、`index`                  | 型別、索引或 list 的內容之後         |
 | `a variant`                       | `enum`                                   | `enum` 的第一行                      |
 | `a variant or '}'`                | `enum`                                   | `enum` 其他行的開頭                  |
 | `the end of the line`             | `enum`                                   | 它的 `{` 或一種變體之後              |
@@ -167,7 +169,8 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `'=>'`                            | `match_case`                             | 情況的值或條件之後                   |
 | `a statement or '{'`              | `match_case`                             | `=>` 之後                            |
 
-`in` 除非緊接在 `for` 與單獨一個名稱之後，否則在條件或述句結束的地方被拒絕。
+`in` 除非緊接在 `for` 與單獨一個名稱之後，否則在條件或述句結束的地方被拒絕。list 裡的第二個 `for` 或 `if`，在應該是
+`]` 的地方被拒絕。
 
 `an import comes before every function, constant, struct and enum` 位於定義之後的 `import`，前面有 `pub` 時也一樣。
 `pub import keeps the name of the module; write it without as` 位於該 `as`。
@@ -412,6 +415,7 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | 轉型               | 引數的數量、引數，再檢查引數的型別                                                    |
 | 單獨成為述句的呼叫 | 整個呼叫，再檢查它沒有結果                                                            |
 | list               | 每個項目與它的型別，檢查完才讀取下一個                                                |
+| list comprehension | `in` 之後的 list、它是否為 list、名稱、`for` 之前的項目，再檢查條件                   |
 | 索引               | 它之前的值、該值是否為 list，再檢查索引                                               |
 | 宣告               | 寫出的型別、值、值的型別，再檢查名稱                                                  |
 | 指派               | 變數、它是否為 `mut`、每個欄位與索引、值，再檢查型別                                  |

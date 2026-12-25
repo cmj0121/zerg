@@ -143,6 +143,8 @@ with `\n` has one at its end, at the offset of the EOF.
 | `a name`                          | `struct`, `enum`                   | the name of a definition                   |
 | `a name`                          | `param`, `type`                    | a parameter, a type, also of a variant     |
 | `a name`                          | `field`, `fields`                  | a field                                    |
+| `a name`                          | `list_for`                         | after the `for` inside a list              |
+| `'in'`                            | `list_for`                         | after that name                            |
 | `'('`                             | `function`                         | after the name of a function               |
 | `':'`                             | `param`, `field`, `fields`         | after the name of a parameter or a field   |
 | `')'`                             | `function`, `operand`, `call_args` | after parameters, `(` expr, or arguments   |
@@ -161,7 +163,7 @@ with `\n` has one at its end, at the offset of the EOF.
 | `'=' or '('`                      | `change`                           | after a name with a `.` at the start       |
 | `a field or '}'`                  | `struct`                           | the file ends in a `struct`                |
 | `'['`                             | `type`                             | after `list`                               |
-| `']'`                             | `type`, `list`, `index`            | after a type, an item, or an index         |
+| `']'`                             | `type`, `list`, `index`            | after a type, an index, or what a list has |
 | `a variant`                       | `enum`                             | the first line of an `enum`                |
 | `a variant or '}'`                | `enum`                             | the start of any other line of an `enum`   |
 | `a statement or '}'`              | `stmt`                             | at the start of a line in a block          |
@@ -174,7 +176,8 @@ with `\n` has one at its end, at the offset of the EOF.
 | `'=>'`                            | `match_case`                       | after the values or condition of a case    |
 | `a statement or '{'`              | `match_case`                       | after `=>`                                 |
 
-An `in` is refused where a condition or a statement ends, unless it follows a `for` and one name alone.
+An `in` is refused where a condition or a statement ends, unless it follows a `for` and one name alone. A second `for`
+or `if` in a list is refused where its `]` has to be.
 
 `an import comes before every function, constant, struct and enum` is at an `import` after a definition, also at one
 with a `pub` before it. `pub import keeps the name of the module; write it without as` is at the `as`.
@@ -431,6 +434,7 @@ The order of the checks in one statement:
 | a conversion          | the number of its arguments, the argument, then its type                                   |
 | a call as a statement | the whole call, then that it has no result                                                 |
 | a list                | each item and its type, before the next one is read                                        |
+| a list comprehension  | the list after `in`, that it is one, the name, the item before `for`, then the condition   |
 | an index              | the value before it, that it is a list, then the index                                     |
 | a declaration         | its type when it has one, the value, the type of the value, then the name                  |
 | an assignment         | its variable, that it is `mut`, each field and index, the value, then the type             |

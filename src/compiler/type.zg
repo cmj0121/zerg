@@ -513,20 +513,42 @@ fn refuse_items(src: str, pos: int, typ: str, rule: str) {
 	source.refuse(src, pos, scope.type_name(src, typ) + " has no items; only a list does", why, "")
 }
 
-# Checks the expression at pos, whose items a for takes, and returns the type of an item.
-pub fn item_type(src: str, pos: int, functions: str, variables: str) -> str {
-	typ := matched_type(src, pos, functions, variables)
+# Checks the list and the name of the for at pos, and returns around with the name. mark tells what the
+# name is, as in scope.zg.
+pub fn declare_item(src: str, pos: int, mark: str, functions: str, variables: str, around: str) -> str {
+	items := syntax.list_of(src, pos)
+	typ := matched_type(src, items, functions, variables)
 	if not scope.is_list(typ) {
-		refuse_items(src, inside(src, pos), typ, "for x in xs runs its block once for each item of a list")
+		mut rule := "for x in xs runs its block once for each item of a list"
+		if mark == " made" {
+			rule = "[x for x in xs] makes an item from each one of a list"
+		}
+		refuse_items(src, inside(src, items), typ, rule)
 	}
-	return scope.item_of(typ)
+	name := token.next(src, pos)
+	word := token.text(src, name)
+	if scope.is_mut(variables, word) {
+		source.refuse(src, name, word + " is already a mut variable; give the item another name", "line " + scope.line_of(variables, word) + " declares " + word + " with mut, and a for neither changes nor hides it", "")
+	}
+	return scope.declare_new(src, name, scope.item_of(typ) + mark, functions, around)
 }
 
-# Checks the list at pos, and returns its type: every item has the type of those before it.
+# Checks the list at pos, and returns its type: every item has the type of those before it. In one with a
+# for, the item needs the type of the name, so the for comes before it.
 fn list_type(src: str, pos: int, functions: str, variables: str) -> str {
 	first := syntax.first_item(src, pos)
 	if token.text(src, first) == "]" {
 		return "list[]"
+	}
+	made := syntax.list_for(src, pos)
+	if made >= 0 {
+		inner := declare_item(src, made, " made", functions, variables, variables)
+		typ := expr_type(src, first, functions, inner)
+		condition := syntax.list_condition(src, made)
+		if condition >= 0 {
+			want(src, condition, expr_type(src, condition, functions, inner), "bool", "the condition in a list is a bool")
+		}
+		return scope.list_of(typ)
 	}
 	mut typ := expr_type(src, first, functions, variables)
 	mut at := syntax.next_item(src, first)
@@ -1129,7 +1151,8 @@ fn settle(src: str, pos: int, end: int, typ: str, wanted: str) -> str {
 }
 
 # Refuses the first number from pos up to end that is too large for typ. The count of a shift is
-# no part of it: it is an int, and is already checked. The exponent of a float is an int too.
+# no part of it: it is an int, and is already checked, as is all after the for in a list. The exponent of
+# a float is an int too.
 fn check_numbers(src: str, pos: int, end: int, typ: str) {
 	mut at := pos
 	for at < end {
@@ -1147,6 +1170,9 @@ fn check_numbers(src: str, pos: int, end: int, typ: str) {
 		if syntax.is_shift(word) or (word == "**" and typ == "float") {
 			at = syntax.read_unary(src, token.next(src, at), 0)
 		} else {
+			if word == "for" {
+				at = syntax.list_for_end(src, at)
+			}
 			at = token.next(src, at)
 		}
 	}

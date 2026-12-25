@@ -34,7 +34,7 @@ func TestCheckFindsFaults(t *testing.T) {
 		{"a left recursion through other rules", "'(' expr ')'", "'(' expr ')' | expr '!'", "operand is left-recursive"},
 		{"a rule that never ends", "type        ::= NAME ( '.' NAME )* | 'object' | 'list' '[' type ']'", "type        ::= '[' type ']'", "type never ends"},
 		{"a call of a call", "NAME ( '.' NAME )* call_args? |", "NAME ( '.' NAME )* call_args? call_args? |", "two readings"},
-		{"a list without commas", "( expr ( ',' expr )* )? ']'", "expr* ']'", "two readings"},
+		{"a list without commas", "( ',' expr )* ) )? ']'", "expr* ) )? ']'", "two readings"},
 		{"a rule that is not defined", "'for' expr (", "'for' range (", "not defined"},
 		{"a rule that is not used", "| for_stmt |", "|", "for_stmt is never used"},
 		{"a rule defined twice", "param       ::=", "params      ::=", "defined twice"},

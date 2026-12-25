@@ -565,16 +565,27 @@ fn each(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 	held := typed(expr(src, syntax.list_of(src, pos), functions, variables), "list[int]")
 	dropped := release(step_name(held), step_type(held))
 	typ := scope.item_of(step_type(held))
-	name := token.next(src, pos)
-	word := token.text(src, name)
-	inside := scope.declare(scope.declare(variables, "for", str(pos) + " " + dropped + live), word, meaning(src, name, typ, variables))
-	variable := c_variable(inside, word)
-	next := "t" + str(pos)
+	inside := with_item(src, pos, typ, scope.declare(variables, "for", str(pos) + " " + dropped + live))
+	variable := c_variable(inside, token.text(src, token.next(src, pos)))
 	body := block(src, syntax.block_of(src, pos), functions, inside, dropped + live, release(variable, typ), "")
+	return turns(pos, held, variable, body)
+}
+
+# variables with the name of the for at pos, of the type typ.
+fn with_item(src: str, pos: int, typ: str, variables: str) -> str {
+	name := token.next(src, pos)
+	return scope.declare(variables, token.text(src, name), meaning(src, name, typ, variables))
+}
+
+# The loop of the for at pos over the list in the step held, which it releases. Each turn has its item in the C
+# variable, and runs body, which ends with the '}' of the loop.
+fn turns(pos: int, held: str, variable: str, body: str) -> str {
+	typ := scope.item_of(step_type(held))
+	next := "t" + str(pos)
 	start := step_code(held) + "int64_t " + next + " = 0;\n" + label(body, "n" + str(pos))
 	ended := "if (" + next + " == zg_len_list(" + kept(step_name(held), step_type(held)) + ")) {\nbreak;\n}\n"
 	item := c_type(typ) + variable + " = " + item_at(step_name(held), next, typ) + ";\n" + unused(variable) + next + "++;\n"
-	return start + "for (;;) {\n" + ended + item + body + label(body, "b" + str(pos)) + dropped
+	return start + "for (;;) {\n" + ended + item + body + label(body, "b" + str(pos)) + release(step_name(held), step_type(held))
 }
 
 # The C of the item at the place i of a list, with one more owner. typ is the type of the item.
@@ -1236,6 +1247,10 @@ fn parts(src: str, start: int, last: str, functions: str, variables: str) -> str
 # The step of the list at pos. The type of its items is known only after the last one, so their steps
 # wait in one str, each after its size.
 fn list_step(src: str, pos: int, functions: str, variables: str) -> str {
+	made := syntax.list_for(src, pos)
+	if made >= 0 {
+		return made_list(src, pos, made, functions, variables)
+	}
 	mut typ := ""
 	mut count := 0
 	mut steps := ""
@@ -1268,6 +1283,24 @@ fn list_step(src: str, pos: int, functions: str, variables: str) -> str {
 		names = names + step_name(value)
 	}
 	return step(scope.list_of(typ), pos, code, "zg_list_of(" + items(typ) + ", " + str(count) + ", (" + c_type(typ) + "[]){" + names + "})")
+}
+
+# The step of the list at pos, whose for is at made. It is an empty list, and each turn of the loop adds an
+# item to it. The C of the item may have a gap for its type, as that of the list.
+fn made_list(src: str, pos: int, made: int, functions: str, variables: str) -> str {
+	held := typed(expr(src, syntax.list_of(src, made), functions, variables), "list[int]")
+	typ := scope.item_of(step_type(held))
+	inside := with_item(src, made, typ, variables)
+	variable := c_variable(inside, token.text(src, token.next(src, made)))
+	item := expr(src, syntax.first_item(src, pos), functions, inside)
+	mut body := step_code(item) + "zg_append(&t" + str(pos) + ", &" + step_name(item) + ");\n"
+	condition := syntax.list_condition(src, made)
+	if condition >= 0 {
+		decided := expr(src, condition, functions, inside)
+		body = step_code(decided) + "if (" + step_name(decided) + ") {\n" + body + "}\n"
+	}
+	empty := step(scope.list_of(step_type(item)), pos, "", "zg_list_of(" + items(step_type(item)) + ", 0, 0)")
+	return empty + turns(made, held, variable, body + release(variable, typ) + "}\n")
 }
 
 fn operand(src: str, pos: int, functions: str, variables: str) -> str {

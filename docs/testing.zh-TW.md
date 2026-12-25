@@ -36,6 +36,9 @@ SPDX-FileCopyrightText: 2026 cmj
 每週以相同的 compiler 執行這些測試，也包括 macOS。
 `scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
 
+當 pull request 改動語言本身，也就是 `GRAMMAR`、`docs/language.md` 或 `editors/vim`，`design-gate` 檢查會失敗。
+由人讀過改動並加上 label `design-approved` 後，檢查才會通過。新的 commit 會再拿掉這個 label。
+
 ## 測試
 
 `bin/testdata <zerg> <testdata>` 建置並執行測試中 `run`、`run-fail` 與 `compile-fail` 的每個測試。

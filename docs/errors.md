@@ -21,8 +21,8 @@ only `\n` starts a line. Which error is the first follows from this order:
    through 1 to 3, in the same order, unless it already did.
 4. After every file of the program, the checker goes through them again, and a file comes after all that it imports. In
    each it reads every signature, the name of every constant, the fields of every `struct` and the variants of every
-   `enum`, in the order of the source, then looks for `main` in the main file, then for a type that contains itself,
-   then works out each constant, and then reads each function from its first token to its last.
+   `enum`, in the order of the source, then looks for `main` in the main file, then for a type without a value, then
+   works out each constant, and then reads each function from its first token to its last.
 
 The main file is the one `zerg` is given. `file` is its path as it was typed; for a module it is the folder of the main
 file, as it was typed, and the path of the module: `src/a/b.zg:3:5` for `zerg src/main.zg`.
@@ -299,12 +299,11 @@ name, also of those below, is the `f`. In `a.b.f` the module is `a.b`, and each 
 The names and the fields of each `struct`, and the variants of each `enum`, are checked with the signatures, in the
 order of the source:
 
-| Message                                     | At          | When                                    |
-| ------------------------------------------- | ----------- | --------------------------------------- |
-| `<name> is already a field`                 | the field   | a field before it has the name          |
-| `<name> is already a variant`               | the variant | a variant before it has the name        |
-| `the struct contains itself: <name> -> ...` | the type    | after the check for `main`              |
-| `the enum contains itself: <name> -> ...`   | the type    | the same, for a cycle from an `enum` on |
+| Message                                        | At          | When                             |
+| ---------------------------------------------- | ----------- | -------------------------------- |
+| `<name> is already a field`                    | the field   | a field before it has the name   |
+| `<name> is already a variant`                  | the variant | a variant before it has the name |
+| `no <name> can ever be created: <name> -> ...` | the type    | after the check for `main`       |
 
 A type `b.P` of another file has the errors of [a name of a module](#the-names-the-signatures-and-the-paths), and these:
 

@@ -28,6 +28,8 @@
 # ":enum a/b.Shape:=Empty,Rect,:" has the variants of an enum in order, and it has a ":type " as a
 # struct has. Each variant is a function that gives the enum: ":a/b.Shape.Rect:=a/b.Shape(int,int,)4:".
 #
+# ":boxed a/b.Tree:=:" is an enum that contains itself other than through a list, so its C is a pointer.
+#
 # For the messages, each name but a builtin has the line that declares it. A function and a variable
 # have it at the end, as ":f:=int(str,)3:" and ":a:=int mut 3:", and a private name of another file as
 # ":private a/b.g:=3:". Any other name has one more entry, as ":line C:=3:" and ":line a/b.C:=3:".
@@ -166,6 +168,9 @@ fn enum_entries(functions: str, typ: str) -> str {
 		names = names + typ + "." + word + ":=" + value_of(functions, typ + "." + word) + ":"
 		at = at + len(word) + 1
 	}
+	if is_boxed(functions, typ) {
+		names = names + "boxed " + typ + ":=:"
+	}
 	return names
 }
 
@@ -268,6 +273,16 @@ pub fn innermost(typ: str) -> str {
 
 pub fn is_enum(functions: str, typ: str) -> bool {
 	return is_defined(typ) and has(functions, "enum " + typ)
+}
+
+# Tells whether typ is an enum that contains itself, also through others, but not only through a list.
+pub fn is_boxed(functions: str, typ: str) -> bool {
+	return has(functions, "boxed " + typ)
+}
+
+# Tells whether typ is a struct or an enum of the file that defines other.
+pub fn is_beside(typ: str, other: str) -> bool {
+	return is_defined(typ) and module_of(typ) == module_of(other)
 }
 
 # Tells whether typ holds other values, so only == and != take it: a struct, an enum, or object, which

@@ -44,6 +44,8 @@ SPDX-FileCopyrightText: 2026 cmj
 | `std<n><part>_<name>`  | 在 `zerg` 中，標準函式庫的模組的函式                       |
 | `type_<f>`             | `struct` 或 `enum`；`<f>` 與同名的函式相同，例如 `f_Point` |
 | `keep_<f>`、`drop_<f>` | 複製與釋放該型別的函式                                     |
+| `box_<f>`              | 包含自己的 `enum` 指向的內容，以 `v_box` 開頭              |
+| `empty_<f>`            | 釋放 `box_<f>` 內容的函式                                  |
 | `text_<f>`             | 給出它的 `str(x)` 的函式                                   |
 | `same_<f>`             | 判斷兩個值是否相等的函式                                   |
 | `items_<f>`            | 該型別的 list 所用的 `zg_items`                            |

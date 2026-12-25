@@ -23,6 +23,7 @@ func TestCheckFindsFaults(t *testing.T) {
 	for _, fault := range []struct{ name, old, new, want string }{
 		{"else without braces", "expr block ( 'else' block )?", "expr stmt ( 'else' stmt )?", "two readings"},
 		{"a condition that creates a struct", "'if' expr block", "'if' value block", "two readings"},
+		{"a list of a for that creates a struct", "( 'in' expr )?", "( 'in' value )?", "two readings"},
 		{"any expression as a statement", "| 'continue'\n", "| 'continue' | expr\n", "two readings"},
 		{"a sum that groups both ways", "mul_expr ( ( '+' | '-' | '|' | '^' ) mul_expr )*", "mul_expr | add_expr '+' add_expr", "two readings"},
 		{"a block after a name in an expression", "NAME ( '.' NAME )* call_args? |", "NAME ( '.' NAME )* call_args? | NAME block |", "two readings"},
@@ -34,7 +35,7 @@ func TestCheckFindsFaults(t *testing.T) {
 		{"a rule that never ends", "type        ::= NAME ( '.' NAME )* | 'object' | 'list' '[' type ']'", "type        ::= '[' type ']'", "type never ends"},
 		{"a call of a call", "NAME ( '.' NAME )* call_args? |", "NAME ( '.' NAME )* call_args? call_args? |", "two readings"},
 		{"a list without commas", "( expr ( ',' expr )* )? ']'", "expr* ']'", "two readings"},
-		{"a rule that is not defined", "'for' expr block", "'for' range block", "not defined"},
+		{"a rule that is not defined", "'for' expr (", "'for' range (", "not defined"},
 		{"a rule that is not used", "| for_stmt |", "|", "for_stmt is never used"},
 		{"a rule defined twice", "param       ::=", "params      ::=", "defined twice"},
 		{"a group that is not closed", "( 'else' block )?", "( 'else' block", "not closed"},

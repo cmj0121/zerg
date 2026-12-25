@@ -103,8 +103,8 @@ What raises says why on stderr, and the program exits 2. A program cannot handle
 A variable ends with its block, and its name may then be declared again. The value of a declaration comes before the
 name it declares. A type is not a function, so a variable may be named `str`; `str(x)` is then a call of the variable.
 
-A keyword is never a name. `impl`, `spec` and `in` are keywords for a syntax that Zerg does not have yet, so a program
-cannot write them.
+A keyword is never a name. `impl` and `spec` are keywords for a syntax that Zerg does not have yet, so a program cannot
+write them.
 
 ### The type of a variable
 
@@ -204,10 +204,11 @@ fn main() {
 | a side of an operator, or in `( )`     | `(Point{x: 1, y: 2})`                  | no      |
 | an item of a list in `[ ]`             | `[Point{x: 1, y: 2}]`                  | no      |
 | a condition, or the value of a `match` | `if p == Point{x: 1, y: 2} {`          | no      |
+| the list of a `for`                    | `for p in Path{points: ps} {`          | no      |
 | a statement                            | `Point{x: 1, y: 2}`                    | no      |
 
-Where it is not allowed, give it a name first. So a `{` after a condition always starts a block, and `if a {}` has only
-one reading.
+Where it is not allowed, give it a name first. So a `{` after a condition or the list of a `for` always starts a block,
+and `if a {}` has only one reading.
 
 ### The fields of another file
 
@@ -326,6 +327,24 @@ fn main() {
 - `v` is copied, as in an assignment. The time of `append` and `pop` does not grow with the length of a list that has
   no copy.
 - The result of `pop` and `remove` has to be used, as that of every function.
+
+### for x in xs
+
+`for x in xs` runs its block once for each item, from the first to the last:
+
+```zerg
+fn sum(xs: list[int]) -> int {
+    mut total := 0
+    for x in xs {
+        total = total + x
+    }
+    return total
+}
+```
+
+- `xs` is any expression that gives a list. It runs once, before the first turn. The block of an empty list never runs.
+- `x` is a copy of the item. It never changes, nor does a field or an item of it, and it ends with the block.
+- The loop goes through the list as it was before the first turn: a change of `xs` in the block does not show in it.
 
 ### A list in a struct
 
@@ -526,6 +545,7 @@ fn main() {
 }
 ```
 
+- In a `for x in xs`, the next turn has the next item. There is none after the last one, so the loop ends.
 - Both are statements, and only inside a `for`. In a case of a `match`, they are for the loop around the `match`.
 - Nothing after them in their block runs, so a statement there is an error.
 

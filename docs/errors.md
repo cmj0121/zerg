@@ -174,6 +174,8 @@ with `\n` has one at its end, at the offset of the EOF.
 | `'=>'`                            | `match_case`                       | after the values or condition of a case    |
 | `a statement or '{'`              | `match_case`                       | after `=>`                                 |
 
+An `in` is refused where a condition or a statement ends, unless it follows a `for` and one name alone.
+
 `an import comes before every function, constant, struct and enum` is at an `import` after a definition, also at one
 with a `pub` before it. `pub import keeps the name of the module; write it without as` is at the `as`.
 
@@ -399,6 +401,7 @@ as `a/b.P`, or a list of one of them, as `list[int]`. It is `list[]` for an empt
 | `match cannot take float; ...`                         | the `match`         | its value is a `float`               |
 | `match cannot take <type>; ...`                        | the `match`         | of a `struct`, an `object` or a list |
 | `<type> has no items; only a list does`                | the `[`             | an index after any other type        |
+| `<type> has no items; only a list does`                | the expression      | any other type after an `in`         |
 | `the type of [] is not known`                          | the `[`             | nothing gives an empty list a type   |
 | `<type> has no function <name>`                        | the function's name | after a variable, or a part of it    |
 | `<name> changes only the list of a variable`           | the function's name | after an item of any other value     |
@@ -433,6 +436,7 @@ The order of the checks in one statement:
 | an assignment         | its variable, that it is `mut`, each field and index, the value, then the type             |
 | a `return`            | that the function has a result, the value, its type, then the condition after an `if`      |
 | an `if`, a `for`      | the condition, then the block                                                              |
+| a `for x in xs`       | the list, that it is one, the name, then the block                                         |
 | a `match`             | its value, then each case as below; then that an `enum` is covered                         |
 
 A case is checked in the order: that it can be reached, its values, its condition, its statements.

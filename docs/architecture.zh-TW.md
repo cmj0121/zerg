@@ -38,7 +38,8 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 - 帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，以及有兩個 `.` 的名稱
 - [`struct`](language.zh-TW.md#struct)、它的欄位與 `object{}`，以及 [`enum`](language.zh-TW.md#enum)
 - [`print`](language.zh-TW.md#print)、[sugar](language.zh-TW.md#sugar) 與 [shadow](language.zh-TW.md#shadow)
-- [`break` 與 `continue`](language.zh-TW.md#break-與-continue)，以及 [`list`](language.zh-TW.md#list)
+- [`break` 與 `continue`](language.zh-TW.md#break-與-continue)、[`list`](language.zh-TW.md#list)，以及
+  [`for x in xs`](language.zh-TW.md#for-x-in-xs)
 
 `zerg0` 不做任何檢查，因此錯誤的程式它也會建置：所有錯誤都由 `zerg` 找出。它只在 C 取決於型別時才求出型別。
 
@@ -150,6 +151,8 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
   比對的值是迴圈之前的一步，它的 `str` 在情況的述句之前釋放。
 - `break` 與 `continue` 變成 `goto`，因為 C 的 `break` 只會離開 `match` 的 `for (;;)`。它們會先釋放迴圈內的變數。
   沒有 `goto` 會跳到的標籤不會寫出。
+- `for x in xs` 的 list 是迴圈之前的一步，迴圈再依序取出每個位置的項目。這一步是 list 的一個擁有者，因此在迴圈中改變
+  `xs`，會先複製出[自己的 list](#runtime)；沒有改變就不複製。迴圈之後，以及其中的 `return` 之前，釋放這個 list。
 - list 的每個項目是一步，list 本身再一步，並接手所有的項目。改變項目時，路徑上的每個索引各向 `zg_change` 取得一次位置，再存入新的值。
   `append`、`insert`、`pop` 與 `remove` 是呼叫 runtime，並給它 list 的位置與項目的位置。
 - `print` 是以 `str(x)` 那一步呼叫 `zg_print`。

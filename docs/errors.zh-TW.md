@@ -167,6 +167,8 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `'=>'`                            | `match_case`                             | 情況的值或條件之後                   |
 | `a statement or '{'`              | `match_case`                             | `=>` 之後                            |
 
+`in` 除非緊接在 `for` 與單獨一個名稱之後，否則在條件或述句結束的地方被拒絕。
+
 `an import comes before every function, constant, struct and enum` 位於定義之後的 `import`，前面有 `pub` 時也一樣。
 `pub import keeps the name of the module; write it without as` 位於該 `as`。
 
@@ -383,6 +385,7 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `match cannot take float; ...`                         | 該 `match`  | 它的值是 `float`                             |
 | `match cannot take <type>; ...`                        | 該 `match`  | 它的值是 `struct`、`object` 或 list          |
 | `<type> has no items; only a list does`                | 該 `[`      | 索引在其他型別之後                           |
+| `<type> has no items; only a list does`                | 該運算式    | `in` 之後是其他型別                          |
 | `the type of [] is not known`                          | 該 `[`      | 沒有東西決定空 list 的型別                   |
 | `<type> has no function <name>`                        | 函式的名稱  | 位於變數或它的一部分之後                     |
 | `<name> changes only the list of a variable`           | 函式的名稱  | 位於其他值的項目之後                         |
@@ -414,4 +417,5 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | 指派               | 變數、它是否為 `mut`、每個欄位與索引、值，再檢查型別                                  |
 | `return`           | 函式是否有結果、值、值的型別，再檢查 `if` 之後的條件                                  |
 | `if`、`for`        | 條件，再檢查區塊                                                                      |
+| `for x in xs`      | list、它是否為 list、名稱，再檢查區塊                                                 |
 | `match`            | 比對的值，再依序檢查每種情況：能否執行到、它的值、條件與述句，最後檢查是否涵蓋 `enum` |

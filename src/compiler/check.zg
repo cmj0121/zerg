@@ -547,11 +547,21 @@ fn place_in_case(src: str, pos: int, value: str, functions: str, typ: str) -> in
 # return ends every path.
 fn check_branches(src: str, pos: int, functions: str, variables: str) -> bool {
 	start := syntax.block_of(src, pos)
-	value := token.next(src, pos)
-	type.want(src, value, type.expr_type(src, value, functions, variables), "bool", "the condition of an if or a for is a bool")
+	first := token.next(src, pos)
+	items := syntax.list_of(src, pos)
 	mut around := variables
 	if token.text(src, pos) == "for" {
 		around = scope.declare(variables, "for", "")
+	}
+	if items >= 0 {
+		typ := type.item_type(src, items, functions, variables)
+		word := token.text(src, first)
+		if scope.is_mut(variables, word) {
+			source.refuse(src, first, word + " is already a mut variable; give the item another name", "line " + scope.line_of(variables, word) + " declares " + word + " with mut, and a for neither changes nor hides it", "")
+		}
+		around = declare(src, first, typ + " item", functions, around)
+	} else {
+		type.want(src, first, type.expr_type(src, first, functions, variables), "bool", "the condition of an if or a for is a bool")
 	}
 	body := check_block(src, start, functions, around)
 	end := syntax.read_block(src, start, 0)

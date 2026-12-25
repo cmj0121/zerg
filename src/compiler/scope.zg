@@ -33,8 +33,9 @@
 # For the messages, each name but a builtin has the line that declares it. A function and a variable
 # have it at the end, as ":f:=int(str,)3:" and ":a:=int mut 3:", and a private name of another file as
 # ":private a/b.g:=3:". Any other name has one more entry, as ":line C:=3:" and ":line a/b.C:=3:".
-# ":from a/b:=1:" is the line of the import of a/b, ":a:=int param 1:" is a parameter, and
-# ":return:=int 1:" has the line of the function. Among the variables, ":for:=" is the innermost loop.
+# ":from a/b:=1:" is the line of the import of a/b, ":a:=int param 1:" is a parameter,
+# ":a:=int item 1:" is the x of a for x in xs, and ":return:=int 1:" has the line of the function.
+# Among the variables, ":for:=" is the innermost loop.
 
 import "pkg:bytes"
 import "pkg:source"
@@ -225,6 +226,11 @@ pub fn is_param(variables: str, word: str) -> bool {
 # Tells whether word is a variable that a case takes out of a variant.
 pub fn is_taken(variables: str, word: str) -> bool {
 	return is_marked(variables, word, " case ")
+}
+
+# Tells whether word is the x of a for x in xs.
+pub fn is_item(variables: str, word: str) -> bool {
+	return is_marked(variables, word, " item ")
 }
 
 # Tells whether word is a variable with mark between its type and its line.
@@ -610,6 +616,9 @@ pub fn check_mut(src: str, pos: int, variables: str) {
 		}
 		if is_taken(variables, word) {
 			help = "start the block of the case with mut " + word + " := " + word
+		}
+		if is_item(variables, word) {
+			help = "start the block of the for with mut " + word + " := " + word
 		}
 		source.refuse(src, pos, word + " is not mut", "only a variable declared with mut can change, and line " + line_of(variables, word) + " declares " + word + " without it", help)
 	}

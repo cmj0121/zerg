@@ -38,7 +38,8 @@ C. These are in `GRAMMAR`, but not in `zerg0`:
 - an `import` with `as` or `pub`, or of a file in another folder, and a name with two `.`
 - a [`struct`](language.md#struct), its fields and `object{}`, and an [`enum`](language.md#enum)
 - [`print`](language.md#print), [sugar](language.md#the-sugar) and [shadowing](language.md#shadowing)
-- [`break` and `continue`](language.md#break-and-continue), and a [`list`](language.md#list)
+- [`break` and `continue`](language.md#break-and-continue), a [`list`](language.md#list), and
+  [`for x in xs`](language.md#for-x-in-xs)
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it.
@@ -163,6 +164,9 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
   not make the C deeper. The value is a step before the loop, and its `str` is released before the statements of a case.
 - A `break` and a `continue` become a `goto`, since a `break` of C would only leave the `for (;;)` of a `match`. They
   release the variables inside the loop first. A label that nothing goes to is not written.
+- A `for x in xs` keeps the list as a step before the loop, and takes the item at each place in turn. The step is an
+  owner of the list, so a change of `xs` in the loop makes [a list of its own](#the-runtime) first, and without a change
+  nothing is copied. The list is released after the loop, and before a `return` inside it.
 - Each item of a list is a step, and the list one more, which takes all of them over. A change of an item asks
   `zg_change` for its place, once for each index on the way, and stores the new value there. `append`, `insert`, `pop`
   and `remove` are a call of the runtime with the place of the list and that of the item.

@@ -493,11 +493,7 @@ fn part_type(src: str, pos: int, at: int, given: str, functions: str, variables:
 				typ = settled_alone(typ)
 			}
 			if not scope.is_list(typ) {
-				mut why := "an index gives one item of a list, and this value is of type " + scope.type_name(src, typ)
-				if typ == "str" {
-					why = why + "; byte_at(s, i) gives a byte of a str"
-				}
-				source.refuse(src, open, scope.type_name(src, typ) + " has no items; only a list does", why, "")
+				refuse_items(src, open, typ, "an index gives one item of a list")
 			}
 			value := token.next(src, open)
 			want(src, value, expr_type(src, value, functions, variables), "int", "an index is always an int")
@@ -506,6 +502,24 @@ fn part_type(src: str, pos: int, at: int, given: str, functions: str, variables:
 		open = syntax.part_end(src, open)
 	}
 	return typ
+}
+
+# Refuses the place pos, which needs a list and has a value of the type typ. rule says why it needs one.
+fn refuse_items(src: str, pos: int, typ: str, rule: str) {
+	mut why := rule + ", and this value is of type " + scope.type_name(src, typ)
+	if typ == "str" {
+		why = why + "; byte_at(s, i) gives a byte of a str"
+	}
+	source.refuse(src, pos, scope.type_name(src, typ) + " has no items; only a list does", why, "")
+}
+
+# Checks the expression at pos, whose items a for takes, and returns the type of an item.
+pub fn item_type(src: str, pos: int, functions: str, variables: str) -> str {
+	typ := matched_type(src, pos, functions, variables)
+	if not scope.is_list(typ) {
+		refuse_items(src, inside(src, pos), typ, "for x in xs runs its block once for each item of a list")
+	}
+	return scope.item_of(typ)
 }
 
 # Checks the list at pos, and returns its type: every item has the type of those before it.
@@ -983,12 +997,17 @@ fn fitted(src: str, pos: int, given: str, wanted: str) -> str {
 pub fn want(src: str, pos: int, given: str, wanted: str, rule: str) {
 	found := fitted(src, pos, given, wanted)
 	if found != wanted {
-		mut at := pos
-		for token.text(src, at) == "(" {
-			at = token.next(src, at)
-		}
-		source.refuse(src, at, "expected " + scope.type_name(src, wanted) + ", found " + scope.type_name(src, found), rule + "; " + converts(found, wanted), "")
+		source.refuse(src, inside(src, pos), "expected " + scope.type_name(src, wanted) + ", found " + scope.type_name(src, found), rule + "; " + converts(found, wanted), "")
 	}
+}
+
+# The first token of the expression at pos after its parentheses.
+fn inside(src: str, pos: int) -> int {
+	mut at := pos
+	for token.text(src, at) == "(" {
+		at = token.next(src, at)
+	}
+	return at
 }
 
 # Refuses the value at pos of a case when it does not have the type wanted, that of the match. A name
@@ -1028,7 +1047,7 @@ pub fn value_type(src: str, pos: int, functions: str, variables: str) -> str {
 	return matched_type(src, pos, functions, variables)
 }
 
-# The type of an expression that nothing beside it gives a type, such as the value of a match.
+# The type of an expression that nothing beside it gives a type, such as the value of a match or the list of a for.
 pub fn matched_type(src: str, pos: int, functions: str, variables: str) -> str {
 	typ := expr_type(src, pos, functions, variables)
 	if is_open(typ) {

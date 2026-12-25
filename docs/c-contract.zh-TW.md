@@ -42,7 +42,12 @@ SPDX-FileCopyrightText: 2026 cmj
 | `f_<name>`             | 主檔案的函式，或 builtin                                |
 | `m<n><part>_<name>`    | 模組的函式：路徑的每一段都寫在它的大小 `<n>` 之後       |
 | `std<n><part>_<name>`  | 在 `zerg` 中，標準函式庫的模組的函式                    |
-| `v_<name>`             | Zerg 的變數                                             |
+| `type_<f>`             | `struct`；`<f>` 是同名的函式會有的名稱，例如 `f_Point`  |
+| `keep_<f>`、`drop_<f>` | 複製與釋放該 `struct` 的函式                            |
+| `text_<f>`             | 給出它的 `str(x)` 的函式                                |
+| `items_<f>`            | 該 `struct` 的 list 所用的 `zg_items`                   |
+| `item_<name>_<f>`      | `items_` 的 `keep`、`drop` 與 `text`，參數是項目的位置  |
+| `v_<name>`             | Zerg 的變數，或 `struct` 的欄位                         |
 | `v<n>_<name>`          | 在 `zerg` 中，shadow 其他變數的變數；`<n>` 是名稱的位移 |
 | `t<n>`                 | 運算式的一步；在 `zerg` 中，`<n>` 是它的 token 內的位移 |
 | `c<n>`                 | 在 `zerg` 中，位移 `<n>` 處的情況的值是否符合           |

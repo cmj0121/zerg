@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 cmj
 
-# The C of a function. It is made only from a source that read_program and check accept, and the
-# read_ functions find where each part of it ends. It keeps the rules of docs/c-contract.md.
+# The C of a function and of a struct. It is made only from a source that read_program and check accept,
+# and the read_ functions find where each part of it ends. It keeps the rules of docs/c-contract.md.
 
 import "pkg:bytes"
 import "pkg:constant"
@@ -15,12 +15,136 @@ import "pkg:syntax"
 import "pkg:token"
 import "pkg:type"
 
-pub fn signature(src: str, pos: int) -> str {
+# ---- Structs ----
+#
+# A struct is a C struct, and a variable of C holds all of it. It owns each str and each list in it, as a
+# variable does its own: keep_ adds an owner to each of them, drop_ takes one away, and text_ gives the
+# str(x) of the struct it takes over. items_ tells a list how to do the same with an item, by its place.
+
+# The C that declares the structs of src and their functions. C needs a struct before one that holds it.
+pub fn structs(src: str, functions: str) -> str {
+	mut code := ""
+	mut pos := syntax.first_definition(src)
+	for pos < len(src) {
+		if syntax.definition(src, pos) == "struct" {
+			code = with_struct(source.module(src) + "." + token.text(src, syntax.name_of(src, pos)), functions, code)
+		}
+		pos = token.next(src, syntax.read_definition(src, pos))
+	}
+	return code
+}
+
+# Returns code with the struct typ, and before it those of the same file that it holds.
+fn with_struct(typ: str, functions: str, code: str) -> str {
+	name := c_struct(typ)
+	if bytes.after_part(code, "} type_" + name + ";") >= 0 {
+		return code
+	}
+	mut before := code
+	mut members := ""
+	fields := scope.fields(functions, typ)
+	mut at := 0
+	for at < len(fields) {
+		word := bytes.up_to(fields, at, 32)
+		found := scope.type_at(fields, at + len(word) + 1)
+		if scope.is_struct(found) and scope.module_of(found) == scope.module_of(typ) {
+			before = with_struct(found, functions, before)
+		}
+		members = members + "\t" + c_type(found) + "v_" + word + ";\n"
+		at = at + len(bytes.up_to(fields, at, 44)) + 1
+	}
+	if members == "" {
+		# C has no struct without a member.
+		members = "\tbool v_none;\n"
+	}
+	return before + "typedef struct {\n" + members + "} type_" + name + ";\n" + c_type(typ) + "keep_" + name + "(" + c_type(typ) + "v_all);\nvoid drop_" + name + "(" + c_type(typ) + "v_all);\nzg_str *text_" + name + "(" + c_type(typ) + "v_all);\n" + struct_items(name)
+}
+
+# The C of the functions of the struct at pos.
+pub fn struct_functions(src: str, pos: int, functions: str) -> str {
+	typ := source.module(src) + "." + token.text(src, syntax.name_of(src, pos))
+	name := c_struct(typ)
+	fields := scope.fields(functions, typ)
+	mut keeps := ""
+	mut drops := ""
+	mut texts := ""
+	mut before := "("
+	mut at := 0
+	for at < len(fields) {
+		word := bytes.up_to(fields, at, 32)
+		found := scope.type_at(fields, at + len(word) + 1)
+		value := "v_all.v_" + word
+		if has_owner(found) {
+			keeps = keeps + kept(value, found) + ";\n"
+			drops = drops + release(value, found)
+		}
+		mut text := as_text(found) + value + ")"
+		if found == "str" {
+			text = "zg_quote(" + value + ")"
+		}
+		texts = texts + literal(before + word + ": ", str(at))
+		if at == 0 {
+			texts = texts + "zg_str *t0 = zg_join(&l0, " + text + ");\n"
+		} else {
+			texts = texts + "t0 = zg_join(zg_join(t0, &l" + str(at) + "), " + text + ");\n"
+		}
+		before = ", "
+		at = at + len(bytes.up_to(fields, at, 44)) + 1
+	}
+	mut all := texts + literal(")", str(at)) + "return zg_join(t0, &l" + str(at) + ");\n"
+	if fields == "" {
+		all = unused("v_all") + literal("()", "0") + "return &l0;\n"
+	}
+	taken := "(" + c_type(typ) + "v_all) {\n"
+	return c_type(typ) + "keep_" + name + taken + keeps + "return v_all;\n}\nvoid drop_" + name + taken + unused("v_all") + drops + "}\nzg_str *text_" + name + taken + all + "}\n" + item_functions(name)
+}
+
+# The C that tells the runtime how to hold items of the struct with the C name. No list of them has a
+# '==', since a struct has none.
+fn struct_items(name: str) -> str {
+	taken := "_" + name + "(const void *v_item);\n"
+	return "void item_keep" + taken + "void item_drop" + taken + "zg_str *item_text" + taken + "const zg_items items_" + name + " = {sizeof(type_" + name + "), item_keep_" + name + ", item_drop_" + name + ", 0, item_text_" + name + "};\n"
+}
+
+# The C of the functions that struct_items names.
+fn item_functions(name: str) -> str {
+	taken := "_" + name + "(const void *v_item) {\n"
+	item := "_" + name + "(*(const type_" + name + " *)v_item)"
+	return "void item_keep" + taken + "keep" + item + ";\n}\nvoid item_drop" + taken + "drop" + item + ";\n}\nzg_str *item_text" + taken + "return text_" + name + "(keep" + item + ");\n}\n"
+}
+
+# The C name of a struct, after type_, keep_, drop_ or text_: that of a function with its name.
+fn c_struct(typ: str) -> str {
+	return c_name(scope.module_of(typ), scope.word_of(typ))
+}
+
+# Tells whether a value of the type typ may own a str or a list.
+fn has_owner(typ: str) -> bool {
+	return typ == "str" or scope.is_list(typ) or scope.is_struct(typ)
+}
+
+# The C of the value in the C place name, with one more owner.
+fn kept(name: str, typ: str) -> str {
+	if typ == "str" {
+		return "zg_keep(" + name + ")"
+	}
+	if scope.is_list(typ) {
+		return "zg_keep_list(" + name + ")"
+	}
+	if scope.is_struct(typ) {
+		return "keep_" + c_struct(typ) + "(" + name + ")"
+	}
+	return name
+}
+
+# ---- Functions ----
+
+pub fn signature(src: str, pos: int, functions: str) -> str {
 	end := syntax.params_end(src, pos)
 	mut params := ""
 	mut at := token.next(src, syntax.params(src, pos))
 	for at < end {
-		params = params + c_type(scope.named_type(src, syntax.type_after(src, at))) + "v_" + token.text(src, at)
+		params = params + c_type(scope.named_type(src, syntax.type_after(src, at), functions)) + "v_" + token.text(src, at)
 		at = syntax.next_param(src, at)
 		if at < end {
 			params = params + ", "
@@ -31,7 +155,7 @@ pub fn signature(src: str, pos: int) -> str {
 	}
 	mut result := "void "
 	if token.text(src, token.next(src, end)) == "->" {
-		result = c_type(scope.named_type(src, token.next(src, token.next(src, end))))
+		result = c_type(scope.named_type(src, token.next(src, token.next(src, end)), functions))
 	}
 	return result + c_name(source.module(src), token.text(src, syntax.name_of(src, pos))) + "(" + params + ")"
 }
@@ -100,18 +224,24 @@ fn c_type(typ: str) -> str {
 	if typ == "exponent" {
 		return "exponent\t"
 	}
+	if typ == "object" {
+		return "zg_object "
+	}
+	if scope.is_struct(typ) {
+		return "type_" + c_struct(typ) + " "
+	}
 	return "zg_str *"
 }
 
 pub fn function(src: str, pos: int, functions: str) -> str {
 	end := syntax.params_end(src, pos)
-	mut code := signature(src, pos) + " {\n"
+	mut code := signature(src, pos, functions) + " {\n"
 	mut variables := ":return:=" + scope.type_of(functions, token.text(src, syntax.name_of(src, pos))) + ":"
 	mut own := ""
 	mut at := token.next(src, syntax.params(src, pos))
 	for at < end {
 		word := token.text(src, at)
-		typ := scope.named_type(src, syntax.type_after(src, at))
+		typ := scope.named_type(src, syntax.type_after(src, at), functions)
 		code = code + unused("v_" + word)
 		variables = scope.declare(variables, word, typ)
 		own = release("v_" + word, typ) + own
@@ -143,7 +273,7 @@ fn unused(name: str) -> str {
 	return "(void)" + name + ";\n"
 }
 
-# The C that releases the variable name: only a str and a list have owners.
+# The C that releases the variable name: only a str and a list have owners, and a struct holds some.
 fn release(name: str, typ: str) -> str {
 	if typ == "str" {
 		return "zg_drop(" + name + ");\n"
@@ -151,18 +281,10 @@ fn release(name: str, typ: str) -> str {
 	if scope.is_list(typ) {
 		return "zg_drop_list(" + name + ");\n"
 	}
+	if scope.is_struct(typ) {
+		return "drop_" + c_struct(typ) + "(" + name + ");\n"
+	}
 	return ""
-}
-
-# The C of the value in the C place name, with one more owner.
-fn kept(name: str, typ: str) -> str {
-	if typ == "str" {
-		return "zg_keep(" + name + ")"
-	}
-	if scope.is_list(typ) {
-		return "zg_keep_list(" + name + ")"
-	}
-	return name
 }
 
 # ---- Statements ----
@@ -185,9 +307,9 @@ fn block(src: str, start: int, functions: str, around: str, live: str, own: str,
 		} else {
 			mut wanted := "int"
 			if syntax.declared_type(src, name) >= 0 {
-				wanted = scope.named_type(src, syntax.declared_type(src, name))
+				wanted = scope.named_type(src, syntax.declared_type(src, name), functions)
 			}
-			value := typed(expr(src, syntax.declared_value(src, name), functions, variables), wanted)
+			value := typed(given(src, syntax.declared_value(src, name), functions, variables), wanted)
 			word := token.text(src, name)
 			typ := step_type(value)
 			variables = scope.declare(variables, word, meaning(src, name, typ, variables))
@@ -242,11 +364,11 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 		return match_cases(src, pos, functions, variables, live)
 	}
 	if word == "print" {
-		value := converted(pos, expr(src, after, functions, variables), "str")
+		value := converted(pos, given(src, after, functions, variables), "str")
 		return step_code(value) + "zg_print(" + step_name(value) + ");\n"
 	}
 	if word == "return" {
-		value := typed(expr(src, after, functions, variables), scope.type_of(variables, "return"))
+		value := typed(given(src, after, functions, variables), scope.type_of(variables, "return"))
 		code := step_code(value) + live + "return " + step_name(value) + ";\n"
 		condition := syntax.return_condition(src, pos)
 		if condition < 0 {
@@ -259,53 +381,60 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 	if method >= 0 {
 		return step_code(method_step(src, pos, method, functions, variables))
 	}
-	if token.text(src, after) == "=" {
-		value := typed(expr(src, token.next(src, after), functions, variables), scope.type_of(variables, word))
-		variable := c_variable(variables, word)
-		return step_code(value) + release(variable, step_type(value)) + variable + " = " + step_name(value) + ";\n"
-	}
-	if token.text(src, after) == "[" {
+	if scope.is_place(src, pos, variables) {
 		return change(src, pos, functions, variables)
 	}
 	return step_code(call(src, pos, functions, variables))
 }
 
-# The C of the statement at pos, which changes an item of a list. Its indexes run first, and then the
-# value. t<n> at the last '[' is where the item is.
+# The C of the assignment at pos. The indexes on its left side run first, and then the value.
 fn change(src: str, pos: int, functions: str, variables: str) -> str {
 	item := place(src, pos, functions, variables)
 	typ := step_type(item)
-	code := place_code(item)
-	equals := syntax.read_indexes(src, token.next(src, pos), 0)
-	name := "t" + str(equals)
-	value := typed(expr(src, token.next(src, equals), functions, variables), typ)
-	return code + step_code(value) + c_type(typ) + "*" + name + " = " + place_name(item, code) + ";\n" + release("*" + name, typ) + "*" + name + " = " + step_name(value) + ";\n"
+	equals := syntax.parts_end(src, token.next(src, pos))
+	value := typed(given(src, token.next(src, equals), functions, variables), typ)
+	return place_indexes(item) + step_code(value) + place_code(item) + release(place_name(item), typ) + place_name(item) + " = " + step_name(value) + ";\n"
 }
 
-# Where the variable at pos, or the item of it that the indexes after it tell, is, for a change of it: its
-# type, the C of the indexes after its size, and then the C of the place, which runs after everything else.
+# Where the variable at pos, or the field or the item of it that the parts after it tell, is, for a change of
+# it: its type, then the C of the indexes and the C that finds the place, each after its size, and then the C of
+# the place. What finds the place runs after everything else: a t<n> at each '[' is where the item is, in a
+# list with only one owner.
 fn place(src: str, pos: int, functions: str, variables: str) -> str {
 	word := token.text(src, pos)
 	mut typ := scope.type_of(variables, word)
+	mut indexes := ""
 	mut code := ""
-	mut name := "&" + c_variable(variables, word)
-	mut open := token.next(src, pos)
-	for token.text(src, open) == "[" {
-		index := typed(expr(src, token.next(src, open), functions, variables), "int")
-		code = code + step_code(index)
-		name = "zg_change(" + name + ", " + step_name(index) + ")"
-		typ = scope.item_of(typ)
-		open = syntax.index_end(src, open)
+	mut name := c_variable(variables, word)
+	mut at := token.next(src, pos)
+	for syntax.is_part(src, at) {
+		if token.text(src, at) == "." {
+			field := token.next(src, at)
+			typ = type.field_type(src, field, typ, functions)
+			name = name + ".v_" + token.text(src, field)
+		} else {
+			index := typed(expr(src, token.next(src, at), functions, variables), "int")
+			item := "t" + str(at)
+			typ = scope.item_of(typ)
+			indexes = indexes + step_code(index)
+			code = code + c_type(typ) + "*" + item + " = zg_change(&" + name + ", " + step_name(index) + ");\n"
+			name = "(*" + item + ")"
+		}
+		at = syntax.part_end(src, at)
 	}
-	return typ + ":" + package.sized(code) + name
+	return typ + ":" + package.sized(indexes) + package.sized(code) + name
 }
 
-fn place_code(item: str) -> str {
+fn place_indexes(item: str) -> str {
 	return package.file_at(item, len(step_type(item)) + 1)
 }
 
-fn place_name(item: str, code: str) -> str {
-	return slice(item, len(step_type(item)) + 1 + len(package.sized(code)), len(item))
+fn place_code(item: str) -> str {
+	return package.file_at(item, len(step_type(item)) + 1 + len(package.sized(place_indexes(item))))
+}
+
+fn place_name(item: str) -> str {
+	return slice(item, len(step_type(item)) + 1 + len(package.sized(place_indexes(item))) + len(package.sized(place_code(item))), len(item))
 }
 
 # The label name, when the C in body goes to it: C warns about any other one. No literal has a line end in it.
@@ -478,6 +607,9 @@ fn items(typ: str) -> str {
 	if type.is_open(typ) {
 		return "&number\t"
 	}
+	if scope.is_struct(typ) {
+		return "&items_" + c_struct(typ)
+	}
 	return "&zg_" + typ + "_items"
 }
 
@@ -524,6 +656,34 @@ fn c_largest(typ: str) -> str {
 		return "UINT32_MAX"
 	}
 	return "UINT64_MAX"
+}
+
+# The step of the value at pos, which may create a struct.
+fn given(src: str, pos: int, functions: str, variables: str) -> str {
+	if token.text(src, pos) == "object" {
+		return step("object", pos, "", "(zg_object){false}")
+	}
+	if not syntax.is_struct(src, pos) {
+		return expr(src, pos, functions, variables)
+	}
+	typ := scope.named_type(src, pos, functions)
+	mut code := ""
+	mut args := ""
+	mut at := syntax.first_given(src, pos)
+	for token.text(src, at) != "}" {
+		wanted := scope.type_at(scope.field(functions, typ, token.text(src, at)), 0)
+		value := typed(given(src, syntax.given_value(src, at), functions, variables), wanted)
+		code = code + step_code(value)
+		if args != "" {
+			args = args + ", "
+		}
+		args = args + step_name(value)
+		at = syntax.next_given(src, at)
+	}
+	if args == "" {
+		args = "false"
+	}
+	return step(typ, pos, code, "(type_" + c_struct(typ) + "){" + args + "}")
 }
 
 fn expr(src: str, pos: int, functions: str, variables: str) -> str {
@@ -751,20 +911,20 @@ fn power_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	return left
 }
 
-# The step of a function of a list, called at pos on a variable or on an item of it. Its indexes run first,
-# then its arguments, and then the list changes. name is where the name of the function is.
+# The step of a function of a list, called at pos on a variable, or on a field or an item of it. Its indexes run
+# first, then its arguments, and then the list changes. name is where the name of the function is.
 fn method_step(src: str, pos: int, name: int, functions: str, variables: str) -> str {
 	item := place(src, pos, functions, variables)
 	word := token.text(src, name)
 	types := scope.method_types(step_type(item), word)
-	mut code := place_code(item)
-	mut args := place_name(item, code)
+	mut code := place_indexes(item)
+	mut args := "&" + place_name(item)
 	mut i := 0
 	mut at := token.next(src, token.next(src, name))
 	for byte_at(types, i) != 41 {
 		typ := scope.type_at(types, i)
 		i = i + len(typ) + 1
-		value := typed(expr(src, at, functions, variables), typ)
+		value := typed(given(src, at, functions, variables), typ)
 		code = code + step_code(value)
 		args = args + ", "
 		# The runtime takes an item of any type by its place, and an index as it is.
@@ -772,8 +932,9 @@ fn method_step(src: str, pos: int, name: int, functions: str, variables: str) ->
 			args = args + "&"
 		}
 		args = args + step_name(value)
-		at = token.next(src, syntax.read_expr(src, at, 0))
+		at = token.next(src, syntax.read_value(src, at, 0))
 	}
+	code = code + place_code(item)
 	result := scope.method_result(step_type(item), word)
 	run := "zg_" + word + "(" + args
 	if result == "" {
@@ -783,25 +944,46 @@ fn method_step(src: str, pos: int, name: int, functions: str, variables: str) ->
 	return result + ":" + variable + ":" + code + c_type(result) + variable + ";\n" + run + ", &" + variable + ");\n"
 }
 
-# The step of an index is at its '['. It takes the list over, and keeps only the item.
 fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 	method := scope.method_of(src, pos, variables)
-	mut left := ""
-	mut open := pos
 	if method >= 0 {
-		left = method_step(src, pos, method, functions, variables)
-		open = syntax.read_call_args(src, token.next(src, method), 0)
-	} else {
-		left = operand(src, pos, functions, variables)
-		open = syntax.read_operand(src, pos, 0)
+		return parts(src, syntax.read_call_args(src, token.next(src, method), 0), method_step(src, pos, method, functions, variables), functions, variables)
 	}
-	for token.text(src, open) == "[" {
-		values := typed(left, "list[int]")
-		index := typed(expr(src, token.next(src, open), functions, variables), "int")
-		typ := scope.item_of(step_type(values))
-		item := kept("*(" + c_type(typ) + "*)zg_item(" + step_name(values) + ", " + step_name(index) + ")", typ)
-		left = step(typ, open, step_code(values) + step_code(index), item) + release(step_name(values), step_type(values))
-		open = syntax.index_end(src, open)
+	if not scope.is_place(src, pos, variables) {
+		return parts(src, syntax.read_operand(src, pos, 0), operand(src, pos, functions, variables), functions, variables)
+	}
+	# The fields right after a variable need no copy of all of it.
+	word := token.text(src, pos)
+	mut typ := scope.type_of(variables, word)
+	mut name := c_variable(variables, word)
+	mut at := token.next(src, pos)
+	for token.text(src, at) == "." {
+		field := token.next(src, at)
+		typ = type.field_type(src, field, typ, functions)
+		name = name + ".v_" + token.text(src, field)
+		at = syntax.part_end(src, at)
+	}
+	return parts(src, at, step(typ, pos, "", kept(name, typ)), functions, variables)
+}
+
+# The step of the last index or field from start on, of the value of the step last. The step of an index is at its
+# '[', and that of a field at its name. Each takes the value before it over, and keeps only its part.
+fn parts(src: str, start: int, last: str, functions: str, variables: str) -> str {
+	mut left := last
+	mut at := start
+	for syntax.is_part(src, at) {
+		if token.text(src, at) == "." {
+			field := token.next(src, at)
+			typ := type.field_type(src, field, step_type(left), functions)
+			left = step(typ, field, step_code(left), kept(step_name(left) + ".v_" + token.text(src, field), typ)) + release(step_name(left), step_type(left))
+		} else {
+			values := typed(left, "list[int]")
+			index := typed(expr(src, token.next(src, at), functions, variables), "int")
+			typ := scope.item_of(step_type(values))
+			item := kept("*(" + c_type(typ) + "*)zg_item(" + step_name(values) + ", " + step_name(index) + ")", typ)
+			left = step(typ, at, step_code(values) + step_code(index), item) + release(step_name(values), step_type(values))
+		}
+		at = syntax.part_end(src, at)
 	}
 	return left
 }
@@ -879,12 +1061,7 @@ fn operand(src: str, pos: int, functions: str, variables: str) -> str {
 	if syntax.is_call(src, pos) {
 		return call(src, pos, functions, variables)
 	}
-	name := scope.known_as(src, pos, functions)
-	if scope.has(functions, "const " + name) {
-		return constant_step(pos, scope.constant(functions, name))
-	}
-	typ := scope.type_of(variables, word)
-	return step(typ, pos, "", kept(c_variable(variables, word), typ))
+	return constant_step(pos, scope.constant(functions, scope.known_as(src, pos, functions)))
 }
 
 # The step of the FSTR at pos. Each value is a str(x) at its '{', joined at its '}' to what is before
@@ -943,11 +1120,11 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 	for token.text(src, at) != ")" {
 		typ := scope.type_at(types, i)
 		i = i + len(typ) + 1
-		value := typed(expr(src, at, functions, variables), typ)
+		value := typed(given(src, at, functions, variables), typ)
 		found = step_type(value)
 		code = code + step_code(value)
 		args = args + step_name(value)
-		at = syntax.read_expr(src, at, 0)
+		at = syntax.read_value(src, at, 0)
 		if token.text(src, at) == "," {
 			args = args + ", "
 			at = token.next(src, at)
@@ -962,7 +1139,7 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 
 # The step of the conversion T(x) at pos.
 fn conversion(src: str, pos: int, functions: str, variables: str) -> str {
-	return converted(pos, expr(src, token.next(src, token.next(src, pos)), functions, variables), token.text(src, pos))
+	return converted(pos, given(src, token.next(src, token.next(src, pos)), functions, variables), token.text(src, pos))
 }
 
 # The step at pos that converts the step last to typ. A uint, a byte and a rune are the same to the
@@ -973,10 +1150,10 @@ fn converted(pos: int, last: str, typ: str) -> str {
 	if from == typ {
 		return value
 	}
-	if scope.is_list(from) {
-		return step(typ, pos, step_code(value), "zg_list_to_str(" + step_name(value) + ")")
+	if typ == "str" {
+		return step(typ, pos, step_code(value), as_text(from) + step_name(value) + ")")
 	}
-	if from != "int" and from != "float" and from != "bool" and not (from == "rune" and typ == "str") {
+	if from != "int" and from != "float" {
 		from = "unsigned"
 	}
 	mut run := "zg_" + from + "_to_" + typ + "("
@@ -984,6 +1161,20 @@ fn converted(pos: int, last: str, typ: str) -> str {
 		run = "zg_" + from + "_to" + open_call(typ)
 	}
 	return step(typ, pos, step_code(value), run + step_name(value) + ")")
+}
+
+# The start of the call that gives the str(x) of a value of the type typ, which is no str.
+fn as_text(typ: str) -> str {
+	if scope.is_struct(typ) {
+		return "text_" + c_struct(typ) + "("
+	}
+	if scope.is_list(typ) {
+		return "zg_list_to_str("
+	}
+	if typ == "uint" or typ == "byte" {
+		return "zg_unsigned_to_str("
+	}
+	return "zg_" + typ + "_to_str("
 }
 
 # Declares the literal l<id> of a str, whose text c_text gives. A C compiler need not take a string of

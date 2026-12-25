@@ -53,11 +53,15 @@ fn program() -> str {
 	for at < len(files) {
 		src := package.file_at(files, at)
 		functions := check.check(src, known)
+		head = head + emit.structs(src, functions)
 		mut pos := syntax.first_definition(src)
 		for pos < len(src) {
-			if not syntax.is_constant(src, pos) {
-				head = head + emit.signature(src, pos) + ";\n"
+			if syntax.definition(src, pos) == "fn" {
+				head = head + emit.signature(src, pos, functions) + ";\n"
 				body = body + "\n" + emit.function(src, pos, functions)
+			}
+			if syntax.definition(src, pos) == "struct" {
+				body = body + "\n" + emit.struct_functions(src, pos, functions)
 			}
 			pos = token.next(src, syntax.read_definition(src, pos))
 		}

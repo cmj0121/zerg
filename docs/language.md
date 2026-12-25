@@ -21,10 +21,11 @@ What a program of Zerg means. The syntax is in [`GRAMMAR`](../GRAMMAR), and what
 | `float`   | the binary64 of IEEE-754                                             |
 | `bool`    | `true` or `false`                                                    |
 | `str`     | bytes that never change                                              |
+| `object`  | nothing: its only value is `object{}`                                |
 | `list[T]` | any number of values of the type `T`; see [list](#list)              |
 
-Nothing changes its type but a conversion `T(x)`. A number takes the type of what is beside it, or of the place it is
-for, and is an `int` where nothing gives it one:
+A program adds types of its own with [`struct`](#struct). Nothing changes its type but a conversion `T(x)`. A number
+takes the type of what is beside it, or of the place it is for, and is an `int` where nothing gives it one:
 
 ```zerg
 fn half(b: byte) -> float {
@@ -57,7 +58,7 @@ Both sides have the same type, but for a shift and for the `**` of a `float`:
 | `&`, `\|`, `^`, `~`  | the integer types                            | the same type                    |
 | `<<`, `>>`           | an integer, and an `int` for the count       | the type of its left side        |
 | `<`, `<=`, `>`, `>=` | the integer types, `float`                   | a `bool`                         |
-| `==`, `!=`           | every type                                   | a `bool`                         |
+| `==`, `!=`           | every type but `object` and a `struct`       | a `bool`                         |
 | `and`, `or`, `not`   | `bool`                                       | a `bool`                         |
 
 - The steps of an expression run from left to right. `and` and `or` run their right side only when it is needed.
@@ -86,6 +87,7 @@ Both sides have the same type, but for a shift and for the `**` of a `float`:
 | a `float`   | the fewest digits that are read as `x` again: `3.0`, `-0.0`, `1.5e-7`, or `Inf`, `-Inf` and `NaN` |
 | a `bool`    | `true` or `false`                                                                                 |
 | a `str`     | `x`                                                                                               |
+| a `struct`  | [its fields](#the-text-of-a-struct), as `(x: 1, y: 2)`; `()` for an `object{}`                    |
 | a `list[T]` | the `str(x)` of each item, as `[1, 2]`; a `str` inside is in quotes, as `["a", "b"]`              |
 
 A `float` has an exponent from `1e16` on, and below `0.0001`.
@@ -99,8 +101,8 @@ What raises says why on stderr, and the program exits 2. A program cannot handle
 A variable ends with its block, and its name may then be declared again. The value of a declaration comes before the
 name it declares. A type is not a function, so a variable may be named `str`; `str(x)` is then a call of the variable.
 
-A keyword is never a name. `struct`, `enum`, `impl`, `spec` and `in` are keywords for a syntax that Zerg does not have
-yet, so a program cannot write them.
+A keyword is never a name. `enum`, `impl`, `spec` and `in` are keywords for a syntax that Zerg does not have yet, so a
+program cannot write them.
 
 ### The type of a variable
 
@@ -125,7 +127,7 @@ A name in scope may be declared again when it never changes. The new variable sh
 | ------------------------------------------- | --------------------------------------------------------- |
 | a variable without `mut`, or a parameter    | yes, in the same block and in a block inside              |
 | a `mut` variable                            | no, not in a block inside either                          |
-| a constant, a function, a module, a builtin | no, wherever the file defines it, also after the variable |
+| any other name: a function, a `struct`, ... | no, wherever the file defines it, also after the variable |
 
 ```zerg
 fn show(n: int) -> str {
@@ -152,6 +154,70 @@ literals, operators, conversions `T(x)` and other constants, in any order in the
 - A constant may be a `float`: a number, a `-` before it, another constant, or `float(x)` of an integer. Nothing else is
   computed with a `float`, since `zerg` does not round as IEEE-754 does.
 
+## struct
+
+A `struct` is a type of its own, made of fields with a name:
+
+```zerg
+struct Point {
+    x: int
+    y: int
+}
+
+struct Line {
+    from: Point
+    to: Point
+}
+
+fn main() {
+    mut p := Point{x: 1, y: 2}
+    line := Line{from: Point{x: 0, y: 0}, to: p}
+    p.x = 5
+    print p             # (x: 5, y: 2)
+    print line.to.x     # 1
+}
+```
+
+- Each field is on a line of its own, and has any type, also another `struct` or [a list](#a-list-in-a-struct). The order
+  of the definitions in a file does not matter, but no `struct` contains itself, also not through others.
+- A value is created with the name and the value of every field, in the order of the definition, on one line.
+- Only a field of a `mut` variable can change, also one further inside, as in `line.from.x = 1`.
+- An assignment, an argument and a `return` copy the value: a change of one never shows in the other.
+- `Point(...)` is kept for a function that creates a `Point`, which Zerg does not have yet.
+- A `struct` has no operators, a `match` takes none, and no constant is one.
+
+### Where a value is created
+
+`Point{x: 1, y: 2}` is always a whole value, and never a part of an expression:
+
+| Place                                  | Example                                | Allowed |
+| -------------------------------------- | -------------------------------------- | ------- |
+| a declaration, an assignment           | `p := Point{x: 1, y: 2}`               | yes     |
+| a field of another value               | `Line{from: Point{x: 0, y: 0}, to: p}` | yes     |
+| a `return`                             | `return Point{x: 1, y: 2}`             | yes     |
+| an argument                            | `move(Point{x: 1, y: 2})`              | yes     |
+| a `print`                              | `print Point{x: 1, y: 2}`              | yes     |
+| a side of an operator, or in `( )`     | `(Point{x: 1, y: 2})`                  | no      |
+| an item of a list in `[ ]`             | `[Point{x: 1, y: 2}]`                  | no      |
+| a condition, or the value of a `match` | `if p == Point{x: 1, y: 2} {`          | no      |
+| a statement                            | `Point{x: 1, y: 2}`                    | no      |
+
+Where it is not allowed, give it a name first. So a `{` after a condition always starts a block, and `if a {}` has only
+one reading.
+
+### The text of a struct
+
+`str(x)` and `print x` show the names and the values of the fields, and not the name of the type:
+
+- A `str` inside is in quotes, with the escapes `\n`, `\t`, `\"` and `\\`, as in `(name: "a \"b\"")`. Any other field is
+  as `str(x)` gives it.
+- A `struct` inside has its own `( )`, as in `(from: (x: 0, y: 0), to: (x: 1, y: 2))`.
+
+### object
+
+`object` is the type without fields, and `object{}` its only value. It holds no value of another type. A `struct` of a
+program may have no fields too, as `struct Empty {}`.
+
 ## list
 
 A `list[T]` holds any number of values of one type `T`, in order:
@@ -174,7 +240,7 @@ fn main() {
 }
 ```
 
-- `T` is any type, also another list. The type is known when `zerg` builds the program.
+- `T` is any type, also a `struct` or another list. The type is known when `zerg` builds the program.
 - All items have one type. A list made only of numbers takes a type as one number does, so `[1, 2]` is a `list[byte]`
   beside one, and a `list[int]` where nothing gives it a type.
 - `[]` takes its type from its place: a declaration with a type, an assignment, an argument, a `return`, or what is
@@ -210,10 +276,40 @@ fn main() {
 | `xs.remove(i)`    | removes the item at `i`, and gives it                     | `list index out of range` |
 
 - They change the list of a `mut` variable, or a list inside it, and no other one. The indexes run first, then the
-  arguments, and then the list changes.
+  arguments, and then the list changes. An argument may create a `struct`, as in `ps.append(Point{x: 1, y: 2})`.
 - `v` is copied, as in an assignment. The time of `append` and `pop` does not grow with the length of a list that has
   no copy.
 - The result of `pop` and `remove` has to be used, as that of every function.
+
+### A list in a struct
+
+A field may be a list, and an item may be a `struct`, also one in another:
+
+```zerg
+struct Item {
+    name: str
+    count: int
+}
+
+struct Cart {
+    owner: str
+    items: list[Item]
+}
+
+fn main() {
+    mut c := Cart{owner: "ann", items: []}
+    c.items.append(Item{name: "tea", count: 1})
+    old := c                    # a copy
+    c.items[0].count = 2
+    print c                     # (owner: "ann", items: [(name: "tea", count: 2)])
+    print old.items[0].count    # 1
+}
+```
+
+- The rules of both hold at each `.` and each `[ ]`: only a `mut` variable changes, a field is only for the file of its
+  `struct`, and an index out of range raises. An assignment runs the indexes on its left side first, then the value.
+- No `struct` contains itself through a list either, so a `Tree` has no field of the type `list[Tree]`.
+- `==` and `!=` take no list of an `object` or of a `struct`, since neither one has them.
 
 ## The modules
 
@@ -226,7 +322,9 @@ fn main() {
 `import "pkg:a/b"` names the module `b`, and `import "pkg:a/b" as c` names it `c`. The module is the file `a/b.zg`, or
 `a/b/mod.zg` when [the folder](#a-folder-with-a-modzg) `a/b` has one.
 
-- A module gives other files only what is `pub`, its functions and its constants.
+- A module gives other files only what is `pub`: its functions, its constants and its `struct` types.
+- Another file uses a `pub struct` as a type, as in `fn area(p: shape.Point) -> int`. Only the file that defines it can
+  create a value of it, or read and change a field, so other files call the functions of that file.
 - Only the file with the import has the module: it is not passed on, unless it is a `pub import`.
 - The case of a path is exact, on macOS as on Linux. The imports form no cycle.
 - A file that is imported may have a `main`, which does not run.
@@ -296,8 +394,7 @@ fn main() {
 }
 ```
 
-- It takes one value of any type, and writes what `str(x)` gives. The type of its value is `object`, which every type
-  is. `object` is a keyword that no rule of `GRAMMAR` uses, so a program cannot write it.
+- It takes one value of any type, and writes what `str(x)` gives. No function of a program can take any type.
 - The text is written before the next statement runs, so nothing is lost, however the program ends. A write that fails
   raises, as in `stdout: No space left on device`.
 
@@ -335,8 +432,8 @@ match c {                               # v := c, and then:
 - The value is worked out once. The first case that fits runs, and no other one. When none fits, nothing happens.
 - A case is one or more values with a `|` between them, or `_` for every value, perhaps with an `if`. After the `=>` is
   one statement or a block.
-- The value has any type but `float` or a list. A case holds an integer, a string, a rune, a byte, `true`, `false`, or
-  the name of a constant, as `TAB` or `lexer.TAB`. A name never declares a variable.
+- The value has any type but `float`, `object`, a `struct` or a list. A case holds an integer, a string, a rune, a byte,
+  `true`, `false`, or the name of a constant, as `TAB` or `lexer.TAB`. A name never declares a variable.
 - A case that never runs is an error: a value that already has a case without an `if`, also when it is written in
   another way, as `10` and `0xA`, and any case after a `_` without an `if`.
 - The cases cover every value with a `_` without an `if`, or with both `true` and `false` without one. Only then can a

@@ -18,7 +18,7 @@ typedef struct {
 #define ZG_LITERAL(name, text) static zg_str name = {-1, (int64_t)sizeof(text) - 1, text}
 
 // What the runtime has to know about the type of an item, to hold items of any type. keep and drop are
-// NULL for a type without owners.
+// NULL for a type without owners, and same is for a type that has no ==.
 typedef struct {
 	int64_t size;
 	void (*keep)(const void *item); // one more owner
@@ -29,6 +29,7 @@ typedef struct {
 
 extern const zg_items zg_int_items, zg_uint_items, zg_byte_items, zg_rune_items, zg_float_items, zg_bool_items;
 extern const zg_items zg_str_items, zg_list_items; // a list knows its own items, so one is enough for every list
+extern const zg_items zg_object_items;
 
 // A list: len items one after another, with room for more, counted by their owners like a str. It changes
 // only while it has one owner, so no owner sees what another one changes.
@@ -37,6 +38,11 @@ typedef struct {
 	const zg_items *items;
 	char *data;
 } zg_list;
+
+// An object has nothing in it, and C has no struct without a member.
+typedef struct {
+	bool none;
+} zg_object;
 
 // Called once before the program's main, with the arguments of the C main.
 void zg_start(int argc, char **argv);
@@ -104,6 +110,7 @@ zg_str *zg_float_to_str(double x); // the fewest digits that no other float is n
 zg_str *zg_rune_to_str(uint32_t c); // the character itself, in UTF-8
 zg_str *zg_bool_to_str(bool b); // "true" or "false"
 
+zg_str *zg_object_to_str(zg_object o); // "()"
 zg_str *zg_list_to_str(zg_list *list); // "[1, 2]"
 // s as it is inside of another value: in quotes, with the escapes of a string in Zerg.
 zg_str *zg_quote(zg_str *s);

@@ -36,6 +36,7 @@ C. These are in `GRAMMAR`, but not in `zerg0`:
 - `{}` on one line, `not not a`, `/`, `**`, a `-` with one side and the operators on bits
 - a number in hex, a FLOAT, a RUNE and a BYTE
 - an `import` with `as` or `pub`, or of a file in another folder, and a name with two `.`
+- a [`struct`](language.md#struct), its fields and `object{}`
 - [`print`](language.md#print), [sugar](language.md#the-sugar) and [shadowing](language.md#shadowing)
 - [`break` and `continue`](language.md#break-and-continue), and a [`list`](language.md#list)
 
@@ -77,7 +78,7 @@ A file imports only files above it here, since imports never form a cycle:
 | `type.zg`     | the types of expressions                                                        |
 | `constant.zg` | the values of constants                                                         |
 | `check.zg`    | the checks of a file, from its signatures to its statements                     |
-| `emit.zg`     | the C of a function                                                             |
+| `emit.zg`     | the C of a function and of a struct                                             |
 | `zerg.zg`     | `main`: the command line, the order of the work, and the call of the C compiler |
 
 ## How zerg finds the first error
@@ -103,20 +104,26 @@ error comes only from the recognizer. The C generator refuses nothing.
 
 They are one `str`, each between two `:`, with its type after a `=`:
 
-| Entry                  | What it is                                                                     |
-| ---------------------- | ------------------------------------------------------------------------------ |
-| `f:=int(str,)`         | `fn f(a: str) -> int`                                                          |
-| `a:=str`, `a:=str mut` | a variable, and one that may change                                            |
-| `return:=int`          | among the variables, the result of the function they are in                    |
-| `for:=57 <C>`          | among the variables, the loop at 57, and the C that releases what is around it |
-| `import b:=a/b`        | the module `b` of this file                                                    |
-| `a/b.f:=int(str,)`     | a `pub` function of `a/b.zg`                                                   |
-| `module a.b:=a/b`      | the module `b` that `a/mod.zg` makes public                                    |
-| `@io.f:=int(str,)`     | a function of the standard library, so `io` and `pkg:io` never meet            |
-| `at C:=12`             | a constant of this file, whose name is at 12                                   |
-| `const C:=int 9`       | its value, which `work_out` adds; `const a/b.C:=int 9` is one of `a/b.zg`      |
-| `private a/b.g`        | what is not `pub`; also `private module a.c` and `private const a/b.D`         |
+| Entry                           | What it is                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------ |
+| `f:=int(str,)`                  | `fn f(a: str) -> int`                                                          |
+| `a:=str`, `a:=str mut`          | a variable, and one that may change                                            |
+| `return:=int`                   | among the variables, the result of the function they are in                    |
+| `for:=57 <C>`                   | among the variables, the loop at 57, and the C that releases what is around it |
+| `import b:=a/b`                 | the module `b` of this file                                                    |
+| `a/b.f:=int(str,)`              | a `pub` function of `a/b.zg`                                                   |
+| `module a.b:=a/b`               | the module `b` that `a/mod.zg` makes public                                    |
+| `@io.f:=int(str,)`              | a function of the standard library, so `io` and `pkg:io` never meet            |
+| `at C:=12`                      | a constant of this file, whose name is at 12                                   |
+| `const C:=int 9`                | its value, which `work_out` adds; `const a/b.C:=int 9` is one of `a/b.zg`      |
+| `private a/b.g`                 | what is not `pub`; also `private module a.c` and `private const a/b.D`         |
+| `struct a/b.P:=x int 4,y .Q 5,` | the fields of a `struct`, each with its type and its line                      |
+| `type a/b.P:=3`                 | the line of a `struct`                                                         |
 
+- A type is `int` and the like, `object`, or a `struct`: the path of its module, a `.` and its name, as `a/b.P`, or `.P`
+  in the main file. So two of one name in two files are two types, and none is mistaken for another type. A message
+  shows the `struct` of its own file without the path.
+- Every file knows each `struct` of the files before it, also one that is not `pub`: a function may give a value of it.
 - No name of Zerg has a `:`, a `=`, a space, a `/`, a `.` or an `@` in it, and none is a keyword, so no entry is read as
   another one.
 - The newest variable comes first, so it is the one that is found. A block gets the variables around it as a value, so
@@ -138,13 +145,16 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 - Each step of an expression goes to a C variable of its own, with its type, since C leaves the order of arguments open.
   In `zerg` it is named after the offset of its token, so no counter is needed.
 - `and` and `or` become an `if`, so the right side runs only when it is needed.
+- A `struct` is a C struct that a variable holds whole, so C copies it. Three functions belong to each: `keep_` adds an
+  owner to every `str` in it, `drop_` takes one away, and `text_` gives its `str(x)`. A list of them uses these
+  through `items_`.
 - A `match` becomes a `for (;;)` that runs once, and each case in it an `if` that ends with a `break`. So more cases do
   not make the C deeper. The value is a step before the loop, and its `str` is released before the statements of a case.
 - A `break` and a `continue` become a `goto`, since a `break` of C would only leave the `for (;;)` of a `match`. They
   release the variables inside the loop first. A label that nothing goes to is not written.
 - Each item of a list is a step, and the list one more, which takes all of them over. A change of an item asks
-  `zg_change` for its place, and stores the new value there. `append`, `insert`, `pop` and `remove` are a call of the
-  runtime with the place of the list and that of the item.
+  `zg_change` for its place, once for each index on the way, and stores the new value there. `append`, `insert`, `pop`
+  and `remove` are a call of the runtime with the place of the list and that of the item.
 - A `print` is a call of `zg_print` with the step of `str(x)`.
 - The C `main` calls `zg_start`, the `main` of the program, and `zg_end`.
 
@@ -155,11 +165,12 @@ compiled into every binary.
 
 - A `str` has a count of its owners, and a literal is never released. One rule covers ownership: each step that gives a
   `str` owns it, and the step that uses it takes it over. A variable releases its `str` when it gets another value, when
-  its block ends, and before a `return`, a `break` or a `continue` that leaves the block.
+  its block ends, and before a `return`, a `break` or a `continue` that leaves the block. A `struct` follows the same
+  rule for every `str` and every list in it.
 - A list has a count of its owners too, and follows the same rule, so a copy is one more owner. A change makes a list
   of its own first when there is another owner, so no copy shows it. The room of a list doubles when it is full.
 - A list is the same C type for every `T`. It points to a `zg_items`, which tells the size of an item, and how to keep,
-  release and compare one and give its text. A new type needs one of its own.
+  release and compare one and give its text. The C of a program has one more for each `struct`.
 - The runtime finds the digits of a `float` with integers alone, and never calls `pow`, so they are the same on every
   system.
 

@@ -51,6 +51,8 @@ pub fn kind(src: str, pos: int) -> str {
 const LEVELS := 100
 
 const SIGNATURE := "a function starts on one line, as in fn f(a: int, b: str) -> bool {, or fn f() { with no parameter and no result"
+const STRUCT := "a struct starts with struct A {, and has each field on a line of its own below it, as in x: int; one without fields is struct A {}"
+const FIELDS := "a struct is created on one line, with the name and the value of each field and a ',' between them, as in Point{x: 1, y: 2}"
 const IMPORT := "an import is written import \"pkg:a/b\", or import \"pkg:a/b\" as c to give the module b another name"
 const CLOSE := "each '(' has its ')' on the same line, and arguments have a ',' between them"
 const BLOCK := "a block starts with '{' on the line of its fn, if, for or else, and an if or a for has one condition before it"
@@ -63,12 +65,10 @@ const TYPED := "a variable with a type is declared as a: int = 1, and always has
 const TYPE := "a list has the type of its items in [ ] after it, as in list[int] or list[list[str]]"
 const LIST := "a list is written on one line, with a ',' between its items, as in [1, 2]; [] is an empty one"
 const INDEX := "an index is one value in [ ] after a list, as in xs[0]"
-const ITEM := "a statement that starts with an item of a list changes it, as in xs[0] = 1, or calls a function of it when it is a list too, as in xs[0].append(1)"
-const METHOD := "after an item of a list and a '.' comes a call of a function of the item, as in xs[0].pop()"
+const ITEM := "a statement that starts with an item of a list changes it, as in xs[0] = 1, or calls a function of it when it is a list too, as in xs[0].append(1); a field of the item is used the same way, as in ps[0].x = 1"
 const COMPARE := "a comparison has two sides, and is no side of another one; the word and joins two of them"
 
-# No rule of GRAMMAR has some of them. object is the type of what print takes, any value. struct, enum, impl, spec
-# and in are kept for a later syntax.
+# No rule of GRAMMAR has some of them: enum, impl, spec and in are kept for a later syntax.
 pub fn is_keyword(word: str) -> bool {
 	return word == "_" or word == "and" or word == "as" or word == "break" or word == "const" or word == "continue" or word == "else" or word == "enum" or word == "false" or word == "fn" or word == "for" or word == "if" or word == "impl" or word == "import" or word == "in" or word == "list" or word == "match" or word == "mut" or word == "not" or word == "object" or word == "or" or word == "print" or word == "pub" or word == "return" or word == "spec" or word == "struct" or word == "true"
 }
@@ -196,7 +196,7 @@ fn refuse_line(src: str, pos: int) {
 		why = COMPARE
 	}
 	if k == "." {
-		why = "a '.' is between a module and a name of it, as in lexer.next(), after a list in a variable, as in xs.pop(), or between two digits, as in 1.5"
+		why = "a '.' is between a module and a name of it, as in lexer.next(), between a variable and a field, as in p.x, after a list in a variable, as in xs.pop(), or between two digits, as in 1.5"
 	}
 	if k == "else" {
 		why = "an else belongs to an if, and follows the '}' of its block; a for, a match and a return x if c have none"
@@ -214,7 +214,7 @@ fn refuse_line(src: str, pos: int) {
 # One more level, refused before the token at pos is read.
 fn nest(src: str, pos: int, depth: int) -> int {
 	if depth == LEVELS {
-		source.refuse(src, pos, "nested more than 100 levels deep", "each block, case, ( ), argument, item, index, list of a type, not, ** and '-' or '~' with one side is a level; a part can be a variable or a function of its own", "")
+		source.refuse(src, pos, "nested more than 100 levels deep", "each block, case, ( ), argument, field, item, index, list of a type, not, ** and '-' or '~' with one side is a level; a part can be a variable or a function of its own", "")
 	}
 	return depth + 1
 }
@@ -236,29 +236,29 @@ pub fn read_program(src: str) {
 	for is_import(src, pos) {
 		pos = take_line_end(src, read_import(src, pos))
 	}
-	for kind(src, pos) == "fn" or kind(src, pos) == "const" or kind(src, pos) == "pub" {
+	for kind(src, pos) == "fn" or kind(src, pos) == "const" or kind(src, pos) == "struct" or kind(src, pos) == "pub" {
 		pos = take_line_end(src, read_definition(src, pos))
 	}
 	refuse_import(src, pos)
 	if kind(src, pos) != "EOF" {
 		refuse_variable(src, pos, "")
-		mut why := "outside every function, a file has only imports, functions and constants"
+		mut why := "outside every function, a file has only imports, functions, constants and structs"
 		if kind(src, pos) == "}" {
 			why = "every '{' before this '}' has its '}' already"
 		}
-		expected(src, pos, "a function or a constant", why, "")
+		expected(src, pos, "a function, a constant or a struct", why, "")
 	}
 }
 
-# Refuses an import at pos, after a function or a constant.
+# Refuses an import at pos, after a definition.
 fn refuse_import(src: str, pos: int) {
 	if kind(src, pos) == "import" {
 		line := str(source.line_of(src, first_definition(src)))
-		source.refuse(src, pos, "an import comes before every function and constant", "the imports of a file are at its start, and its first function or constant is on line " + line, "move the import above line " + line)
+		source.refuse(src, pos, "an import comes before every function, constant and struct", "the imports of a file are at its start, and its first definition is on line " + line, "move the import above line " + line)
 	}
 }
 
-# Refuses a variable at pos, where a file has only functions and constants. public is what the
+# Refuses a variable at pos, where a file has only definitions. public is what the
 # source has before it, "pub " or nothing.
 fn refuse_variable(src: str, pos: int, public: str) {
 	k := kind(src, pos)
@@ -268,7 +268,7 @@ fn refuse_variable(src: str, pos: int, public: str) {
 	if k == "NAME" {
 		at := token.next(src, pos)
 		if byte_at(src, at) == 58 {
-			source.refuse(src, pos, "a constant needs const; write " + public + "const " + token.text(src, pos) + " := ...", "outside every function, only fn and const start a definition", "write " + public + "const " + token.text(src, pos) + " := ...")
+			source.refuse(src, pos, "a constant needs const; write " + public + "const " + token.text(src, pos) + " := ...", "outside every function, only fn, const and struct start a definition", "write " + public + "const " + token.text(src, pos) + " := ...")
 		}
 	}
 }
@@ -300,10 +300,10 @@ pub fn read_definition(src: str, pos: int) -> int {
 	mut at := pos
 	if kind(src, at) == "pub" {
 		at = token.next(src, at)
-		if kind(src, at) != "fn" and kind(src, at) != "const" {
+		if kind(src, at) != "fn" and kind(src, at) != "const" and kind(src, at) != "struct" {
 			refuse_import(src, at)
 			refuse_variable(src, at, "pub ")
-			expected(src, at, "'fn' or 'const'", "pub makes a function, a constant or an import public, and nothing else", "")
+			expected(src, at, "'fn', 'const' or 'struct'", "pub makes a function, a constant, a struct or an import public, and nothing else", "")
 		}
 	}
 	if kind(src, at) == "const" {
@@ -311,9 +311,43 @@ pub fn read_definition(src: str, pos: int) -> int {
 		if kind(src, token.next(src, at)) == "mut" {
 			expected(src, token.next(src, at), describe("NAME"), "a constant never changes, so none is mut", "write const without mut")
 		}
-		return read_expr(src, take_declare(src, take_name(src, token.next(src, at), why), describe(":="), why), 0)
+		value := take_declare(src, take_name(src, token.next(src, at), why), describe(":="), why)
+		if kind(src, value) == "object" {
+			refuse_constant(src, value)
+		}
+		end := read_expr(src, value, 0)
+		if kind(src, end) == "{" and is_named(src, value, end) {
+			refuse_constant(src, last_operand(src, value, end))
+		}
+		return end
+	}
+	if kind(src, at) == "struct" {
+		return read_struct(src, at)
 	}
 	return read_function(src, at)
+}
+
+# Refuses the struct that is created at pos in the value of a constant.
+pub fn refuse_constant(src: str, pos: int) {
+	source.refuse(src, pos, "a constant cannot be or use a struct", "a constant is a number, a bool or a str, which zerg works out when it builds the program", "")
+}
+
+fn read_struct(src: str, pos: int) -> int {
+	mut at := take(src, take_name(src, token.next(src, pos), STRUCT), "{", STRUCT)
+	if kind(src, at) == "NEWLINE" {
+		at = token.next(src, at)
+		for kind(src, at) != "}" {
+			if at == len(src) {
+				expected(src, at, "a field or '}'", "the struct that starts on line " + str(source.line_of(src, pos)) + " has no '}' of its own", "")
+			}
+			at = take_line_end(src, read_field(src, at))
+		}
+	}
+	return take(src, at, "}", STRUCT)
+}
+
+pub fn read_field(src: str, pos: int) -> int {
+	return read_type(src, take(src, take_name(src, pos, STRUCT), ":", STRUCT), STRUCT, 0)
 }
 
 fn read_function(src: str, pos: int) -> int {
@@ -348,8 +382,15 @@ fn read_type(src: str, pos: int, why: str, depth: int) -> int {
 	if k == "[" {
 		expected(src, pos, describe("NAME"), TYPE, "")
 	}
+	if k == "object" {
+		return token.next(src, pos)
+	}
 	if k != "list" and depth < LEVELS {
-		return take_name(src, pos, why)
+		mut at := take_name(src, pos, why)
+		for kind(src, at) == "." {
+			at = take_name(src, token.next(src, at), why)
+		}
+		return at
 	}
 	inner := nest(src, pos, depth)
 	return take(src, read_type(src, take(src, token.next(src, pos), "[", TYPE), TYPE, inner), "]", TYPE)
@@ -379,31 +420,24 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 		why := "a variable that changes is declared as mut a := 1, and has the type of its value, or as mut a: int = 1"
 		at := take_name(src, token.next(src, pos), why)
 		if kind(src, at) == ":" {
-			return read_expr(src, take_typed(src, at), depth)
+			return read_value(src, take_typed(src, at), depth)
 		}
-		return read_expr(src, take_declare(src, at, "':=' or ':'", why), depth)
+		return read_value(src, take_declare(src, at, "':=' or ':'", why), depth)
 	}
 	if k == "NAME" {
 		at := token.next(src, pos)
 		after := kind(src, at)
 		if after == ":=" or after == "=" {
-			return read_expr(src, token.next(src, at), depth)
+			return read_value(src, token.next(src, at), depth)
 		}
 		if after == ":" {
-			return read_expr(src, take_typed(src, at), depth)
+			return read_value(src, take_typed(src, at), depth)
 		}
-		if after == "(" or after == "." {
-			return read_call(src, at, depth)
+		if after == "(" or after == "." or after == "[" {
+			return read_place_stmt(src, pos, depth)
 		}
-		if after == "[" {
-			end := read_indexes(src, at, depth)
-			if kind(src, end) == "." {
-				return read_method(src, end, depth)
-			}
-			if kind(src, end) != "=" {
-				expected(src, end, "'=' or '.'", ITEM, "")
-			}
-			return read_expr(src, token.next(src, end), depth)
+		if after == "{" and is_fields(src, at) {
+			refuse_struct(src, pos)
 		}
 		mut help := ""
 		if (is_term(after) or is_factor(after) or after == "**") and byte_at(src, scan.end_of(src, at)) == 61 {
@@ -432,14 +466,14 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 		if after == "NEWLINE" or after == "EOF" or after == "}" {
 			expected(src, token.next(src, pos), "a value", "a print takes one value, as in print x; an empty line is print \"\"", "")
 		}
-		return read_expr(src, token.next(src, pos), depth)
+		return read_value(src, token.next(src, pos), depth)
 	}
 	if k == "return" {
 		after := kind_below(src, token.next(src, pos), depth)
 		if after == "NEWLINE" or after == "EOF" or after == "}" or after == "if" {
 			expected(src, token.next(src, pos), "a value", "a return always gives a value, also before an if, as in return x if c; a function without a result ends only at its '}'", "")
 		}
-		end := read_expr(src, token.next(src, pos), depth)
+		end := read_value(src, token.next(src, pos), depth)
 		if kind(src, end) == "if" {
 			return read_condition(src, token.next(src, end), depth, "NEWLINE")
 		}
@@ -451,6 +485,9 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 			expected(src, token.next(src, pos), describe("NEWLINE"), k + " is a keyword, so nothing can have it as its name", "")
 		}
 		return token.next(src, pos)
+	}
+	if k == "object" and byte_at(src, token.next(src, pos)) == 123 {
+		refuse_struct(src, pos)
 	}
 	if k == "const" {
 		source.refuse(src, pos, "const is only for a constant of a file, outside every function; a variable is written without it", "a variable without mut never changes either, so a := 1 is all that a function needs", "")
@@ -464,6 +501,9 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 		why = "an else belongs to an if, and is on the line of the '}' before it"
 		help = "write } else {"
 	}
+	if k == "struct" and bytes.is_word(byte_at(src, token.next(src, pos))) {
+		why = "a struct is only defined outside every function, and the function around this line has not ended"
+	}
 	if k == "fn" or k == "import" or k == "pub" {
 		why = "functions and imports are only outside every function, and the function around this line has not ended"
 	}
@@ -475,6 +515,9 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 fn read_condition(src: str, pos: int, depth: int, end: str) -> int {
 	at := read_expr(src, pos, depth)
 	k := kind(src, at)
+	if k == "{" and (end == "NEWLINE" or is_fields(src, at)) and is_named(src, pos, at) {
+		refuse_struct(src, last_operand(src, pos, at))
+	}
 	if k == "=" {
 		expected(src, at, describe(end), "a condition is one value of type bool, and = gives none: it only changes a variable", "write == to compare")
 	}
@@ -490,7 +533,12 @@ fn read_match(src: str, pos: int, depth: int) -> int {
 	if is_change(after) {
 		expected(src, token.next(src, pos), "a value", "match is a keyword, so no variable has it as its name", "")
 	}
-	mut at := take(src, take(src, read_expr(src, token.next(src, pos), depth), "{", MATCH), "NEWLINE", MATCH)
+	value := token.next(src, pos)
+	mut at := read_expr(src, value, depth)
+	if kind(src, at) == "{" and is_fields(src, at) and is_named(src, value, at) {
+		refuse_struct(src, last_operand(src, value, at))
+	}
+	at = take(src, take(src, at, "{", MATCH), "NEWLINE", MATCH)
 	if not is_case(kind(src, at)) {
 		refuse_case(src, at, pos, "a case")
 	}
@@ -547,6 +595,9 @@ pub fn read_case(src: str, pos: int, depth: int) -> int {
 	if k == "{" {
 		return read_block(src, at, depth)
 	}
+	if k == "object" and byte_at(src, token.next(src, at)) == 123 {
+		refuse_struct(src, at)
+	}
 	if k != "NAME" and k != "mut" and k != "if" and k != "for" and k != "match" and k != "print" and k != "return" and k != "break" and k != "continue" and k != "const" {
 		expected(src, at, "a statement or '{'", BODY, "")
 	}
@@ -587,11 +638,7 @@ pub fn read_case_value(src: str, pos: int) -> int {
 		return take(src, token.next(src, pos), "INT", "a '-' in a case is only before an integer, as in -1 => f(); the name of a constant has none before it, and no case has a float")
 	}
 	if k == "NAME" {
-		mut at := token.next(src, pos)
-		for kind(src, at) == "." {
-			at = take_dotted(src, at)
-		}
-		return at
+		return read_dotted(src, token.next(src, pos))
 	}
 	if not is_literal(k) {
 		mut why := CASE_VALUE
@@ -604,6 +651,103 @@ pub fn read_case_value(src: str, pos: int) -> int {
 		expected(src, pos, "a value of a case", why, "")
 	}
 	return token.next(src, pos)
+}
+
+# What a variable, a field, an argument, a return or a print takes: a struct that is created here, or
+# an expression.
+pub fn read_value(src: str, pos: int, depth: int) -> int {
+	if kind_below(src, pos, depth) == "object" {
+		brace := token.next(src, pos)
+		if kind(src, brace) != "{" {
+			expected(src, brace, describe("{"), OBJECT, "write object{}")
+		}
+		return after_struct(src, pos, take(src, token.next(src, brace), "}", OBJECT))
+	}
+	at := read_expr(src, pos, depth)
+	if kind(src, at) != "{" or not is_named(src, pos, at) {
+		return at
+	}
+	name := last_operand(src, pos, at)
+	if name != pos {
+		refuse_struct(src, name)
+	}
+	return after_struct(src, pos, read_fields(src, at, depth + 1))
+}
+
+const OBJECT := "object is the type without fields, and its only value is object{}"
+
+# Refuses an operator at end, right after the struct that is created at pos, and returns end.
+fn after_struct(src: str, pos: int, end: int) -> int {
+	if is_operator(kind(src, end)) {
+		refuse_struct(src, pos)
+	}
+	return end
+}
+
+# The fields from the '{' at pos, each with its value.
+fn read_fields(src: str, pos: int, depth: int) -> int {
+	mut at := token.next(src, pos)
+	if kind(src, at) != "}" {
+		at = read_given(src, at, depth)
+		for kind(src, at) == "," {
+			at = read_given(src, token.next(src, at), depth)
+		}
+	}
+	return take(src, at, "}", FIELDS)
+}
+
+# The name and the value of the field at pos.
+pub fn read_given(src: str, pos: int, depth: int) -> int {
+	return read_value(src, take(src, take_name(src, pos, FIELDS), ":", FIELDS), depth)
+}
+
+# Tells whether what starts at the '{' at pos can only be the fields of a struct, and no block: a block
+# has a line end or a '}' after its '{', and nothing but a line end or an else after a '{}'. It refuses
+# no bad token, since the error of an earlier one may come first.
+fn is_fields(src: str, pos: int) -> bool {
+	at := token.next(src, pos)
+	if scan.end_of(src, at) < 0 {
+		return false
+	}
+	k := kind(src, at)
+	if k == "NAME" {
+		colon := token.next(src, at)
+		return byte_at(src, colon) == 58 and byte_at(src, colon + 1) != 61
+	}
+	if k == "}" and scan.end_of(src, token.next(src, at)) >= 0 {
+		after := kind(src, token.next(src, at))
+		return after == "{" or after == "=>" or is_operator(after)
+	}
+	return false
+}
+
+fn is_operator(k: str) -> bool {
+	return is_compare(k) or is_term(k) or is_factor(k) or k == "**" or k == "and" or k == "or" or k == "."
+}
+
+# The last token of the expression from pos up to end, or the whole of it when it is a name with a '.'.
+fn last_operand(src: str, pos: int, end: int) -> int {
+	mut last := pos
+	mut at := pos
+	for at < end {
+		last = at
+		at = token.next(src, called_name(src, at))
+	}
+	return last
+}
+
+# Tells whether the expression from pos up to end ends in a name, as the one of a struct does.
+fn is_named(src: str, pos: int, end: int) -> bool {
+	return kind(src, last_operand(src, pos, end)) == "NAME"
+}
+
+# Refuses the struct that is created at pos, where it is a part of something else.
+fn refuse_struct(src: str, pos: int) {
+	mut value := shown(src, pos) + "{...}"
+	if value == "object{...}" {
+		value = "object{}"
+	}
+	source.refuse(src, pos, value + " is always a whole value; give it a name first", "a struct is created after :=, =, print or return, as an argument or as a field, and never in a condition or beside an operator, so a '{' after a condition always starts a block", "declare a variable before this line, as in x := " + value + ", and use x")
 }
 
 pub fn read_expr(src: str, pos: int, depth: int) -> int {
@@ -678,28 +822,25 @@ fn read_power(src: str, pos: int, depth: int) -> int {
 pub fn read_primary(src: str, pos: int, depth: int) -> int {
 	mut at := read_operand(src, pos, depth)
 	for kind(src, at) == "[" {
-		at = read_indexes(src, at, depth)
-		if kind(src, at) == "." {
-			at = read_method(src, at, depth)
+		item := read_index(src, at, depth)
+		at = read_dotted(src, item)
+		if at != item and kind(src, at) == "(" {
+			at = read_call_args(src, at, depth)
 		}
 	}
 	return at
 }
 
-# The '.' at pos after an item, and the call of a function of it.
-fn read_method(src: str, pos: int, depth: int) -> int {
-	at := take_name(src, token.next(src, pos), METHOD)
-	if kind(src, at) != "(" {
-		expected(src, at, describe("("), METHOD, "")
-	}
-	return read_call_args(src, at, depth)
+# The index at pos.
+fn read_index(src: str, pos: int, depth: int) -> int {
+	return take(src, read_expr(src, token.next(src, pos), depth), "]", INDEX)
 }
 
-# Every index from pos on, of which there may be none.
-pub fn read_indexes(src: str, pos: int, depth: int) -> int {
+# Every '.' from pos on with the name after it, of which there may be none.
+fn read_dotted(src: str, pos: int) -> int {
 	mut at := pos
-	for kind(src, at) == "[" {
-		at = take(src, read_expr(src, token.next(src, at), depth), "]", INDEX)
+	for kind(src, at) == "." {
+		at = take_dotted(src, at)
 	}
 	return at
 }
@@ -714,17 +855,19 @@ pub fn read_operand(src: str, pos: int, depth: int) -> int {
 		return token.next(src, pos)
 	}
 	if k == "NAME" {
-		mut at := token.next(src, pos)
-		for kind(src, at) == "." {
-			at = take_dotted(src, at)
-		}
+		at := read_dotted(src, token.next(src, pos))
 		if kind(src, at) == "(" {
 			return read_call_args(src, at, depth)
 		}
 		return at
 	}
 	if k == "(" {
-		return take_close(src, read_expr(src, token.next(src, pos), depth))
+		at := token.next(src, pos)
+		end := read_expr(src, at, depth)
+		if kind(src, end) == "{" and is_named(src, at, end) {
+			refuse_struct(src, last_operand(src, at, end))
+		}
+		return take_close(src, end)
 	}
 	if k == "[" {
 		return read_list(src, pos, depth)
@@ -739,6 +882,9 @@ fn read_list(src: str, pos: int, depth: int) -> int {
 		at = read_expr(src, at, depth)
 		for kind(src, at) == "," {
 			at = read_expr(src, token.next(src, at), depth)
+		}
+		if kind(src, at) == "{" and is_named(src, pos, at) {
+			refuse_struct(src, last_operand(src, pos, at))
 		}
 	}
 	return take(src, at, "]", LIST)
@@ -762,6 +908,9 @@ fn read_embedded(src: str, pos: int, depth: int) {
 # Refuses the token at pos, which is where a value has to start.
 fn refuse_no_value(src: str, pos: int) {
 	k := kind(src, pos)
+	if k == "object" and byte_at(src, token.next(src, pos)) == 123 {
+		refuse_struct(src, pos)
+	}
 	mut why := "a value is a number, a string, a character, true, false, a name, a call, a list, or an expression in ( )"
 	mut help := ""
 	if k == "NEWLINE" or k == "EOF" {
@@ -781,6 +930,9 @@ fn refuse_no_value(src: str, pos: int) {
 	}
 	if k == "print" or k == "break" or k == "continue" {
 		why = k + " is a keyword that starts a statement: it gives no value, and no name is " + k
+	}
+	if k == "object" {
+		why = OBJECT
 	}
 	if k == "_" {
 		why = "_ is a keyword and never a name: it is only a case of a match, as in _ => f()"
@@ -803,24 +955,43 @@ fn refuse_no_value(src: str, pos: int) {
 
 # Takes the '.' at pos and the name after it.
 fn take_dotted(src: str, pos: int) -> int {
-	return take_name(src, token.next(src, pos), "after a module and a '.' comes a name of that module, as in lexer.next(), and after a list one of its functions, as in xs.pop()")
+	return take_name(src, token.next(src, pos), "after a '.' comes a name of the module before it, as in lexer.next(), a field of the value before it, as in p.x, or a function of a list, as in xs.pop()")
 }
 
-# The rest of a call, after its first name.
-fn read_call(src: str, pos: int, depth: int) -> int {
-	mut at := pos
-	for kind(src, at) == "." {
-		at = take_dotted(src, at)
+# The call that starts at pos, or the assignment to a field or an item.
+fn read_place_stmt(src: str, pos: int, depth: int) -> int {
+	mut last := pos
+	mut at := token.next(src, pos)
+	for kind(src, at) == "." or kind(src, at) == "[" {
+		last = at
+		if kind(src, at) == "." {
+			at = take_dotted(src, at)
+		} else {
+			at = read_index(src, at, depth)
+		}
+	}
+	k := kind(src, at)
+	if k == "=" {
+		return read_value(src, token.next(src, at), depth)
+	}
+	if token.text(src, last) == "[" {
+		expected(src, at, "'=' or '.'", ITEM, "")
+	}
+	if k == "{" and is_fields(src, at) and called_name(src, pos) == token.next(src, last) {
+		refuse_struct(src, pos)
+	}
+	if k != "(" {
+		expected(src, at, "'=' or '('", "a statement that starts with a name and a '.' changes a field, as in p.x = 1, or calls a function, as in lexer.next() or xs.append(1)", "")
 	}
 	return read_call_args(src, at, depth)
 }
 
 pub fn read_call_args(src: str, pos: int, depth: int) -> int {
-	mut at := take(src, pos, "(", "a statement that starts with a module and a '.' is a call, as in lexer.next(): nothing in a module can change")
+	mut at := token.next(src, pos)
 	if kind(src, at) != ")" {
-		at = read_expr(src, at, depth)
+		at = read_value(src, at, depth)
 		for kind(src, at) == "," {
-			at = read_expr(src, token.next(src, at), depth)
+			at = read_value(src, token.next(src, at), depth)
 		}
 	}
 	return take_close(src, at)
@@ -942,13 +1113,48 @@ pub fn shown_to(src: str, pos: int, last: int) -> str {
 	return names
 }
 
-# The call of a function of the variable at pos, or of an item of it, as the source has it, but without
-# the indexes: xs.pop or xs[...].pop. name is where the name of the function is.
+# The function name that is called on the variable at pos, or on a field or an item of it, as the source has it, but
+# without the indexes: xs.pop, xs[...].pop or p.items.pop.
 pub fn shown_method(src: str, pos: int, name: int) -> str {
-	if token.text(src, token.next(src, pos)) == "[" {
-		return token.text(src, pos) + "[...]." + token.text(src, name)
+	mut all := token.text(src, pos)
+	mut indexed := false
+	mut at := token.next(src, pos)
+	for is_part(src, at) {
+		if token.text(src, at) == "." {
+			all = all + "." + token.text(src, token.next(src, at))
+			indexed = false
+		} else {
+			if not indexed {
+				all = all + "[...]"
+			}
+			indexed = true
+		}
+		at = part_end(src, at)
 	}
-	return shown_to(src, pos, name)
+	return all + "." + token.text(src, name)
+}
+
+# Tells whether an index or a field starts at pos, after a value. A name that is called is no field, but a
+# function of the value before it.
+pub fn is_part(src: str, pos: int) -> bool {
+	return token.text(src, pos) == "[" or (token.text(src, pos) == "." and token.text(src, after_dot(src, pos)) != "(")
+}
+
+# The token after the index or the field that starts at pos.
+pub fn part_end(src: str, pos: int) -> int {
+	if token.text(src, pos) == "." {
+		return after_dot(src, pos)
+	}
+	return read_index(src, pos, 0)
+}
+
+# The token after every index and every field from pos on, of which there may be none.
+pub fn parts_end(src: str, pos: int) -> int {
+	mut at := pos
+	for is_part(src, at) {
+		at = part_end(src, at)
+	}
+	return at
 }
 
 # The first token that is not a line end.
@@ -960,7 +1166,7 @@ pub fn first_token(src: str) -> int {
 	return pos
 }
 
-# The first token of the first function or constant, or the end of the file.
+# The first token of the first definition, or the end of the file.
 pub fn first_definition(src: str) -> int {
 	mut pos := first_token(src)
 	for is_import(src, pos) {
@@ -969,9 +1175,41 @@ pub fn first_definition(src: str) -> int {
 	return pos
 }
 
-# Tells whether the definition at pos is a constant, and not a function.
-pub fn is_constant(src: str, pos: int) -> bool {
-	return token.text(src, pos) == "const" or token.text(src, token.next(src, pos)) == "const"
+# What the definition at pos is: "fn", "const" or "struct".
+pub fn definition(src: str, pos: int) -> str {
+	if is_pub(src, pos) {
+		return token.text(src, token.next(src, pos))
+	}
+	return token.text(src, pos)
+}
+
+# The first field of the struct at pos, or its '}'.
+pub fn first_field(src: str, pos: int) -> int {
+	return first_stmt(src, token.next(src, name_of(src, pos)))
+}
+
+# Tells whether the value at pos creates a struct.
+pub fn is_struct(src: str, pos: int) -> bool {
+	return token.text(src, pos) == "object" or token.text(src, token.next(src, called_name(src, pos))) == "{"
+}
+
+# The first field of the struct that the value at pos creates, or its '}'.
+pub fn first_given(src: str, pos: int) -> int {
+	return token.next(src, token.next(src, called_name(src, pos)))
+}
+
+# The value of the field at pos in a struct that is created.
+pub fn given_value(src: str, pos: int) -> int {
+	return token.next(src, token.next(src, pos))
+}
+
+# The field after the one at pos in a struct that is created, or its '}'.
+pub fn next_given(src: str, pos: int) -> int {
+	end := read_given(src, pos, 0)
+	if token.text(src, end) == "," {
+		return token.next(src, end)
+	}
+	return end
 }
 
 # The name that the definition at pos defines.
@@ -1011,6 +1249,20 @@ pub fn next_param(src: str, pos: int) -> int {
 # The type after the name at pos and its ':'.
 pub fn type_after(src: str, pos: int) -> int {
 	return token.next(src, token.next(src, pos))
+}
+
+# The type of the items of the list type at pos.
+pub fn item_type(src: str, pos: int) -> int {
+	return token.next(src, token.next(src, pos))
+}
+
+# The type inside of every list of the type at pos, which is that type itself when it is no list.
+pub fn innermost(src: str, pos: int) -> int {
+	mut at := pos
+	for token.text(src, at) == "list" {
+		at = item_type(src, at)
+	}
+	return at
 }
 
 # The token after the type at pos.
@@ -1084,14 +1336,9 @@ pub fn next_item(src: str, pos: int) -> int {
 	return end
 }
 
-# The token after the index whose '[' is at pos.
-pub fn index_end(src: str, pos: int) -> int {
-	return token.next(src, read_expr(src, token.next(src, pos), 0))
-}
-
 # The condition of the return at pos, or -1 when it has none.
 pub fn return_condition(src: str, pos: int) -> int {
-	end := read_expr(src, token.next(src, pos), 0)
+	end := read_value(src, token.next(src, pos), 0)
 	if token.text(src, end) == "if" {
 		return token.next(src, end)
 	}

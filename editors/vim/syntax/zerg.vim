@@ -10,9 +10,11 @@ endif
 
 " ---- Keywords ----
 
-syntax keyword zergKeyword mut pub const object struct enum impl spec in
+syntax keyword zergKeyword mut pub const enum impl spec in
 syntax keyword zergInclude import as
 syntax keyword zergKeyword fn skipwhite nextgroup=zergFunction
+syntax keyword zergKeyword struct skipwhite nextgroup=zergStruct
+syntax keyword zergObject object
 syntax keyword zergConditional if else match _
 syntax keyword zergRepeat for break continue
 syntax keyword zergStatement print return
@@ -28,18 +30,23 @@ syntax match zergFunction "\<\h\w*\>" contained
 syntax match zergCall "\<\h\w*\>\ze\s*("
 syntax match zergBuiltin "\<\%(arg\|program_folder\|file_exists\|len\|byte_at\|slice\|cc\|fail\|internal_error\)\>\ze\s*("
 
+" A struct is a type where it is defined, and before the '{' of its fields.
+syntax match zergStruct "\<\h\w*\>" contained
+syntax match zergCreated "\<\h\w*\>\ze{"
+
 " A type follows ':' or '->', or converts a value, as in str(1). Anywhere else, 'str' is just a
-" name.
+" name. A result is always a type; what follows a ':' may be the value of a field.
 syntax match zergType "\<\%(int\|uint\|byte\|rune\|float\|bool\|str\)\>" contained
+syntax match zergResult "\<\h\w*\>\%(\.\h\w*\)*" contained contains=zergObject
 " The type of the items of a list follows its '[', and is perhaps a list too.
-syntax match zergItems "\[" contained skipwhite nextgroup=zergType,zergList
+syntax match zergItems "\[" contained skipwhite nextgroup=zergList,zergResult
 syntax match zergConversion "\<\%(int\|uint\|byte\|rune\|float\|str\)\>\ze\s*("
 
 " ---- Operators ----
 
 syntax match zergOperator "[-+*/%<>=&|^~]\|//\|=>\|[=!<>:]="
 syntax match zergColon ":=\@!" skipwhite nextgroup=zergType
-syntax match zergArrow "->" skipwhite nextgroup=zergType
+syntax match zergArrow "->" skipwhite nextgroup=zergList,zergResult
 
 " ---- Literals ----
 
@@ -82,6 +89,10 @@ highlight default link zergCall Function
 highlight default link zergBuiltin Special
 highlight default link zergType Type
 highlight default link zergList Type
+highlight default link zergResult Type
+highlight default link zergStruct Type
+highlight default link zergCreated Type
+highlight default link zergObject Type
 highlight default link zergConversion Type
 highlight default link zergOperator Operator
 highlight default link zergColon Delimiter

@@ -38,8 +38,9 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 - 帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，以及有兩個 `.` 的名稱
 - [`struct`](language.zh-TW.md#struct)、它的欄位與 `object{}`，以及 [`enum`](language.zh-TW.md#enum)
 - [`print`](language.zh-TW.md#print)、[sugar](language.zh-TW.md#sugar) 與 [shadow](language.zh-TW.md#shadow)
-- [`break` 與 `continue`](language.zh-TW.md#break-與-continue)、[`list`](language.zh-TW.md#list)、
-  [`for x in xs`](language.zh-TW.md#for-x-in-xs)，以及 [list comprehension](language.zh-TW.md#list-comprehension)
+- [`break` 與 `continue`](language.zh-TW.md#break-與-continue)、[`list`](language.zh-TW.md#list)（讀取原始碼所需的幾種
+  `list[byte]` 寫法除外）、[`for x in xs`](language.zh-TW.md#for-x-in-xs)，以及
+  [list comprehension](language.zh-TW.md#list-comprehension)
 
 `zerg0` 不做任何檢查，因此錯誤的程式它也會建置：所有錯誤都由 `zerg` 找出。它只在 C 取決於型別時才求出型別。
 
@@ -57,7 +58,7 @@ C 的每一行都帶有 `#line`，因此 `cc` 的錯誤也會指出 `src/compile
 ## 第一個 zerg
 
 `zerg` 能做到自身原始碼所需的事，其他的很少。它不建樹，逐一把 `GRAMMAR` 的語法形式轉成 C：token 是原始碼中的一個位置，
-因為 `zerg0` 無法讀取 list。它拒絕所有[有錯誤](errors.zh-TW.md)的程式。
+因為 `zerg0` 無法讀取由它們組成的 list。它拒絕所有[有錯誤](errors.zh-TW.md)的程式。
 
 ### zerg 的檔案
 
@@ -86,6 +87,9 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 運算式在哪裡結束，所以語法錯誤只會來自 recognizer。C 產生器不拒絕任何程式。
 
 - 每個 `src` 都以模組的路徑與 `:` 開頭，例如 `a/b:`；主檔案只有 `:`。因此只憑一個位置，訊息就知道是哪個檔案。
+- 原始碼先讀成 `list[byte]`，是 UTF-8 時轉成 `str`。不是時，每個錯誤的位元組換成控制字元 SUB（26），因此所有位置都不變。
+  原本的位元組寫在最後一個換行之後，例如 `:12=255:`，而且只記錄第一個有錯誤的行：沒有訊息會提到更後面的行。
+  因此以換行結尾的 `src` 就是 UTF-8。
 - `load` 讓每個檔案各出現一次，全部放在一個 `str` 中，每個都寫在自己的大小之後，並排在它引入的檔案之後。
   `loading` 是正在等待 `src` 的檔案，循環由此找出。
 - `number`、`signed` 與 `whole` 是還沒有型別的運算式的型別，說明它能成為什麼：任何數字型別、只有 `int` 或 `float`，
@@ -157,6 +161,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
   `in` 之後的 list，再讀項目，因為項目需要該名稱的型別。
 - list 的每個項目是一步，list 本身再一步，並接手所有的項目。改變項目時，路徑上的每個索引各向 `zg_change` 取得一次位置，再存入新的值。
   `append`、`insert`、`pop` 與 `remove` 是呼叫 runtime，並給它 list 的位置與項目的位置。
+- `list[byte]` 的 `str(x)` 是 `zg_bytes_to_str`。其他 list 的文字是 `zg_list_to_str`，在另一個值裡面的 `list[byte]` 也是。
 - `print` 是以 `str(x)` 那一步呼叫 `zg_print`。
 - C 的 `main` 依序呼叫 `zg_start`、程式的 `main` 與 `zg_end`。
 
@@ -168,6 +173,8 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
   變數在取得另一個值時、所在區塊結束時，以及離開該區塊的 `return`、`break` 或
   `continue` 之前釋放它的 `str`。`struct` 與 `enum` 中的每個 `str` 與每個 list
   也遵循同一條規則。
+- `str` 是 UTF-8。只有來自程式外部的位元組、`slice` 與 `list[byte]` 需要檢查，而且 `slice` 只看兩端：
+  其他動作都是從既有的 `str` 產生新的 `str`。
 - list 也有擁有者計數，並遵循同一條規則，因此複製只是多一個擁有者。還有其他擁有者時，改變之前會先複製出自己的 list，
   因此改變不會出現在其他複製裡。list 放滿時，空間加倍。
 - 不論 `T` 是什麼，list 在 C 中都是同一個型別。它指向一個 `zg_items`，其中有項目的大小，以及如何保留、釋放與比較項目，

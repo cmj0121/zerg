@@ -179,7 +179,7 @@ fn enum_entries(functions: str, typ: str) -> str {
 pub const BUILTINS := ":arg:=str(int,):program_folder:=str():file_exists:=bool(str,str,):len:=int(str,):byte_at:=int(str,int,):slice:=str(str,int,int,):cc:=int(str,str,str,):fail:=(str,):internal_error:=(str,):"
 
 # The functions of the runtime that only a file of the standard library has, under their names in C.
-pub const RUNTIME := ":zg_read_file:=str(str,):zg_write_file:=(str,str,):"
+pub const RUNTIME := ":zg_read_file:=str(str,):zg_read_bytes:=list[byte](str,):zg_write_file:=(str,str,):"
 
 pub fn has(names: str, word: str) -> bool {
 	return bytes.after_part(names, ":" + word + ":") >= 0

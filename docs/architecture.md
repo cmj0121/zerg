@@ -38,8 +38,9 @@ C. These are in `GRAMMAR`, but not in `zerg0`:
 - an `import` with `as` or `pub`, or of a file in another folder, and a name with two `.`
 - a [`struct`](language.md#struct), its fields and `object{}`, and an [`enum`](language.md#enum)
 - [`print`](language.md#print), [sugar](language.md#the-sugar) and [shadowing](language.md#shadowing)
-- [`break` and `continue`](language.md#break-and-continue), a [`list`](language.md#list),
-  [`for x in xs`](language.md#for-x-in-xs), and a [list comprehension](language.md#a-list-comprehension)
+- [`break` and `continue`](language.md#break-and-continue), a [`list`](language.md#list) but for the few forms
+  of a `list[byte]` that read a source, [`for x in xs`](language.md#for-x-in-xs), and a
+  [list comprehension](language.md#a-list-comprehension)
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it.
@@ -59,8 +60,8 @@ The C has a `#line` for each line, so an error of `cc` names the file and the li
 ## The first zerg
 
 `zerg` can do what its own source needs, and little more. It turns the forms of `GRAMMAR` into C one by one, without a
-tree: a token is a position in the source, because `zerg0` cannot read a list. It refuses every program that has
-[an error](errors.md).
+tree: a token is a position in the source, because `zerg0` cannot read a list of them. It refuses every program that
+has [an error](errors.md).
 
 ### The files of zerg
 
@@ -91,6 +92,10 @@ error comes only from the recognizer. The C generator refuses nothing.
 
 - Every `src` starts with the path of its module and a `:`, as `a/b:`, or with only the `:` for the main file. So a
   position is enough for a message to name its file.
+- A source is read as a `list[byte]`, and becomes a `str` when it is UTF-8. When it is not, each byte that is wrong
+  becomes a SUB, the control character 26, so every position stays. What the bytes were comes after the last line end,
+  as `:12=255:`, only for the first line that has one: no message is about a later line. So a `src` that ends with a
+  line end is UTF-8.
 - `load` gives every file once, as one `str`, each after its size and after the files it imports. `loading` holds the
   files that wait for `src`, which is how a cycle is found.
 - `number`, `signed` and `whole` are the types of an expression without a type, and tell what it can become: any type of
@@ -172,6 +177,8 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 - Each item of a list is a step, and the list one more, which takes all of them over. A change of an item asks
   `zg_change` for its place, once for each index on the way, and stores the new value there. `append`, `insert`, `pop`
   and `remove` are a call of the runtime with the place of the list and that of the item.
+- The `str(x)` of a `list[byte]` is `zg_bytes_to_str`. The text of any other list is `zg_list_to_str`, and so is that of
+  a `list[byte]` inside of another value.
 - A `print` is a call of `zg_print` with the step of `str(x)`.
 - The C `main` calls `zg_start`, the `main` of the program, and `zg_end`.
 
@@ -184,6 +191,8 @@ compiled into every binary.
   `str` owns it, and the step that uses it takes it over. A variable releases its `str` when it gets another value, when
   its block ends, and before a `return`, a `break` or a `continue` that leaves the block. In a `struct` or an `enum`,
   every `str` and every list follows the same rule.
+- A `str` is UTF-8. Only bytes from outside of the program, a `slice` and a `list[byte]` need a check, and a `slice`
+  only looks at its two ends: whatever else makes a `str` makes it from others.
 - A list has a count of its owners too, and follows the same rule, so a copy is one more owner. A change makes a list
   of its own first when there is another owner, so no copy shows it. The room of a list doubles when it is full.
 - A list is the same C type for every `T`. It points to a `zg_items`, which tells the size of an item, and how to keep,

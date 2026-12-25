@@ -6,7 +6,6 @@
 # The files are one str, each after its size: "7:a/b:..." There is one of each, and it comes after
 # the files it imports.
 
-import "io"
 import "pkg:bytes"
 import "pkg:integer"
 import "pkg:scope"
@@ -25,8 +24,7 @@ pub fn load(src: str, files: str, loading: str) -> str {
 	for syntax.is_import(src, pos) {
 		path := syntax.import_path(src, pos)
 		if not is_loaded(all, path) {
-			text := io.read_file(source.root(path) + source.file_of(path))
-			all = load(path + ":" + text + "\n", all, loading + source.title(path) + "//")
+			all = load(source.read(path, source.root(path) + source.file_of(path)), all, loading + source.title(path) + "//")
 		}
 		pos = token.next(src, syntax.read_import(src, pos))
 	}

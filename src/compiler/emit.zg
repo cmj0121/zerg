@@ -1446,6 +1446,9 @@ fn converted(pos: int, last: str, typ: str) -> str {
 	if from == typ {
 		return value
 	}
+	if from == "list[byte]" {
+		return step(typ, pos, step_code(value), "zg_bytes_to_str(" + step_name(value) + ")")
+	}
 	if typ == "str" {
 		return step(typ, pos, step_code(value), as_text(from) + step_name(value) + ")")
 	}
@@ -1459,7 +1462,8 @@ fn converted(pos: int, last: str, typ: str) -> str {
 	return step(typ, pos, step_code(value), run + step_name(value) + ")")
 }
 
-# The start of the call that gives the str(x) of a value of the type typ, which is no str.
+# The start of the call that gives the text of a value of the type typ, which is no str. The text of a
+# list[byte] is its numbers, as it is inside of another value: converted has the one of a list[byte] alone.
 fn as_text(typ: str) -> str {
 	if scope.is_defined(typ) {
 		return "text_" + c_defined(typ) + "("

@@ -21,7 +21,7 @@ Zerg 程式的意義。語法在 [`GRAMMAR`](../GRAMMAR)，編譯器拒絕的內
 | `rune`    | 32 位元無號整數，代表一個字元，例如 `'a'`   |
 | `float`   | IEEE-754 的 binary64                        |
 | `bool`    | `true` 或 `false`                           |
-| `str`     | 永不改變的一串位元組                        |
+| `str`     | 永不改變的 UTF-8 文字；見 [str](#str)       |
 | `object`  | 沒有內容：唯一的值是 `object{}`             |
 | `list[T]` | 任意數量、型別為 `T` 的值；見 [list](#list) |
 
@@ -87,9 +87,11 @@ fn half(b: byte) -> float {
 | `str`           | `x`                                                                          |
 | `struct`        | [它的欄位](#struct-的文字)，例如 `(x: 1, y: 2)`；`object{}` 則是 `()`        |
 | `enum`          | [它的變體](#enum-的文字)，例如 `Rect(2, 3)` 或 `Empty`                       |
-| `list[T]`       | 每個項目的 `str(x)`，例如 `[1, 2]`；其中的 `str` 加上引號，例如 `["a", "b"]` |
+| `list[byte]`    | 這些位元組代表的文字；不是 UTF-8 時引發例外                                  |
+| 其他 list       | 每個項目的 `str(x)`，例如 `[1, 2]`；其中的 `str` 加上引號，例如 `["a", "b"]` |
 
-`float` 從 `1e16` 起，以及小於 `0.0001` 時使用指數。
+`float` 從 `1e16` 起，以及小於 `0.0001` 時使用指數。`list[byte]` 在另一個值裡面時是數字，例如 `[[97, 98]]` 或
+`(data: [97, 98])`，因此任何值都不會因為其中的位元組而引發例外。
 
 ### Runtime exception
 
@@ -151,6 +153,32 @@ fn show(n: int) -> str {
   即使沒有任何地方使用該常數。
 - 常數可以是 `float`：一個數字、它前面的 `-`、另一個常數，或整數的 `float(x)`。`float` 的其他運算都不計算，
   因為 `zerg` 不會像 IEEE-754 那樣捨入。
+
+## str
+
+`str` 一定是有效的 UTF-8，因此程式能把每個 `str` 都當成文字使用。其他的位元組是 `list[byte]`：
+
+```zerg
+import "io"
+
+fn main() {
+    text := io.read_file("a.txt")       # str
+    data := io.read_bytes("a.png")      # list[byte]，檔案可以是任何內容
+    name := str([b'a', b'b'])           # "ab"
+}
+```
+
+會產生其他 `str` 的動作，當場引發例外：
+
+| 動作                          | 例外                              | 何時                            |
+| ----------------------------- | --------------------------------- | ------------------------------- |
+| `io.read_file(path)`          | `<path>: is not UTF-8`            | 檔案不是 UTF-8                  |
+| `arg(i)`                      | `an argument is not UTF-8`        | 該引數不是 UTF-8                |
+| `slice(s, from, to)`          | `str slice inside a character`    | `from` 或 `to` 在一個字元的中間 |
+| `str(b)`，`b` 是 `list[byte]` | `list[byte] is not UTF-8`         | 這些位元組不是 UTF-8            |
+| `program_folder()`            | `the program folder is not UTF-8` | 資料夾的路徑不是 UTF-8          |
+
+`len`、`byte_at` 與 `slice` 以位元組計算，不是以字元計算。
 
 ## struct
 
@@ -247,7 +275,8 @@ fn main() {
 
 `str(x)` 與 `print x` 顯示欄位的名稱與值，不顯示型別的名稱：
 
-- 裡面的 `str` 有引號，並使用跳脫 `\n`、`\t`、`\"` 與 `\\`，例如 `(name: "a \"b\"")`。其他欄位與 `str(x)` 的結果相同。
+- 裡面的 `str` 有引號，並使用跳脫 `\n`、`\t`、`\"` 與 `\\`，例如 `(name: "a \"b\"")`。
+  裡面的 `list[byte]` 是數字，例如 `(data: [97, 98])`。其他欄位與 `str(x)` 的結果相同。
 - 裡面的 `struct` 有自己的 `( )`，例如 `(from: (x: 0, y: 0), to: (x: 1, y: 2))`。
 
 ### object
@@ -429,7 +458,7 @@ fn main() {
 ### enum 的文字
 
 `str(x)` 與 `print x` 顯示變體的名稱與它的值，例如 `Rect(2, 3)`，不顯示型別的名稱。不帶值的變體只有名稱。
-裡面的 `str` 有引號，[與 `struct` 相同](#struct-的文字)。
+裡面的 `str` 有引號，`list[byte]` 是數字，[與 `struct` 相同](#struct-的文字)。
 
 ### 包含自己的型別
 
@@ -648,10 +677,11 @@ builtin 是 `zerg` 的原始碼需要、而 Zerg 無法表達的功能：
 
 `import "io"` 引入標準函式庫的模組，標準函式庫以 Zerg 寫成：
 
-| 模組 | 函式                            | 作用                                                 |
-| ---- | ------------------------------- | ---------------------------------------------------- |
-| `io` | `read_file(path: str) -> str`   | 整個檔案；無法讀取時引發 runtime exception           |
-| `io` | `write_file(path: str, s: str)` | 把整個檔案換成 `s`；無法寫入時引發 runtime exception |
+| 模組 | 函式                                  | 作用                                                     |
+| ---- | ------------------------------------- | -------------------------------------------------------- |
+| `io` | `read_file(path: str) -> str`         | 整個檔案；無法讀取或不是 UTF-8 時引發 runtime exception  |
+| `io` | `read_bytes(path: str) -> list[byte]` | 整個檔案，內容完全不變；無法讀取時引發 runtime exception |
+| `io` | `write_file(path: str, s: str)`       | 把整個檔案換成 `s`；無法寫入時引發 runtime exception     |
 
 ```zerg
 import "io"

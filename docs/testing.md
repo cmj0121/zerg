@@ -22,7 +22,7 @@ Each step is a target of its own, and `make help` leaves it out:
 | `make selfhost` | prove that `zerg` builds itself, byte for byte                                     |
 | `make anywhere` | prove that `zerg` finds its runtime and the standard library from any folder       |
 | `make failures` | prove what `zerg` says when the C compiler fails, and that it hides what `cc` says |
-| `make files`    | prove that `io.write_file` writes a whole file or changes nothing                  |
+| `make files`    | prove that `io` reads and writes whole files, and that no `str` is not UTF-8       |
 | `make print`    | prove that `print` writes a value and a list of each type, and loses no text       |
 | `make why`      | prove that `make build` says why when a mistake keeps `zerg1` from ending          |
 | `make contract` | prove that generated C and the runtime keep the [C contract](c-contract.md)        |

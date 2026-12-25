@@ -13,19 +13,23 @@ const (
 	Int     = "int"
 	Bool    = "bool"
 	Str     = "str"
+	List    = "list" // of byte
 	Nothing = ""
 )
 
-var cTypes = map[string]string{Int: "int64_t ", Bool: "bool ", Str: "zg_str *", Nothing: "void "}
+// drops has the function that releases a value, for each type with owners.
+var drops = map[string]string{Str: "zg_drop", List: "zg_drop_list"}
+
+var cTypes = map[string]string{Int: "int64_t ", Bool: "bool ", Str: "zg_str *", List: "zg_list *", Nothing: "void "}
 
 // An emitter writes the functions of a program as C. Names of Zerg get a prefix: f_ for a
 // function of the main file, m<size><module>_ for one of a module, and v_ for a variable.
 //
 // Every step of an expression goes to a C variable of its own, so the order is from left to
-// right. Every step that gives a str owns it, and the step that uses it takes it over.
+// right. Every step that gives a str or a list owns it, and the step that uses it takes it over.
 //
 // It checks nothing. It knows types only to give each C variable its type, and because C does
-// different things with a str and an int.
+// different things with a str, a list and an int.
 type emitter struct {
 	code    strings.Builder
 	files   map[string]*File  // by the name of the module
@@ -35,12 +39,12 @@ type emitter struct {
 	vars    map[string]string // the type of each variable of this function
 	indent  int
 	steps   int        // in this function
-	strs    [][]string // the variables to release, for each open block
+	owners  [][]string // the variables to release, for each open block
 }
 
 // builtins are the functions of the runtime. Those that start with zg_ are for the standard library.
 var builtins = map[string]string{
-	"arg": Str, "zg_read_file": Str, "program_folder": Str, "len": Int, "byte_at": Int, "slice": Str, "cc": Int, "fail": Nothing,
+	"arg": Str, "zg_read_file": Str, "zg_read_bytes": List, "program_folder": Str, "len": Int, "byte_at": Int, "slice": Str, "cc": Int, "fail": Nothing,
 	"internal_error": Nothing, "file_exists": Bool, "str": Str, "zg_write_file": Nothing,
 }
 
@@ -105,14 +109,14 @@ func (e *emitter) line(format string, args ...any) {
 }
 
 func (e *emitter) function(f *Function) {
-	e.at, e.steps, e.vars, e.strs = f.Name.Line, 0, map[string]string{}, [][]string{nil}
+	e.at, e.steps, e.vars, e.owners = f.Name.Line, 0, map[string]string{}, [][]string{nil}
 	e.line("%s {", prototype(e.file.Module, f))
 	for _, p := range f.Params {
 		e.declare(p.Name.Text, p.Type.Text)
 	}
 	e.block(f.Body)
 	e.indent++
-	e.release(e.strs)
+	e.release(e.owners)
 	e.indent--
 	e.line("}\n")
 }
@@ -121,16 +125,17 @@ func (e *emitter) function(f *Function) {
 // so the last one with a name is the one that is meant.
 func (e *emitter) declare(name, typ string) {
 	e.vars[name] = typ
-	if typ == Str {
-		last := len(e.strs) - 1
-		e.strs[last] = append(e.strs[last], name)
+	if drops[typ] != "" {
+		last := len(e.owners) - 1
+		e.owners[last] = append(e.owners[last], name)
 	}
 }
 
 func (e *emitter) release(blocks [][]string) {
 	for i := len(blocks) - 1; i >= 0; i-- {
 		for j := len(blocks[i]) - 1; j >= 0; j-- {
-			e.line("zg_drop(v_%s);", blocks[i][j])
+			name := blocks[i][j]
+			e.line("%s(v_%s);", drops[e.vars[name]], name)
 		}
 	}
 }
@@ -139,14 +144,14 @@ func (e *emitter) release(blocks [][]string) {
 // this never runs: the return has released every variable.
 func (e *emitter) block(body []*Stmt) {
 	e.indent++
-	e.strs = append(e.strs, nil)
-	last := len(e.strs) - 1
+	e.owners = append(e.owners, nil)
+	last := len(e.owners) - 1
 	for _, s := range body {
 		e.at = s.Line
 		e.stmt(s)
 	}
-	e.release(e.strs[last:])
-	e.strs = e.strs[:last]
+	e.release(e.owners[last:])
+	e.owners = e.owners[:last]
 	e.indent--
 }
 
@@ -159,10 +164,14 @@ func (e *emitter) stmt(s *Stmt) {
 		e.declare(name, typ)
 	case "=":
 		value, _ := e.expr(s.Value)
-		if e.vars[name] == Str {
-			e.line("zg_drop(v_%s);", name)
+		if drop := drops[e.vars[name]]; drop != "" {
+			e.line("%s(v_%s);", drop, name)
 		}
 		e.line("v_%s = %s;", name, value)
+	case "[":
+		index, _ := e.expr(s.Index)
+		value, _ := e.expr(s.Value)
+		e.line("*(uint8_t *)zg_change(&v_%s, %s) = (uint8_t)%s;", name, index, value)
 	case "call":
 		e.line("%s;", e.call(s.Value))
 	case "if":
@@ -182,7 +191,7 @@ func (e *emitter) stmt(s *Stmt) {
 		e.line("}")
 	case "return":
 		value, _ := e.expr(s.Value)
-		e.release(e.strs)
+		e.release(e.owners)
 		e.line("return %s;", value)
 	}
 }
@@ -224,6 +233,9 @@ func (e *emitter) expr(x *Expr) (value, typ string) {
 		if e.vars[text] == Str {
 			return e.step(Str, "zg_keep(v_%s)", text)
 		}
+		if e.vars[text] == List {
+			return e.step(List, "zg_keep_list(v_%s)", text)
+		}
 		return e.step(e.vars[text], "v_%s", text)
 	case "not":
 		value, _ := e.expr(x.Args[0])
@@ -244,6 +256,11 @@ func (e *emitter) expr(x *Expr) (value, typ string) {
 		return left, Bool
 	}
 	right, _ := e.expr(x.Args[1])
+	if text == "[" { // a byte is an int here
+		value, typ = e.step(Int, "*(uint8_t *)zg_item(%s, %s)", left, right)
+		e.line("zg_drop_list(%s);", left)
+		return value, typ
+	}
 	switch {
 	case text == "+" && typ == Str:
 		return e.step(Str, "zg_join(%s, %s)", left, right)
@@ -281,11 +298,18 @@ func (e *emitter) constant(x *Expr) (*Expr, *File) {
 // call writes the arguments of a call, and returns the call itself.
 func (e *emitter) call(x *Expr) string {
 	var values []string
+	var typ string
 	for _, arg := range x.Args {
-		value, _ := e.expr(arg)
+		var value string
+		value, typ = e.expr(arg)
 		values = append(values, value)
 	}
-	if x.Token.Text == "str" { // src/compiler converts only an int
+	switch {
+	case x.Token.Text == "len" && typ == List:
+		return fmt.Sprintf("zg_len_list(%s)", values[0])
+	case x.Token.Text == "str" && typ == List:
+		return fmt.Sprintf("zg_bytes_to_str(%s)", values[0])
+	case x.Token.Text == "str": // src/compiler converts nothing else but an int
 		return fmt.Sprintf("zg_int_to_str(%s)", values[0])
 	}
 	return fmt.Sprintf("%s(%s)", e.called(x), strings.Join(values, ", "))

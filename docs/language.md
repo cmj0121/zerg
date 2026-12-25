@@ -20,7 +20,7 @@ What a program of Zerg means. The syntax is in [`GRAMMAR`](../GRAMMAR), and what
 | `rune`    | an integer of 32 bits, without a sign, for a character; `'a'` is one |
 | `float`   | the binary64 of IEEE-754                                             |
 | `bool`    | `true` or `false`                                                    |
-| `str`     | bytes that never change                                              |
+| `str`     | text in UTF-8 that never changes; see [str](#str)                    |
 | `object`  | nothing: its only value is `object{}`                                |
 | `list[T]` | any number of values of the type `T`; see [list](#list)              |
 
@@ -81,18 +81,20 @@ Both sides have the same type, but for a shift and for the `**` of a `float`:
 - There is no `bool(x)`: compare instead, as in `x != 0`.
 - `str` takes every type:
 
-| `str(x)` of | Gives                                                                                             |
-| ----------- | ------------------------------------------------------------------------------------------------- |
-| an integer  | `x` in decimal                                                                                    |
-| a `rune`    | the character in UTF-8; raises `invalid rune` for a surrogate, or above 0x10FFFF                  |
-| a `float`   | the fewest digits that are read as `x` again: `3.0`, `-0.0`, `1.5e-7`, or `Inf`, `-Inf` and `NaN` |
-| a `bool`    | `true` or `false`                                                                                 |
-| a `str`     | `x`                                                                                               |
-| a `struct`  | [its fields](#the-text-of-a-struct), as `(x: 1, y: 2)`; `()` for an `object{}`                    |
-| an `enum`   | [its variant](#the-text-of-an-enum), as `Rect(2, 3)` or `Empty`                                   |
-| a `list[T]` | the `str(x)` of each item, as `[1, 2]`; a `str` inside is in quotes, as `["a", "b"]`              |
+| `str(x)` of    | Gives                                                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------- |
+| an integer     | `x` in decimal                                                                                    |
+| a `rune`       | the character in UTF-8; raises `invalid rune` for a surrogate, or above 0x10FFFF                  |
+| a `float`      | the fewest digits that are read as `x` again: `3.0`, `-0.0`, `1.5e-7`, or `Inf`, `-Inf` and `NaN` |
+| a `bool`       | `true` or `false`                                                                                 |
+| a `str`        | `x`                                                                                               |
+| a `struct`     | [its fields](#the-text-of-a-struct), as `(x: 1, y: 2)`; `()` for an `object{}`                    |
+| an `enum`      | [its variant](#the-text-of-an-enum), as `Rect(2, 3)` or `Empty`                                   |
+| a `list[byte]` | the text that the bytes are; raises when they are not UTF-8                                       |
+| another list   | the `str(x)` of each item, as `[1, 2]`; a `str` inside is in quotes, as `["a", "b"]`              |
 
-A `float` has an exponent from `1e16` on, and below `0.0001`.
+A `float` has an exponent from `1e16` on, and below `0.0001`. A `list[byte]` inside of another value has its numbers,
+as `[[97, 98]]` or `(data: [97, 98])`, so no value raises for the bytes in it.
 
 ### A runtime exception
 
@@ -155,6 +157,32 @@ literals, operators, conversions `T(x)` and other constants, in any order in the
   error of the compiler, also when nothing uses the constant.
 - A constant may be a `float`: a number, a `-` before it, another constant, or `float(x)` of an integer. Nothing else is
   computed with a `float`, since `zerg` does not round as IEEE-754 does.
+
+## str
+
+A `str` is always valid UTF-8, so a program can use every one as text. Bytes of any other kind are a `list[byte]`:
+
+```zerg
+import "io"
+
+fn main() {
+    text := io.read_file("a.txt")       # a str
+    data := io.read_bytes("a.png")      # a list[byte], whatever the file holds
+    name := str([b'a', b'b'])           # "ab"
+}
+```
+
+What would give any other `str` raises at once:
+
+| What                        | Raises                            | When                                    |
+| --------------------------- | --------------------------------- | --------------------------------------- |
+| `io.read_file(path)`        | `<path>: is not UTF-8`            | the file is not UTF-8                   |
+| `arg(i)`                    | `an argument is not UTF-8`        | that argument is not UTF-8              |
+| `slice(s, from, to)`        | `str slice inside a character`    | `from` or `to` is inside of a character |
+| `str(b)` for a `list[byte]` | `list[byte] is not UTF-8`         | the bytes are not UTF-8                 |
+| `program_folder()`          | `the program folder is not UTF-8` | the path of the folder is not UTF-8     |
+
+`len`, `byte_at` and `slice` count bytes, not characters.
 
 ## struct
 
@@ -256,8 +284,8 @@ fn main() {
 
 `str(x)` and `print x` show the names and the values of the fields, and not the name of the type:
 
-- A `str` inside is in quotes, with the escapes `\n`, `\t`, `\"` and `\\`, as in `(name: "a \"b\"")`. Any other field is
-  as `str(x)` gives it.
+- A `str` inside is in quotes, with the escapes `\n`, `\t`, `\"` and `\\`, as in `(name: "a \"b\"")`. A `list[byte]`
+  has its numbers, as in `(data: [97, 98])`. Any other field is as `str(x)` gives it.
 - A `struct` inside has its own `( )`, as in `(from: (x: 0, y: 0), to: (x: 1, y: 2))`.
 
 ### object
@@ -447,7 +475,8 @@ This [`match`](#match) is no sugar: nothing else tells which variant a value is 
 ### The text of an enum
 
 `str(x)` and `print x` show the name of the variant and its values, as `Rect(2, 3)`, and not the name of the type. A
-variant without values is only its name. A `str` inside is in quotes, [as in a `struct`](#the-text-of-a-struct).
+variant without values is only its name. A `str` inside is in quotes, and a `list[byte]` has its numbers,
+[as in a `struct`](#the-text-of-a-struct).
 
 ### A type that contains itself
 
@@ -673,10 +702,11 @@ They are what the source of `zerg` needs and Zerg cannot express:
 
 `import "io"` gives a module of the standard library, which is written in Zerg:
 
-| Module | Function                        | What it does                                                 |
-| ------ | ------------------------------- | ------------------------------------------------------------ |
-| `io`   | `read_file(path: str) -> str`   | the whole file; a runtime exception when it cannot be read   |
-| `io`   | `write_file(path: str, s: str)` | makes `s` the whole file; a runtime exception when it cannot |
+| Module | Function                              | What it does                                                   |
+| ------ | ------------------------------------- | -------------------------------------------------------------- |
+| `io`   | `read_file(path: str) -> str`         | the whole file; raises when it cannot be read, or is not UTF-8 |
+| `io`   | `read_bytes(path: str) -> list[byte]` | the whole file, byte for byte; raises when it cannot be read   |
+| `io`   | `write_file(path: str, s: str)`       | makes `s` the whole file; raises when it cannot                |
 
 ```zerg
 import "io"

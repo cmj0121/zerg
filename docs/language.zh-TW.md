@@ -332,6 +332,26 @@ fn sum(xs: list[int]) -> int {
 - `x` 是項目的複製，它與它的欄位、項目都永遠不會改變，並隨區塊結束。
 - 迴圈走訪的是第一輪之前的 list：在區塊中改變 `xs`，不影響走訪的內容。
 
+### list comprehension
+
+`[v for x in xs if c]` 產生新的 list：`xs` 中每個讓 `c` 為真的項目，各有一個 `v`：
+
+```zerg
+fn main() {
+    mut xs := [1, 2, 3, 4]
+    xs = [x * 2 for x in xs]        # [2, 4, 6, 8]
+    xs = [x for x in xs if x > 2]   # [4, 6, 8]
+    names := [str(x) for x in xs]   # list[str]
+}
+```
+
+- 結果與用 `for x in xs` 把每個 `v` 加到空的 list 相同。因此 `xs` 只求一次，`x` 是複製，永遠不會改變。
+- `if c` 可以省略。先求 `c`，為真時才求 `v`。
+- `x` 只能在 `v` 與 `c` 中使用，並隨 `]` 結束。
+- 項目的型別是 `v` 的型別；`v` 只由數字組成時，由 list 所在的位置決定。
+- 只有一個 `for`，以及最多一個 `if`。`v` 也可以是 list comprehension，用來產生 list 的 list。
+- 其中沒有一處能直接[建立 `struct`](#可以建立值的位置)，但可以由函式建立，例如 `[point(n) for n in ns]`。
+
 ### struct 裡的 list
 
 欄位可以是 list，項目可以是 `struct`，也可以一層包著一層：

@@ -346,6 +346,28 @@ fn sum(xs: list[int]) -> int {
 - `x` is a copy of the item. It never changes, nor does a field or an item of it, and it ends with the block.
 - The loop goes through the list as it was before the first turn: a change of `xs` in the block does not show in it.
 
+### A list comprehension
+
+`[v for x in xs if c]` makes a new list, with a `v` for each item of `xs` that `c` is true for:
+
+```zerg
+fn main() {
+    mut xs := [1, 2, 3, 4]
+    xs = [x * 2 for x in xs]        # [2, 4, 6, 8]
+    xs = [x for x in xs if x > 2]   # [4, 6, 8]
+    names := [str(x) for x in xs]   # a list[str]
+}
+```
+
+- It gives what a `for x in xs` gives that appends each `v` to an empty list. So `xs` runs once, and `x` is a copy that
+  never changes.
+- `if c` may be left out. `c` runs first, and `v` only when it is true.
+- `x` is only known in `v` and `c`, and ends with the `]`.
+- The items have the type of `v`, and take one from the place of the list when `v` is made only of numbers.
+- There is one `for`, and at most one `if`. `v` may be a list comprehension too, which makes a list of lists.
+- No part of it [creates a `struct`](#where-a-value-is-created) by itself, but a function may, as in
+  `[point(n) for n in ns]`.
+
 ### A list in a struct
 
 A field may be a list, and an item may be a `struct`, also one in another:

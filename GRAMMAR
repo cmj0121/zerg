@@ -74,7 +74,7 @@ block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 #
 # 'name_stmt' is a declaration, an assignment or a call. They share one rule because all
 # three start with a NAME. A 'declare' always has a value, also when it has a type. The 'if' of a
-# 'return' belongs to the statement: no expression has one.
+# 'return' belongs to the statement: of the expressions, only a 'list_for' has one inside.
 #
 # A 'value' creates a struct, or is an expression. The 'expr' before a '{' is only the name of a struct,
 # with a '.' when it is one of an imported file. A condition and the list of a for are each an 'expr',
@@ -121,6 +121,9 @@ fields      ::= '{' ( NAME ':' value ( ',' NAME ':' value )* )? '}'
 # on its left, so -2 ** 2 is -(2 ** 2), and takes one on its right, as in 2 ** -1. The operators
 # on bits bind tighter than a comparison, so a & 1 == 0 is (a & 1) == 0. An 'index' binds tightest, so
 # -xs[0] is -(xs[0]). A '[' starts a list where a value starts, and an 'index' after one.
+#
+# A list has its items, or one 'expr' and a 'list_for', which makes an item of each one of another
+# list, as in [x * 2 for x in xs if x > 2].
 
 expr         ::= or_expr
 or_expr      ::= and_expr ( 'or' and_expr )*
@@ -133,6 +136,7 @@ unary_expr   ::= ( '-' | '~' ) unary_expr | power_expr
 power_expr   ::= primary_expr ( '**' unary_expr )?
 primary_expr ::= operand ( index ( '.' NAME ( '.' NAME )* call_args? )? )*
 operand      ::= INT | FLOAT | STR | FSTR | RUNE | BYTE | 'true' | 'false' | NAME ( '.' NAME )* call_args? | '(' expr ')' | list
-list         ::= '[' ( expr ( ',' expr )* )? ']'
+list         ::= '[' ( expr ( list_for | ( ',' expr )* ) )? ']'
+list_for     ::= 'for' NAME 'in' expr ( 'if' expr )?
 index        ::= '[' expr ']'
 call_args    ::= '(' ( value ( ',' value )* )? ')'

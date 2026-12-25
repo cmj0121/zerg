@@ -40,8 +40,10 @@ for type in $types; do
 	[ "$(./a)" = "$text" ] || fail "$type: it prints $(./a)"
 	echo "ok    a value of the type $type"
 	[ "$type" != str ] || text='"a b"'
+	list="[$text, $text]"
+	[ "$type" != byte ] || list=aa # the text that the bytes are
 	program "\tx := $value\n\tprint [x, x]\n\tprint [[x], []]"
-	[ "$(./a)" = "$(printf '[%s, %s]\n[[%s], []]' "$text" "$text" "$text")" ] || fail "a list of $type: it prints $(./a)"
+	[ "$(./a)" = "$(printf '%s\n[[%s], []]' "$list" "$text")" ] || fail "a list of $type: it prints $(./a)"
 	echo "ok    a list of the type $type"
 done
 

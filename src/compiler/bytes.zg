@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 cmj
 
-# The bytes of a str: how to find, to replace and to tell them.
+# Bytes: how to find, to replace and to tell those of a str, and which ones are UTF-8.
 
 # The bytes of whole from pos up to the byte c, or up to the end.
 pub fn up_to(whole: str, pos: int, c: int) -> str {
@@ -25,21 +25,56 @@ pub fn is_hex_digit(c: int) -> bool {
 	return is_digit(c) or (c >= 97 and c <= 102) or (c >= 65 and c <= 70)
 }
 
-# Tells whether the bytes from from up to to are UTF-8, as Go's utf8.ValidString does.
+# A source that is not UTF-8 is no str, so source.read puts a SUB, which is 26, in place of each wrong
+# byte. After its last line end, where no token starts, it notes what they were, as ":12=255:".
+
+# The notes of src, or "" when its source is UTF-8.
+pub fn notes(src: str) -> str {
+	mut start := len(src)
+	for byte_at(src, start - 1) != 10 {
+		start = start - 1
+	}
+	return slice(src, start, len(src))
+}
+
+# Tells whether the source of src had a wrong byte at pos.
+pub fn is_wrong(src: str, pos: int) -> bool {
+	return byte_at(src, pos) == 26 and after_part(notes(src), ":" + str(pos) + "=") >= 0
+}
+
+# Tells whether the source of src was UTF-8 from from up to to.
 pub fn is_utf8(src: str, from: int, to: int) -> bool {
+	if byte_at(src, len(src) - 1) == 10 {
+		return true
+	}
 	mut pos := from
 	for pos < to {
-		pos = rune_end(src, pos, to)
-		if pos < 0 {
+		if is_wrong(src, pos) {
 			return false
 		}
+		pos = pos + 1
 	}
 	return true
 }
 
-# The position after the rune at pos, or -1 when it is not UTF-8.
-pub fn rune_end(src: str, pos: int, to: int) -> int {
+# The position after the character at pos.
+pub fn character_end(src: str, pos: int) -> int {
 	c := byte_at(src, pos)
+	if c < 128 {
+		return pos + 1
+	}
+	if c < 224 {
+		return pos + 2
+	}
+	if c < 240 {
+		return pos + 3
+	}
+	return pos + 4
+}
+
+# The position after the character at pos, or -1 when the bytes there are not UTF-8.
+pub fn rune_end(text: list[byte], pos: int) -> int {
+	c := text[pos]
 	if c < 128 {
 		return pos + 1
 	}
@@ -53,45 +88,49 @@ pub fn rune_end(src: str, pos: int, to: int) -> int {
 	if c >= 240 and c <= 244 {
 		more = 3
 	}
-	if more == 0 or pos + more >= to {
+	if more == 0 or pos + more >= len(text) {
 		return 0 - 1
 	}
 	# The second byte is narrower after E0, ED, F0 and F4: no overlong form, no surrogate,
 	# nothing above U+10FFFF.
-	mut low := 128
-	mut high := 191
-	if c == 224 {
-		low = 160
-	}
-	if c == 237 {
-		high = 159
-	}
-	if c == 240 {
-		low = 144
-	}
-	if c == 244 {
-		high = 143
+	second := text[pos + 1]
+	if (c == 224 and second < 160) or (c == 237 and second > 159) or (c == 240 and second < 144) or (c == 244 and second > 143) {
+		return 0 - 1
 	}
 	mut i := 1
 	for i <= more {
-		b := byte_at(src, pos + i)
-		if b < low or b > high {
+		if text[pos + i] < 128 or text[pos + i] > 191 {
 			return 0 - 1
 		}
-		low = 128
-		high = 191
 		i = i + 1
 	}
 	return pos + more + 1
+}
+
+# Tells whether whole has part at pos. It compares bytes, so pos may be inside of a character.
+pub fn has_at(whole: str, pos: int, part: str) -> bool {
+	size := len(part)
+	if pos < 0 or pos + size > len(whole) {
+		return false
+	}
+	mut i := 0
+	for i < size {
+		if byte_at(whole, pos + i) != byte_at(part, i) {
+			return false
+		}
+		i = i + 1
+	}
+	return true
 }
 
 # The position after the first part in whole, or -1 when there is none. part is not empty.
 pub fn after_part(whole: str, part: str) -> int {
 	size := len(part)
 	first := byte_at(part, 0)
+	last := len(whole) - size
 	mut i := 0
-	for i + size <= len(whole) {
-		if byte_at(whole, i) == first and slice(whole, i, i + size) == part {
+	for i <= last {
+		if byte_at(whole, i) == first and has_at(whole, i, part) {
 			return i + size
 		}
 		i = i + 1
@@ -103,11 +142,12 @@ pub fn after_part(whole: str, part: str) -> int {
 pub fn replace(whole: str, part: str, other: str) -> str {
 	size := len(part)
 	first := byte_at(part, 0)
+	last := len(whole) - size
 	mut done := ""
 	mut from := 0
 	mut i := 0
-	for i + size <= len(whole) {
-		if byte_at(whole, i) == first and slice(whole, i, i + size) == part {
+	for i <= last {
+		if byte_at(whole, i) == first and has_at(whole, i, part) {
 			done = done + slice(whole, from, i) + other
 			from = i + size
 			i = from

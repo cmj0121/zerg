@@ -8,6 +8,11 @@ pub fn read_file(path: str) -> str {
 	return zg_read_file(path)
 }
 
+# Every byte of the file at path, whatever it holds. It raises when the file cannot be read.
+pub fn read_bytes(path: str) -> list[byte] {
+	return zg_read_bytes(path)
+}
+
 # Makes s all that the file at path holds, or changes nothing: it raises when the file cannot be
 # written. A file that is there keeps its owner and its permissions, and a link stays a link.
 pub fn write_file(path: str, s: str) {

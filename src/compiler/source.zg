@@ -3,13 +3,46 @@
 
 # The source of one file, and how zerg refuses a place in it.
 #
-# There is no list yet, so there is no list of tokens: a token is the position where it starts
-# in the source, and src always ends with a line end. It starts with the module it is, before a
-# ':', so every position knows its file: "a/b:" for a/b.zg, "@io:" for io.zg of the standard
-# library, and ":" for the file zerg is given. No name has an '@', so io and @io never meet.
+# There is no list of tokens: a token is the position where it starts in the source, and src always
+# ends with a line end, and then the notes of bytes.zg when the source is not UTF-8. It starts with the
+# module it is, before a ':', so every position knows its file: "a/b:" for a/b.zg, "@io:" for io.zg of the
+# standard library, and ":" for the file zerg is given. No name has an '@', so io and @io never meet.
 
+import "io"
 import "pkg:bytes"
 import "pkg:scan"
+
+# The src of the module name, whose file is at path. Only the notes on the first line with a wrong byte are
+# kept: zerg refuses it, and never reads a later line.
+pub fn read(name: str, path: str) -> str {
+	mut text := io.read_bytes(path)
+	size := len(text)
+	mut notes := ""
+	mut noting := true
+	mut i := 0
+	for i < size {
+		if text[i] < 128 {
+			if text[i] == 10 and notes != "" {
+				noting = false
+			}
+			i = i + 1
+		} else {
+			mut end := bytes.rune_end(text, i)
+			if end < 0 {
+				if noting {
+					notes = notes + ":" + str(len(name) + 1 + i) + "=" + str(text[i])
+				}
+				text[i] = 26
+				end = i + 1
+			}
+			i = end
+		}
+	}
+	if notes != "" {
+		notes = notes + ":"
+	}
+	return name + ":" + str(text) + "\n" + notes
+}
 
 # The word build may be left out.
 pub fn first_arg() -> int {
@@ -86,7 +119,7 @@ pub fn visible(src: str, start: int, stop: int) -> str {
 	mut from := start
 	mut i := start
 	for i < stop {
-		end := character_end(src, i)
+		end := bytes.character_end(src, i)
 		if is_hidden(src, i) {
 			shown = shown + slice(src, from, i) + "�"
 			from = end
@@ -111,28 +144,19 @@ fn mark(src: str, start: int, pos: int, end: int) -> str {
 				below = below + "^"
 			}
 		}
-		i = character_end(src, i)
+		i = bytes.character_end(src, i)
 	}
 	return below
 }
 
-# The position after the character at pos. A byte that is not UTF-8 is one too.
-fn character_end(src: str, pos: int) -> int {
-	end := bytes.rune_end(src, pos, len(src))
-	if end < 0 {
-		return pos + 1
-	}
-	return end
-}
-
-# Tells whether the character at pos is not UTF-8, or a control character that is no tab. Those above
-# ASCII are U+0080 to U+009F.
+# Tells whether the character at pos is a control character that is no tab, as that of a wrong byte is. Those
+# above ASCII are U+0080 to U+009F.
 fn is_hidden(src: str, pos: int) -> bool {
 	c := byte_at(src, pos)
 	if c < 128 {
 		return (c < 32 and c != 9) or c == 127
 	}
-	return bytes.rune_end(src, pos, len(src)) < 0 or (c == 194 and byte_at(src, pos + 1) < 160)
+	return c == 194 and byte_at(src, pos + 1) < 160
 }
 
 # The path of the module that src is, or "" for the file zerg is given.
@@ -219,7 +243,7 @@ pub fn has_mod(path: str) -> bool {
 # Tells whether src is a mod.zg, the file zerg is given too.
 pub fn is_mod(src: str) -> bool {
 	path := "/" + file(src)
-	return len(path) >= 7 and slice(path, len(path) - 7, len(path)) == "/mod.zg"
+	return bytes.has_at(path, len(path) - 7, "/mod.zg")
 }
 
 # The folder of the file zerg is given, with its '/', or "" for the current one. Every path of a

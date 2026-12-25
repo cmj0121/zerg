@@ -284,11 +284,11 @@ fn char_end(src: str, pos: int) -> int {
 		}
 		end = end + 1
 	}
+	if bytes.is_wrong(src, start) {
+		return CHAR_NOT_UTF8
+	}
 	if c >= 128 {
-		end = bytes.rune_end(src, start, len(src))
-		if end < 0 {
-			return CHAR_NOT_UTF8
-		}
+		end = bytes.character_end(src, start)
 		if start == pos + 2 {
 			return BYTE_NOT_ASCII
 		}

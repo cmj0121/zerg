@@ -4,6 +4,7 @@
 # The tokens: what each one says, and why a bad one is refused.
 
 import "pkg:bytes"
+import "pkg:integer"
 import "pkg:scan"
 import "pkg:source"
 
@@ -81,26 +82,26 @@ fn refuse_fstr(src: str, pos: int, at: int) {
 # Refuses the character at pos, which starts no token. For a logic operator of other languages,
 # it says what Zerg writes instead.
 fn refuse_operator(src: str, pos: int) {
-	two := slice(src, pos, pos + 2)
-	if two == "&&" {
+	c := source_byte(src, pos)
+	if bytes.has_at(src, pos, "&&") {
 		source.refuse(src, pos, "unexpected '&&'; use 'and'", "Zerg has no &&; the word and joins two bool", "write and in place of &&")
 	}
-	if two == "||" {
+	if bytes.has_at(src, pos, "||") {
 		source.refuse(src, pos, "unexpected '||'; use 'or'", "Zerg has no ||; the word or joins two bool", "write or in place of ||")
 	}
-	if byte_at(src, pos) == 33 {
+	if c == 33 {
 		source.refuse(src, pos, "unexpected '!'; use 'not'", "Zerg has no !; the word not turns a bool around", "write not in place of !")
 	}
 	mut why := "no name, number or operator of Zerg has this character"
 	mut help := ""
-	if byte_at(src, pos) == 13 {
+	if c == 13 {
 		why = "a line of Zerg ends with \\n alone, without a \\r before it"
 	}
-	if byte_at(src, pos) == 59 {
+	if c == 59 {
 		why = "a statement ends where its line ends, so Zerg has no ';'"
 		help = "remove the ';', and write the next statement on a line of its own"
 	}
-	if byte_at(src, pos) >= 128 {
+	if c >= 128 {
 		why = "only a string, a character in single quotes and a comment hold more than ASCII"
 	}
 	source.refuse(src, pos, "unexpected character " + quote(src, pos), why, help)
@@ -163,10 +164,19 @@ pub fn char_value(word: str) -> int {
 	return value
 }
 
+# The byte that the source has at pos, also when it is not UTF-8.
+fn source_byte(src: str, pos: int) -> int {
+	if bytes.is_wrong(src, pos) {
+		notes := bytes.notes(src)
+		return integer.number(bytes.up_to(notes, bytes.after_part(notes, ":" + str(pos) + "="), 58))
+	}
+	return byte_at(src, pos)
+}
+
 # The byte at pos between single quotes: printable ASCII as itself, and any other byte as an
 # escape.
 fn quote(src: str, pos: int) -> str {
-	c := byte_at(src, pos)
+	c := source_byte(src, pos)
 	if c == 92 {
 		return "'\\" + slice(src, pos, pos + 1) + "'"
 	}

@@ -28,6 +28,7 @@ type Param struct{ Name, Type Token }
 // Stmt is one statement. Kind says which fields are set:
 //
 //	:=, =    Name and Value
+//	[        Name, Index and Value
 //	call     Value, a call
 //	if       Value, Body and Else
 //	for      Value and Body
@@ -36,13 +37,15 @@ type Stmt struct {
 	Kind  string
 	Line  int
 	Name  Token
+	Index *Expr
 	Value *Expr
 	Body  []*Stmt
 	Else  []*Stmt
 }
 
 // Expr is one expression. Token is its operator, or its only token; for a call it is the
-// name of the function. Module is what comes before the '.' of a name, or empty.
+// name of the function, and for an item of a list its '['. Module is what comes before the '.' of a
+// name, or empty.
 type Expr struct {
 	Call   bool
 	Module string
@@ -127,7 +130,7 @@ func (p *parser) function() *Function {
 	}
 	p.expect(")")
 	if p.take("->") {
-		t := p.expect("NAME")
+		t := p.typ()
 		f.Return = &t
 	}
 	f.Body = p.block()
@@ -137,7 +140,17 @@ func (p *parser) function() *Function {
 func (p *parser) param() Param {
 	name := p.expect("NAME")
 	p.expect(":")
-	return Param{name, p.expect("NAME")}
+	return Param{name, p.typ()}
+}
+
+// typ reads a type. The only list of src/compiler is a list[byte], so list alone stands for it.
+func (p *parser) typ() Token {
+	t := p.expect("NAME")
+	if p.take("[") {
+		p.expect("NAME")
+		p.expect("]")
+	}
+	return t
 }
 
 func (p *parser) block() []*Stmt {
@@ -162,7 +175,13 @@ func (p *parser) stmt() *Stmt {
 		s.Value = p.expr()
 	case "NAME":
 		s.Name = p.next()
-		if p.at(":=", "=") {
+		if p.at("[") {
+			s.Kind = p.next().Kind
+			s.Index = p.expr()
+			p.expect("]")
+			p.expect("=")
+			s.Value = p.expr()
+		} else if p.at(":=", "=") {
 			s.Kind = p.next().Kind
 			s.Value = p.expr()
 		} else {
@@ -247,6 +266,10 @@ func (p *parser) named(name Token) *Expr {
 	}
 	if p.at("(") {
 		x.Call, x.Args = true, p.callArgs()
+	}
+	if p.at("[") {
+		x = &Expr{Token: p.next(), Args: []*Expr{x, p.expr()}}
+		p.expect("]")
 	}
 	return x
 }

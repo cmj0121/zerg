@@ -686,6 +686,23 @@ zg_str *zg_rune_to_str(uint32_t c) {
 	return copy((const char *)bytes, more + 1);
 }
 
+bool zg_next_rune(const zg_str *s, int64_t *i, uint32_t *c) {
+	if (*i >= s->len) {
+		return false;
+	}
+	// A str is UTF-8, so the first byte tells how many follow, and each of them holds 6 bits.
+	const unsigned char *bytes = (const unsigned char *)s->data + *i;
+	int64_t more = bytes[0] < 0x80 ? 0 : bytes[0] < 0xE0 ? 1 : bytes[0] < 0xF0 ? 2 : 3;
+	static const unsigned char mask[] = {0x7F, 0x1F, 0x0F, 0x07};
+	uint32_t code = bytes[0] & mask[more];
+	for (int64_t k = 1; k <= more; k++) {
+		code = (code << 6) | (bytes[k] & 0x3Fu);
+	}
+	*c = code;
+	*i += more + 1;
+	return true;
+}
+
 zg_str *zg_bool_to_str(bool b) {
 	return b ? copy("true", 4) : copy("false", 5);
 }

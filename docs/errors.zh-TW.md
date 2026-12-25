@@ -388,7 +388,7 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `match cannot take float; ...`                         | 該 `match`  | 它的值是 `float`                             |
 | `match cannot take <type>; ...`                        | 該 `match`  | 它的值是 `struct`、`object` 或 list          |
 | `<type> has no items; only a list does`                | 該 `[`      | 索引在其他型別之後                           |
-| `<type> has no items; only a list does`                | 該運算式    | `in` 之後是其他型別                          |
+| `a for goes through a list or a str, not <type>`       | 該運算式    | `in` 之後是其他型別                          |
 | `the type of [] is not known`                          | 該 `[`      | 沒有東西決定空 list 的型別                   |
 | `<type> has no function <name>`                        | 函式的名稱  | 位於變數或它的一部分之後                     |
 | `<name> changes only the list of a variable`           | 函式的名稱  | 位於其他值的項目之後                         |
@@ -415,11 +415,11 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | 轉型               | 引數的數量、引數，再檢查引數的型別                                                    |
 | 單獨成為述句的呼叫 | 整個呼叫，再檢查它沒有結果                                                            |
 | list               | 每個項目與它的型別，檢查完才讀取下一個                                                |
-| list comprehension | `in` 之後的 list、它是否為 list、名稱、`for` 之前的項目，再檢查條件                   |
+| list comprehension | `in` 之後的 list、它的型別、名稱、`for` 之前的項目，再檢查條件                        |
 | 索引               | 它之前的值、該值是否為 list，再檢查索引                                               |
 | 宣告               | 寫出的型別、值、值的型別，再檢查名稱                                                  |
 | 指派               | 變數、它是否為 `mut`、每個欄位與索引、值，再檢查型別                                  |
 | `return`           | 函式是否有結果、值、值的型別，再檢查 `if` 之後的條件                                  |
 | `if`、`for`        | 條件，再檢查區塊                                                                      |
-| `for x in xs`      | list、它是否為 list、名稱，再檢查區塊                                                 |
+| `for x in xs`      | list、它的型別、名稱，再檢查區塊                                                      |
 | `match`            | 比對的值，再依序檢查每種情況：能否執行到、它的值、條件與述句，最後檢查是否涵蓋 `enum` |

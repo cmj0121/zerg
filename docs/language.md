@@ -374,6 +374,24 @@ fn sum(xs: list[int]) -> int {
 - `x` is a copy of the item. It never changes, nor does a field or an item of it, and it ends with the block.
 - The loop goes through the list as it was before the first turn: a change of `xs` in the block does not show in it.
 
+`for c in s` takes each character of a `str` the same way, as a `rune`:
+
+```zerg
+fn count(s: str, want: rune) -> int {
+    mut n := 0
+    for c in s {
+        if c == want {
+            n = n + 1
+        }
+    }
+    return n
+}
+```
+
+- `c` is one Unicode code point, from the first to the last. The block of an empty `str` never runs.
+- What looks like one character may be several code points, such as some emoji, and then it takes several turns.
+- `byte_at` gives the bytes of a `str` one by one.
+
 ### A list comprehension
 
 `[v for x in xs if c]` makes a new list, with a `v` for each item of `xs` that `c` is true for:
@@ -388,7 +406,7 @@ fn main() {
 ```
 
 - It gives what a `for x in xs` gives that appends each `v` to an empty list. So `xs` runs once, and `x` is a copy that
-  never changes.
+  never changes. `xs` may be a `str` too, as in `[c for c in "a中"]`, a `list[rune]`.
 - `if c` may be left out. `c` runs first, and `v` only when it is true.
 - `x` is only known in `v` and `c`, and ends with the `]`.
 - The items have the type of `v`, and take one from the place of the list when `v` is made only of numbers.

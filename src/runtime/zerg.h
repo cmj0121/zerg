@@ -134,6 +134,9 @@ void zg_print(zg_str *text); // writes text and a line end to stdout, at once
 
 zg_str *zg_join(zg_str *a, zg_str *b);
 bool zg_same(zg_str *a, zg_str *b);
+// Reads the character at the byte *i of s into *c, and moves *i after it. False at the end of s. It does not
+// take s over.
+bool zg_next_rune(const zg_str *s, int64_t *i, uint32_t *c);
 
 zg_list *zg_keep_list(zg_list *list);
 void zg_drop_list(zg_list *list);

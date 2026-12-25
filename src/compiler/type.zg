@@ -518,19 +518,19 @@ fn refuse_items(src: str, pos: int, typ: str, rule: str) {
 pub fn declare_item(src: str, pos: int, mark: str, functions: str, variables: str, around: str) -> str {
 	items := syntax.list_of(src, pos)
 	typ := matched_type(src, items, functions, variables)
-	if not scope.is_list(typ) {
-		mut rule := "for x in xs runs its block once for each item of a list"
+	if not scope.is_list(typ) and typ != "str" {
+		mut rule := "for x in xs runs its block once for each item of a list, or each rune of a str"
 		if mark == " made" {
-			rule = "[x for x in xs] makes an item from each one of a list"
+			rule = "[x for x in xs] makes an item from each item of a list, or each rune of a str"
 		}
-		refuse_items(src, inside(src, items), typ, rule)
+		source.refuse(src, inside(src, items), "a for goes through a list or a str, not " + scope.type_name(src, typ), rule + ", and this value is of type " + scope.type_name(src, typ), "")
 	}
 	name := token.next(src, pos)
 	word := token.text(src, name)
 	if scope.is_mut(variables, word) {
 		source.refuse(src, name, word + " is already a mut variable; give the item another name", "line " + scope.line_of(variables, word) + " declares " + word + " with mut, and a for neither changes nor hides it", "")
 	}
-	return scope.declare_new(src, name, scope.item_of(typ) + mark, functions, around)
+	return scope.declare_new(src, name, scope.each_of(typ) + mark, functions, around)
 }
 
 # Checks the list at pos, and returns its type: every item has the type of those before it. In one with a

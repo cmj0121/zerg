@@ -22,6 +22,7 @@ func TestCheckNames(t *testing.T) {
 			"void std2io_write_file(zg_str *v_path, zg_str *v_s) {\nzg_write_file(v_path, v_s);\n}\n", ""},
 		{"a variable that shadows another", "int64_t v57_a = v_a;\n", ""},
 		{"a break and a continue", "n9:;\nfor (;;) {\ngoto n9;\ngoto b9;\n}\nb9:;\n", ""},
+		{"the runes of a str", "int64_t t9 = 0;\nfor (;;) {\nuint32_t v_c;\nif (!zg_next_rune(t8, &t9, &v_c)) {\nbreak;\n}\n}\n", ""},
 		{"an enum that contains itself", "struct box_f_Tree {\nzg_box v_box;\n};\nvoid empty_f_Tree(zg_box *v_box);\n" +
 			"void drop_f_Tree(type_f_Tree v_all) {\nzg_drop_box(&v_all->v_box);\n}\n", ""},
 		{"a name without a size", "mab_f();\n", "mab_f"},

@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The smallest program: main runs first, and print writes one line.
+
+fn main() {
+	print "Hello, Zerg!"
+}

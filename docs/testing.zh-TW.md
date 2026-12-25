@@ -26,13 +26,15 @@ SPDX-FileCopyrightText: 2026 cmj
 | `make failures` | 證明 C compiler 失敗時 `zerg` 的回報，以及它隱藏 `cc` 的訊息 |
 | `make files`    | 證明 `io` 讀寫整個檔案，而且 `str` 一定是 UTF-8              |
 | `make print`    | 證明 `print` 能寫出每種型別的值與 list，而且不會遺失文字     |
+| `make examples` | 執行 `examples/` 中的每個程式，並與它的 `.out` 比對輸出      |
 | `make why`      | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因       |
 | `make contract` | 證明產生的 C 與 runtime 都遵循 [C 契約](c-contract.zh-TW.md) |
 | `make programs` | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試               |
 
 `testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
-執行 `make build selfhost anywhere failures files print contract`。`zerg-testdata` 的 CI 每週以相同的 compiler
-執行這些測試，也包括 macOS。`scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
+執行 `make build selfhost anywhere failures files print examples contract`。`zerg-testdata` 的 CI
+每週以相同的 compiler 執行這些測試，也包括 macOS。
+`scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
 
 ## 測試
 
@@ -73,3 +75,18 @@ SPDX-FileCopyrightText: 2026 cmj
 資料夾測試只建置其中的 `main.zg`。
 
 `make same` 對測試與 `src/compiler/zerg.zg` 執行它。出現差異，表示同一份原始碼由 `zerg0` 產生的 C 與由 `zerg` 產生的 C 行為不同。
+
+## 範例
+
+[`examples/`](../examples/README.md) 收錄小程式，從簡單到較複雜。每個範例教一兩件事，它的 `README.md` 列出閱讀順序。
+
+- `examples/<name>.zg` 是一個程式，以它的 SPDX 行開頭。旁邊的 `examples/<name>.out`
+  正好是它印出的文字，沒有 SPDX 行。
+- 範例以 0 結束，不在 stderr 寫任何東西，不讀輸入，也不接受參數。
+
+`scripts/examples.sh` 在 `make build` 之後從 repository 的根目錄執行，與 `scripts/print.sh` 相同。
+它以 `bin/zerg` 建置每個 `examples/*.zg`，執行它，並將它印出的文字與它的 `.out` 比對。
+範例在 stderr 寫了東西，或結束碼不是 0，都算失敗。
+沒有 `.out` 的 `.zg`，或沒有 `.zg` 的 `.out`，都算失敗。遇到第一個失敗時，它印出 `FAIL  <name>: <why>` 並以 1 結束。
+`make examples` 執行它，包含在 `make test` 中，GitHub CI 也以兩種 compiler 執行它。
+範例沒有切割檢查，`-same` 不執行它們，也不以 sanitizer 建置。

@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# Variables, constants, the basic types, a conversion and the operators on numbers.
+
+# A constant of the file. It never changes.
+const DAYS := 7
+
+fn main() {
+	# := declares a variable. It takes the type of its value, and never changes.
+	n := 2
+	print DAYS * n          # 14
+
+	# Only a mut variable changes, with =.
+	mut total := 10
+	total = total + 5
+	print total             # 15
+
+	print 1.5               # a float
+	print true              # a bool
+	print "text"            # a str
+	print b'a'              # a byte prints as its number: 97
+	print 'z'               # a rune prints as its character: z
+
+	# Nothing converts by itself: T(x) makes a value of the type T.
+	print float(n) + 0.5    # 2.5
+
+	print 7 + 2             # 9
+	print 7 - 2             # 5
+	print 7 * 2             # 14
+	print 7 / 2             # / always gives a float: 3.5
+	print 7 // 2            # // gives an int: 3
+	print 7 % 2             # what is left: 1
+}

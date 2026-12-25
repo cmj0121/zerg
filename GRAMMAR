@@ -34,8 +34,8 @@
 # RUNE or a BYTE. What is between them is read as one 'expr', in the same tokens as everything else.
 # It never holds a STR, an FSTR or a COMMENT.
 #
-# 'struct', 'enum', 'impl', 'spec' and 'in' are keywords that no rule has yet: a program cannot use
-# them, and none is a NAME.
+# 'enum', 'impl', 'spec' and 'in' are keywords that no rule has yet: a program cannot use them, and none
+# is a NAME.
 
 NAME    ::= [A-Za-z_] [A-Za-z0-9_]*
 INT     ::= '0' | [1-9] [0-9]* | '0x' [0-9A-Fa-f] [0-9A-Fa-f]*
@@ -50,21 +50,23 @@ COMMENT ::= '#' [^\n\r]*
 
 # ---- Program ----
 #
-# Every 'import' comes before the first function or constant. 'head' reads both, since only the
-# token after a 'pub' tells an import from a definition. A 'pub_import' is only for a file mod.zg.
-# A name with a '.' is one of an imported file.
+# Every 'import' comes before the first function, constant or struct. 'head' reads both, since only
+# the token after a 'pub' tells an import from a definition. A 'pub_import' is only for a file mod.zg.
+# A name with a '.' is one of an imported file, or a field of a variable.
 
 program     ::= NEWLINE? head EOF
 head        ::= ( import_stmt NEWLINE head | 'pub' ( pub_import NEWLINE head | body ) | body )?
 import_stmt ::= 'import' STR ( 'as' NAME )?
 pub_import  ::= 'import' STR
-body        ::= ( constant | function ) NEWLINE ( definition NEWLINE )*
-definition  ::= 'pub'? ( constant | function )
+body        ::= ( constant | function | struct ) NEWLINE ( definition NEWLINE )*
+definition  ::= 'pub'? ( constant | function | struct )
 constant    ::= 'const' NAME ':=' expr
+struct      ::= 'struct' NAME '{' ( NEWLINE ( field NEWLINE )* )? '}'
+field       ::= NAME ':' type
 function    ::= 'fn' NAME '(' params? ')' ( '->' type )? block
 params      ::= param ( ',' param )*
 param       ::= NAME ':' type
-type        ::= NAME | 'list' '[' type ']'
+type        ::= NAME ( '.' NAME )* | 'object' | 'list' '[' type ']'
 block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 
 # ---- Statements ----
@@ -73,29 +75,37 @@ block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 # three start with a NAME. A 'declare' always has a value, also when it has a type. The 'if' of a
 # 'return' belongs to the statement: no expression has one.
 #
+# A 'value' creates a struct, or is an expression. The 'expr' before a '{' is only the name of a struct,
+# with a '.' when it is one of an imported file. A condition is an 'expr', so a '{' after it always
+# starts a block, and 'if a {}' has only one reading.
+#
 # A 'match' runs the first case that its value fits. '_' fits every value, and is a keyword, so no
 # NAME is '_'. A NAME in a case is a constant, and never a new variable.
 #
-# A 'print' takes a value of any type. That type is 'object', a keyword that no rule has yet: a program
-# can neither write the type nor use the word as a NAME.
+# A 'print' takes a value of any type. 'object' is a type without fields, and 'object{}' its only value.
 #
-# An assignment may change one item of a list, as in xs[0] = 1, or of a list inside it, as in xs[0][1] = 1.
-# A 'call' is also one of a function of a list, as in xs.append(1), and after an 'index' this is a 'method',
-# as in xs[0].append(1). The compiler checks after the syntax whether the NAME before a '.' is a module or a variable.
+# An assignment may change one item of a list or one field of a struct, as in xs[0] = 1 or p.x = 1, also one further
+# inside, as in p.items[0].x = 1. A call is also one of a function of a list, as in xs.append(1) or p.items[0].append(1).
+# So 'change' reads every '.' and every 'index' first, and an 'indexed' has no call right after it. The compiler checks
+# after the syntax what the NAME before a '.' is, a module or a variable.
 #
 # A 'break' and a 'continue' are only inside a loop, which the compiler checks after the syntax.
 
 stmt        ::= mut_stmt | name_stmt | if_stmt | for_stmt | match_stmt | print_stmt | return_stmt | 'break' | 'continue'
 mut_stmt    ::= 'mut' NAME declare
-name_stmt   ::= NAME ( declare | '=' expr | call | index index* ( '=' expr | method ) )
-declare     ::= ':=' expr | ':' type '=' expr
+name_stmt   ::= NAME ( declare | change )
+declare     ::= ':=' value | ':' type '=' value
+change      ::= call_args | indexed
+indexed     ::= '=' value | '.' NAME change | index indexed
 if_stmt     ::= 'if' expr block ( 'else' block )?
 for_stmt    ::= 'for' expr block
 match_stmt  ::= 'match' expr '{' NEWLINE match_case NEWLINE ( match_case NEWLINE )* '}'
 match_case  ::= ( '_' | case_value ( '|' case_value )* ) ( 'if' expr )? '=>' ( stmt | block )
 case_value  ::= '-'? INT | STR | RUNE | BYTE | 'true' | 'false' | NAME ( '.' NAME )*
-print_stmt  ::= 'print' expr
-return_stmt ::= 'return' expr ( 'if' expr )?
+print_stmt  ::= 'print' value
+return_stmt ::= 'return' value ( 'if' expr )?
+value       ::= expr fields? | 'object' '{' '}'
+fields      ::= '{' ( NAME ':' value ( ',' NAME ':' value )* )? '}'
 
 # ---- Expressions ----
 #
@@ -114,10 +124,8 @@ add_expr     ::= mul_expr ( ( '+' | '-' | '|' | '^' ) mul_expr )*
 mul_expr     ::= unary_expr ( ( '*' | '/' | '//' | '%' | '<<' | '>>' | '&' ) unary_expr )*
 unary_expr   ::= ( '-' | '~' ) unary_expr | power_expr
 power_expr   ::= primary_expr ( '**' unary_expr )?
-primary_expr ::= operand ( index method? )*
+primary_expr ::= operand ( index ( '.' NAME ( '.' NAME )* call_args? )? )*
 operand      ::= INT | FLOAT | STR | FSTR | RUNE | BYTE | 'true' | 'false' | NAME ( '.' NAME )* call_args? | '(' expr ')' | list
 list         ::= '[' ( expr ( ',' expr )* )? ']'
 index        ::= '[' expr ']'
-method       ::= '.' NAME call_args
-call         ::= ( '.' NAME )* call_args
-call_args    ::= '(' ( expr ( ',' expr )* )? ')'
+call_args    ::= '(' ( value ( ',' value )* )? ')'

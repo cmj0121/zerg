@@ -18,6 +18,13 @@
 # standard library starts with an '@', as in ":@io.f:=int(str,)". A name with a space, a '/', a
 # '.' or an '@' in it is no name of Zerg, so none of them hides one.
 #
+# A type is int, bool and so on, object, or a struct: the path of its module, a '.' and its name, as
+# "a/b.Point", or ".Point" for one of the file zerg is given. So two structs never share one, and no
+# struct has the name of another type. ":struct a/b.Point:=x int 4,y a/b.Q 5,:" has its fields in order,
+# each with its type and its line, and ":type a/b.Point:=3:" the line of the struct. Every file gets both
+# for each struct of a file before it, since a value of it may come from a function. ":private struct
+# a/b.Point:=3:" is one that a/b.zg keeps.
+#
 # For the messages, each name but a builtin has the line that declares it. A function and a variable
 # have it at the end, as ":f:=int(str,)3:" and ":a:=int mut 3:", and a private name of another file as
 # ":private a/b.g:=3:". Any other name has one more entry, as ":line C:=3:" and ":line a/b.C:=3:".
@@ -92,7 +99,7 @@ pub fn place_of(src: str, pos: int, functions: str) -> str {
 	return place(functions, path_of(src, pos, functions), known_as(src, pos, functions))
 }
 
-# The modules, the functions and the constants of src, as other files know them.
+# The modules, the functions, the constants and the structs of src, as other files know them.
 pub fn exports(src: str, functions: str) -> str {
 	mut names := ""
 	mut pos := syntax.first_token(src)
@@ -113,15 +120,23 @@ pub fn exports(src: str, functions: str) -> str {
 		mut path := source.module(src) + "." + word
 		line := str(source.line_of(src, pos))
 		mut meaning := ""
-		if syntax.is_constant(src, pos) {
+		kind := syntax.definition(src, pos)
+		if kind == "const" {
 			names = names + line_entry(src, pos, path)
 			path = "const " + path
 			meaning = constant(functions, word)
-		} else {
+		}
+		if kind == "struct" {
+			names = names + "type " + path + ":=" + line + ":struct " + path + ":=" + fields(functions, path) + ":"
+			path = "struct " + path
+		}
+		if kind == "fn" {
 			meaning = type_of(functions, word) + "(" + param_types(functions, word) + line
 		}
-		if token.text(src, pos) == "pub" {
-			names = names + path + ":=" + meaning + ":"
+		if syntax.is_pub(src, pos) {
+			if kind != "struct" {
+				names = names + path + ":=" + meaning + ":"
+			}
 		} else {
 			names = names + "private " + path + ":=" + line + ":"
 		}
@@ -148,7 +163,7 @@ pub fn type_of(names: str, word: str) -> str {
 pub fn type_at(names: str, pos: int) -> str {
 	mut end := pos
 	mut c := byte_at(names, end)
-	for bytes.is_word(c) or c == 91 or c == 93 {
+	for bytes.is_word(c) or c == 91 or c == 93 or c == 46 or c == 47 or c == 64 {
 		end = end + 1
 		c = byte_at(names, end)
 	}
@@ -188,9 +203,9 @@ fn is_marked(variables: str, word: str, mark: str) -> bool {
 	return start + len(mark) <= len(meaning) and slice(meaning, start, start + len(mark)) == mark
 }
 
-# Every type but the lists, which are list[T] for each type T. Each has a str(x), which print writes:
-# make print proves it.
-const TYPES := ":int:uint:byte:rune:float:bool:str:"
+# Every type but the lists, which are list[T] for each type T, and the structs. Each has a str(x), which
+# print writes: make print proves it.
+const TYPES := ":int:uint:byte:rune:float:bool:str:object:"
 
 pub fn is_type(word: str) -> bool {
 	return has(TYPES, word)
@@ -209,25 +224,134 @@ pub fn list_of(typ: str) -> str {
 	return "list[" + typ + "]"
 }
 
-# The type that the type at pos of the source means, which has no space in it.
-pub fn named_type(src: str, pos: int) -> str {
-	word := token.text(src, pos)
-	if word == "list" {
-		return list_of(named_type(src, token.next(src, token.next(src, pos))))
-	}
-	return word
+# Tells whether typ is a struct that a program defines.
+pub fn is_struct(typ: str) -> bool {
+	return not is_list(typ) and bytes.after_part(typ, ".") >= 0
 }
 
-# Refuses the type at pos unless it is one.
-pub fn check_type(src: str, pos: int) {
+# The type inside of every list of typ: int for list[list[int]], and "" for list[].
+pub fn innermost(typ: str) -> str {
+	if is_list(typ) {
+		return innermost(item_of(typ))
+	}
+	return typ
+}
+
+# Tells whether typ has fields and no operators: a struct, or object, which has none of both.
+pub fn is_composed(typ: str) -> bool {
+	return typ == "object" or is_struct(typ)
+}
+
+# The path of the module that defines the struct typ.
+pub fn module_of(typ: str) -> str {
+	return bytes.up_to(typ, 0, 46)
+}
+
+# The name of the struct typ in its module.
+pub fn word_of(typ: str) -> str {
+	return slice(typ, len(module_of(typ)) + 1, len(typ))
+}
+
+# The type typ as a message about src names it: a struct of another file has the path of its module.
+pub fn type_name(src: str, typ: str) -> str {
+	if is_list(typ) {
+		return list_of(type_name(src, item_of(typ)))
+	}
+	if is_struct(typ) and module_of(typ) == source.module(src) {
+		return word_of(typ)
+	}
+	return typ
+}
+
+# The type that the type at pos of the source means, which has no space in it.
+pub fn named_type(src: str, pos: int, functions: str) -> str {
 	word := token.text(src, pos)
 	if word == "list" {
-		check_type(src, token.next(src, token.next(src, pos)))
-	} else {
-		if not is_type(word) {
-			source.refuse(src, pos, word + " is not a type", "the types are int, uint, byte, rune, float, bool and str, and list[T] for the lists of each type T", "")
+		return list_of(named_type(src, syntax.item_type(src, pos), functions))
+	}
+	if is_type(word) {
+		return word
+	}
+	return struct_at(src, pos, functions)
+}
+
+# The struct that is named at pos, which may not exist.
+fn struct_at(src: str, pos: int, functions: str) -> str {
+	if syntax.called_name(src, pos) == pos {
+		return source.module(src) + "." + token.text(src, pos)
+	}
+	return known_as(src, pos, functions)
+}
+
+# The fields of the struct typ, as "x int 4,y a/b.Q 5,".
+pub fn fields(functions: str, typ: str) -> str {
+	return value_of(functions, "struct " + typ)
+}
+
+# The type and the line of the field word of the struct typ, as "int 4", or "" without one.
+pub fn field(functions: str, typ: str, word: str) -> str {
+	all := "," + fields(functions, typ)
+	at := bytes.after_part(all, "," + word + " ")
+	if at < 0 {
+		return ""
+	}
+	return bytes.up_to(all, at, 44)
+}
+
+# Refuses the type at start unless it is one that this file can use.
+pub fn check_type(src: str, start: int, functions: str) {
+	pos := syntax.innermost(src, start)
+	word := token.text(src, pos)
+	name := syntax.called_name(src, pos)
+	if name != pos {
+		check_module(src, pos, functions)
+	}
+	if not is_type(word) {
+		typ := struct_at(src, pos, functions)
+		path := module_of(typ)
+		if name != pos and has(functions, "private struct " + typ) {
+			refuse_private(src, pos, typ, functions)
+		}
+		if name != pos and not has(functions, "type " + typ) {
+			source.refuse(src, name, source.title(path) + " has no struct " + token.text(src, name), "after a module and a '.' comes a struct that its own file defines, and it has nothing that it only imports", "")
+		}
+		if not has(functions, "type " + typ) {
+			source.refuse(src, pos, word + " is not a type", "the types are int, uint, byte, rune, float, bool, str and object, list[T] for the lists of each type T, and each struct of this file; one of another file has its module before it, as in shape.Point", "")
 		}
 	}
+}
+
+# Refuses the name before the '{' at pos unless it is a struct of this file, or one of another file that
+# is pub.
+pub fn check_struct(src: str, pos: int, functions: str, variables: str) {
+	if syntax.called_name(src, pos) != pos and not has(variables, token.text(src, pos)) {
+		check_type(src, pos, functions)
+	} else {
+		if syntax.called_name(src, pos) != pos or not has(functions, "type " + struct_at(src, pos, functions)) {
+			source.refuse(src, pos, syntax.shown(src, pos) + " is not a struct", "only a struct is created with { }, and no struct of this file has the name", "")
+		}
+	}
+}
+
+# Refuses the use at pos of the struct typ, which another file keeps.
+fn refuse_private(src: str, pos: int, typ: str, functions: str) {
+	name := syntax.shown(src, pos)
+	title := source.title(module_of(typ))
+	source.refuse(src, syntax.called_name(src, pos), name + " is private; write pub before its struct in " + title, name + " is on line " + value_of(functions, "type " + typ) + " of " + title + ", without pub, and other files use only what is pub", "write pub struct " + word_of(typ) + " there")
+}
+
+# Refuses the struct named at pos where a value or a function is needed.
+fn refuse_struct(src: str, pos: int, called: bool, functions: str) {
+	name := syntax.shown(src, pos)
+	typ := struct_at(src, pos, functions)
+	mut help := ""
+	if module_of(typ) == source.module(src) {
+		help = "write " + name + "{...}, with the name and the value of each field"
+	}
+	if called {
+		source.refuse(src, syntax.called_name(src, pos), name + " is a struct, not a function; a value of it is written " + name + "{...}", name + "(...) is kept for a function that creates a " + name + ", which Zerg does not have yet", help)
+	}
+	source.refuse(src, syntax.called_name(src, pos), name + " is a struct, not a value", "a struct is a type, which is only written after a ':' or a '->', or before the fields of a value, as in " + name + "{...}", "")
 }
 
 pub fn is_integer(word: str) -> bool {
@@ -243,6 +367,9 @@ pub fn check_name(src: str, pos: int, called: bool, functions: str, variables: s
 	}
 	if has(functions, "import " + word) {
 		source.refuse(src, pos, word + " is a module; only its functions and constants can be used", "line " + line_of(functions, word) + " imports " + word + ", and after a module comes a '.' and a name of it, as in " + word + ".f(1)", "")
+	}
+	if has(functions, "type " + source.module(src) + "." + word) {
+		refuse_struct(src, pos, called, functions)
 	}
 	# A type is no function, so a variable may have its name, and then T(x) is no conversion.
 	if not has(functions, word) and not (called and is_type(word) and not has(variables, word)) {
@@ -276,18 +403,7 @@ pub fn check_used(src: str, pos: int, called: bool, functions: str, variables: s
 	if name == pos {
 		check_name(src, pos, called, functions, variables)
 	} else {
-		if not has(functions, "import " + token.text(src, pos)) {
-			word := token.text(src, pos)
-			why := "a name before a '.' is a module that this file imports itself, as in import \"pkg:a/b\" for b, and it imports no " + word
-			if source.has_std(word) {
-				source.refuse(src, pos, word + " is not an imported module; write import \"" + word + "\"", why, "write import \"" + word + "\" at the start of the file")
-			}
-			if has(variables, word) {
-				source.refuse(src, pos, word + " is not an imported module", "line " + line_of(variables, word) + " declares " + word + " as a variable, and only a module or the call of a function of a list has a '.', as in xs.pop()", "")
-			}
-			source.refuse(src, pos, word + " is not an imported module", why, "")
-		}
-		check_modules(src, pos, functions)
+		check_module(src, pos, functions)
 		path := path_of(src, pos, functions)
 		word := known_as(src, pos, functions)
 		if has(functions, "private " + word) {
@@ -295,6 +411,12 @@ pub fn check_used(src: str, pos: int, called: bool, functions: str, variables: s
 				source.refuse(src, name, "main cannot be called from another file", where(src, pos, functions) + ", where it starts that file as a program; a module gives no other file its main", "")
 			}
 			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its fn in " + source.title(path), where(src, pos, functions) + ", without pub, and other files use only what is pub", "write pub fn " + token.text(src, name) + " there")
+		}
+		if has(functions, "private struct " + word) {
+			refuse_private(src, pos, word, functions)
+		}
+		if has(functions, "type " + word) {
+			refuse_struct(src, pos, called, functions)
 		}
 		if has(functions, "private const " + word) {
 			source.refuse(src, name, syntax.shown(src, pos) + " is private; write pub before its const in " + source.title(path), where(src, pos, functions) + ", without pub, and other files use only what is pub", "write pub const " + token.text(src, name) + " there")
@@ -329,21 +451,20 @@ pub fn check_mut(src: str, pos: int, variables: str) {
 	}
 }
 
-# The name of the function that is called at pos on a variable or on an item of it, as the pop of xs.pop()
-# and of xs[0].pop(), or -1. No variable has the name of a module, so its '.' has only this meaning.
+# Tells whether the name at pos is a variable that is used as a value, or changed, and not called. No
+# variable has the name of a module, so a '.' after it comes before a field or a function of a list.
+pub fn is_place(src: str, pos: int, variables: str) -> bool {
+	return has(variables, token.text(src, pos)) and token.text(src, token.next(src, pos)) != "("
+}
+
+# The name of the function that is called at pos on a variable, or on a field or an item of it, as the pop of
+# xs.pop() and of p.items[0].pop(), or -1.
 pub fn method_of(src: str, pos: int, variables: str) -> int {
-	if not has(variables, token.text(src, pos)) {
-		return 0 - 1
-	}
-	after := token.next(src, pos)
-	if token.text(src, after) == "[" {
-		end := syntax.read_indexes(src, after, 0)
+	if is_place(src, pos, variables) {
+		end := syntax.parts_end(src, token.next(src, pos))
 		if token.text(src, end) == "." {
 			return token.next(src, end)
 		}
-	}
-	if token.text(src, after) == "." and syntax.is_call(src, pos) and syntax.called_name(src, pos) == token.next(src, after) {
-		return token.next(src, after)
 	}
 	return 0 - 1
 }
@@ -375,6 +496,19 @@ pub fn method_result(typ: str, word: str) -> str {
 		return item_of(typ)
 	}
 	return ""
+}
+
+# Refuses the modules in the use b.f or a.b.f at pos unless this file can use them.
+fn check_module(src: str, pos: int, functions: str) {
+	word := token.text(src, pos)
+	if not has(functions, "import " + word) {
+		why := "a name before a '.' is a variable, or a module that this file imports itself, as in import \"pkg:a/b\" for b, and it has no " + word
+		if source.has_std(word) {
+			source.refuse(src, pos, word + " is not an imported module; write import \"" + word + "\"", why, "write import \"" + word + "\" at the start of the file")
+		}
+		source.refuse(src, pos, word + " is not an imported module", why, "")
+	}
+	check_modules(src, pos, functions)
 }
 
 # Refuses the first module in the use a.b.f at pos that the one before it does not make public.

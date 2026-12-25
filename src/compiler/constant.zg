@@ -52,8 +52,14 @@ fn use_constants(src: str, start: int, end: int, functions: str, known: str, wai
 		if syntax.kind(src, at) == "[" {
 			source.refuse(src, at, "a constant cannot be or use a list", "a constant is a number, a bool or a str, which zerg works out when it builds the program", "")
 		}
+		if token.text(src, at) == "object" {
+			syntax.refuse_constant(src, at)
+		}
 		if syntax.kind(src, at) == "NAME" {
 			name := syntax.called_name(src, at)
+			if syntax.is_struct(src, at) {
+				syntax.refuse_constant(src, at)
+			}
 			if syntax.is_call(src, at) and not scope.is_type(token.text(src, at)) {
 				source.refuse(src, name, "a constant cannot call a function", "zerg works a constant out when it builds the program, and runs no function then; a constant holds values, operators, conversions as str(x), and other constants", "")
 			}

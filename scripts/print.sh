@@ -33,13 +33,14 @@ for type in $types; do
 	float) value='1.0' text=1.0 ;;
 	bool) value='1 < 2' text=true ;;
 	str) value='"a b"' text='a b' ;;
+	object) value='object{}' text='()' ;;
 	*) fail "$type: write here a value of the type, and what print writes" ;;
 	esac
 	program "\tprint $value"
 	[ "$(./a)" = "$text" ] || fail "$type: it prints $(./a)"
 	echo "ok    a value of the type $type"
 	[ "$type" != str ] || text='"a b"'
-	program "\tprint [$value, $value]\n\tprint [[$value], []]"
+	program "\tx := $value\n\tprint [x, x]\n\tprint [[x], []]"
 	[ "$(./a)" = "$(printf '[%s, %s]\n[[%s], []]' "$text" "$text" "$text")" ] || fail "a list of $type: it prints $(./a)"
 	echo "ok    a list of the type $type"
 done

@@ -20,8 +20,9 @@ only `\n` starts a line. Which error is the first follows from this order:
 3. When a whole file parses, its imports are checked in the order of the source. Then each file it imports goes
    through 1 to 3, in the same order, unless it already did.
 4. After every file of the program, the checker goes through them again, and a file comes after all that it imports. In
-   each it reads every signature and the name of every constant, in the order of the source, then looks for `main` in
-   the main file, then works out each constant, and then reads each function from its first token to its last.
+   each it reads every signature, the name of every constant and the fields of every `struct`, in the order of the
+   source, then looks for `main` in the main file, then for a `struct` that contains itself, then works out each
+   constant, and then reads each function from its first token to its last.
 
 The main file is the one `zerg` is given. `file` is its path as it was typed; for a module it is the folder of the main
 file, as it was typed, and the path of the module: `src/a/b.zg:3:5` for `zerg src/main.zg`.
@@ -129,40 +130,45 @@ message of the lexer is given instead. `<found>` is the text of a NAME, an INT o
 A NEWLINE is at the first `\n` of line breaks with only spaces and comments between them. A file that does not end
 with `\n` has one at its end, at the offset of the EOF.
 
-| `<wanted>`                        | Rule                               | Where                                       |
-| --------------------------------- | ---------------------------------- | ------------------------------------------- |
-| `a function or a constant`        | `head`, `body`                     | after the imports or a definition           |
-| `'fn' or 'const'`                 | `definition`                       | after `pub`                                 |
-| `the end of the line`             | `head`, `body`, `block`            | after an import, a definition, a statement  |
-| `a string`                        | `import_stmt`, `pub_import`        | after `import`                              |
-| `a name`                          | `import_stmt`, `call`, `operand`   | after `as`, or after a `.`                  |
-| `a name`                          | `method`                           | after a `.` that follows an index           |
-| `a name`                          | `function`, `constant`, `param`    | the name of a definition or a parameter     |
-| `a name`                          | `type`                             | where a type starts                         |
-| `'('`                             | `function`, `call`, `method`       | after the name of a function                |
-| `':'`                             | `param`                            | after the name of a parameter               |
-| `')'`                             | `function`, `operand`, `call_args` | after parameters, `(` expr, or arguments    |
-| `'{'`                             | `block`                            | after a signature, a condition, or `else`   |
-| `'{'`                             | `match_stmt`                       | after the value of a `match`                |
-| `'}'`                             | `block`                            | after `{` with no line break                |
-| `'}'`                             | FSTR                               | after the value in a `{}` of an f-string    |
-| `':='`                            | `constant`                         | after `const` and a name                    |
-| `':=' or ':'`                     | `mut_stmt`                         | after `mut` and a name                      |
-| `':=', ':', '=', '.', '[' or '('` | `name_stmt`                        | after the name that starts a statement      |
-| `'='`                             | `declare`                          | after the type of a variable                |
-| `'=' or '.'`                      | `name_stmt`                        | after an index at the start of a statement  |
-| `'['`                             | `type`                             | after `list`                                |
-| `']'`                             | `type`, `list`, `index`            | after a type, an item, or an index          |
-| `a statement or '}'`              | `stmt`                             | at the start of a line in a block           |
-| `a value`                         | `operand`                          | where an operand starts                     |
-| `a case`                          | `match_stmt`                       | the first line of a `match`                 |
-| `a case or '}'`                   | `match_stmt`                       | at the start of any other line of a `match` |
-| `a value of a case`               | `case_value`                       | after a `\|` in a case                      |
-| `an integer`                      | `case_value`                       | after the `-` in a case                     |
-| `'=>'`                            | `match_case`                       | after the values or the condition of a case |
-| `a statement or '{'`              | `match_case`                       | after `=>`                                  |
+| `<wanted>`                        | Rule                               | Where                                      |
+| --------------------------------- | ---------------------------------- | ------------------------------------------ |
+| `a function, a constant ...`      | `head`, `body`                     | after the imports or a definition          |
+| `'fn', 'const' or 'struct'`       | `definition`                       | after `pub`                                |
+| `the end of the line`             | `head`, `body`, `block`            | after an import, a definition, a statement |
+| `a string`                        | `import_stmt`, `pub_import`        | after `import`                             |
+| `a name`                          | `import_stmt`, `indexed`           | after `as`, or after a `.`                 |
+| `a name`                          | `primary_expr`, `operand`          | after a `.`                                |
+| `a name`                          | `function`, `constant`, `struct`   | the name of a definition                   |
+| `a name`                          | `param`, `type`                    | a parameter, a type                        |
+| `a name`                          | `field`, `fields`                  | a field                                    |
+| `'('`                             | `function`                         | after the name of a function               |
+| `':'`                             | `param`, `field`, `fields`         | after the name of a parameter or a field   |
+| `')'`                             | `function`, `operand`, `call_args` | after parameters, `(` expr, or arguments   |
+| `'{'`                             | `block`                            | after a signature, a condition, or `else`  |
+| `'{'`                             | `match_stmt`                       | after the value of a `match`               |
+| `'{'`                             | `struct`, `value`                  | after the name of a `struct`, `object`     |
+| `'}'`                             | `block`                            | after `{` with no line break               |
+| `'}'`                             | `struct`, `fields`, `value`        | after a field, or the `{` of `object{}`    |
+| `'}'`                             | FSTR                               | after the value in a `{}` of an f-string   |
+| `':='`                            | `constant`                         | after `const` and a name                   |
+| `':=' or ':'`                     | `mut_stmt`                         | after `mut` and a name                     |
+| `':=', ':', '=', '.', '[' or '('` | `name_stmt`                        | after the name that starts a statement     |
+| `'='`                             | `declare`                          | after the type of a variable               |
+| `'=' or '.'`                      | `indexed`                          | after an index at the start of a statement |
+| `'=' or '('`                      | `change`                           | after a name with a `.` at the start       |
+| `a field or '}'`                  | `struct`                           | the file ends in a `struct`                |
+| `'['`                             | `type`                             | after `list`                               |
+| `']'`                             | `type`, `list`, `index`            | after a type, an item, or an index         |
+| `a statement or '}'`              | `stmt`                             | at the start of a line in a block          |
+| `a value`                         | `operand`                          | where an operand starts                    |
+| `a case`                          | `match_stmt`                       | the first line of a `match`                |
+| `a case or '}'`                   | `match_stmt`                       | the start of any other line of a `match`   |
+| `a value of a case`               | `case_value`                       | after a `\|` in a case                     |
+| `an integer`                      | `case_value`                       | after the `-` in a case                    |
+| `'=>'`                            | `match_case`                       | after the values or condition of a case    |
+| `a statement or '{'`              | `match_case`                       | after `=>`                                 |
 
-`an import comes before every function and constant` is at an `import` after a definition, also at one with a `pub`
+`an import comes before every function, constant and struct` is at an `import` after a definition, also one with a `pub`
 before it. `pub import keeps the name of the module; write it without as` is at the `as`.
 
 Three refusals say what to write instead, each at the token that does not fit:
@@ -177,9 +183,9 @@ The first two are refused after `pub` too.
 
 `nested more than 100 levels deep` keeps the stack of `zerg` and of the C compiler small:
 
-- A level is a block, an expression (the value of a statement, a condition, an argument, an item, an index, or one in
-  parentheses or in a `{}`), one `not`, one `-` or `~` with one side, or one `**`, whose level holds its right side.
-  Each `list` of a type is one too.
+- A level is a block, an expression (the value of a statement or a field, a condition, an argument, an item, an index,
+  or one in parentheses or in a `{}`), one `not`, one `-` or `~` with one side, or one `**`, whose level holds its
+  right side. Each `list` of a type is one too.
 - Each function and each constant starts at 0. A `match` is as deep as an `if`, and the statement after a `=>` counts as
   one in a block.
 - The 101st level is refused before its first token is read, so this error wins over any other at that token. It is at
@@ -224,7 +230,7 @@ one signature is done before the next. Of a constant, only the first three are c
 | `<name> is a builtin`        | the defined name    | it is the name of a builtin or a type |
 | `<name> is already a module` | the defined name    | an import of the file has the name    |
 | `<name> is already declared` | the defined name    | a definition before it has the name   |
-| `<name> is not a type`       | the type            | not one of the types; result last     |
+| `<name> is not a type`       | the type            | no type and no `struct`; result last  |
 | `main cannot be pub`         | the `pub`           | `pub fn main`, in any file            |
 | `main takes no parameters`   | the first parameter | `main` has one                        |
 | `main returns nothing`       | the type            | `main` has a result                   |
@@ -236,6 +242,7 @@ Then each function is checked in the order of its source, its parameters first:
 | ----------------------------------------- | ------------------- | ----------------------------------------------- |
 | `<name> is already a function`            | the declared name   | a function or a builtin has the name            |
 | `<name> is already a constant`            | the declared name   | a constant of the file has the name             |
+| `<name> is already a struct`              | the declared name   | a `struct` of the file has the name             |
 | `<name> is already a module`              | the declared name   | an import of the file has the name              |
 | `<name> is already declared`              | the declared name   | a parameter before it has the name              |
 | `<name> is already a mut variable; ...`   | the declared name   | a `mut` variable that is in scope has the name  |
@@ -279,6 +286,42 @@ name, also of those below, is the `f`. In `a.b.f` the module is `a.b`, and each 
 - Only a `return` without an `if`, an `if` whose two blocks return, or a `match` whose cases all return and cover every
   value ends a path: a loop may run no time. Inside a loop, a `break` or a `continue` ends a path as a `return` does.
 
+## The structs
+
+The names and the fields of each `struct` are checked with the signatures, in the order of the source:
+
+| Message                                     | At                    | When                           |
+| ------------------------------------------- | --------------------- | ------------------------------ |
+| `<name> is already a field`                 | the field             | a field before it has the name |
+| `the struct contains itself: <name> -> ...` | the type of the field | after the check for `main`     |
+
+A type `b.P` of another file has the errors of [a name of a module](#the-names-the-signatures-and-the-paths), and these:
+
+| Message                                                 | At      | When                      |
+| ------------------------------------------------------- | ------- | ------------------------- |
+| `b.P is private; write pub before its struct in <file>` | the `P` | the `struct` is not `pub` |
+| `<file> has no struct P`                                | the `P` | there is none             |
+
+In a function, `<name>{...}` is a value that is created:
+
+| Message                                           | At                  | When                                  |
+| ------------------------------------------------- | ------------------- | ------------------------------------- |
+| `<name>{...} is always a whole value; ...`        | the name            | it is no whole value ¹                |
+| `a constant cannot be or use a struct`            | the name            | in the value of a constant            |
+| `<name> is not a struct`                          | the name            | no `struct` of this file has the name |
+| `<name> is a struct, not a function; ...`         | the name            | a `(` after it                        |
+| `<name> is a struct, not a value`                 | the name            | neither `{` nor `(` after it          |
+| `<name> has no field <field>`                     | the field           | the type has no such field            |
+| `the field <field> already has a value`           | the field           | it is given twice                     |
+| `the field <field> comes before <field>`          | the field           | not in the order of the definition    |
+| `the field <field> of <name> has no value`        | the next field, `}` | it is left out                        |
+| `only <file> can create a <name>`                 | the name            | the `struct` is of another file       |
+| `only <file> can use the field <field> of <name>` | the field           | the same, for a field read or changed |
+
+¹ [Where a value is created](language.md#where-a-value-is-created). The parser finds it, before any other error here.
+
+The fields are checked one by one, each name before its value.
+
 ## The constants
 
 [The constants](language.md#the-constants) are worked out in the order of the source, but one that uses others comes
@@ -300,7 +343,8 @@ name of the conversion. Only the sides of `and` and `or` that the program would 
 ## The types
 
 These checks run between those of the names, as the source is read. `<type>` is `int`, `uint`, `byte`, `rune`,
-`float`, `bool`, `str` or a list, as `list[int]`. It is `list[]` for an empty list that has no type yet:
+`float`, `bool`, `str`, `object`, a `struct`, which has the path of its module when that is another file, as `a/b.P`, or
+a list of one of them, as `list[int]`. It is `list[]` for an empty list that has no type yet:
 
 | Message                                                | At                  | When                                 |
 | ------------------------------------------------------ | ------------------- | ------------------------------------ |
@@ -312,16 +356,16 @@ These checks run between those of the names, as the source is read. `<type>` is 
 | `<name> returns nothing`                               | the function's name | a call without a result, as a value  |
 | `the number is too large for <type>`                   | the number          | above the largest value of the type  |
 | `the number is too small for float`                    | the number          | not 0, but it would become 0         |
-| `<type> cannot take <type>`                            | the type's name     | a `str` or a list, to a number       |
+| `<type> cannot take <type>`                            | the type's name     | of a `str`, `struct`, `object`, list |
 | `<type> cannot take float; round it down ...`          | the type's name     | an integer type of a `float`         |
 | `<type> cannot take bool; choose the value with an if` | the type's name     | a conversion of a `bool` to a number |
 | `there is no bool(x); compare instead, as in x != 0`   | the `bool`          | `bool` with `(` after it             |
 | `this function returns nothing`                        | the `return`        | the function has no result           |
 | `match cannot take float; ...`                         | the `match`         | its value is a `float`               |
-| `match cannot take <type>; ...`                        | the `match`         | its value is a list                  |
+| `match cannot take <type>; ...`                        | the `match`         | of a `struct`, an `object` or a list |
 | `<type> has no items; only a list does`                | the `[`             | an index after any other type        |
 | `the type of [] is not known`                          | the `[`             | nothing gives an empty list a type   |
-| `<type> has no function <name>`                        | the function's name | after a variable or an item of it    |
+| `<type> has no function <name>`                        | the function's name | after a variable, or a part of it    |
 | `<name> changes only the list of a variable`           | the function's name | after an item of any other value     |
 | `the result of <name> is not used`                     | the function's name | a call with a result, as a statement |
 
@@ -351,7 +395,7 @@ The order of the checks in one statement:
 | a list                | each item and its type, before the next one is read                                        |
 | an index              | the value before it, that it is a list, then the index                                     |
 | a declaration         | its type when it has one, the value, the type of the value, then the name                  |
-| an assignment         | its variable, that it is `mut`, each index, the value, then the type                       |
+| an assignment         | its variable, that it is `mut`, each field and index, the value, then the type             |
 | a `return`            | that the function has a result, the value, its type, then the condition after an `if`      |
 | an `if`, a `for`      | the condition, then the block                                                              |
 | a `match`             | its value, then each case: that it can be reached, its values, condition and statements    |

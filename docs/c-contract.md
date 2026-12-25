@@ -40,7 +40,12 @@ One warning is about the program and not its C: Clang warns about a function tha
 | `f_<name>`             | a function of the main file, or a builtin                                  |
 | `m<n><part>_<name>`    | a function of a module: each part of its path comes after its size, `<n>`  |
 | `std<n><part>_<name>`  | in `zerg`, a function of a module of the standard library                  |
-| `v_<name>`             | a variable of Zerg                                                         |
+| `type_<f>`             | a `struct`; `<f>` is what a function of its name has, as `f_Point`         |
+| `keep_<f>`, `drop_<f>` | the functions that copy and release that `struct`                          |
+| `text_<f>`             | the function that gives its `str(x)`                                       |
+| `items_<f>`            | the `zg_items` of a list of that `struct`                                  |
+| `item_<name>_<f>`      | the `keep`, `drop` and `text` of `items_`, for the place of an item        |
+| `v_<name>`             | a variable of Zerg, or a field of a `struct`                               |
 | `v<n>_<name>`          | in `zerg`, one that shadows another; `<n>` is the offset of its name       |
 | `t<n>`                 | a step of an expression; in `zerg`, `<n>` is an offset in its token        |
 | `c<n>`                 | in `zerg`, whether the value at the offset `<n>` of a case fits            |

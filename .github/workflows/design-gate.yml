@@ -1,0 +1,42 @@
+name: design-gate
+
+# A change to the language waits for a person: the syntax, what a program means, and the syntax for Vim.
+# A person adds the label design-approved, and the check passes. A new commit takes the label away again.
+# The check runs on every pull request, since the ruleset of main requires it.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  design-gate:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      ACTION: ${{ github.event.action }}
+      APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'design-approved') }}
+    steps:
+      - name: take the label away from a new commit
+        if: github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'design-approved')
+        run: gh pr edit "$PR" --remove-label design-approved
+      - name: ask a person to approve a change to the language
+        run: |
+          changed=$(gh pr diff "$PR" --name-only | grep -E '^(GRAMMAR|docs/language(\.zh-TW)?\.md|editors/vim/.*)$' || true)
+          if [ -z "$changed" ]; then
+            echo "The pull request does not change the language."
+            exit 0
+          fi
+          echo "The pull request changes the language:"
+          echo "$changed"
+          if [ "$APPROVED" = true ] && [ "$ACTION" != synchronize ]; then
+            echo "A person approved it with the label design-approved."
+            exit 0
+          fi
+          echo "::error::A person has to read this change and add the label design-approved."
+          exit 1

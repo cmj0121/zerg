@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# Choices with if and else, and loops with for, break and continue.
+
+fn main() {
+	# for with a condition runs while it is true.
+	mut i := 0
+	for i < 3 {
+		print i             # 0, 1, 2
+		i = i + 1
+	}
+
+	# for x in xs runs once for each item. With nothing else to give it a type, a list
+	# of numbers is a list[int], as one number is an int.
+	scores := [100, 200, 300]
+	mut sum := 0
+	for s in scores {
+		sum = sum + s
+	}
+	print sum               # 600
+
+	for n in [1, 2, 3, 4, 5, 6] {
+		if n == 2 {
+			continue        # skips the rest of this turn: no 2
+		}
+		if n == 5 {
+			break           # ends the loop: no 5 and no 6
+		}
+		if n % 2 == 0 {
+			print "even"    # even, for the 4
+		} else {
+			print n         # 1, 3
+		}
+	}
+}

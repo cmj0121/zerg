@@ -34,8 +34,8 @@
 # have it at the end, as ":f:=int(str,)3:" and ":a:=int mut 3:", and a private name of another file as
 # ":private a/b.g:=3:". Any other name has one more entry, as ":line C:=3:" and ":line a/b.C:=3:".
 # ":from a/b:=1:" is the line of the import of a/b, ":a:=int param 1:" is a parameter,
-# ":a:=int item 1:" is the x of a for x in xs, and ":return:=int 1:" has the line of the function.
-# Among the variables, ":for:=" is the innermost loop.
+# ":a:=int item 1:" is the x of a for x in xs, ":a:=int made 1:" is that of one in a list, and
+# ":return:=int 1:" has the line of the function. Among the variables, ":for:=" is the innermost loop.
 
 import "pkg:bytes"
 import "pkg:source"
@@ -213,6 +213,36 @@ pub fn param_types(functions: str, word: str) -> str {
 # variables with one more, before all the others: meaning starts with its type.
 pub fn declare(variables: str, word: str, meaning: str) -> str {
 	return ":" + word + ":=" + meaning + variables
+}
+
+# Refuses the name at pos when nothing new can have it, or returns variables with it, of the type typ, as
+# "int", "int mut" or "int param". "int case" is one that a case takes out of a variant. It may shadow a
+# variable, but not one that is mut: that is most likely a '=' written as ':='.
+pub fn declare_new(src: str, pos: int, typ: str, functions: str, variables: str) -> str {
+	word := token.text(src, pos)
+	if has(functions, word) {
+		source.refuse(src, pos, word + " is already a function", word + place(functions, "", word) + ", and a variable or a parameter never hides a function", "")
+	}
+	if has(functions, "at " + word) {
+		source.refuse(src, pos, word + " is already a constant", "const " + word + " is on line " + line_of(functions, word) + ", and a variable or a parameter never hides a constant", "")
+	}
+	owner := source.module(src) + "." + word
+	if has(functions, "type " + owner) {
+		mut kind := "struct"
+		mut what := "a struct"
+		if is_enum(functions, owner) {
+			kind = "enum"
+			what = "an enum"
+		}
+		source.refuse(src, pos, word + " is already " + what, kind + " " + word + " is on line " + value_of(functions, "type " + owner) + ", and a variable or a parameter never hides " + what, "")
+	}
+	if has(functions, "import " + word) {
+		source.refuse(src, pos, word + " is already a module", "line " + line_of(functions, word) + " imports a module as " + word + ", and a variable or a parameter never hides a module", "")
+	}
+	if is_mut(variables, word) {
+		source.refuse(src, pos, word + " is already a mut variable; write " + word + " = ... to change it", "line " + line_of(variables, word) + " declares " + word + " with mut, and this line would declare another variable instead of changing it", "write " + word + " = ...")
+	}
+	return declare(variables, word, typ + " " + str(source.line_of(src, pos)))
 }
 
 pub fn is_mut(variables: str, word: str) -> bool {
@@ -619,6 +649,9 @@ pub fn check_mut(src: str, pos: int, variables: str) {
 		}
 		if is_item(variables, word) {
 			help = "start the block of the for with mut " + word + " := " + word
+		}
+		if is_marked(variables, word, " made ") {
+			help = ""
 		}
 		source.refuse(src, pos, word + " is not mut", "only a variable declared with mut can change, and line " + line_of(variables, word) + " declares " + word + " without it", help)
 	}

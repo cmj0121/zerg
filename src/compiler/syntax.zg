@@ -66,6 +66,7 @@ const IF := "an if is no part of a value; only a return has one if after its val
 const TYPED := "a variable with a type is declared as a: int = 1, and always has a value"
 const TYPE := "a list has the type of its items in [ ] after it, as in list[int] or list[list[str]]"
 const LIST := "a list is written on one line, with a ',' between its items, as in [1, 2]; [] is an empty one"
+const LIST_FOR := "a list with a for has one value, then one for with a name, an in and a list, and then perhaps one if, as in [x * 2 for x in xs if x > 2]"
 const INDEX := "an index is one value in [ ] after a list, as in xs[0]"
 const ITEM := "a statement that starts with an item of a list changes it, as in xs[0] = 1, or calls a function of it when it is a list too, as in xs[0].append(1); a field of the item is used the same way, as in ps[0].x = 1"
 const IN := "in is a keyword and never a name: it is only in a for, between one name and a list, as in for x in xs"
@@ -841,7 +842,31 @@ fn refuse_struct(src: str, pos: int) {
 	if value == "object{...}" {
 		value = "object{}"
 	}
-	source.refuse(src, pos, value + " is always a whole value; give it a name first", "a struct is created after :=, =, print or return, as an argument or as a field, and never in a condition or beside an operator, so a '{' after a condition always starts a block", "declare a variable before this line, as in x := " + value + ", and use x")
+	refuse_created(src, pos, value, "declare a variable before this line, as in x := " + value + ", and use x")
+}
+
+fn refuse_created(src: str, pos: int, value: str, help: str) {
+	source.refuse(src, pos, value + " is always a whole value; give it a name first", "a struct is created after :=, =, print or return, as an argument or as a field, and never in a condition or beside an operator, so a '{' after a condition always starts a block", help)
+}
+
+# Refuses the struct that is created at pos as an item of a list. Its '{' is at start. No variable before the
+# line can have the name of a for after it, so only a function helps there.
+fn refuse_item(src: str, pos: int, start: int) {
+	mut at := start
+	mut open := 0
+	for scan.end_of(src, at) >= 0 and kind(src, at) != "NEWLINE" and kind(src, at) != "EOF" {
+		if kind(src, at) == "{" {
+			open = open + 1
+		}
+		if kind(src, at) == "}" {
+			open = open - 1
+			if open == 0 and scan.end_of(src, token.next(src, at)) >= 0 and kind(src, token.next(src, at)) == "for" {
+				refuse_created(src, pos, shown(src, pos) + "{...}", "write a function that returns it, and call that one before the for, as in [f(x) for x in xs]")
+			}
+		}
+		at = token.next(src, at)
+	}
+	refuse_struct(src, pos)
 }
 
 pub fn read_expr(src: str, pos: int, depth: int) -> int {
@@ -974,14 +999,34 @@ fn read_list(src: str, pos: int, depth: int) -> int {
 	mut at := token.next(src, pos)
 	if kind(src, at) != "]" {
 		at = read_expr(src, at, depth)
+		if kind(src, at) == "for" {
+			return token.next(src, read_list_for(src, at, depth))
+		}
 		for kind(src, at) == "," {
 			at = read_expr(src, token.next(src, at), depth)
 		}
 		if kind(src, at) == "{" and is_named(src, pos, at) {
-			refuse_struct(src, last_operand(src, pos, at))
+			refuse_item(src, last_operand(src, pos, at), at)
 		}
 	}
+	if kind(src, at) == "for" or kind(src, at) == "if" {
+		return take(src, at, "]", LIST_FOR)
+	}
 	return take(src, at, "]", LIST)
+}
+
+# The for at pos in a list, up to the ']'.
+fn read_list_for(src: str, pos: int, depth: int) -> int {
+	items := take(src, take_name(src, token.next(src, pos), LIST_FOR), "in", LIST_FOR)
+	mut at := read_expr(src, items, depth)
+	refuse_fields(src, items, at)
+	if kind(src, at) == "if" {
+		at = read_condition(src, token.next(src, at), depth, "]")
+	}
+	if kind(src, at) != "]" {
+		expected(src, at, describe("]"), LIST_FOR, "")
+	}
+	return at
 }
 
 # The expressions in the FSTR at pos.
@@ -1038,7 +1083,7 @@ fn refuse_no_value(src: str, pos: int) {
 		why = IN
 	}
 	if k == "]" {
-		why = "each index has a value, and each item of a list has one after its ','"
+		why = "an index has a value between its '[' and ']', and a list has one after each ',', in and if"
 	}
 	if k == "." {
 		why = "a number has digits on both sides of its '.', as in 0.5"
@@ -1454,6 +1499,32 @@ pub fn next_item(src: str, pos: int) -> int {
 	return end
 }
 
+# The for in the list at pos, or -1 when it has only its items.
+pub fn list_for(src: str, pos: int) -> int {
+	first := first_item(src, pos)
+	if token.text(src, first) != "]" {
+		end := read_expr(src, first, 0)
+		if token.text(src, end) == "for" {
+			return end
+		}
+	}
+	return 0 - 1
+}
+
+# The condition of the for at pos in a list, or -1 when it has none.
+pub fn list_condition(src: str, pos: int) -> int {
+	end := block_of(src, pos)
+	if token.text(src, end) == "if" {
+		return token.next(src, end)
+	}
+	return 0 - 1
+}
+
+# The ']' of the list that has the for at pos.
+pub fn list_for_end(src: str, pos: int) -> int {
+	return read_list_for(src, pos, 0)
+}
+
 # The condition of the return at pos, or -1 when it has none.
 pub fn return_condition(src: str, pos: int) -> int {
 	end := read_value(src, token.next(src, pos), 0)
@@ -1496,7 +1567,7 @@ pub fn case_body(src: str, pos: int) -> int {
 	return token.next(src, read_pattern(src, pos))
 }
 
-# The list that the for at pos takes the items of, or -1 when it has a condition.
+# The list that the for at pos, a statement or in a list, takes the items of, or -1 when it has a condition.
 pub fn list_of(src: str, pos: int) -> int {
 	if token.text(src, pos) == "for" {
 		at := token.next(src, token.next(src, pos))
@@ -1507,7 +1578,7 @@ pub fn list_of(src: str, pos: int) -> int {
 	return 0 - 1
 }
 
-# The block of an if or a for at pos, or the '{' of a match.
+# The block of an if or a for at pos, or the '{' of a match. In a list, it is what follows the list of the for.
 pub fn block_of(src: str, pos: int) -> int {
 	items := list_of(src, pos)
 	if items >= 0 {

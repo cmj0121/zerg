@@ -608,42 +608,74 @@ pub fn field_type(src: str, pos: int, typ: str, functions: str) -> str {
 	if not scope.is_struct(typ) {
 		source.refuse(src, pos, typ + " has no field " + word, "a '.' after a value comes before a field of a struct, and " + typ + " is a type without fields", "")
 	}
-	check_own(src, pos, typ, "use the field " + word + " of", functions)
 	if scope.field(functions, typ, word) == "" {
 		refuse_no_field(src, pos, typ, functions)
+	}
+	if is_private(src, typ, word, functions) {
+		title := source.title(scope.module_of(typ))
+		source.refuse(src, pos, "the field " + word + " of " + typ + " is private; write pub before it in " + title, "line " + field_line(functions, typ, word) + " of " + title + " declares " + word + " without pub, and other files use only what is pub", "write pub " + word + ": ... there")
 	}
 	return scope.type_at(scope.field(functions, typ, word), 0)
 }
 
-# Refuses the use at pos of the inside of the struct typ in any file but its own. use tells what it is.
-fn check_own(src: str, pos: int, typ: str, use: str, functions: str) {
-	path := scope.module_of(typ)
-	if path != source.module(src) {
-		source.refuse(src, pos, "only " + source.title(path) + " can " + use + " " + scope.type_name(src, typ), typ + " is on line " + scope.value_of(functions, "type " + typ) + " of " + source.title(path) + ", and the fields of a struct are private to its file; other files call a pub fn of it", "")
+# Tells whether the struct typ keeps its field word from this file.
+fn is_private(src: str, typ: str, word: str, functions: str) -> bool {
+	return scope.module_of(typ) != source.module(src) and bytes.after_part(scope.field(functions, typ, word), " pub") < 0
+}
+
+# Refuses the struct typ that is created at pos when it keeps a field from this file.
+fn check_create(src: str, pos: int, typ: str, functions: str) {
+	kept := field_names(src, typ, true, functions)
+	if kept != "" {
+		title := source.title(scope.module_of(typ))
+		source.refuse(src, pos, "only " + title + " can create a " + typ, "a value is created with every field, and " + typ + struct_line(src, typ, functions) + " has private ones: " + kept, "call a pub fn of " + title + ", or write pub before each of them there")
 	}
 }
 
-# Refuses the name at pos, which is no field of the struct typ of this file.
+# Refuses the name at pos, which is no field of the struct typ.
 fn refuse_no_field(src: str, pos: int, typ: str, functions: str) {
-	source.refuse(src, pos, scope.word_of(typ) + " has no field " + token.text(src, pos), scope.word_of(typ) + " is on line " + scope.value_of(functions, "type " + typ) + field_list(functions, typ), "")
+	name := scope.type_name(src, typ)
+	source.refuse(src, pos, name + " has no field " + token.text(src, pos), name + " is" + struct_line(src, typ, functions) + field_list(src, typ, functions), "")
+}
+
+# The line of the struct typ, as the rest of a message.
+fn struct_line(src: str, typ: str, functions: str) -> str {
+	return " on line " + scope.value_of(functions, "type " + typ) + of_file(src, typ)
+}
+
+# The file of the struct typ after a line of it in a message, or "" for this file.
+fn of_file(src: str, typ: str) -> str {
+	if scope.module_of(typ) == source.module(src) {
+		return ""
+	}
+	return " of " + source.title(scope.module_of(typ))
 }
 
 # The names of the fields of the struct typ, as the rest of a message.
-fn field_list(functions: str, typ: str) -> str {
-	all := scope.fields(functions, typ)
-	if all == "" {
+fn field_list(src: str, typ: str, functions: str) -> str {
+	names := field_names(src, typ, false, functions)
+	if names == "" {
 		return ", and has no fields"
 	}
+	return ", and its fields are " + names
+}
+
+# The names of the fields of the struct typ, as "x, y": all of them, or only those it keeps from this file.
+fn field_names(src: str, typ: str, only_private: bool, functions: str) -> str {
+	all := scope.fields(functions, typ)
 	mut names := ""
 	mut at := 0
 	for at < len(all) {
-		if names != "" {
-			names = names + ", "
+		word := bytes.up_to(all, at, 32)
+		if not only_private or is_private(src, typ, word, functions) {
+			if names != "" {
+				names = names + ", "
+			}
+			names = names + word
 		}
-		names = names + bytes.up_to(all, at, 32)
 		at = at + len(bytes.up_to(all, at, 44)) + 1
 	}
-	return ", and its fields are " + names
+	return names
 }
 
 # The type of the value at pos, which may create a struct. A number may still have no type.
@@ -662,7 +694,7 @@ fn struct_type(src: str, pos: int, functions: str, variables: str) -> str {
 	}
 	scope.check_struct(src, pos, functions, variables)
 	typ := scope.named_type(src, pos, functions)
-	check_own(src, syntax.called_name(src, pos), typ, "create a", functions)
+	check_create(src, syntax.called_name(src, pos), typ, functions)
 	all := scope.fields(functions, typ)
 	first := syntax.first_given(src, pos)
 	mut at := first
@@ -676,7 +708,7 @@ fn struct_type(src: str, pos: int, functions: str, variables: str) -> str {
 		meaning := scope.field(functions, typ, word)
 		value := syntax.given_value(src, at)
 		found := scope.type_at(meaning, 0)
-		want(src, value, given_type(src, value, functions, variables), found, "line " + slice(meaning, len(found) + 1, len(meaning)) + " declares the field " + word + " as " + scope.type_name(src, found))
+		want(src, value, given_type(src, value, functions, variables), found, "line " + field_line(functions, typ, word) + of_file(src, typ) + " declares the field " + word + " as " + scope.type_name(src, found))
 		i = i + len(word) + len(meaning) + 2
 		at = syntax.next_given(src, at)
 	}
@@ -702,7 +734,7 @@ fn refuse_field(src: str, first: int, pos: int, typ: str, wanted: str, functions
 	}
 	for token.text(src, at) != "}" {
 		if token.text(src, at) == wanted {
-			source.refuse(src, pos, "the field " + wanted + " comes before " + word, "the fields are written in the order of the definition: " + scope.word_of(typ) + " is on line " + scope.value_of(functions, "type " + typ) + field_list(functions, typ), "")
+			source.refuse(src, pos, "the field " + wanted + " comes before " + word, "the fields are written in the order of the definition: " + scope.type_name(src, typ) + " is" + struct_line(src, typ, functions) + field_list(src, typ, functions), "")
 		}
 		at = syntax.next_given(src, at)
 	}
@@ -711,13 +743,13 @@ fn refuse_field(src: str, first: int, pos: int, typ: str, wanted: str, functions
 
 # Refuses the token at pos, which is where the field word of a struct that is created has to be.
 fn refuse_missing(src: str, pos: int, typ: str, word: str, functions: str) {
-	source.refuse(src, pos, "the field " + word + " of " + scope.word_of(typ) + " has no value", "a struct is created with a value for every field, and line " + field_line(functions, typ, word) + " declares " + word, "write " + word + ": ... here")
+	source.refuse(src, pos, "the field " + word + " of " + scope.type_name(src, typ) + " has no value", "a struct is created with a value for every field, and line " + field_line(functions, typ, word) + of_file(src, typ) + " declares " + word, "write " + word + ": ... here")
 }
 
 # The line of the field word of the struct typ.
 pub fn field_line(functions: str, typ: str, word: str) -> str {
 	meaning := scope.field(functions, typ, word)
-	return slice(meaning, len(scope.type_at(meaning, 0)) + 1, len(meaning))
+	return bytes.up_to(meaning, len(scope.type_at(meaning, 0)) + 1, 32)
 }
 
 # Checks the call at pos, and returns the type of its result, or "" when it has none.

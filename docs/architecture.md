@@ -117,7 +117,7 @@ They are one `str`, each between two `:`, with its type after a `=`:
 | `at C:=12`                      | a constant of this file, whose name is at 12                                   |
 | `const C:=int 9`                | its value, which `work_out` adds; `const a/b.C:=int 9` is one of `a/b.zg`      |
 | `private a/b.g`                 | what is not `pub`; also `private module a.c` and `private const a/b.D`         |
-| `struct a/b.P:=x int 4,y .Q 5,` | the fields of a `struct`, each with its type and its line                      |
+| `struct a/b.P:=size int 4 pub,` | the fields of a `struct`, each with its type, its line, and `pub` or not       |
 | `type a/b.P:=3`                 | the line of a `struct`                                                         |
 
 - A type is `int` and the like, `object`, or a `struct`: the path of its module, a `.` and its name, as `a/b.P`, or `.P`

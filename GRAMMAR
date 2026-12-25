@@ -62,7 +62,7 @@ body        ::= ( constant | function | struct ) NEWLINE ( definition NEWLINE )*
 definition  ::= 'pub'? ( constant | function | struct )
 constant    ::= 'const' NAME ':=' expr
 struct      ::= 'struct' NAME '{' ( NEWLINE ( field NEWLINE )* )? '}'
-field       ::= NAME ':' type
+field       ::= 'pub'? NAME ':' type
 function    ::= 'fn' NAME '(' params? ')' ( '->' type )? block
 params      ::= param ( ',' param )*
 param       ::= NAME ':' type

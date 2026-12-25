@@ -304,19 +304,19 @@ A type `b.P` of another file has the errors of [a name of a module](#the-names-t
 
 In a function, `<name>{...}` is a value that is created:
 
-| Message                                           | At                  | When                                  |
-| ------------------------------------------------- | ------------------- | ------------------------------------- |
-| `<name>{...} is always a whole value; ...`        | the name            | it is no whole value ¹                |
-| `a constant cannot be or use a struct`            | the name            | in the value of a constant            |
-| `<name> is not a struct`                          | the name            | no `struct` of this file has the name |
-| `<name> is a struct, not a function; ...`         | the name            | a `(` after it                        |
-| `<name> is a struct, not a value`                 | the name            | neither `{` nor `(` after it          |
-| `<name> has no field <field>`                     | the field           | the type has no such field            |
-| `the field <field> already has a value`           | the field           | it is given twice                     |
-| `the field <field> comes before <field>`          | the field           | not in the order of the definition    |
-| `the field <field> of <name> has no value`        | the next field, `}` | it is left out                        |
-| `only <file> can create a <name>`                 | the name            | the `struct` is of another file       |
-| `only <file> can use the field <field> of <name>` | the field           | the same, for a field read or changed |
+| Message                                       | At                  | When                                  |
+| --------------------------------------------- | ------------------- | ------------------------------------- |
+| `<name>{...} is always a whole value; ...`    | the name            | it is no whole value ¹                |
+| `a constant cannot be or use a struct`        | the name            | in the value of a constant            |
+| `<name> is not a struct`                      | the name            | no `struct` of this file has the name |
+| `<name> is a struct, not a function; ...`     | the name            | a `(` after it                        |
+| `<name> is a struct, not a value`             | the name            | neither `{` nor `(` after it          |
+| `<name> has no field <field>`                 | the field           | the type has no such field            |
+| `the field <field> already has a value`       | the field           | it is given twice                     |
+| `the field <field> comes before <field>`      | the field           | not in the order of the definition    |
+| `the field <field> of <name> has no value`    | the next field, `}` | it is left out                        |
+| `only <file> can create a <name>`             | the name            | of another file, with a private field |
+| `the field <field> of <name> is private; ...` | the field           | read or changed in another file       |
 
 ¹ [Where a value is created](language.md#where-a-value-is-created). The parser finds it, before any other error here.
 

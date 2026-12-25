@@ -201,6 +201,27 @@ fn main() {
 
 不行的位置請先把它存成變數。因此條件之後的 `{` 一定是區塊的開頭，`if a {}` 只有一種讀法。
 
+### 其他檔案的欄位
+
+沒有寫 `pub` 的欄位是 private：只有定義該 `struct` 的檔案能使用它。
+
+```zerg
+# shape.zg
+pub struct Point {
+    pub x: int
+    pub y: int
+}
+
+pub struct Counter {
+    pub name: str
+    count: int
+}
+```
+
+- 其他檔案能讀取 `pub` 欄位，例如 `c.name`；變數是 `mut` 時也能修改它。
+- 所有欄位都是 `pub` 時，其他檔案才能建立值，例如 `shape.Point{x: 1, y: 2}`。`Counter` 則要由 `shape.zg` 的函式取得。
+- 複製與文字包含所有欄位，包括 private 的。
+
 ### struct 的文字
 
 `str(x)` 與 `print x` 顯示欄位的名稱與值，不顯示型別的名稱：
@@ -314,8 +335,8 @@ fn main() {
 [資料夾](#有-modzg-的資料夾) `a/b` 有 `mod.zg` 時，則是 `a/b/mod.zg`。
 
 - 模組只提供 `pub` 的函式、常數與 `struct` 型別給其他檔案。
-- 其他檔案能把 `pub struct` 當成型別使用，例如 `fn area(p: shape.Point) -> int`。只有定義它的檔案能建立它的值、
-  讀取或修改欄位，因此其他檔案要呼叫該檔案的函式。
+- 其他檔案能把 `pub struct` 當成型別使用，例如 `fn area(p: shape.Point) -> int`，也能使用
+  [它的 `pub` 欄位](#其他檔案的欄位)。
 - 只有寫了 import 的檔案能使用該模組：除了 `pub import`，import 不會傳遞。
 - 路徑的大小寫必須完全相同，在 macOS 與 Linux 都一樣。import 不能形成循環。
 - 被引入的檔案可以有 `main`，但不會執行。

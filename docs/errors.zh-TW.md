@@ -292,19 +292,19 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 
 在函式中，`<name>{...}` 建立一個值：
 
-| 訊息                                              | 位置             | 時機                               |
-| ------------------------------------------------- | ---------------- | ---------------------------------- |
-| `<name>{...} is always a whole value; ...`        | 該名稱           | 不是一整個值 ¹                     |
-| `a constant cannot be or use a struct`            | 該名稱           | 在常數的值中                       |
-| `<name> is not a struct`                          | 該名稱           | 該檔案沒有這個名稱的 `struct`      |
-| `<name> is a struct, not a function; ...`         | 該名稱           | 之後有 `(`                         |
-| `<name> is a struct, not a value`                 | 該名稱           | 之後沒有 `{` 也沒有 `(`            |
-| `<name> has no field <field>`                     | 該欄位           | 該 `struct` 或其他型別沒有這個欄位 |
-| `the field <field> already has a value`           | 該欄位           | 寫了兩次                           |
-| `the field <field> comes before <field>`          | 該欄位           | 不是定義的順序                     |
-| `the field <field> of <name> has no value`        | 下一個欄位或 `}` | 漏了它                             |
-| `only <file> can create a <name>`                 | 該名稱           | 該 `struct` 屬於其他檔案           |
-| `only <file> can use the field <field> of <name>` | 該欄位           | 同上，讀取或修改欄位時             |
+| 訊息                                          | 位置             | 時機                               |
+| --------------------------------------------- | ---------------- | ---------------------------------- |
+| `<name>{...} is always a whole value; ...`    | 該名稱           | 不是一整個值 ¹                     |
+| `a constant cannot be or use a struct`        | 該名稱           | 在常數的值中                       |
+| `<name> is not a struct`                      | 該名稱           | 該檔案沒有這個名稱的 `struct`      |
+| `<name> is a struct, not a function; ...`     | 該名稱           | 之後有 `(`                         |
+| `<name> is a struct, not a value`             | 該名稱           | 之後沒有 `{` 也沒有 `(`            |
+| `<name> has no field <field>`                 | 該欄位           | 該 `struct` 或其他型別沒有這個欄位 |
+| `the field <field> already has a value`       | 該欄位           | 寫了兩次                           |
+| `the field <field> comes before <field>`      | 該欄位           | 不是定義的順序                     |
+| `the field <field> of <name> has no value`    | 下一個欄位或 `}` | 漏了它                             |
+| `only <file> can create a <name>`             | 該名稱           | 屬於其他檔案，且有 private 欄位    |
+| `the field <field> of <name> is private; ...` | 該欄位           | 在其他檔案讀取或修改               |
 
 ¹ 見[可以建立值的位置](language.zh-TW.md#可以建立值的位置)。由 parser 找到，因此先於這裡的其他錯誤。
 

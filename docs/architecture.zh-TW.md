@@ -112,7 +112,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | `at C:=12`                      | 這個檔案的常數，名稱位於 12                                       |
 | `const C:=int 9`                | 它的值，由 `work_out` 加入；`const a/b.C:=int 9` 則屬於 `a/b.zg`  |
 | `private a/b.g`                 | 沒有 `pub` 的；也有 `private module a.c` 與 `private const a/b.D` |
-| `struct a/b.P:=x int 4,y .Q 5,` | `struct` 的欄位，各自帶有型別與行號                               |
+| `struct a/b.P:=size int 4 pub,` | `struct` 的欄位，各自帶有型別、行號，以及是否為 `pub`             |
 | `type a/b.P:=3`                 | `struct` 的行號                                                   |
 
 - 型別是 `int` 等、`object`，或 `struct`：它的模組的路徑、一個 `.` 與它的名稱，例如 `a/b.P`，在主檔案中則是 `.P`。

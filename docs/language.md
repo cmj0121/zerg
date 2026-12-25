@@ -205,6 +205,28 @@ fn main() {
 Where it is not allowed, give it a name first. So a `{` after a condition always starts a block, and `if a {}` has only
 one reading.
 
+### The fields of another file
+
+A field without `pub` is private: only the file that defines the `struct` can use it.
+
+```zerg
+# shape.zg
+pub struct Point {
+    pub x: int
+    pub y: int
+}
+
+pub struct Counter {
+    pub name: str
+    count: int
+}
+```
+
+- Another file reads a `pub` field, as in `c.name`, and changes it when the variable is `mut`.
+- Another file creates a value only when every field is `pub`, as in `shape.Point{x: 1, y: 2}`. It gets a `Counter` from
+  a function of `shape.zg`.
+- A copy and the text of a value have every field, also a private one.
+
 ### The text of a struct
 
 `str(x)` and `print x` show the names and the values of the fields, and not the name of the type:
@@ -323,8 +345,8 @@ fn main() {
 `a/b/mod.zg` when [the folder](#a-folder-with-a-modzg) `a/b` has one.
 
 - A module gives other files only what is `pub`: its functions, its constants and its `struct` types.
-- Another file uses a `pub struct` as a type, as in `fn area(p: shape.Point) -> int`. Only the file that defines it can
-  create a value of it, or read and change a field, so other files call the functions of that file.
+- Another file uses a `pub struct` as a type, as in `fn area(p: shape.Point) -> int`, and
+  [its `pub` fields](#the-fields-of-another-file).
 - Only the file with the import has the module: it is not passed on, unless it is a `pub import`.
 - The case of a path is exact, on macOS as on Linux. The imports form no cycle.
 - A file that is imported may have a `main`, which does not run.

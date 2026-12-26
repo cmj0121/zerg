@@ -61,21 +61,14 @@ pub fn source() -> str {
 # the source breaks, and a test fails without it. help is the code to write instead, or "" when there
 # is more than one way to go on.
 pub fn refuse(src: str, pos: int, message: str, why: str, help: str) {
-	mut start := len(module(src)) + 1
-	mut i := start
-	for i < pos {
-		if byte_at(src, i) == 10 {
-			start = i + 1
-		}
-		i = i + 1
-	}
+	start := line_start(src, pos)
 	mut end := scan.end_of(src, pos)
 	if end < 0 or byte_at(src, pos) == 10 {
 		end = pos + 1
 	}
 	number := str(line_of(src, pos))
 	mut margin := " |"
-	i = 0
+	mut i := 0
 	for i < len(number) {
 		margin = " " + margin
 		i = i + 1
@@ -85,6 +78,30 @@ pub fn refuse(src: str, pos: int, message: str, why: str, help: str) {
 		hint = hint + "\n  help: " + help
 	}
 	fail(file(src) + ":" + number + ":" + str(pos - start + 1) + ": " + message + "\n" + margin + "\n" + number + " |" + line_at(src, start) + "\n" + margin + " " + mark(src, start, pos, end) + hint)
+}
+
+# Where pos is, as a message of the program names it: the file from the folder of the file zerg is given, its
+# line and its column. So the message does not depend on the folder of the build.
+pub fn place(src: str, pos: int) -> str {
+	path := module(src)
+	mut name := slice(source(), len(folder()), len(source()))
+	if path != "" {
+		name = file_of(path)
+	}
+	return name + ":" + str(line_of(src, pos)) + ":" + str(pos - line_start(src, pos) + 1)
+}
+
+# Where the line of pos starts.
+fn line_start(src: str, pos: int) -> int {
+	mut start := len(module(src)) + 1
+	mut i := start
+	for i < pos {
+		if byte_at(src, i) == 10 {
+			start = i + 1
+		}
+		i = i + 1
+	}
+	return start
 }
 
 # The number of the line of pos, from 1.

@@ -578,6 +578,10 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 		type.check_text(src, after, functions, variables)
 		return variables
 	}
+	if word == "assert" {
+		type.want(src, after, type.expr_type(src, after, functions, variables), "bool", "the condition of an assert is a bool")
+		return variables
+	}
 	name := syntax.declared(src, pos)
 	if name >= 0 {
 		typ := check_declared(src, name, functions, variables)

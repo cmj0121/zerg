@@ -752,6 +752,14 @@ void zg_print(zg_str *text) {
 	zg_drop(text);
 }
 
+// An assert that is false is a runtime exception, but its message tells the place, so it is not said
+// to be a runtime error.
+void zg_fail_assert(zg_str *message) {
+	fwrite(message->data, 1, (size_t)message->len, stderr);
+	fwrite("\n", 1, 1, stderr);
+	exit(2);
+}
+
 zg_str *zg_join(zg_str *a, zg_str *b) {
 	if (b->len > INT64_MAX - a->len) {
 		raise_error("str too long");

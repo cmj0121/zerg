@@ -410,9 +410,9 @@ as `a/b.P`, or a list of one of them, as `list[int]`. It is `list[]` for an empt
 | `<name> changes only the list of a variable`           | the function's name | after an item of any other value     |
 | `the result of <name> is not used`                     | the function's name | a call with a result, as a statement |
 
-- A place needs a type: a condition, and each side of `and`, `or` and `not`, a `bool`; an argument that of its
-  parameter; an assignment that of its variable; a declaration with a type that type; a `return` that of the
-  result; an index an `int`; an item of a list the type of those before it.
+- A place needs a type: a condition, also that of an `assert`, and each side of `and`, `or` and `not`, a `bool`; an
+  argument that of its parameter; an assignment that of its variable; a declaration with a type that type; a `return`
+  that of the result; an index an `int`; an item of a list the type of those before it.
 - [The operators](language.md#the-operators) tell what each one takes. Beside a `bool`, the message for an operator on
   bits names what Zerg writes instead: `'and'` for `&`, `'or'` for `|`, `'not'` for `~`, and all three for a shift or a
   `^`. A `bool` is looked for before anything else is wrong with the two sides, and then, also for `%`, a `float`.
@@ -440,6 +440,7 @@ The order of the checks in one statement:
 | an assignment         | its variable, that it is `mut`, each field and index, the value, then the type             |
 | a `return`            | that the function has a result, the value, its type, then the condition after an `if`      |
 | an `if`, a `for`      | the condition, then the block                                                              |
+| an `assert`           | the condition, then its type                                                               |
 | a `for x in xs`       | the list, its type, the name, then the block                                               |
 | a `match`             | its value, then each case as below; then that an `enum` is covered                         |
 

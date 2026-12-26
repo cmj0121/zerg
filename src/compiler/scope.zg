@@ -76,7 +76,7 @@ pub fn value_of(names: str, word: str) -> str {
 	if at < 0 {
 		return ""
 	}
-	return bytes.up_to(names, at, 58)
+	return bytes.up_to(names, at, ":")
 }
 
 # Where the function or the constant that is word among the names is declared, after its name in a
@@ -166,7 +166,7 @@ fn enum_entries(functions: str, typ: str) -> str {
 	mut names := "enum " + typ + ":=" + all + ":"
 	mut at := 0
 	for at < len(all) {
-		word := bytes.up_to(all, at, 44)
+		word := bytes.up_to(all, at, ",")
 		names = names + typ + "." + word + ":=" + value_of(functions, typ + "." + word) + ":"
 		at = at + len(word) + 1
 	}
@@ -180,7 +180,7 @@ fn enum_entries(functions: str, typ: str) -> str {
 pub const BUILTINS := ":arg:=str(int,):program_folder:=str():file_exists:=bool(str,str,):len:=int(str,):byte_at:=int(str,int,):slice:=str(str,int,int,):cc:=int(str,str,str,):fail:=(str,):internal_error:=(str,):"
 
 # The functions of the runtime that only a file of the standard library has, under their names in C.
-pub const RUNTIME := ":zg_read_file:=str(str,):zg_read_bytes:=list[byte](str,):zg_write_file:=(str,str,):"
+pub const RUNTIME := ":zg_read_file:=str(str,):zg_read_bytes:=list[byte](str,):zg_write_file:=(str,str,):zg_find:=int(str,str,int,):"
 
 pub fn has(names: str, word: str) -> bool {
 	return bytes.after_part(names, ":" + word + ":") >= 0
@@ -215,11 +215,7 @@ pub fn param_types(functions: str, word: str) -> str {
 # The types of the parameters of the function whose meaning starts at at, as param_types gives them.
 pub fn params_at(functions: str, at: int) -> str {
 	from := at + len(type_at(functions, at)) + 1
-	mut end := from
-	for byte_at(functions, end) != 41 {
-		end = end + 1
-	}
-	return slice(functions, from, end + 1)
+	return bytes.up_to(functions, from, ")") + ")"
 }
 
 # variables with one more, before all the others: meaning starts with its type.
@@ -349,7 +345,7 @@ pub fn is_composed(typ: str) -> bool {
 
 # The path of the module that defines the type typ, or path itself when that is one of a module.
 pub fn module_of(typ: str) -> str {
-	return bytes.up_to(typ, 0, 46)
+	return bytes.up_to(typ, 0, ".")
 }
 
 # The name of the type typ in its module.
@@ -400,7 +396,7 @@ pub fn field(functions: str, typ: str, word: str) -> str {
 	if at < 0 {
 		return ""
 	}
-	return bytes.up_to(all, at, 44)
+	return bytes.up_to(all, at, ",")
 }
 
 # The variants of the enum typ, as "Empty,Rect,".
@@ -413,8 +409,8 @@ pub fn variant_number(functions: str, typ: str, word: str) -> int {
 	all := variants(functions, typ)
 	mut number := 0
 	mut at := 0
-	for bytes.up_to(all, at, 44) != word {
-		at = at + len(bytes.up_to(all, at, 44)) + 1
+	for bytes.up_to(all, at, ",") != word {
+		at = at + len(bytes.up_to(all, at, ",")) + 1
 		number = number + 1
 	}
 	return number
@@ -426,7 +422,7 @@ pub fn missing(functions: str, typ: str, seen: str) -> str {
 	mut names := ""
 	mut at := 0
 	for at < len(all) {
-		word := bytes.up_to(all, at, 44)
+		word := bytes.up_to(all, at, ",")
 		if not has(seen, word) {
 			if names != "" {
 				names = names + ", "
@@ -445,7 +441,7 @@ pub fn held(functions: str, typ: str) -> str {
 	if is_enum(functions, typ) {
 		all := variants(functions, typ)
 		for at < len(all) {
-			word := bytes.up_to(all, at, 44)
+			word := bytes.up_to(all, at, ",")
 			types := param_types(functions, typ + "." + word)
 			names = names + slice(types, 0, len(types) - 1)
 			at = at + len(word) + 1
@@ -454,8 +450,8 @@ pub fn held(functions: str, typ: str) -> str {
 	}
 	all := fields(functions, typ)
 	for at < len(all) {
-		names = names + type_at(all, at + len(bytes.up_to(all, at, 32)) + 1) + ","
-		at = at + len(bytes.up_to(all, at, 44)) + 1
+		names = names + type_at(all, at + len(bytes.up_to(all, at, " ")) + 1) + ","
+		at = at + len(bytes.up_to(all, at, ",")) + 1
 	}
 	return names
 }
@@ -835,7 +831,7 @@ fn module_path(functions: str, word: str, other: str) -> str {
 	if at < 0 {
 		return other
 	}
-	return bytes.up_to(functions, at, 58)
+	return bytes.up_to(functions, at, ":")
 }
 
 # Tells whether the name used at pos can only be a variant: it has a '.', and no module before it.
@@ -854,5 +850,5 @@ pub fn known_as(src: str, pos: int, functions: str) -> str {
 
 # The type and the value of a constant whose value is known, as "int 9".
 pub fn constant(functions: str, word: str) -> str {
-	return bytes.up_to(functions, bytes.after_part(functions, ":const " + word + ":="), 58)
+	return bytes.up_to(functions, bytes.after_part(functions, ":const " + word + ":="), ":")
 }

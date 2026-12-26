@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The text of a str.
+
+# Where the first part of s from from on starts, or -1 when there is none. It counts bytes, and an
+# empty part is at from. It raises when from is below 0, or above len(s).
+pub fn find(s: str, part: str, from: int) -> int {
+	return zg_find(s, part, from)
+}

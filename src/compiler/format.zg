@@ -61,11 +61,7 @@ fn read(n: int) -> str {
 
 # The position of the line end at or after pos, or the end of s.
 fn line_end(s: str, pos: int) -> int {
-	mut end := pos
-	for end < len(s) and byte_at(s, end) != 10 {
-		end = end + 1
-	}
-	return end
+	return pos + len(bytes.up_to(s, pos, "\n"))
 }
 
 # The position of the first character at or after pos that is no space or tab.
@@ -207,8 +203,8 @@ fn import_key(src: str, pos: int) -> str {
 	if bytes.has_at(path, 0, "pkg:") {
 		return "3" + path
 	}
-	first := bytes.up_to(path, 0, 47)
-	if bytes.up_to(first, 0, 46) != first {
+	first := bytes.up_to(path, 0, "/")
+	if bytes.up_to(first, 0, ".") != first {
 		return "2" + path
 	}
 	return "1" + path

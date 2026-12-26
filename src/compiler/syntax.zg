@@ -1188,7 +1188,7 @@ pub fn import_string(src: str, pos: int) -> int {
 pub fn import_path(src: str, pos: int) -> str {
 	text := token.text(src, import_string(src, pos))
 	path := slice(text, 1, len(text) - 1)
-	if bytes.up_to(path, 0, 58) == "pkg" and path != "pkg" {
+	if bytes.up_to(path, 0, ":") == "pkg" and path != "pkg" {
 		return slice(path, 4, len(path))
 	}
 	return "@" + path
@@ -1214,8 +1214,8 @@ pub fn import_word(src: str, pos: int) -> str {
 	if source.is_std(path) {
 		start = 1
 	}
-	for start + len(bytes.up_to(path, start, 47)) < len(path) {
-		start = start + len(bytes.up_to(path, start, 47)) + 1
+	for start + len(bytes.up_to(path, start, "/")) < len(path) {
+		start = start + len(bytes.up_to(path, start, "/")) + 1
 	}
 	return slice(path, start, len(path))
 }

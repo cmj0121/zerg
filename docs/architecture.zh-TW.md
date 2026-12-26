@@ -175,6 +175,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 ## runtime
 
 `src/runtime` 包含 `str`、`list`、有檢查的整數型別、`float`、它們的轉型與 builtin。它會編譯進每個執行檔。
+它也包含 Zerg 做得到、但必須很快的功能，例如 `zg_find`：它以 `memchr` 與 `memcmp` 為 `strings.find` 搜尋 `str`。
 
 - `str` 帶有擁有者計數，字面值永遠不會被釋放。所有權只有一條規則：產生 `str` 的每一步擁有它，使用它的那一步則接手它。
   變數在取得另一個值時、所在區塊結束時，以及離開該區塊的 `return`、`break` 或
@@ -198,6 +199,8 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
   名稱與在 C 中相同。在一般程式中，`zg_read_file` 沒有宣告。
 - 新增這種函式時，要加入 `zerg.c`、`zerg.h`、`RUNTIME` 與 `scripts/contract` 認得的名稱；
   它所在的模組由 `zerg.zg` 引入時（例如 `io`），也要加入 `zerg0` 的 builtin。
+- `src/compiler` 只用 `strings.find` 搜尋 `str`，透過 `bytes.after_part`、`bytes.replace` 與 `bytes.up_to`。
+  所有名稱是同一個 `str`，因此這個搜尋占了 `zerg` 大部分的時間。
 - 新的型別要加入 `scope.zg` 的 `TYPES`；`make print` 遇到它沒有準備值的型別就會失敗。
 
 ## 呼叫 C 編譯器

@@ -194,7 +194,8 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 ## The runtime
 
 `src/runtime` holds `str`, `list`, the checked integer types, `float`, their conversions and the builtins. It is
-compiled into every binary.
+compiled into every binary. It also holds what Zerg can express but must be fast, such as `zg_find`, which searches a
+`str` with `memchr` and `memcmp` for `strings.find`.
 
 - A `str` has a count of its owners, and a literal is never released. One rule covers ownership: each step that gives a
   `str` owns it, and the step that uses it takes it over. A variable releases its `str` when it gets another value, when
@@ -220,6 +221,8 @@ module.
   `zg_read_file`, under their names in C. In a program, `zg_read_file` is not declared.
 - A new function of this kind goes into `zerg.c`, `zerg.h`, `RUNTIME` and the names that `scripts/contract` knows, and
   into the builtins of `zerg0` when it is in a module that `zerg.zg` imports, such as `io`.
+- `src/compiler` searches a `str` only with `strings.find`, through `bytes.after_part`, `bytes.replace` and
+  `bytes.up_to`. The names are one `str`, so this search is most of the time that `zerg` takes.
 - A new type goes into `TYPES` in `scope.zg`; `make print` fails for one that it has no value of.
 
 ## The call to the C compiler

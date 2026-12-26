@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 cmj
 
-# Bytes: how to find, to replace and to tell those of a str, and which ones are UTF-8.
+# Bytes: how to find, to replace and to tell those of a str, and which ones are UTF-8. Each search is
+# one of strings.find.
 
-# The bytes of whole from pos up to the byte c, or up to the end.
-pub fn up_to(whole: str, pos: int, c: int) -> str {
-	mut end := pos
-	for end < len(whole) and byte_at(whole, end) != c {
-		end = end + 1
+import "strings"
+
+# The bytes of whole from pos up to the first end, or up to the end of whole.
+pub fn up_to(whole: str, pos: int, end: str) -> str {
+	mut to := strings.find(whole, end, pos)
+	if to < 0 {
+		to = len(whole)
 	}
-	return slice(whole, pos, end)
+	return slice(whole, pos, to)
 }
 
 # a-z, A-Z, 0-9 and _
@@ -125,35 +128,22 @@ pub fn has_at(whole: str, pos: int, part: str) -> bool {
 
 # The position after the first part in whole, or -1 when there is none. part is not empty.
 pub fn after_part(whole: str, part: str) -> int {
-	size := len(part)
-	first := byte_at(part, 0)
-	last := len(whole) - size
-	mut i := 0
-	for i <= last {
-		if byte_at(whole, i) == first and has_at(whole, i, part) {
-			return i + size
-		}
-		i = i + 1
+	at := strings.find(whole, part, 0)
+	if at < 0 {
+		return at
 	}
-	return 0 - 1
+	return at + len(part)
 }
 
-# whole with each part turned into other.
+# whole with each part turned into other. part is not empty.
 pub fn replace(whole: str, part: str, other: str) -> str {
-	size := len(part)
-	first := byte_at(part, 0)
-	last := len(whole) - size
 	mut done := ""
 	mut from := 0
-	mut i := 0
-	for i <= last {
-		if byte_at(whole, i) == first and has_at(whole, i, part) {
-			done = done + slice(whole, from, i) + other
-			from = i + size
-			i = from
-		} else {
-			i = i + 1
-		}
+	mut at := strings.find(whole, part, 0)
+	for at >= 0 {
+		done = done + slice(whole, from, at) + other
+		from = at + len(part)
+		at = strings.find(whole, part, from)
 	}
 	return done + slice(whole, from, len(whole))
 }

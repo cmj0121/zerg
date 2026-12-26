@@ -199,7 +199,7 @@ fn is_created(functions: str, typ: str, known: str) -> bool {
 	variants := scope.variants(functions, typ)
 	mut at := 0
 	for at < len(variants) {
-		word := bytes.up_to(variants, at, 44)
+		word := bytes.up_to(variants, at, ",")
 		types := scope.param_types(functions, typ + "." + word)
 		if not is_endless(slice(types, 0, len(types) - 1), typ, known) {
 			return true

@@ -49,7 +49,7 @@ pub fn sized(src: str) -> str {
 
 # The file whose size is at pos.
 pub fn file_at(files: str, pos: int) -> str {
-	size := bytes.up_to(files, pos, 58)
+	size := bytes.up_to(files, pos, ":")
 	start := pos + len(size) + 1
 	return slice(files, start, start + integer.number(size))
 }
@@ -119,14 +119,14 @@ fn renamed(src: str, pos: int) -> str {
 # Refuses the path at pos when it goes into a folder with a mod.zg that src is not in. The first such
 # folder is the one that src can import, unless that one is wrong too.
 fn check_folders(src: str, pos: int, path: str) {
-	mut end := len(bytes.up_to(path, 0, 47))
+	mut end := len(bytes.up_to(path, 0, "/"))
 	for end < len(path) {
 		folder := slice(path, 0, end)
 		inside := bytes.after_part(source.module(src) + "/", folder + "/") == end + 1
 		if not inside and source.has_mod(folder) {
 			source.refuse(src, pos, "E208", "only the files in " + folder + " can import this, since it has a mod.zg; write \"pkg:" + folder + "\"", "a folder with a mod.zg is one module, and its mod.zg decides what other files see of it", "write \"pkg:" + folder + "\"")
 		}
-		end = end + 1 + len(bytes.up_to(path, end + 1, 47))
+		end = end + 1 + len(bytes.up_to(path, end + 1, "/"))
 	}
 }
 
@@ -134,12 +134,12 @@ fn check_folders(src: str, pos: int, path: str) {
 # or can be the path of one of this package. Only the text of a path tells where the module is from.
 fn check_path(src: str, pos: int) {
 	path := slice(token.text(src, pos), 1, len(token.text(src, pos)) - 1)
-	first := bytes.up_to(path, 0, 47)
-	if bytes.up_to(path, 0, 58) != "pkg" or path == "pkg" {
+	first := bytes.up_to(path, 0, "/")
+	if bytes.up_to(path, 0, ":") != "pkg" or path == "pkg" {
 		if first == "." or first == ".." {
 			source.refuse(src, pos, "E202", "a path is never relative; a file of this package is \"pkg:\" and its path from the folder of the main file", "every path of this package starts at the folder of the main file, also in a file of another folder: a/b.zg is \"pkg:a/b\" everywhere", "")
 		}
-		if bytes.up_to(first, 0, 46) != first {
+		if bytes.up_to(first, 0, ".") != first {
 			source.refuse(src, pos, "E203", "a module of a remote repository is not supported yet", "a path without \"pkg:\" and with a '.' in its first part is a remote repository, and zerg reads only files on this machine", "")
 		}
 		check_std(src, pos, path)
@@ -153,7 +153,7 @@ fn check_own(src: str, pos: int, path: str) {
 	mut at := 4
 	mut part := ""
 	for at <= len(path) {
-		part = bytes.up_to(path, at, 47)
+		part = bytes.up_to(path, at, "/")
 		if syntax.is_keyword(part) {
 			source.refuse(src, pos, "E205", part + " is a keyword, not a name", "the last part of a path names the module, and every part is a name", "")
 		}
@@ -176,7 +176,7 @@ fn check_std(src: str, pos: int, path: str) {
 	mut named := true
 	mut at := 0
 	for at <= len(path) {
-		part := bytes.up_to(path, at, 47)
+		part := bytes.up_to(path, at, "/")
 		named = named and is_name(part)
 		at = at + len(part) + 1
 	}

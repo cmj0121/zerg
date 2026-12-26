@@ -1229,6 +1229,28 @@ bool f_file_exists(zg_str *folder, zg_str *path) {
 	return found;
 }
 
+// The bytes that part may start at are from up to last. memchr finds the next one with its first byte.
+int64_t zg_find(zg_str *s, zg_str *part, int64_t from) {
+	if (from < 0 || from > s->len) {
+		raise_error("str index out of range");
+	}
+	int64_t found = part->len == 0 ? from : -1;
+	int64_t last = s->len - part->len;
+	for (int64_t at = from; found < 0 && part->len > 0 && at <= last; at++) {
+		const char *first = memchr(s->data + at, part->data[0], (size_t)(last - at + 1));
+		if (!first) {
+			break;
+		}
+		at = first - s->data;
+		if (memcmp(first, part->data, (size_t)part->len) == 0) {
+			found = at;
+		}
+	}
+	zg_drop(part);
+	zg_drop(s);
+	return found;
+}
+
 int64_t f_len(zg_str *s) {
 	int64_t len = s->len;
 	zg_drop(s);

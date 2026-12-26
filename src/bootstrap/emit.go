@@ -189,6 +189,10 @@ func (e *emitter) stmt(s *Stmt) {
 		e.line("if (!%s) break;", value)
 		e.block(s.Body)
 		e.line("}")
+	case "print":
+		// zerg only prints a str.
+		value, _ := e.expr(s.Value)
+		e.line("zg_print(%s);", value)
 	case "return":
 		value, _ := e.expr(s.Value)
 		e.release(e.owners)

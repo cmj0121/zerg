@@ -1,0 +1,18 @@
+E320: a constant computes with no float
+
+A float is rounded, and the C compiler may round in another way than zerg, so a constant never
+computes with one. Write the result as a number, or compute it in a function.
+
+wrong:
+const HALF := 1.0 / 2.0
+
+fn main() {
+	print HALF
+}
+
+right:
+const HALF := 0.5
+
+fn main() {
+	print HALF
+}

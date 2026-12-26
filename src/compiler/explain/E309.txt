@@ -1,0 +1,21 @@
+E309: a match takes no float, struct, object or list
+
+A case fits a value that is exactly equal to a constant. A float is rounded, so it seldom is, and a
+struct, an object or a list has no constant. Compare with an if, or match one field or one item.
+
+wrong:
+fn main() {
+	x := 1.5
+	match x {
+		1 => print "one"
+		_ => print "other"
+	}
+}
+
+right:
+fn main() {
+	x := 1.5
+	if x == 1.0 {
+		print "one"
+	}
+}

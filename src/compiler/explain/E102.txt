@@ -1,0 +1,18 @@
+E102: Zerg writes and, or and not
+
+Zerg has one way to join two bool and to turn one around: the words and, or and not. It has no &&,
+|| or !.
+
+wrong:
+fn main() {
+	if true && false {
+		print "both"
+	}
+}
+
+right:
+fn main() {
+	if true and false {
+		print "both"
+	}
+}

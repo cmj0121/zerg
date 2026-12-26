@@ -1,0 +1,15 @@
+E111: a value in an f-string has no comment
+
+A comment goes on to the end of its line, and would hide the end of the f-string.
+
+wrong:
+fn main() {
+	n := 1
+	print f"n is {n # the count}"
+}
+
+right:
+fn main() {
+	n := 1 # the count
+	print f"n is {n}"
+}

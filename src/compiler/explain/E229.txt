@@ -1,0 +1,18 @@
+E229: a module has the names that its own file defines
+
+After a module and a '.' comes a function, a constant or a type that its own file defines. It has no
+builtin, and nothing that it imports.
+
+wrong:
+import "io"
+
+fn main() {
+	print io.read("a.txt")
+}
+
+right:
+import "io"
+
+fn main() {
+	print io.read_file("a.txt")
+}

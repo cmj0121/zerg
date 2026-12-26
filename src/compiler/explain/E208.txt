@@ -1,0 +1,30 @@
+E208: a folder with a mod.zg is closed
+
+A folder with a mod.zg is one module, and its mod.zg decides what the files outside it see. Only the
+files in the folder import the others in it.
+
+wrong:
+import "pkg:a/b"
+
+fn main() {
+	print b.f()
+}
+file: a/mod.zg
+pub import "pkg:a/b"
+file: a/b.zg
+pub fn f() -> int {
+	return 1
+}
+
+right:
+import "pkg:a"
+
+fn main() {
+	print a.b.f()
+}
+file: a/mod.zg
+pub import "pkg:a/b"
+file: a/b.zg
+pub fn f() -> int {
+	return 1
+}

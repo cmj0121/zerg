@@ -1,0 +1,23 @@
+E215: each field and each variant has a name of its own
+
+A struct has each name of a field once, and an enum each name of a variant once.
+
+wrong:
+struct P {
+	x: int
+	x: int
+}
+
+fn main() {
+	print "hi"
+}
+
+right:
+struct P {
+	x: int
+	y: int
+}
+
+fn main() {
+	print P{x: 1, y: 2}
+}

@@ -1,0 +1,22 @@
+E305: a call without a result is no value
+
+A function without '->' and a type gives no value, so a call of it is a statement of its own.
+
+wrong:
+fn hello() {
+	print "hi"
+}
+
+fn main() {
+	x := hello()
+	print x
+}
+
+right:
+fn hello() {
+	print "hi"
+}
+
+fn main() {
+	hello()
+}

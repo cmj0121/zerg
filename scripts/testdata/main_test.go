@@ -17,12 +17,12 @@ import (
 // "refuse only". For "refuse other" the mistake is in a/b.zg beside it.
 const compiler = `#!/bin/sh
 case $(head -n 1 "$2") in
-"refuse both") cp "$2" "$4"; printf '%s:1:1: no\n  |\n1 | refuse both\n  | ^^^^^^\n  why: so\n' "$2" >&2; exit 1 ;;
-"refuse it") echo "1:1: no" >&2; exit 1 ;;
-"refuse bare") echo "$2:1:1: no" >&2; exit 1 ;;
-"refuse only") printf '%s:1:1: no\n  |\n1 | refuse only\n  | ^^^^^^\n' "$2" >&2; exit 1 ;;
-"refuse other") printf '%s/a/b.zg:3:5: no\n  |\n3 | the end\n  |     ^^^\n  why: so\n' "$(dirname "$2")" >&2; exit 1 ;;
-refuse) printf '%s:1:1: no\n  |\n1 | refuse\n  | ^^^^^^\n  why: so\n' "$2" >&2; exit 1 ;;
+"refuse both") cp "$2" "$4"; printf '%s:1:1: no [E101]\n  |\n1 | refuse both\n  | ^^^^^^\n  why: so\n' "$2" >&2; exit 1 ;;
+"refuse it") echo "1:1: no [E101]" >&2; exit 1 ;;
+"refuse bare") echo "$2:1:1: no [E101]" >&2; exit 1 ;;
+"refuse only") printf '%s:1:1: no [E101]\n  |\n1 | refuse only\n  | ^^^^^^\n' "$2" >&2; exit 1 ;;
+"refuse other") printf '%s/a/b.zg:3:5: no [E101]\n  |\n3 | the end\n  |     ^^^\n  why: so\n' "$(dirname "$2")" >&2; exit 1 ;;
+refuse) printf '%s:1:1: no [E101]\n  |\n1 | refuse\n  | ^^^^^^\n  why: so\n' "$2" >&2; exit 1 ;;
 esac
 cp "$2" "$4" && chmod +x "$4"
 `
@@ -54,7 +54,7 @@ func TestRunAll(t *testing.T) {
 		{"runs and prints", map[string]string{"run/a.zg": sh + "echo hi", "run/a.out": "hi\n"}, 0, "ok"},
 		{"runs and prints less", map[string]string{"run/a.zg": sh, "run/a.out": "hi\n"}, 1, `writes "" to stdout, not "hi\n"`},
 		{"raises and prints", map[string]string{"run-fail/a.zg": sh + "echo hi; exit 2", "run-fail/a.err": "", "run-fail/a.out": "hi\n"}, 0, "ok"},
-		{"is refused and prints", map[string]string{"compile-fail/a.zg": "refuse", "compile-fail/a.err": "1:1: no\n" + marked, "compile-fail/a.out": ""}, 1, "never runs"},
+		{"is refused and prints", map[string]string{"compile-fail/a.zg": "refuse", "compile-fail/a.err": "1:1: no [E101]\n" + marked, "compile-fail/a.out": ""}, 1, "never runs"},
 		{"an output without a test", map[string]string{"run/a.zg": sh, "run/b.out": ""}, 1, "FAIL  run/b.out: has no .zg file or folder"},
 		{"runs and is killed", map[string]string{"run/a.zg": sh + "kill -9 $$"}, 1, "killed"},
 		{"runs and is refused", map[string]string{"run/a.zg": "refuse"}, 1, "the compiler exits 1, not 0"},
@@ -63,12 +63,12 @@ func TestRunAll(t *testing.T) {
 		{"raises and ends well", map[string]string{"run-fail/a.zg": sh, "run-fail/a.err": ""}, 1, "exits 0, not 2"},
 		{"raises without a reason", map[string]string{"run-fail/a.zg": sh + "exit 2"}, 1, "a.err"},
 
-		{"is refused", map[string]string{"compile-fail/a.zg": "refuse", "compile-fail/a.err": "1:1: no\n" + marked}, 0, "ok"},
-		{"is refused elsewhere", map[string]string{"compile-fail/a.zg": "refuse", "compile-fail/a.err": "2:1: no\n" + marked}, 1, "2:1: no"},
-		{"is refused without a file", map[string]string{"compile-fail/a.zg": "refuse it", "compile-fail/a.err": "1:1: no\n"}, 1, `says "1:1: no\n"`},
-		{"is refused and written", map[string]string{"compile-fail/a.zg": "refuse both", "compile-fail/a.err": "1:1: no\n" + markedBoth}, 1, "still wrote"},
-		{"is refused without the line", map[string]string{"compile-fail/a.zg": "refuse bare", "compile-fail/a.err": "1:1: no\n"}, 1, "the compiler shows"},
-		{"is refused without a why", map[string]string{"compile-fail/a.zg": "refuse only", "compile-fail/a.err": "1:1: no\n" + markedOnly}, 1, "does not end with one why"},
+		{"is refused", map[string]string{"compile-fail/a.zg": "refuse", "compile-fail/a.err": "1:1: no [E101]\n" + marked}, 0, "ok"},
+		{"is refused elsewhere", map[string]string{"compile-fail/a.zg": "refuse", "compile-fail/a.err": "2:1: no [E101]\n" + marked}, 1, "2:1: no"},
+		{"is refused without a file", map[string]string{"compile-fail/a.zg": "refuse it", "compile-fail/a.err": "1:1: no [E101]\n"}, 1, `says "1:1: no [E101]\n"`},
+		{"is refused and written", map[string]string{"compile-fail/a.zg": "refuse both", "compile-fail/a.err": "1:1: no [E101]\n" + markedBoth}, 1, "still wrote"},
+		{"is refused without the line", map[string]string{"compile-fail/a.zg": "refuse bare", "compile-fail/a.err": "1:1: no [E101]\n"}, 1, "the compiler shows"},
+		{"is refused without a why", map[string]string{"compile-fail/a.zg": "refuse only", "compile-fail/a.err": "1:1: no [E101]\n" + markedOnly}, 1, "does not end with one why"},
 		{"is refused without a reason", map[string]string{"compile-fail/a.zg": "refuse"}, 1, "a.err"},
 		{"is not refused", map[string]string{"compile-fail/a.zg": sh, "compile-fail/a.err": ""}, 1, "exits 0, not 1"},
 
@@ -80,14 +80,14 @@ func TestRunAll(t *testing.T) {
 			"run/a.err": "hi\n"}, 0, "ok    run/a\n1 Zerg tests"},
 		{"a folder says more", map[string]string{"run/a/main.zg": sh + "echo hi >&2"}, 1, `FAIL  run/a: the program says "hi\n"`},
 		{"a folder raises", map[string]string{"run-fail/a/main.zg": sh + "echo no >&2; exit 2", "run-fail/a.err": "no\n"}, 0, "ok    run-fail/a\n"},
-		{"a folder is refused", map[string]string{"compile-fail/a/main.zg": "refuse", "compile-fail/a.err": "main.zg:1:1: no\n" + marked}, 0, "ok    compile-fail/a\n"},
+		{"a folder is refused", map[string]string{"compile-fail/a/main.zg": "refuse", "compile-fail/a.err": "main.zg:1:1: no [E101]\n" + marked}, 0, "ok    compile-fail/a\n"},
 		{"a folder is refused in another file", map[string]string{"compile-fail/a/main.zg": "refuse other", "compile-fail/a/a/b.zg": "\n\nthe end",
-			"compile-fail/a.err": "a/b.zg:3:5: no\n" + markedOther}, 0, "ok"},
-		{"a folder is refused in main.zg, not another file", map[string]string{"compile-fail/a/main.zg": "refuse", "compile-fail/a.err": "a/b.zg:1:1: no\n" + marked}, 1,
+			"compile-fail/a.err": "a/b.zg:3:5: no [E101]\n" + markedOther}, 0, "ok"},
+		{"a folder is refused in main.zg, not another file", map[string]string{"compile-fail/a/main.zg": "refuse", "compile-fail/a.err": "a/b.zg:1:1: no [E101]\n" + marked}, 1,
 			"FAIL  compile-fail/a: the compiler says"},
-		{"a folder is refused in another file, not main.zg", map[string]string{"compile-fail/a/main.zg": "refuse other", "compile-fail/a.err": "main.zg:3:5: no\n" + markedOther}, 1,
+		{"a folder is refused in another file, not main.zg", map[string]string{"compile-fail/a/main.zg": "refuse other", "compile-fail/a.err": "main.zg:3:5: no [E101]\n" + markedOther}, 1,
 			"FAIL  compile-fail/a: the compiler says"},
-		{"a folder is refused without a file", map[string]string{"compile-fail/a/main.zg": "refuse", "compile-fail/a.err": "1:1: no\n"}, 1,
+		{"a folder is refused without a file", map[string]string{"compile-fail/a/main.zg": "refuse", "compile-fail/a.err": "1:1: no [E101]\n"}, 1,
 			"FAIL  compile-fail/a: the compiler says"},
 		{"a folder without main.zg", map[string]string{"run/a.zg": sh, "run/b/c.zg": sh, "run/b/c/main.zg": sh}, 1, "FAIL  run/b: has no main.zg"},
 		{"a reason inside a folder", map[string]string{"run/a/main.zg": sh, "run/a/main.err": ""}, 1, "FAIL  run/a/main.err: is inside a test"},
@@ -130,7 +130,7 @@ func TestRunAllByName(t *testing.T) {
 	write(t, filepath.Join(root, "run/a.zg"), "#!/bin/sh\n")
 	write(t, filepath.Join(root, "compile-fail/a.zg"), "#!/bin/sh\n")
 	write(t, filepath.Join(root, "compile-fail/b.zg"), "refuse")
-	write(t, filepath.Join(root, "compile-fail/b.err"), "1:1: no\n"+marked)
+	write(t, filepath.Join(root, "compile-fail/b.err"), "1:1: no [E101]\n"+marked)
 	var out strings.Builder
 	if code := runAll(&out, cc, root, runs, "compile-fail/b.zg"); code != 0 || !strings.Contains(out.String(), "2 Zerg tests") {
 		t.Errorf("exit %d, want 0 and 2 tests:\n%s", code, out.String())
@@ -290,22 +290,25 @@ func TestAnswer(t *testing.T) {
 		want string // empty when it is no answer
 	}{
 		{"accepts", result{}, "ok"},
-		{"refuses", result{code: 1, stderr: path + ":1:4: expected a name, found '('\n" + shown}, "1:4: expected a name, found '('"},
-		{"says no line", result{code: 1, stderr: path + ":1:4: no\n"}, ""},
-		{"marks another place", result{code: 1, stderr: path + ":1:4: no\n  |\n1 | fn (\n  | ^^\n"}, ""},
-		{"shows a color", result{code: 1, stderr: path + ":1:4: no\n  |\n1 | fn (\n  |    \x1b[31m^\x1b[0m\n"}, ""},
-		{"says how to go on", result{code: 1, stderr: path + ":1:4: no\n" + shown + "  help: write f\n"}, "1:4: no"},
-		{"says no why", result{code: 1, stderr: path + ":1:4: no\n" + marked}, ""},
-		{"says an empty why", result{code: 1, stderr: path + ":1:4: no\n" + marked + "  why: \n"}, ""},
-		{"says only a help", result{code: 1, stderr: path + ":1:4: no\n" + marked + "  help: write f\n"}, ""},
-		{"says an empty help", result{code: 1, stderr: path + ":1:4: no\n" + shown + "  help: \n"}, ""},
-		{"says two whys", result{code: 1, stderr: path + ":1:4: no\n" + shown + "  why: so\n"}, ""},
-		{"says more", result{code: 1, stderr: path + ":1:4: no\n" + shown + "more\n"}, ""},
-		{"refuses with another exit code", result{code: 3, stderr: path + ":1:4: no\n" + shown}, ""},
-		{"refuses on stdout", result{code: 1, stdout: "no\n", stderr: path + ":1:4: no\n" + shown}, ""},
+		{"refuses", result{code: 1, stderr: path + ":1:4: expected a name, found '(' [E101]\n" + shown}, "1:4: expected a name, found '(' [E101]"},
+		{"says no line", result{code: 1, stderr: path + ":1:4: no [E101]\n"}, ""},
+		{"marks another place", result{code: 1, stderr: path + ":1:4: no [E101]\n  |\n1 | fn (\n  | ^^\n"}, ""},
+		{"shows a color", result{code: 1, stderr: path + ":1:4: no [E101]\n  |\n1 | fn (\n  |    \x1b[31m^\x1b[0m\n"}, ""},
+		{"says how to go on", result{code: 1, stderr: path + ":1:4: no [E101]\n" + shown + "  help: write f\n"}, "1:4: no [E101]"},
+		{"says no code", result{code: 1, stderr: path + ":1:4: no\n" + shown}, ""},
+		{"says a code before the reason", result{code: 1, stderr: path + ":1:4: [E101] no\n" + shown}, ""},
+		{"says a code of two digits", result{code: 1, stderr: path + ":1:4: no [E10]\n" + shown}, ""},
+		{"says no why", result{code: 1, stderr: path + ":1:4: no [E101]\n" + marked}, ""},
+		{"says an empty why", result{code: 1, stderr: path + ":1:4: no [E101]\n" + marked + "  why: \n"}, ""},
+		{"says only a help", result{code: 1, stderr: path + ":1:4: no [E101]\n" + marked + "  help: write f\n"}, ""},
+		{"says an empty help", result{code: 1, stderr: path + ":1:4: no [E101]\n" + shown + "  help: \n"}, ""},
+		{"says two whys", result{code: 1, stderr: path + ":1:4: no [E101]\n" + shown + "  why: so\n"}, ""},
+		{"says more", result{code: 1, stderr: path + ":1:4: no [E101]\n" + shown + "more\n"}, ""},
+		{"refuses with another exit code", result{code: 3, stderr: path + ":1:4: no [E101]\n" + shown}, ""},
+		{"refuses on stdout", result{code: 1, stdout: "no\n", stderr: path + ":1:4: no [E101]\n" + shown}, ""},
 		{"refuses without a place", result{code: 1, stderr: "no C compiler\n"}, ""},
-		{"writes wrong C", result{code: 3, stderr: "internal error: no\n"}, ""},
-		{"accepts and speaks", result{stderr: "<stdin>:1:1: warning: no\n"}, ""},
+		{"writes wrong C", result{code: 3, stderr: "internal error: no [E101]\n"}, ""},
+		{"accepts and speaks", result{stderr: "<stdin>:1:1: warning: no [E101]\n"}, ""},
 	} {
 		got, err := answer(path, test.got)
 		if got != test.want || (err != nil) != (test.want == "") {
@@ -318,8 +321,8 @@ func TestAnswer(t *testing.T) {
 // with "fn".
 const (
 	showCut  = `case $(head -n 1 "$2") in "") printf '  |\n1 |\n  | ^\n  why: so\n' ;; *) printf '  |\n1 | %s\n  | ^^\n  why: so\n' "$(head -n 1 "$2")" ;; esac >&2; `
-	cutter   = "#!/bin/sh\ngrep -q main \"$2\" || { echo \"$2:1:1: expected a function\" >&2; " + showCut + "exit 1; }\n"
-	reworded = "#!/bin/sh\ngrep -q main \"$2\" || { echo \"$2:1:1: no function\" >&2; " + showCut + "exit 1; }\n"
+	cutter   = "#!/bin/sh\ngrep -q main \"$2\" || { echo \"$2:1:1: expected a function [E101]\" >&2; " + showCut + "exit 1; }\n"
+	reworded = "#!/bin/sh\ngrep -q main \"$2\" || { echo \"$2:1:1: no function [E101]\" >&2; " + showCut + "exit 1; }\n"
 	crashes  = "#!/bin/sh\ngrep -q main \"$2\" || { echo \"internal error\" >&2; exit 3; }\n"
 )
 
@@ -338,7 +341,7 @@ func TestCutAll(t *testing.T) {
 	}{
 		{"the same", "cutter", nil, 0, "19 cuts of 1 programs with"},
 		{"accepts a cut", "accepts", nil, 1,
-			"FAIL  run/a.zg, the first 3 bytes, up to 1:4 => ok, not 1:1: expected a function\n"},
+			"FAIL  run/a.zg, the first 3 bytes, up to 1:4 => ok, not 1:1: expected a function [E101]\n"},
 		{"says it in other words", "reworded", nil, 1, "4 failed"},
 		{"crashes", "crashes", nil, 1, "the compiler exits 3"},
 		{"no record", "cutter", map[string]string{"cuts/a.txt": ""}, 1, "FAIL  run/a.zg: has no record"},
@@ -399,9 +402,9 @@ func TestRecord(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "cuts/gone.txt")); err == nil {
 		t.Error("the record of a program that is gone is left")
 	}
-	const want = "the first 0 bytes, up to 1:1 => 1:1: expected a function\n" +
+	const want = "the first 0 bytes, up to 1:1 => 1:1: expected a function [E101]\n" +
 		"the first 4 bytes, up to 1:5 => ok\n" +
-		"without \"main\" at 1:1 => 1:1: expected a function\n"
+		"without \"main\" at 1:1 => 1:1: expected a function [E101]\n"
 	if got, err := os.ReadFile(filepath.Join(root, "cuts/a.txt")); err != nil || string(got) != want {
 		t.Errorf("the record is %q, %v; want %q", got, err, want)
 	}

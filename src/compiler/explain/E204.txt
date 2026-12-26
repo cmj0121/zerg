@@ -1,0 +1,26 @@
+E204: a path without pkg: is in the standard library
+
+A path without pkg: is the exact name of a module of the standard library. A file of this package
+starts with pkg:.
+
+wrong:
+import "a"
+
+fn main() {
+	print a.f()
+}
+file: a.zg
+pub fn f() -> int {
+	return 1
+}
+
+right:
+import "pkg:a"
+
+fn main() {
+	print a.f()
+}
+file: a.zg
+pub fn f() -> int {
+	return 1
+}

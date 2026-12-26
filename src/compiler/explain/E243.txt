@@ -1,0 +1,43 @@
+E243: a case is a constant or a variant, not a function
+
+zerg runs no function when it works out the cases of a match, so a case is a constant or a variant.
+
+wrong:
+import "pkg:a"
+
+fn main() {
+	s := a.Shape.Empty
+	match s {
+		a.empty(n) => print "empty"
+		_ => print "other"
+	}
+}
+file: a.zg
+pub enum Shape {
+	Empty
+	Dot(int)
+}
+
+pub fn empty(n: int) -> Shape {
+	return Shape.Empty
+}
+
+right:
+import "pkg:a"
+
+fn main() {
+	s := a.Shape.Empty
+	match s {
+		a.Shape.Empty => print "empty"
+		_ => print "other"
+	}
+}
+file: a.zg
+pub enum Shape {
+	Empty
+	Dot(int)
+}
+
+pub fn empty(n: int) -> Shape {
+	return Shape.Empty
+}

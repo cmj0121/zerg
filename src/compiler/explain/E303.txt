@@ -1,0 +1,13 @@
+E303: an operator on bits takes no bool
+
+&, |, ^, ~ and the shifts work on the bits of an integer. A bool is joined with and, or and not.
+
+wrong:
+fn main() {
+	print true & false
+}
+
+right:
+fn main() {
+	print true and false
+}

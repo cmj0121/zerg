@@ -1,0 +1,17 @@
+E311: a for goes through a list or a str
+
+for x in xs takes each item of a list, or each character of a str. Any other value has none.
+
+wrong:
+fn main() {
+	for x in 3 {
+		print x
+	}
+}
+
+right:
+fn main() {
+	for x in [1, 2, 3] {
+		print x
+	}
+}

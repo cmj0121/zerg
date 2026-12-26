@@ -1,0 +1,16 @@
+E301: a value has the type that its place needs
+
+A condition needs a bool, an argument the type of its parameter, an assignment that of its variable,
+and a return that of the result. Nothing is converted by itself: write the conversion, as str(n).
+
+wrong:
+fn main() {
+	n: int = "one"
+	print n
+}
+
+right:
+fn main() {
+	n: str = "one"
+	print n
+}

@@ -1,0 +1,18 @@
+E313: a type has only its own functions
+
+Only a list has functions after a '.': append, insert, pop and remove. Every other function is
+called with the value as an argument.
+
+wrong:
+fn main() {
+	mut n := 1
+	n.append(2)
+	print n
+}
+
+right:
+fn main() {
+	mut xs := [1]
+	xs.append(2)
+	print xs
+}

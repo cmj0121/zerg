@@ -37,7 +37,7 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 - 十六進位數字、FLOAT、RUNE 與 BYTE
 - 帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，以及有兩個 `.` 的名稱
 - [`struct`](language.zh-TW.md#struct)、它的欄位與 `object{}`，以及 [`enum`](language.zh-TW.md#enum)
-- [`print`](language.zh-TW.md#print)、[sugar](language.zh-TW.md#sugar) 與 [shadow](language.zh-TW.md#shadow)
+- `str` 以外的 [`print`](language.zh-TW.md#print)、[sugar](language.zh-TW.md#sugar) 與 [shadow](language.zh-TW.md#shadow)
 - [`break` 與 `continue`](language.zh-TW.md#break-與-continue)、[`list`](language.zh-TW.md#list)（讀取原始碼所需的幾種
   `list[byte]` 寫法除外）、[`for x in xs`](language.zh-TW.md#for-x-in-xs)，以及
   [list comprehension](language.zh-TW.md#list-comprehension)
@@ -79,6 +79,8 @@ import 不能形成循環，因此每個檔案只引入表中在它上面的檔�
 | `check.zg`    | 一個檔案的檢查，從簽章到述句                               |
 | `emit.zg`     | 函式、`struct` 與 `enum` 的 C                              |
 | `zerg.zg`     | `main`：命令列、工作的順序，以及呼叫 C 編譯器              |
+
+`explain/` 放著每個拒絕[代碼](errors.zh-TW.md#代碼)的說明，由 `zerg explain` 印出。
 
 ## zerg 如何找到第一個錯誤
 
@@ -198,6 +200,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 ## 呼叫 C 編譯器
 
 兩者都呼叫在 `PATH` 中找到的 `cc`。命令列是 `zerg [build] <file.zg> -o <out>`；`zerg0 -v` 會記錄每個步驟。
+`zerg explain <code>` 不呼叫 `cc`，只從 `../lib/zerg/explain`，再找 `../src/compiler/explain`，印出代碼的[說明](errors.zh-TW.md#代碼)。
 
 | 尋找的東西 | `zerg`                               | `zerg0`                    |
 | ---------- | ------------------------------------ | -------------------------- |

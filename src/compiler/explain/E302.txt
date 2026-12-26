@@ -1,0 +1,14 @@
+E302: an operator takes only its types
+
+Both sides of an operator have the same type, and each operator takes only some types: + joins two
+str, but no str and int.
+
+wrong:
+fn main() {
+	print "n is " + 1
+}
+
+right:
+fn main() {
+	print "n is " + str(1)
+}

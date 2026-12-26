@@ -1,0 +1,14 @@
+E107: a byte is ASCII
+
+b'...' is a byte, which holds one character below 128. '...' without the b is a rune, which holds
+any character.
+
+wrong:
+fn main() {
+	print b'é'
+}
+
+right:
+fn main() {
+	print 'é'
+}

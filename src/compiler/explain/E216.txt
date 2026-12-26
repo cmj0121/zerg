@@ -1,0 +1,24 @@
+E216: a variable never hides a definition or a module
+
+A variable or a parameter may hide another variable, but never a function, a constant, a struct, an
+enum or a module of the file.
+
+wrong:
+fn f() -> int {
+	return 1
+}
+
+fn main() {
+	f := 2
+	print f
+}
+
+right:
+fn f() -> int {
+	return 1
+}
+
+fn main() {
+	n := 2
+	print n + f()
+}

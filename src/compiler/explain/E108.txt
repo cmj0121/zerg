@@ -1,0 +1,14 @@
+E108: single quotes hold one character
+
+'a' is a rune and b'a' is a byte, each of one character or one escape. A text of any length is a
+string, in double quotes.
+
+wrong:
+fn main() {
+	print 'ab'
+}
+
+right:
+fn main() {
+	print "ab"
+}

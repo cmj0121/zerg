@@ -1,0 +1,18 @@
+E116: mut is only in a function
+
+A line that starts with mut declares a variable, and a variable is always inside a function. A file
+has only constants, which never change.
+
+wrong:
+mut count := 0
+
+fn main() {
+	print count
+}
+
+right:
+const COUNT := 0
+
+fn main() {
+	print COUNT
+}

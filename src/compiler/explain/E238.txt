@@ -1,0 +1,23 @@
+E238: a struct is created with every field
+
+A value of a struct has a value for every field. There is no value that a field takes by itself.
+
+wrong:
+struct P {
+	x: int
+	y: int
+}
+
+fn main() {
+	print P{x: 1}
+}
+
+right:
+struct P {
+	x: int
+	y: int
+}
+
+fn main() {
+	print P{x: 1, y: 0}
+}

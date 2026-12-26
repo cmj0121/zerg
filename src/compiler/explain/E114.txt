@@ -1,0 +1,15 @@
+E114: at most 100 levels
+
+A block, an expression in ( ) and the other parts of a program each nest one level deeper. More than
+100 levels are refused, which keeps the stack of zerg and of the C compiler small. Give a part a
+name, or a function of its own.
+
+wrong:
+fn main() {
+	print (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+}
+
+right:
+fn main() {
+	print (1)
+}

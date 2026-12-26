@@ -1,0 +1,24 @@
+E406: each statement and each case can be reached
+
+A statement after a return, a break or a continue that ends every path never runs, and neither does
+a case after a _ without a condition.
+
+wrong:
+fn one() -> int {
+	return 1
+	print "after"
+}
+
+fn main() {
+	print one()
+}
+
+right:
+fn one() -> int {
+	print "before"
+	return 1
+}
+
+fn main() {
+	print one()
+}

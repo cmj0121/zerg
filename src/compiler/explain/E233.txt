@@ -1,0 +1,25 @@
+E233: a value of a struct is written with { }
+
+A struct is a type. A value of it is written with its fields in { }, as P{x: 1, y: 2}.
+
+wrong:
+struct P {
+	x: int
+	y: int
+}
+
+fn main() {
+	p := P
+	print p
+}
+
+right:
+struct P {
+	x: int
+	y: int
+}
+
+fn main() {
+	p := P{x: 1, y: 2}
+	print p
+}

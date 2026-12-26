@@ -1,0 +1,21 @@
+E304: a call has one argument for each parameter
+
+A call gives one argument for each parameter of the function, in their order.
+
+wrong:
+fn twice(n: int) -> int {
+	return n * 2
+}
+
+fn main() {
+	print twice(1, 2)
+}
+
+right:
+fn twice(n: int) -> int {
+	return n * 2
+}
+
+fn main() {
+	print twice(1)
+}

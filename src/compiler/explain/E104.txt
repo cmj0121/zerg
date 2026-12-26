@@ -1,0 +1,14 @@
+E104: the source is UTF-8
+
+The whole source is UTF-8, also its comments, strings and characters, so every str is text. Below,
+<0xe9> stands for the one byte 0xe9, which alone is no UTF-8.
+
+wrong:
+fn main() {
+	print "caf<0xe9>"
+}
+
+right:
+fn main() {
+	print "café"
+}

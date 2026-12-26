@@ -1,0 +1,22 @@
+E408: each value has one case
+
+Only the first case that fits runs, so a second case for the same value would never run.
+
+wrong:
+fn main() {
+	n := 1
+	match n {
+		1 => print "one"
+		1 => print "uno"
+		_ => print "other"
+	}
+}
+
+right:
+fn main() {
+	n := 1
+	match n {
+		1 => print "one"
+		_ => print "other"
+	}
+}

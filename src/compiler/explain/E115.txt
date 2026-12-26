@@ -1,0 +1,17 @@
+E115: the imports come first
+
+The imports of a file are at its start, before every function, constant, struct and enum.
+
+wrong:
+fn main() {
+	print io.read_file("a.txt")
+}
+
+import "io"
+
+right:
+import "io"
+
+fn main() {
+	print io.read_file("a.txt")
+}

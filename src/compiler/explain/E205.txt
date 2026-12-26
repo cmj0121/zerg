@@ -1,0 +1,26 @@
+E205: each part of a path is a name
+
+A path of this package is names with '/' between them, without .zg. The last part names the module,
+so no part is a keyword.
+
+wrong:
+import "pkg:a.zg"
+
+fn main() {
+	print a.f()
+}
+file: a.zg
+pub fn f() -> int {
+	return 1
+}
+
+right:
+import "pkg:a"
+
+fn main() {
+	print a.f()
+}
+file: a.zg
+pub fn f() -> int {
+	return 1
+}

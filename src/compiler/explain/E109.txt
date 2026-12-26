@@ -1,0 +1,16 @@
+E109: each { of an f-string has its }
+
+A '{' in an f-string starts a value, and a '}' on the same line ends it. The characters themselves
+are written {{ and }}.
+
+wrong:
+fn main() {
+	n := 1
+	print f"n is {n"
+}
+
+right:
+fn main() {
+	n := 1
+	print f"n is {n}"
+}

@@ -1,0 +1,16 @@
+E119: const is only outside a function
+
+A constant belongs to a file. In a function, a variable without mut never changes either, so x := 1
+is all that it needs.
+
+wrong:
+fn main() {
+	const N := 1
+	print N
+}
+
+right:
+fn main() {
+	n := 1
+	print n
+}

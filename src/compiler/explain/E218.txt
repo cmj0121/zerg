@@ -1,0 +1,15 @@
+E218: a name is declared before it is used
+
+A name is a function, a constant, a struct or an enum of the file, a module it imports, a builtin,
+or a variable declared before it in a block around it.
+
+wrong:
+fn main() {
+	print count + 1
+}
+
+right:
+fn main() {
+	count := 1
+	print count + 1
+}

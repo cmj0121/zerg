@@ -1,0 +1,26 @@
+E227: a module gives another file only its pub import
+
+A file has the modules of another one only when that is the mod.zg of a folder, with a pub import of
+each.
+
+wrong:
+import "pkg:a"
+
+fn main() {
+	print a.b.f()
+}
+file: a.zg
+pub fn f() -> int {
+	return 1
+}
+
+right:
+import "pkg:a"
+
+fn main() {
+	print a.f()
+}
+file: a.zg
+pub fn f() -> int {
+	return 1
+}

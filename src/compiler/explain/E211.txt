@@ -1,0 +1,39 @@
+E211: the imports form no cycle
+
+zerg reads a file after all that it imports, so no file imports itself, also not through others.
+
+wrong:
+import "pkg:a"
+
+fn main() {
+	print a.f()
+}
+file: a.zg
+import "pkg:b"
+
+pub fn f() -> int {
+	return b.g()
+}
+file: b.zg
+import "pkg:a"
+
+pub fn g() -> int {
+	return 1
+}
+
+right:
+import "pkg:a"
+
+fn main() {
+	print a.f()
+}
+file: a.zg
+import "pkg:b"
+
+pub fn f() -> int {
+	return b.g()
+}
+file: b.zg
+pub fn g() -> int {
+	return 1
+}

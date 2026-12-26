@@ -49,7 +49,7 @@ pub fn check(src: str, known: str) -> str {
 		pos = token.next(src, syntax.read_definition(src, pos))
 	}
 	if source.module(src) == "" and not scope.has(functions, "main") {
-		source.refuse(src, 1, "the program has no main", "a program starts at the main of the file that zerg is given", "add fn main() {}, with what the program does as lines of its own between { and }")
+		source.refuse(src, 1, "E401", "the program has no main", "a program starts at the main of the file that zerg is given", "add fn main() {}, with what the program does as lines of its own between { and }")
 	}
 	functions = check_created(src, functions)
 	pos = syntax.first_definition(src)
@@ -98,7 +98,7 @@ fn check_fields(src: str, pos: int, functions: str) -> str {
 		word := token.text(src, name)
 		first := field_at(src, pos, word)
 		if first != at {
-			source.refuse(src, name, word + " is already a field", "line " + str(source.line_of(src, first)) + " declares " + word + ", and each field of a struct has a name of its own", "")
+			source.refuse(src, name, "E215", word + " is already a field", "line " + str(source.line_of(src, first)) + " declares " + word + ", and each field of a struct has a name of its own", "")
 		}
 		typ := syntax.type_after(src, name)
 		scope.check_type(src, typ, functions)
@@ -130,7 +130,7 @@ fn check_variants(src: str, pos: int, functions: str) -> str {
 	for token.text(src, at) != "}" {
 		word := token.text(src, at)
 		if scope.has(names, typ + "." + word) {
-			source.refuse(src, at, word + " is already a variant", "line " + scope.line_of(names, typ + "." + word) + " declares " + word + ", and each variant of an enum has a name of its own", "")
+			source.refuse(src, at, "E215", word + " is already a variant", "line " + scope.line_of(names, typ + "." + word) + " declares " + word + ", and each variant of an enum has a name of its own", "")
 		}
 		end := syntax.read_variant(src, at)
 		mut types := ""
@@ -250,7 +250,7 @@ fn refuse_endless(src: str, pos: int, functions: str, known: str, loading: str) 
 	}
 	inner := token.text(src, place)
 	if bytes.after_part(waiting, "//" + inner + "//") >= 0 {
-		source.refuse(src, place, "no " + inner + " can ever be created: " + package.cycle(waiting, inner), "a value is created after all that it holds, so each " + inner + " would need another one before it; an enum can contain itself when it has a variant that needs none, and any type through a list, which may be empty", "")
+		source.refuse(src, place, "E316", "no " + inner + " can ever be created: " + package.cycle(waiting, inner), "a value is created after all that it holds, so each " + inner + " would need another one before it; an enum can contain itself when it has a variant that needs none, and any type through a list, which may be empty", "")
 	} else {
 		refuse_endless(src, type_at(src, inner), functions, known, waiting)
 	}
@@ -269,17 +269,17 @@ fn type_at(src: str, word: str) -> int {
 fn check_new(src: str, pos: int, functions: str) {
 	word := token.text(src, pos)
 	if scope.has(scope.BUILTINS, word) or scope.is_type(word) {
-		source.refuse(src, pos, word + " is a builtin", "every file has the builtin " + word + ", and no definition takes its place", "")
+		source.refuse(src, pos, "E213", word + " is a builtin", "every file has the builtin " + word + ", and no definition takes its place", "")
 	}
 	if scope.has(functions, "import " + word) {
-		source.refuse(src, pos, word + " is already a module", "line " + scope.line_of(functions, word) + " imports a module as " + word + ", and a file has each name only once", "")
+		source.refuse(src, pos, "E214", word + " is already a module", "line " + scope.line_of(functions, word) + " imports a module as " + word + ", and a file has each name only once", "")
 	}
 	typ := source.module(src) + "." + word
 	if scope.has(functions, "struct " + typ) or scope.has(functions, "enum " + typ) {
-		source.refuse(src, pos, word + " is already declared", word + " is declared on line " + scope.value_of(functions, "type " + typ) + ", and a file has each name only once", "")
+		source.refuse(src, pos, "E214", word + " is already declared", word + " is declared on line " + scope.value_of(functions, "type " + typ) + ", and a file has each name only once", "")
 	}
 	if scope.has(functions, word) or scope.has(functions, "at " + word) {
-		source.refuse(src, pos, word + " is already declared", word + " is declared on line " + scope.line_of(functions, word) + ", and a file has each name only once", "")
+		source.refuse(src, pos, "E214", word + " is already declared", word + " is declared on line " + scope.line_of(functions, word) + ", and a file has each name only once", "")
 	}
 }
 
@@ -305,13 +305,13 @@ fn check_signature(src: str, pos: int, functions: str) -> str {
 		returned = scope.named_type(src, result, functions)
 	}
 	if word == "main" and token.text(src, pos) == "pub" {
-		source.refuse(src, pos, "main cannot be pub", "main starts the program, and no other file can call it", "write fn main()")
+		source.refuse(src, pos, "E402", "main cannot be pub", "main starts the program, and no other file can call it", "write fn main()")
 	}
 	if word == "main" and first < end {
-		source.refuse(src, first, "main takes no parameters", "nothing calls main, so nothing gives it an argument; arg(0) is the first one of the command line", "write fn main()")
+		source.refuse(src, first, "E403", "main takes no parameters", "nothing calls main, so nothing gives it an argument; arg(0) is the first one of the command line", "write fn main()")
 	}
 	if word == "main" and token.text(src, arrow) == "->" {
-		source.refuse(src, result, "main returns nothing", "nothing calls main, so nothing takes a result, and main has no return; a program that ends well exits with 0", "write fn main()")
+		source.refuse(src, result, "E404", "main returns nothing", "nothing calls main, so nothing takes a result, and main has no return; a program that ends well exits with 0", "write fn main()")
 	}
 	return functions + word + ":=" + returned + "(" + types + ")" + str(source.line_of(src, name)) + ":"
 }
@@ -325,14 +325,14 @@ fn check_function(src: str, pos: int, functions: str) {
 	for at < end {
 		word := token.text(src, at)
 		if scope.has(variables, word) {
-			source.refuse(src, at, word + " is already declared", "a parameter before it, on line " + scope.line_of(variables, word) + ", is " + word + " too, and each one has a name of its own", "")
+			source.refuse(src, at, "E214", word + " is already declared", "a parameter before it, on line " + scope.line_of(variables, word) + ", is " + word + " too, and each one has a name of its own", "")
 		}
 		variables = scope.declare_new(src, at, scope.named_type(src, syntax.type_after(src, at), functions) + " param", functions, variables)
 		at = syntax.next_param(src, at)
 	}
 	done := check_block(src, syntax.signature_end(src, pos), functions, variables)
 	if not done and result != "" {
-		source.refuse(src, name, token.text(src, name) + " can end without a return", token.text(src, name) + " gives " + scope.type_name(src, result) + ", so each path through it ends in a return without an if after it: a loop may run no time, an if needs an else that returns too, and a match needs cases for every value, as with _, that all return", "")
+		source.refuse(src, name, "E405", token.text(src, name) + " can end without a return", token.text(src, name) + " gives " + scope.type_name(src, result) + ", so each path through it ends in a return without an if after it: a loop may run no time, an if needs an else that returns too, and a match needs cases for every value, as with _, that all return", "")
 	}
 }
 
@@ -346,7 +346,7 @@ fn check_block(src: str, start: int, functions: str, around: str) -> bool {
 	mut more := token.text(src, pos) != "}"
 	for more {
 		if done {
-			source.refuse(src, pos, "this is never reached", "the statement before it, on line " + str(source.line_of(src, before)) + ", ends every path in a return, a break or a continue", "")
+			source.refuse(src, pos, "E406", "this is never reached", "the statement before it, on line " + str(source.line_of(src, before)) + ", ends every path in a return, a break or a continue", "")
 		}
 		word := token.text(src, pos)
 		if word == "if" or word == "for" {
@@ -373,13 +373,13 @@ fn check_match(src: str, pos: int, functions: str, variables: str) -> bool {
 	typ := type.matched_type(src, token.next(src, pos), functions, variables)
 	is_enum := scope.is_enum(functions, typ)
 	if scope.is_composed(typ) and not is_enum {
-		source.refuse(src, pos, "match cannot take " + scope.type_name(src, typ) + "; match one of its fields", "a case is an integer, a string, a character, true, false or a constant, and none of them is a struct or an object", "")
+		source.refuse(src, pos, "E309", "match cannot take " + scope.type_name(src, typ) + "; match one of its fields", "a case is an integer, a string, a character, true, false or a constant, and none of them is a struct or an object", "")
 	}
 	if typ == "float" {
-		source.refuse(src, pos, "match cannot take float; compare it with an if", "a case fits a value that is exactly equal, and a float is rounded, so it seldom is", "")
+		source.refuse(src, pos, "E309", "match cannot take float; compare it with an if", "a case fits a value that is exactly equal, and a float is rounded, so it seldom is", "")
 	}
 	if scope.is_list(typ) {
-		source.refuse(src, pos, "match cannot take " + scope.type_name(src, typ) + "; match one of its items", "a case is an integer, a string, a character, true, false or a constant, and none of them is a list", "")
+		source.refuse(src, pos, "E309", "match cannot take " + scope.type_name(src, typ) + "; match one of its items", "a case is an integer, a string, a character, true, false or a constant, and none of them is a list", "")
 	}
 	mut seen := ":"
 	mut covered := false
@@ -392,7 +392,7 @@ fn check_match(src: str, pos: int, functions: str, variables: str) -> bool {
 			if token.text(src, at) != "_" or syntax.case_condition(src, at) >= 0 {
 				help = "move it above line " + str(source.line_of(src, every))
 			}
-			source.refuse(src, at, "this is never reached", "the case _ on line " + str(source.line_of(src, every)) + " takes every value, and only the first case that fits runs", help)
+			source.refuse(src, at, "E406", "this is never reached", "the case _ on line " + str(source.line_of(src, every)) + " takes every value, and only the first case that fits runs", help)
 		}
 		mut values := seen
 		mut inner := variables
@@ -416,7 +416,7 @@ fn check_match(src: str, pos: int, functions: str, variables: str) -> bool {
 		at = token.next(src, syntax.read_case(src, at, 0))
 	}
 	if is_enum and not covered and scope.missing(functions, typ, seen) != "" {
-		source.refuse(src, pos, "the match has no case for " + scope.missing(functions, typ, seen), "a match on an enum has a case for every variant, or a _ for the others, and a case with an if counts for none, since it may not run", "")
+		source.refuse(src, pos, "E407", "the match has no case for " + scope.missing(functions, typ, seen), "a match on an enum has a case for every variant, or a _ for the others, and a case with an if counts for none, since it may not run", "")
 	}
 	return done and (covered or constant.covers(functions, typ, seen))
 }
@@ -435,10 +435,10 @@ fn take_values(src: str, pos: int, functions: str, variables: str) -> str {
 		i = i + len(typ) + 1
 		if word != "_" {
 			if scope.has(names, word) {
-				source.refuse(src, at, word + " is already declared", "a name before it in this case is " + word + " too, and each one has a name of its own", "")
+				source.refuse(src, at, "E214", word + " is already declared", "a name before it in this case is " + word + " too, and each one has a name of its own", "")
 			}
 			if scope.is_mut(variables, word) {
-				source.refuse(src, at, word + " is already a mut variable; give the value another name", "line " + scope.line_of(variables, word) + " declares " + word + " with mut, and no new variable hides one that is mut", "")
+				source.refuse(src, at, "E217", word + " is already a mut variable; give the value another name", "line " + scope.line_of(variables, word) + " declares " + word + " with mut, and no new variable hides one that is mut", "")
 			}
 			names = names + word + ":"
 			all = scope.declare_new(src, at, typ + " case", functions, all)
@@ -461,7 +461,7 @@ fn check_values(src: str, start: int, pos: int, typ: str, seen: str, functions: 
 		}
 		value := constant.case_value(src, at, functions, typ)
 		if scope.has(values, value) {
-			source.refuse(src, at, "this value already has a case", "line " + str(source.line_of(src, same_value(src, start, pos, value, functions, typ))) + " has it, perhaps written in another way, and only the first case with a value runs", "")
+			source.refuse(src, at, "E408", "this value already has a case", "line " + str(source.line_of(src, same_value(src, start, pos, value, functions, typ))) + " has it, perhaps written in another way, and only the first case with a value runs", "")
 		}
 		values = values + value + ":"
 		at = syntax.read_case_value(src, at)
@@ -478,7 +478,7 @@ fn refuse_taken(src: str, pos: int) {
 	mut at := token.next(src, syntax.called_name(src, pos))
 	for at < syntax.read_case_value(src, pos) {
 		if syntax.kind(src, at) == "NAME" {
-			source.refuse(src, at, "a case with a '|' takes no value out; write _ in place of " + token.text(src, at), "the case runs for each of its variants, and only one of them holds the value " + token.text(src, at), "write _, or give the variant a case of its own")
+			source.refuse(src, at, "E244", "a case with a '|' takes no value out; write _ in place of " + token.text(src, at), "the case runs for each of its variants, and only one of them holds the value " + token.text(src, at), "write _, or give the variant a case of its own")
 		}
 		at = token.next(src, at)
 	}
@@ -557,7 +557,7 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 	after := token.next(src, pos)
 	if syntax.is_jump(src, pos) {
 		if not scope.has(variables, "for") {
-			source.refuse(src, pos, word + " is outside every loop", "break ends the innermost for around it, and continue starts its next turn; no for is around this " + word, "")
+			source.refuse(src, pos, "E409", word + " is outside every loop", "break ends the innermost for around it, and continue starts its next turn; no for is around this " + word, "")
 		}
 		return variables
 	}
@@ -565,7 +565,7 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 		result := scope.type_of(variables, "return")
 		line := scope.line_of(variables, "return")
 		if result == "" {
-			source.refuse(src, pos, "this function returns nothing", "the function on line " + line + " has no '->' and a type, so it gives no value and ends only at its '}'", "")
+			source.refuse(src, pos, "E410", "this function returns nothing", "the function on line " + line + " has no '->' and a type, so it gives no value and ends only at its '}'", "")
 		}
 		type.want(src, after, type.given_type(src, after, functions, variables), result, "the function on line " + line + " returns " + scope.type_name(src, result))
 		condition := syntax.return_condition(src, pos)
@@ -604,9 +604,9 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 		scope.check_used(src, pos, false, functions, variables)
 		name := syntax.called_name(src, pos)
 		if scope.is_variant(src, pos, functions) {
-			source.refuse(src, name, syntax.shown(src, pos) + " is a variant, and never changes", syntax.shown(src, pos) + scope.place_of(src, pos, functions) + "; only a variable declared with mut can change", "")
+			source.refuse(src, name, "E221", syntax.shown(src, pos) + " is a variant, and never changes", syntax.shown(src, pos) + scope.place_of(src, pos, functions) + "; only a variable declared with mut can change", "")
 		}
-		source.refuse(src, name, syntax.shown(src, pos) + " is a constant, and never changes", "const " + token.text(src, name) + scope.place_of(src, pos, functions) + "; only a variable declared with mut can change", "")
+		source.refuse(src, name, "E221", syntax.shown(src, pos) + " is a constant, and never changes", "const " + token.text(src, name) + scope.place_of(src, pos, functions) + "; only a variable declared with mut can change", "")
 	}
 	if type.call_type(src, pos, functions, variables) != "" {
 		refuse_unused(src, syntax.called_name(src, pos), syntax.shown(src, pos))
@@ -616,5 +616,5 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 
 # Refuses the call of the function whose name is at pos, a statement though it has a result.
 fn refuse_unused(src: str, pos: int, shown: str) {
-	source.refuse(src, pos, "the result of " + shown + " is not used", "a call with a result is a value, and a value alone is no statement: a result is never dropped unseen", "write result := " + shown + "(...)")
+	source.refuse(src, pos, "E315", "the result of " + shown + " is not used", "a call with a result is a value, and a value alone is no statement: a result is never dropped unseen", "write result := " + shown + "(...)")
 }

@@ -1,0 +1,14 @@
+E307: a conversion takes a number, and str(x) any value
+
+int(x), uint(x), byte(x), rune(x) and float(x) take a number. A float becomes an integer with x //
+1, a str with its digits is read by a function, and a bool is chosen with an if.
+
+wrong:
+fn main() {
+	print int("12") + 1
+}
+
+right:
+fn main() {
+	print int(b'1') + 1
+}

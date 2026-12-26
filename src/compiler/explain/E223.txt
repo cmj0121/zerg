@@ -1,0 +1,17 @@
+E223: a module is used through its functions and constants
+
+A module is no value. After its name come a '.' and one of its functions or constants.
+
+wrong:
+import "io"
+
+fn main() {
+	print io
+}
+
+right:
+import "io"
+
+fn main() {
+	print io.read_file("a.txt")
+}

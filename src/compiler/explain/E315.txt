@@ -1,0 +1,22 @@
+E315: a result is never dropped
+
+A call with a result is a value, and a value alone is no statement, so no result is dropped unseen.
+Give it a name, or use it.
+
+wrong:
+fn one() -> int {
+	return 1
+}
+
+fn main() {
+	one()
+}
+
+right:
+fn one() -> int {
+	return 1
+}
+
+fn main() {
+	print one()
+}

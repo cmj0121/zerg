@@ -55,6 +55,7 @@ fails until the person adds the label `design-approved`.
 | the syntax                                 | `GRAMMAR` (it stays LL(1)), `docs/`, `editors/vim` and the tests  |
 | `src/compiler`, to use a new form          | `src/bootstrap`, since `zerg0` has to read it                     |
 | an error message                           | its `why`, a test that shows it, and its line in `docs/errors.md` |
+| a rule that the compiler refuses           | its code, and the file of the code in `src/compiler/explain`      |
 | a message, or a program in `testdata/run/` | the cuts, with `make record`; read their diff                     |
 | the C functions that the runtime uses      | the tables of both languages of `docs/c-contract.md`              |
 | a document with a `.zh-TW.md` beside it    | the other language, in the same change                            |

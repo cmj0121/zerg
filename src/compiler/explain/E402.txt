@@ -1,0 +1,13 @@
+E402: main is not pub
+
+main starts the program, and no other file can call it, so it is never pub.
+
+wrong:
+pub fn main() {
+	print "hi"
+}
+
+right:
+fn main() {
+	print "hi"
+}

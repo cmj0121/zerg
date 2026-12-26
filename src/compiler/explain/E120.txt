@@ -1,0 +1,30 @@
+E120: a struct is created only as a whole value
+
+A struct is created after :=, =, print or return, as an argument or as a field. It is never in a
+condition or beside an operator, so a '{' after a condition always starts a block.
+
+wrong:
+struct P {
+	x: int
+	y: int
+}
+
+fn main() {
+	if P{x: 1, y: 2} == P{x: 1, y: 2} {
+		print "same"
+	}
+}
+
+right:
+struct P {
+	x: int
+	y: int
+}
+
+fn main() {
+	a := P{x: 1, y: 2}
+	b := P{x: 1, y: 2}
+	if a == b {
+		print "same"
+	}
+}

@@ -1,0 +1,23 @@
+E410: a function without a result returns no value
+
+A function without '->' and a type gives no value, and ends at its '}' or at a return without a
+value.
+
+wrong:
+fn hello() {
+	print "hi"
+	return 1
+}
+
+fn main() {
+	hello()
+}
+
+right:
+fn hello() {
+	print "hi"
+}
+
+fn main() {
+	hello()
+}

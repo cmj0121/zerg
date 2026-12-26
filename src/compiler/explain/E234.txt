@@ -1,0 +1,23 @@
+E234: an enum has the variants of its definition
+
+After an enum and a '.' comes one of the variants that its definition lists.
+
+wrong:
+enum Shape {
+	Empty
+	Dot(int)
+}
+
+fn main() {
+	print Shape.Ring
+}
+
+right:
+enum Shape {
+	Empty
+	Dot(int)
+}
+
+fn main() {
+	print Shape.Empty
+}

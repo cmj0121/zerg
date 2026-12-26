@@ -1,0 +1,15 @@
+E110: a value in an f-string has no string
+
+The first '"' after the start of an f-string ends it, so no string is in a value of it. Give the
+string a name first.
+
+wrong:
+fn main() {
+	print f"say {"hi"}"
+}
+
+right:
+fn main() {
+	word := "hi"
+	print f"say {word}"
+}

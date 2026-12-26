@@ -1,0 +1,38 @@
+E239: a struct with a private field is made in its file
+
+A value is created with every field, and another file cannot see a private one. A function of the
+file of the struct creates it.
+
+wrong:
+import "pkg:a"
+
+fn main() {
+	c := a.C{name: "ann", count: 0}
+	print c.name
+}
+file: a.zg
+pub struct C {
+	pub name: str
+	count: int
+}
+
+pub fn new(name: str) -> C {
+	return C{name: name, count: 0}
+}
+
+right:
+import "pkg:a"
+
+fn main() {
+	c := a.new("ann")
+	print c.name
+}
+file: a.zg
+pub struct C {
+	pub name: str
+	count: int
+}
+
+pub fn new(name: str) -> C {
+	return C{name: name, count: 0}
+}

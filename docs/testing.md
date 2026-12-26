@@ -25,12 +25,13 @@ Each step is a target of its own, and `make help` leaves it out:
 | `make files`    | prove that `io` reads and writes whole files, and that no `str` is not UTF-8       |
 | `make print`    | prove that `print` writes a value and a list of each type, and loses no text       |
 | `make examples` | run every program in `examples/`, and compare what it prints with its `.out`       |
+| `make explain`  | prove that each code of a refusal is explained, with a wrong and a right program   |
 | `make why`      | prove that `make build` says why when a mistake keeps `zerg1` from ending          |
 | `make contract` | prove that generated C and the runtime keep the [C contract](c-contract.md)        |
 | `make programs` | run the tests written in Zerg, built with the flags of the C contract              |
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
-`make build selfhost anywhere failures files print examples contract`, with GCC and Clang on Linux. The CI of
+`make build selfhost anywhere failures files print examples explain contract`, with GCC and Clang on Linux. The CI of
 `zerg-testdata` runs the tests with the same compilers once a week, also on macOS.
 `scripts/with-cc.sh gcc make programs` runs a command with one C compiler as `cc`.
 
@@ -50,7 +51,7 @@ the two folders it takes the kinds or the tests to run, such as `run`, `run/a.zg
   from the folder on, such as `a/b.zg:3:5: reason`. [The line of the source](errors.md#the-line-of-the-source) comes
   after it.
 - `bin/testdata` works out that line and its mark from the source, for every refusal of a test and of a cut. A refusal
-  without them fails, whatever its `.err` says.
+  without them, or without [a code](errors.md#the-codes) at the end of its first line, fails, whatever its `.err` says.
 - What would never run, or could be read in two ways, fails, such as a folder without a `main.zg`, a `.err` without a
   test, or a file and a folder with the same name.
 

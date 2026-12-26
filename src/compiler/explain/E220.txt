@@ -1,0 +1,18 @@
+E220: only a variable declared with mut changes
+
+A variable that is declared with := never changes, nor does an item or a field of it. Declare it
+with mut to change it.
+
+wrong:
+fn main() {
+	i := 0
+	i = i + 1
+	print i
+}
+
+right:
+fn main() {
+	mut i := 0
+	i = i + 1
+	print i
+}

@@ -1,0 +1,18 @@
+E217: no new variable hides a mut variable
+
+A mut variable is meant to change, so no new variable takes its name while it is in scope. Change it
+with =, or give the new one another name.
+
+wrong:
+fn main() {
+	mut n := 1
+	n := 2
+	print n
+}
+
+right:
+fn main() {
+	mut n := 1
+	n = 2
+	print n
+}

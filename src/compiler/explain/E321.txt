@@ -1,0 +1,18 @@
+E321: a constant raises no exception
+
+zerg works out a constant when it builds the program. What would raise an exception in the program,
+such as an overflow or a division by zero, is refused then.
+
+wrong:
+const N := 1 // 0
+
+fn main() {
+	print N
+}
+
+right:
+const N := 1 // 1
+
+fn main() {
+	print N
+}

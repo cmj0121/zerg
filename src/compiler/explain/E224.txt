@@ -1,0 +1,15 @@
+E224: only a function is called
+
+A variable or a constant is a value, and only a function is written with ( ) after it.
+
+wrong:
+fn main() {
+	n := 1
+	print n()
+}
+
+right:
+fn main() {
+	n := 1
+	print n
+}

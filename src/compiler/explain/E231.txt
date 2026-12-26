@@ -1,0 +1,17 @@
+E231: only a struct is created with { }
+
+A name with { } after it creates a value of a struct, and the file has a struct of that name.
+
+wrong:
+fn main() {
+	print Q{x: 1}
+}
+
+right:
+struct Q {
+	x: int
+}
+
+fn main() {
+	print Q{x: 1}
+}

@@ -18,7 +18,9 @@ place for them. `CLAUDE.md` only imports it, so change this file and never add a
 
 ## Never
 
-- Never merge a pull request, and never push to `main`. A person merges.
+- Never push to `main`. Merge a pull request only through CardOut, when every check passes. Never merge with `--admin`,
+  or in any other way around a check.
+- Never add the label `design-approved`. Only a person adds it.
 - Never weaken, skip or delete a check or a test to make it pass.
 - Never edit what `make record` writes by hand.
 - Never commit a secret, or a file that is not part of the change. Leave the untracked files of the user alone.
@@ -38,7 +40,13 @@ place for them. `CLAUDE.md` only imports it, so change this file and never add a
    asked to.
 7. When the CI fails, put the fix into the commit that it belongs to, with `git commit --fixup` and a rebase, and push the
    branch with `--force-with-lease`.
-8. Reorganize the commits once more before the pull request is merged, so each one is a whole step. A person merges.
+8. Reorganize the commits once more before the pull request is merged, so each one is a whole step.
+
+## A change to the language
+
+A person decides the language: `GRAMMAR`, `docs/language.md` and `editors/vim`. A pull request that changes one of them
+waits for that person. Open it, never merge it, and block its card with the cause `proposal`. The `design-gate` check
+fails until the person adds the label `design-approved`.
 
 ## What changes together
 

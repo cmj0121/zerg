@@ -34,6 +34,10 @@ The tests in `testdata` are a private submodule, so GitHub CI runs only `make gr
 `zerg-testdata` runs the tests with the same compilers once a week, also on macOS.
 `scripts/with-cc.sh gcc make programs` runs a command with one C compiler as `cc`.
 
+The `design-gate` check fails when a pull request changes the language: `GRAMMAR`, `docs/language.md` or
+`editors/vim`. A person reads the change and adds the label `design-approved`, and the check passes. A new commit takes
+the label away again.
+
 ## The tests
 
 `bin/testdata <zerg> <testdata>` builds and runs every test in `run`, `run-fail` and `compile-fail` of the tests. After

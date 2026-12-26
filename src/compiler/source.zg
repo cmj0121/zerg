@@ -6,7 +6,8 @@
 # There is no list of tokens: a token is the position where it starts in the source, and src always
 # ends with a line end, and then the notes of bytes.zg when the source is not UTF-8. It starts with the
 # module it is, before a ':', so every position knows its file: "a/b:" for a/b.zg, "@io:" for io.zg of the
-# standard library, and ":" for the file zerg is given. No name has an '@', so io and @io never meet.
+# standard library, and ":" for the file zerg is given. No name has an '@', so io and @io never meet. zerg fmt
+# reads the file at arg(n) as "#n:".
 
 import "io"
 import "pkg:bytes"
@@ -170,7 +171,21 @@ fn file(src: str) -> str {
 	if path == "" {
 		return source()
 	}
+	if byte_at(path, 0) == 35 {
+		return arg(arg_index(path))
+	}
 	return root(path) + file_of(path)
+}
+
+# The place on the command line of the file of path, which is the number after its '#'.
+fn arg_index(path: str) -> int {
+	mut n := 0
+	mut i := 1
+	for i < len(path) {
+		n = n * 10 + byte_at(path, i) - 48
+		i = i + 1
+	}
+	return n
 }
 
 # Tells whether the module path is one of the standard library.

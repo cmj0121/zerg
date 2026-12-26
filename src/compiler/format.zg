@@ -6,8 +6,8 @@
 # It needs no tree: a statement is on one line, so each line keeps its tokens, and only the spaces
 # between them, its indent and the empty lines around it change. The src of the file at arg(n) is
 # "#n:...", so that a refusal names that file.
-
 import "io"
+
 import "pkg:bytes"
 import "pkg:scan"
 import "pkg:source"
@@ -35,8 +35,9 @@ pub fn files() {
 	for arg(n) != "" {
 		src := read(n)
 		text := slice(src, len(source.module(src)) + 1, len(src) - 1)
-		formatted := format(src)
-		if shape(src, len(source.module(src)) + 1) != shape(formatted, 0) {
+		ordered := order(src)
+		formatted := format(ordered)
+		if not same_imports(src, ordered) or shape(ordered, len(source.module(src)) + 1) != shape(formatted, 0) {
 			internal_error("zerg fmt changed the tokens of " + arg(n) + "; please report this bug, with the source, at https://github.com/cmj0121/zerg/issues")
 		}
 		if formatted != text {
@@ -127,6 +128,198 @@ fn shape(s: str, start: int) -> str {
 		all = all + "1:\n"
 	}
 	return all
+}
+
+# The kind of the line of src from pos up to end: 0 an empty one, 1 a comment, 2 an import and 3
+# any other.
+fn kind(src: str, pos: int, end: int) -> int {
+	at := skip_spaces(src, pos)
+	if at == end {
+		return 0
+	}
+	if byte_at(src, at) == 35 {
+		return 1
+	}
+	mut word := slice(src, at, scan.end_of(src, at))
+	if word == "pub" {
+		next := skip_spaces(src, scan.end_of(src, at))
+		word = slice(src, next, scan.end_of(src, next))
+	}
+	if word == "import" {
+		return 2
+	}
+	return 3
+}
+
+# Where the imports of src start: the comments right above the first import. The comments that
+# start the file stay, and so does what is between them and those.
+fn imports_from(src: str) -> int {
+	mut head := len(source.module(src)) + 1
+	for head < len(src) and kind(src, head, line_end(src, head)) == 0 {
+		head = line_end(src, head) + 1
+	}
+	for head < len(src) and kind(src, head, line_end(src, head)) == 1 {
+		head = line_end(src, head) + 1
+	}
+	mut run := head
+	mut pos := head
+	for pos < len(src) and kind(src, pos, line_end(src, pos)) < 2 {
+		end := line_end(src, pos)
+		if kind(src, pos, end) == 0 {
+			run = end + 1
+		}
+		pos = end + 1
+	}
+	return run
+}
+
+# The position after the line of the last import of src, or -1 without one.
+fn imports_to(src: str) -> int {
+	mut last := 0 - 1
+	mut pos := imports_from(src)
+	for pos < len(src) and kind(src, pos, line_end(src, pos)) != 3 {
+		end := line_end(src, pos)
+		if kind(src, pos, end) == 2 {
+			last = end + 1
+		}
+		pos = end + 1
+	}
+	return last
+}
+
+# The position of the import at or after pos, which comes after the comments above it.
+fn import_at(src: str, pos: int) -> int {
+	mut at := pos
+	for kind(src, at, line_end(src, at)) != 2 {
+		at = line_end(src, at) + 1
+	}
+	return at
+}
+
+# What the import at pos is ordered by: its group, then its path. The groups are 1 for the standard
+# library, 2 for a remote repository, whose path has a '.' in its first part, and 3 for "pkg:".
+fn import_key(src: str, pos: int) -> str {
+	mut at := skip_spaces(src, pos)
+	for byte_at(src, at) != 34 {
+		at = skip_spaces(src, scan.end_of(src, at))
+	}
+	path := slice(src, at + 1, scan.end_of(src, at) - 1)
+	if bytes.has_at(path, 0, "pkg:") {
+		return "3" + path
+	}
+	first := bytes.up_to(path, 0, 47)
+	if bytes.up_to(first, 0, 46) != first {
+		return "2" + path
+	}
+	return "1" + path
+}
+
+# Tells whether a comes before b, byte by byte.
+fn less(a: str, b: str) -> bool {
+	mut i := 0
+	for i < len(a) and i < len(b) {
+		if byte_at(a, i) != byte_at(b, i) {
+			return byte_at(a, i) < byte_at(b, i)
+		}
+		i = i + 1
+	}
+	return len(a) < len(b)
+}
+
+# Tells whether the import with key at pos comes after the one with other at other_pos.
+fn later(key: str, pos: int, other: str, other_pos: int) -> bool {
+	return less(other, key) or (key == other and pos > other_pos)
+}
+
+# The lines of src from pos up to the line end of the import after it, without the empty ones.
+fn import_lines(src: str, pos: int) -> str {
+	stop := line_end(src, import_at(src, pos))
+	mut lines := ""
+	mut at := pos
+	for at <= stop {
+		end := line_end(src, at)
+		if kind(src, at, end) != 0 {
+			lines = lines + slice(src, at, end) + "\n"
+		}
+		at = end + 1
+	}
+	return lines
+}
+
+# src with its imports in the order of docs/format.md. Each one moves with the comments above it, and
+# an empty line goes between two groups.
+fn order(src: str) -> str {
+	from := imports_from(src)
+	to := imports_to(src)
+	if to < 0 {
+		return src
+	}
+	mut out := slice(src, 0, from)
+	mut done := ""
+	mut done_pos := 0 - 1
+	mut more := true
+	for more {
+		mut best := ""
+		mut best_pos := 0 - 1
+		mut pos := from
+		for pos < to {
+			at := import_at(src, pos)
+			key := import_key(src, at)
+			if later(key, pos, done, done_pos) and (best_pos < 0 or later(best, best_pos, key, pos)) {
+				best = key
+				best_pos = pos
+			}
+			pos = line_end(src, at) + 1
+		}
+		more = best_pos >= 0
+		if more {
+			if done != "" and byte_at(done, 0) != byte_at(best, 0) {
+				out = out + "\n"
+			}
+			out = out + import_lines(src, best_pos)
+			done = best
+			done_pos = best_pos
+		}
+	}
+	return out + slice(src, to, len(src))
+}
+
+# Tells whether ordered has the lines of the imports of src, each as many times, in any order.
+fn same_imports(src: str, ordered: str) -> bool {
+	if imports_to(src) < 0 {
+		return ordered == src
+	}
+	from := imports_from(src)
+	before := slice(src, from, imports_to(src))
+	after := slice(ordered, from, imports_to(ordered))
+	if count_lines(before, "") != count_lines(after, "") {
+		return false
+	}
+	mut pos := 0
+	for pos < len(before) {
+		end := line_end(before, pos)
+		line := slice(before, pos, end)
+		if kind(before, pos, end) != 0 and count_lines(before, line) != count_lines(after, line) {
+			return false
+		}
+		pos = end + 1
+	}
+	return true
+}
+
+# How many lines of text are line, or, for "", how many are not empty.
+fn count_lines(text: str, line: str) -> int {
+	mut count := 0
+	mut pos := 0
+	for pos < len(text) {
+		end := line_end(text, pos)
+		here := slice(text, pos, end)
+		if (line == "" and kind(text, pos, end) != 0) or (line != "" and here == line) {
+			count = count + 1
+		}
+		pos = end + 1
+	}
+	return count
 }
 
 # The text of src in the style.

@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 cmj
 
-# Proves that zerg fmt writes the style of docs/format.md, changes nothing a second time, refuses a wrong file
-# without a change, and writes a file only when it changes; that --check changes nothing and lists what is not
-# formatted; and that src/compiler is formatted. Also that the formatted compiler and the formatted
-# tests of testdata/run do what they did. It runs from the root of the repository, after make build.
+# Proves that zerg fmt writes the style of docs/format.md, changes nothing a second time, removes each ( ) that is
+# not needed, refuses a wrong file without a change, and writes a file only when it changes; that --check changes
+# nothing and lists what is not formatted; and that src/compiler is formatted. Also that the formatted compiler and
+# the formatted tests of testdata/run do what they did. It runs from the root of the repository, after make build.
 set -eu
 
 root=$(pwd -P)
@@ -61,6 +61,23 @@ printf 'import "pkg:parser"\n# The answer.\nconst A := 1\n' >>want.zg
 cmp imports.zg want.zg || fail "the imports: they become $(cat imports.zg)"
 zerg fmt --check imports.zg >said 2>&1 || fail "the imports: a second time changes them: $(cat said)"
 echo "ok    the imports"
+
+# parens <before> <after>: a line of the table of docs/format.md becomes its other side, and then stays
+parens() {
+	printf 'fn main() {\n\t%s\n}\n' "$1" >parens.zg
+	zerg fmt parens.zg || fail "the ( ) of $1: zerg fmt exits $?"
+	[ "$(sed -n 2p parens.zg)" = "$(printf '\t%s' "$2")" ] || fail "the ( ) of $1: it becomes $(sed -n 2p parens.zg)"
+	zerg fmt --check parens.zg >said 2>&1 || fail "the ( ) of $1: a second time changes it"
+}
+parens 'x := ((a + b)) - c' 'x := (a + b) - c'
+parens 'if (a == b) {}' 'if a == b {}'
+parens 'x := (a + b)' 'x := a + b'
+parens 'f((a), (1))' 'f(a, 1)'
+parens 'x := (a and b) or c' 'x := (a and b) or c'
+parens 'x := -(2) ** ((n)) # a comment (here)' 'x := -2 ** n  # a comment (here)'
+parens 'xs := [(x * 2) for x in (xs) if (x > (0))]' 'xs := [x * 2 for x in xs if x > 0]'
+parens 'return (-a) if (c)' 'return -a if c'
+echo "ok    the ( ) that are not needed"
 
 messy c.zg
 cp c.zg c.old

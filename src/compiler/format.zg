@@ -95,8 +95,8 @@ fn token_after(s: str, pos: int, end: int) -> int {
 }
 
 # The tokens and the comments of s from start, each after its size, and a line end after each line
-# that has one. Empty lines and spaces leave no trace, and neither does the line end of an empty
-# block, which fmt writes as {}.
+# that has one. Empty lines, spaces and each '(' and ')' leave no trace, and neither does the line
+# end of an empty block, which fmt writes as {}.
 fn shape(s: str, start: int) -> str {
 	mut all := ""
 	mut open := false
@@ -109,7 +109,9 @@ fn shape(s: str, start: int) -> str {
 		for at < end {
 			after := token_after(s, at, end)
 			last = comment(s, at, after)
-			line = line + str(len(last)) + ":" + last
+			if last != "(" and last != ")" {
+				line = line + str(len(last)) + ":" + last
+			}
 			at = skip_spaces(s, after)
 		}
 		if line != "" {
@@ -383,7 +385,8 @@ fn format(src: str) -> str {
 				out = out + tabs(level)
 			}
 			pending = false
-			out = out + code(src, at, end) + "\n"
+			line := unparen(src, at, end)
+			out = out + code(line, 0, len(line) - 1) + "\n"
 			if is_fn {
 				in_fn = true
 			}
@@ -555,6 +558,104 @@ fn code(src: str, pos: int, end: int) -> str {
 		line = line + "  " + comment(src, at, end)
 	}
 	return line
+}
+
+# The line from pos up to end, its tokens one space apart and without each ( ) of docs/format.md
+# that is not needed, then its comment and a line end.
+fn unparen(src: str, pos: int, end: int) -> str {
+	mut line := ""
+	mut at := pos
+	for at < end and byte_at(src, at) != 35 {
+		after := scan.end_of(src, at)
+		if line != "" {
+			line = line + " "
+		}
+		line = line + slice(src, at, after)
+		at = skip_spaces(src, after)
+	}
+	line = line + "\n"
+	mut open := needless(line)
+	for open >= 0 {
+		close := closing(line, open)
+		line = slice(line, 0, open) + slice(line, open + 2, close - 1) + slice(line, close + 1, len(line))
+		open = needless(line)
+	}
+	if at < end {
+		line = slice(line, 0, len(line) - 1) + " " + slice(src, at, end) + "\n"
+	}
+	return line
+}
+
+# The position of the token after the one at pos in line, which ends with a line end.
+fn next_token(line: str, pos: int) -> int {
+	return skip_spaces(line, scan.end_of(line, pos))
+}
+
+# The token at pos in line, or "" at its line end.
+fn token_at(line: str, pos: int) -> str {
+	if pos >= len(line) - 1 {
+		return ""
+	}
+	return slice(line, pos, scan.end_of(line, pos))
+}
+
+# The position of the ')' of the '(' at pos in line.
+fn closing(line: str, pos: int) -> int {
+	mut depth := 0
+	mut at := pos
+	for at < len(line) - 1 {
+		word := token_at(line, at)
+		if word == "(" {
+			depth = depth + 1
+		}
+		if word == ")" {
+			depth = depth - 1
+			if depth == 0 {
+				return at
+			}
+		}
+		at = next_token(line, at)
+	}
+	return at
+}
+
+# The position of the first '(' in line whose ( ) is not needed, or -1. A '(' after a name is a call.
+# A ( ) is not needed around one name or value, or around a whole expression, as one around another
+# ( ) is. One right before an in stays, since only a name may be there.
+fn needless(line: str) -> int {
+	mut prev := ""
+	mut at := 0
+	for at < len(line) - 1 {
+		word := token_at(line, at)
+		if word == "(" and not is_name(prev) {
+			close := closing(line, at)
+			inner := next_token(line, at)
+			next := token_at(line, next_token(line, close))
+			alone := next_token(line, inner) == close and is_value(token_at(line, inner))
+			if next != "in" and (alone or (starts_expr(prev) and ends_expr(next))) {
+				return at
+			}
+		}
+		prev = word
+		at = next_token(line, at)
+	}
+	return 0 - 1
+}
+
+# Tells whether the token word is one name or value alone.
+fn is_value(word: str) -> bool {
+	return ends_value(word) and word != ")" and word != "]" and word != "}"
+}
+
+# Tells whether a whole expression may start right after the token prev.
+fn starts_expr(prev: str) -> bool {
+	return prev == ":=" or prev == "=" or prev == "if" or prev == "for" or prev == "in" or prev == "match" or prev == "return" or prev == "print" or prev == "(" or prev == "," or prev == "[" or prev == ":"
+}
+
+# Tells whether a whole expression may end right before the token next, which is "" at the end of
+# the line.
+fn ends_expr(next: str) -> bool {
+	return next == "" or next == "{" or next == "," or next == ")" or next == "]" or next == "}" or next == "if" or next == "=>" or next == "for"
 }
 
 # Tells whether a space goes between the token prev and the token word. tight tells whether prev is a

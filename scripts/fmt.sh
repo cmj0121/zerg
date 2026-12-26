@@ -51,6 +51,17 @@ zerg fmt type.zg || fail "a wrong type: zerg fmt exits $?"
 [ "$(cat type.zg)" = "$(printf 'fn main() {\n\tx := 1 + "a"\n}')" ] || fail "a wrong type: it becomes $(cat type.zg)"
 echo "ok    a wrong type"
 
+printf '\n# SPDX-License-Identifier: MIT\n# Copyright (c) 2026 cmj\nimport "pkg:parser"\n\n# the lexer\n' >imports.zg
+printf 'import "pkg:lexer"  # tokens\nimport "github.com/cmj0121/zloc/text" as t\npub import "strings"\n\n\n' >>imports.zg
+printf 'import "io"\n# The answer.\nconst A := 1\n' >>imports.zg
+zerg fmt imports.zg || fail "the imports: zerg fmt exits $?"
+printf '# SPDX-License-Identifier: MIT\n# Copyright (c) 2026 cmj\nimport "io"\npub import "strings"\n\n' >want.zg
+printf 'import "github.com/cmj0121/zloc/text" as t\n\n# the lexer\nimport "pkg:lexer"  # tokens\n' >>want.zg
+printf 'import "pkg:parser"\n# The answer.\nconst A := 1\n' >>want.zg
+cmp imports.zg want.zg || fail "the imports: they become $(cat imports.zg)"
+zerg fmt --check imports.zg >said 2>&1 || fail "the imports: a second time changes them: $(cat said)"
+echo "ok    the imports"
+
 messy c.zg
 cp c.zg c.old
 printf 'fn main( {\n}\n' >bad.zg

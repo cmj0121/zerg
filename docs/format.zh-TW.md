@@ -13,6 +13,7 @@ SPDX-FileCopyrightText: 2026 cmj
 
 ```sh
 zerg fmt main.zg lexer.zg
+zerg fmt --check main.zg lexer.zg    # 不修改，只說出來
 ```
 
 ## 風格
@@ -75,5 +76,23 @@ struct。
 3. 只有內容改變時才寫入檔案，像 `io.write_file` 一樣整個寫入或完全不變。
 
 對已排版的檔案再排版，不會有任何改變。結束碼與 `zerg` 相同：1 是檔案被拒絕，2 是檔案無法讀寫，3 是 internal error。
+
+## zerg fmt --check
+
+`zerg fmt --check` 不修改任何檔案：它只說出 `zerg fmt` 會修改哪些檔案。CI 用它檢查 `src/compiler`。
+
+```sh
+zerg fmt --check src/compiler/*.zg
+```
+
+所有檔案都已排版時，它沒有輸出，並以 exit 0 結束。否則它逐行印出沒有排版的檔案，再在 stderr 寫出排版它們的指令，並以
+exit 1 結束：
+
+```text
+src/compiler/a.zg
+run zerg fmt src/compiler/a.zg to format them
+```
+
+違反語法的檔案會像 `zerg fmt` 一樣被拒絕。
 
 `zerg fmt` 不排序 import、不拆長行，也不刪除多餘的 `( )`，因為那會改變 token。

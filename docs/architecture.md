@@ -142,6 +142,9 @@ They are one `str`, each between two `:`, with its type after a `=`:
   another one.
 - The newest variable comes first, so it is the one that is found. A block gets the variables around it as a value, so
   its own end with it.
+- A name is looked up among the variables first, and the functions are not read when it is one: no variable has the
+  name of a function, a constant, a struct, an enum or a module. A call that is right finds the entry of its function
+  once, and reads its parameters and its result from there; so does the C generator.
 - Each name but a builtin also has the line that declares it, for the `why` of a refusal, such as the 3 in
   `a:=int mut 3`.
 - A value of a constant is an integer in decimal, a `float` as the source has it, `true` or `false`, or the text of a

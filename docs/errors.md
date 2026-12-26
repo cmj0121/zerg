@@ -11,8 +11,9 @@ What `zerg` refuses, in which order, and what it says.
 
 ## The contract of every refusal
 
-`zerg` refuses a program at its first error, as `file:line:col: message`. Line and column count from 1, in bytes, and
-only `\n` starts a line. Which error is the first follows from this order:
+`zerg` refuses a program at its first error, as `file:line:col: message [code]`, where [the code](#the-codes) names
+the rule. Line and column count from 1, in bytes, and only `\n` starts a line. Which error is the first follows from
+this order:
 
 1. The lexer reads the source up to its first bad token, and stops there. A bad token is reported only when the parser
    reaches it, so an error of the parser before it wins.
@@ -32,7 +33,7 @@ file, as it was typed, and the path of the module: `src/a/b.zg:3:5` for `zerg sr
 Every refusal shows the line below its message, and marks the place with `^`:
 
 ```text
-demo.zg:3:9: count is not declared
+demo.zg:3:9: count is not declared [E218]
   |
 3 |     x = count + 1
   |         ^^^^^
@@ -58,7 +59,7 @@ After one of them on the line, the `^` may be off to a side.
 Below the mark, every refusal says which rule of Zerg the source breaks, and perhaps what to write instead:
 
 ```text
-demo.zg:3:5: i is not mut
+demo.zg:3:5: i is not mut [E220]
   |
 3 |     i = i + 1
   |     ^
@@ -73,7 +74,151 @@ demo.zg:3:5: i is not mut
 - The `help` is there only when it is clear what to write, and is then code to write or a change to make. With more than
   one way to go on, as for `expected bool, found int`, there is none.
 - `source.refuse` takes both, and `""` for no `help`. `make testdata` fails when a test or a cut is refused without a
-  `why`, so a new refusal needs a `why`, a test that shows it, and a line in a table below.
+  `why` or a code, so a new refusal needs a `why`, a code, a test that shows it, and a line in a table below.
+
+## The codes
+
+Each refusal ends its first line with the code of the rule that the source breaks:
+
+```text
+demo.zg:3:5: i is not mut [E220]
+```
+
+`zerg explain E220` prints that rule, a program that breaks it and one that does not:
+
+```text
+E220: only a variable declared with mut changes
+
+A variable that is declared with := never changes, nor does an item or a field of it. Declare it
+with mut to change it.
+
+wrong:
+fn main() {
+    i := 0
+    i = i + 1
+    print i
+}
+
+right:
+fn main() {
+    mut i := 0
+    i = i + 1
+    print i
+}
+```
+
+- A code is `E` and three digits. `E1xx` is for the tokens and the syntax, `E2xx` for the imports, the names and the
+  declarations, `E3xx` for the types and the constants, and `E4xx` for the flow of a function and for `main`.
+- A code names a rule, not a message: the text of a message may change, and its code stays. Two messages of one rule
+  have one code.
+- A code is never used for another rule. A rule that is gone keeps its line in the table below, as `retired`.
+- `zerg explain` needs no network. It reads `<code>.txt` in `../lib/zerg/explain` or else in `../src/compiler/explain`,
+  from the folder of `zerg`, and prints it. Without such a file it says
+  `no refusal has the code <code>; the codes are in docs/errors.md`, and exits 1. A text that is no code of this form
+  gets the same answer.
+- In the file, the line `wrong:` starts the program that breaks the rule, and `right:` the one that keeps it. In both,
+  a line `file: <path>` starts another file of the program, at that path from the folder of the main file. `<0xNN>`
+  stands for the one byte `NN`, since a file of text cannot hold one that is no UTF-8.
+- `make explain` builds both programs of each code: the first is refused with that code, and the second builds. It
+  fails when a code of `src/compiler` has no file or no line below, or a file or a line has no code there.
+
+| Code   | Rule                                                 | Messages                                         |
+| ------ | ---------------------------------------------------- | ------------------------------------------------ |
+| `E101` | a byte starts a token                                | `unexpected character <byte>`                    |
+| `E102` | Zerg writes `and`, `or` and `not`                    | `unexpected '&&'; use 'and'`, and of `\|\|`, `!` |
+| `E103` | a number ends before a letter, a digit or `_`        | `a number cannot be followed by <byte>`          |
+| `E104` | the source is UTF-8                                  | `the comment is not UTF-8`, of a string, a rune  |
+| `E105` | a string ends on its line                            | `the string does not end on its line`            |
+| `E106` | only `\n`, `\t`, a quote and `\\` are escapes        | `the string has an unknown escape; ...`, a rune  |
+| `E107` | a byte is ASCII                                      | `a byte holds only an ASCII character`           |
+| `E108` | single quotes hold one character                     | `single quotes hold exactly one character`       |
+| `E109` | each `{` of an f-string has its `}`                  | `this '{' has no '}'; ...`, and of `}`           |
+| `E110` | a value in an f-string has no string                 | `a string cannot be inside {...}; ...`           |
+| `E111` | a value in an f-string has no comment                | `a comment cannot be inside {...}`               |
+| `E112` | a `{}` of an f-string holds a value                  | `this {} is empty; ...`                          |
+| `E113` | the tokens follow `GRAMMAR`                          | `expected <wanted>, found <found>`               |
+| `E114` | at most 100 levels                                   | `nested more than 100 levels deep`               |
+| `E115` | the imports come first                               | `an import comes before every function, ...`     |
+| `E116` | `mut` is only in a function                          | `mut is only for a variable of a function; ...`  |
+| `E117` | a constant starts with `const`                       | `a constant needs const; ...`                    |
+| `E118` | a `pub import` has no `as`                           | `pub import keeps the name of the module; ...`   |
+| `E119` | `const` is only outside a function                   | `const is only for a constant of a file, ...`    |
+| `E120` | a struct is created only as a whole value            | `<name>{...} is always a whole value; ...`       |
+| `E201` | only a `mod.zg` has a `pub import`                   | `only a mod.zg makes a module public; ...`       |
+| `E202` | a path is never relative                             | `a path is never relative; ...`                  |
+| `E203` | a remote repository is not supported yet             | `a module of a remote repository is not ...`     |
+| `E204` | a path without `pkg:` is in the standard library     | `the standard library has no such module; ...`   |
+| `E205` | each part of a path is a name                        | `<part> is a keyword, not a name`, `a path ...`  |
+| `E206` | no file imports the `mod.zg` of the package          | `the mod.zg beside the main file is ...`         |
+| `E207` | a folder with a `mod.zg` is imported by its own path | `mod.zg is the module of its folder; ...`        |
+| `E208` | a folder with a `mod.zg` is closed                   | `only the files in <folder> can import ...`      |
+| `E209` | the path names a file, in its exact case             | `there is no file <file>, in this exact case`    |
+| `E210` | a path names one file                                | `<file> and <file> are the same module; ...`     |
+| `E211` | the imports form no cycle                            | `the imports form a cycle: ...`                  |
+| `E212` | a file imports a module once                         | `<file> is already imported`                     |
+| `E213` | no name takes the place of a builtin or a type       | `<name> is a builtin`, `<name> is a type; ...`   |
+| `E214` | a name is declared once in its place                 | `<name> is already declared`, `... a module`     |
+| `E215` | each field and each variant has a name of its own    | `<name> is already a field`, `... a variant`     |
+| `E216` | a variable never hides a definition or a module      | `<name> is already a function`, and the others   |
+| `E217` | no new variable hides a `mut` variable               | `<name> is already a mut variable; ...`          |
+| `E218` | a name is declared before it is used                 | `<name> is not declared`                         |
+| `E219` | a type is a type of Zerg or of the file              | `<name> is not a type`                           |
+| `E220` | only a variable declared with `mut` changes          | `<name> is not mut`                              |
+| `E221` | a constant and a variant never change                | `<name> is a constant, and never changes`        |
+| `E222` | a function is only called                            | `<name> is a function, not a value`              |
+| `E223` | a module is used through its functions and constants | `<name> is a module; ...`                        |
+| `E224` | only a function is called                            | `<name> is not a function`                       |
+| `E225` | a module is imported before it is used               | `<name> is not an imported module`               |
+| `E226` | another file uses only what is `pub`                 | `<name> is private; write pub before ...`        |
+| `E227` | a module gives another file only its `pub import`    | `<file> has no public module <name>`             |
+| `E228` | `main` is called by no file                          | `main cannot be called from another file`        |
+| `E229` | a module has the names that its own file defines     | `<file> has no function <name>`, and the others  |
+| `E230` | a variant is a value, and its `enum` the type        | `<name> is a variant, not a type`                |
+| `E231` | only a struct is created with `{ }`                  | `<name> is not a struct`                         |
+| `E232` | a value of an `enum` is one of its variants          | `<name> is an enum, not a value`, and others     |
+| `E233` | a value of a struct is written with `{ }`            | `<name> is a struct, not a value`, and one       |
+| `E234` | an `enum` has the variants of its definition         | `<enum> has no variant <name>`                   |
+| `E235` | a `.` after a value names a field of its struct      | `<name> has no field <field>`                    |
+| `E236` | each field gets one value                            | `the field <field> already has a value`          |
+| `E237` | the fields come in the order of the definition       | `the field <field> comes before <field>`         |
+| `E238` | a struct is created with every field                 | `the field <field> of <name> has no value`       |
+| `E239` | a struct with a private field is made in its file    | `only <file> can create a <name>`                |
+| `E240` | a variant gets one value for each of its types       | `values of <name>: expected <count>, ...`        |
+| `E241` | a variant without types has no `( )`                 | `<name> holds no value; write it without ( )`    |
+| `E242` | a case is a constant, not a variable                 | `<name> is a variable; ...`                      |
+| `E243` | a case is a constant or a variant, not a function    | `<name> is a function; a case takes only ...`    |
+| `E244` | a case with a `\|` takes no value out                | `a case with a '\|' takes no value out; ...`     |
+| `E301` | a value has the type that its place needs            | `expected <type>, found <type>`                  |
+| `E302` | an operator takes only its types                     | `<operator> cannot take <type> and <type>`       |
+| `E303` | an operator on bits takes no `bool`                  | `<operator> cannot take bool; use <keywords>`    |
+| `E304` | a call has one argument for each parameter           | `arguments of <name>: expected <count>, ...`     |
+| `E305` | a call without a result is no value                  | `<name> returns nothing`                         |
+| `E306` | a number fits its type                               | `the number is too large for <type>`, too small  |
+| `E307` | a conversion takes a number, and `str(x)` any value  | `<type> cannot take <type>`, and the others      |
+| `E308` | there is no `bool(x)`                                | `there is no bool(x); ...`                       |
+| `E309` | a `match` takes no `float`, struct, `object` or list | `match cannot take <type>; ...`                  |
+| `E310` | only a list has items                                | `<type> has no items; only a list does`          |
+| `E311` | a `for` goes through a list or a `str`               | `a for goes through a list or a str, ...`        |
+| `E312` | an empty list has a known type                       | `the type of [] is not known`                    |
+| `E313` | a type has only its own functions                    | `<type> has no function <name>`                  |
+| `E314` | a function of a list changes only a variable         | `<name> changes only the list of a variable`     |
+| `E315` | a result is never dropped                            | `the result of <name> is not used`               |
+| `E316` | a value of each type can be created                  | `no <name> can ever be created: ...`             |
+| `E317` | a constant is a number, a `bool` or a `str`          | `a constant cannot be or use a list`, and two    |
+| `E318` | a constant calls no function                         | `a constant cannot call a function`              |
+| `E319` | the constants form no cycle                          | `the constants form a cycle: ...`                |
+| `E320` | a constant computes with no `float`                  | `a constant cannot compute with float; ...`      |
+| `E321` | a constant raises no exception                       | `int overflow`, `division by zero`, and others   |
+| `E401` | a program has a `main`                               | `the program has no main`                        |
+| `E402` | `main` is not `pub`                                  | `main cannot be pub`                             |
+| `E403` | `main` takes no parameters                           | `main takes no parameters`                       |
+| `E404` | `main` returns nothing                               | `main returns nothing`                           |
+| `E405` | a function with a result returns on each path        | `<name> can end without a return`                |
+| `E406` | each statement and each case can be reached          | `this is never reached`                          |
+| `E407` | a `match` on an `enum` covers every variant          | `the match has no case for <name>, ...`          |
+| `E408` | each value has one case                              | `this value already has a case`                  |
+| `E409` | `break` and `continue` are in a loop                 | `<keyword> is outside every loop`                |
+| `E410` | a function without a result returns no value         | `this function returns nothing`                  |
 
 ## The lexer
 

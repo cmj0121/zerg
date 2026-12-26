@@ -93,3 +93,24 @@ SPDX-FileCopyrightText: 2026 cmj
 沒有 `.out` 的 `.zg`，或沒有 `.zg` 的 `.out`，都算失敗。遇到第一個失敗時，它印出 `FAIL  <name>: <why>` 並以 1 結束。
 `make examples` 執行它，包含在 `make test` 中，GitHub CI 也以兩種 compiler 執行它。
 範例沒有切割檢查，`-same` 不執行它們，也不以 sanitizer 建置。
+
+## 建置的時間
+
+`make bench` 量測 `zerg` 建置所花的時間，以秒為單位的 user time：機器忙碌時，它比 real time 穩定。
+它不是檢查，因為時間會隨機器改變：`make test` 與 CI 都不執行它。
+
+```text
+make bench
+make bench BENCH_ZERG=<zerg> BENCH_SOURCE=<folder>
+```
+
+| 行          | 量測什麼                                                                            |
+| ----------- | ----------------------------------------------------------------------------------- |
+| `itself`    | `zerg` 建置該資料夾的 `src/compiler/zerg.zg`，包含 `cc`                             |
+| `1000`      | `zerg` 建置有 1000 個函式的程式，不含 `cc`：由 `PATH` 最前面的 `cc` 代替真正的 `cc` |
+| `2000`      | 同上，有 2000 個函式                                                                |
+| `2000/1000` | `2000` 的時間除以 `1000` 的時間                                                     |
+
+程式的每個函式宣告一個變數，並呼叫前一個函式。沒有 `BENCH_ZERG` 時，`make bench` 先建出 `bin/zerg` 再量測它。
+`BENCH_SOURCE` 是建出 `BENCH_ZERG` 的 repository，沒有它時就是這個 repository。
+某個建置失敗時，`make bench` 印出 `FAIL  <line>: <why>` 而不是它的時間，並以 1 結束。

@@ -8,7 +8,7 @@ STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_le
 # Who runs make works on the compiler, and a test must not miss a warning: zerg shows what cc says.
 export ZERG_DEBUG_CC := 1
 
-.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures files print examples why contract programs build install upgrade help $(SUBDIR)
+.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures files print examples why contract programs build install upgrade help bench $(SUBDIR)
 
 all: $(SUBDIR) 		# set up the git hooks and the commit template
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -80,6 +80,11 @@ contract: build			# prove that generated C and the runtime keep docs/c-contract.
 
 programs: build bin/testdata	# run the tests written in Zerg, built with the flags of docs/c-contract.md
 	PATH="$(CURDIR)/scripts/testdata/contract:$$PATH" bin/testdata bin/zerg testdata
+
+# The time changes from one machine to the next, so make test leaves it out. BENCH_ZERG is another zerg to measure,
+# and BENCH_SOURCE the repository that it is built from.
+bench: $(if $(BENCH_ZERG),,build)	# time how long zerg takes to build itself and large programs
+	scripts/bench.sh "$(or $(BENCH_ZERG),bin/zerg)" "$(BENCH_SOURCE)"
 
 # A mistake in src/compiler is in zerg1 too, and may keep it from ending: it gets a minute.
 build:				## build zerg0, then zerg1 from zerg0, then zerg from zerg1

@@ -612,6 +612,36 @@ fn main() {
 - 文字在下一個述句執行之前就已寫出，因此不論程式如何結束，都不會遺失。寫入失敗時會引發例外，
   例如 `stdout: No space left on device`。
 
+## assert
+
+`assert c` 是述句。`bool` 的 `c` 為 true 時，程式繼續執行；為 false 時，程式在 stderr 說明位置與原因，並以 2
+結束，與 [runtime exception](#runtime-exception) 相同：
+
+```zerg
+fn add(a: int, b: int) -> int {
+    return a + b
+}
+
+fn main() {
+    assert add(1, 2) == 3   # goes on
+    assert add(1, 2) == 4   # exits 2
+}
+```
+
+```text
+math.zg:7:5: assert failed: add(1, 2) == 4
+  left:  3
+  right: 4
+```
+
+- 訊息開頭是 `assert` 所在的檔案、行與欄。檔案從主檔案的資料夾算起，例如 `math.zg` 或 `a/b.zg`，因此不論在哪裡
+  build 都相同。
+- 接著是原始碼中的條件。條件是比較時，訊息也顯示兩邊的值。每一邊只執行一次，在比較之前。
+- 一邊顯示 `str(x)` 的結果，但 `str` 加上引號，並使用字串的 escape，例如 `"a\n"`；`list[byte]` 則顯示它的數字，
+  與在其他值之中相同。
+- 其他條件，包括比較外面有 `not`、`and`、`or` 或 `( )` 的條件，只顯示原始碼。
+- 它不接受自訂訊息。每次 build 都會執行它，無法關閉。
+
 ## Sugar
 
 Sugar 是 Zerg 既有寫法的簡短形式：

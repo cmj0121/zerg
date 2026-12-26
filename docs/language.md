@@ -634,6 +634,37 @@ fn main() {
 - The text is written before the next statement runs, so nothing is lost, however the program ends. A write that fails
   raises, as in `stdout: No space left on device`.
 
+## assert
+
+`assert c` is a statement. When the `bool` `c` is true, the program goes on. When it is false, the program says where
+and why on stderr, and exits 2, as a [runtime exception](#a-runtime-exception) does:
+
+```zerg
+fn add(a: int, b: int) -> int {
+    return a + b
+}
+
+fn main() {
+    assert add(1, 2) == 3   # goes on
+    assert add(1, 2) == 4   # exits 2
+}
+```
+
+```text
+math.zg:7:5: assert failed: add(1, 2) == 4
+  left:  3
+  right: 4
+```
+
+- The message starts with the file, the line and the column of the `assert`. The file is named from the folder of the
+  main file, as `math.zg` or `a/b.zg`, so it is the same wherever the program is built.
+- The condition follows as the source has it. When it is a comparison, the message shows both sides too. Each side runs
+  once, before the comparison.
+- A side shows what `str(x)` gives, but a `str` is in quotes, with the escapes of a string, as `"a\n"`, and a
+  `list[byte]` has its numbers, as inside of another value.
+- Any other condition, also one with `not`, `and`, `or` or `( )` around a comparison, shows only its source.
+- It takes no message of its own. Every build runs it, and nothing turns it off.
+
 ## The sugar
 
 Sugar is a shorter way to write what Zerg can already say:

@@ -14,17 +14,24 @@ import "pkg:source"
 import "pkg:syntax"
 
 # Checks the syntax of every file first, so that a refusal changes none, and then writes each one
-# that changes.
+# that changes. With --check it writes none: it prints each one, and fails with the command that
+# formats them.
 pub fn files() {
-	if arg(1) == "" {
-		fail("usage: zerg fmt <file.zg>...")
+	check := arg(1) == "--check"
+	mut first := 1
+	if check {
+		first = 2
 	}
-	mut n := 1
+	if arg(first) == "" {
+		fail("usage: zerg fmt [--check] <file.zg>...")
+	}
+	mut n := first
 	for arg(n) != "" {
 		syntax.read_program(read(n))
 		n = n + 1
 	}
-	n = 1
+	mut changed := ""
+	n = first
 	for arg(n) != "" {
 		src := read(n)
 		text := slice(src, len(source.module(src)) + 1, len(src) - 1)
@@ -33,9 +40,17 @@ pub fn files() {
 			internal_error("zerg fmt changed the tokens of " + arg(n) + "; please report this bug, with the source, at https://github.com/cmj0121/zerg/issues")
 		}
 		if formatted != text {
-			io.write_file(arg(n), formatted)
+			if check {
+				print arg(n)
+				changed = changed + " " + arg(n)
+			} else {
+				io.write_file(arg(n), formatted)
+			}
 		}
 		n = n + 1
+	}
+	if changed != "" {
+		fail("run zerg fmt" + changed + " to format them")
 	}
 }
 

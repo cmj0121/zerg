@@ -3,7 +3,8 @@
 # Copyright (c) 2026 cmj
 
 # Proves that zerg fmt writes the style of docs/format.md, changes nothing a second time, refuses a wrong file
-# without a change, and writes a file only when it changes. Also that the formatted compiler and the formatted
+# without a change, and writes a file only when it changes; that --check changes nothing and lists what is not
+# formatted; and that src/compiler is formatted. Also that the formatted compiler and the formatted
 # tests of testdata/run do what they did. It runs from the root of the repository, after make build.
 set -eu
 
@@ -67,8 +68,28 @@ echo "ok    a syntax error"
 
 code=0
 zerg fmt >said 2>&1 || code=$?
-[ "$code" = 1 ] && [ "$(cat said)" = "usage: zerg fmt <file.zg>..." ] || fail "no file: zerg fmt exits $code, and says $(cat said)"
+[ "$code" = 1 ] && [ "$(cat said)" = "usage: zerg fmt [--check] <file.zg>..." ] || fail "no file: zerg fmt exits $code, and says $(cat said)"
+code=0
+zerg fmt --check >said 2>&1 || code=$?
+[ "$code" = 1 ] && [ "$(cat said)" = "usage: zerg fmt [--check] <file.zg>..." ] || fail "no file: zerg fmt --check exits $code, and says $(cat said)"
 echo "ok    no file"
+
+messy d.zg
+cp d.zg d.old
+code=0
+zerg fmt --check d.zg a.zg c.zg >listed 2>said || code=$?
+[ "$code" = 1 ] || fail "--check: zerg fmt exits $code"
+[ "$(cat listed)" = "$(printf 'd.zg\nc.zg')" ] || fail "--check: it lists $(cat listed)"
+[ "$(cat said)" = "run zerg fmt d.zg c.zg to format them" ] || fail "--check: it says $(cat said)"
+cmp d.zg d.old || fail "--check: it changes a file"
+code=0
+zerg fmt --check a.zg >said 2>&1 || code=$?
+[ "$code" = 0 ] && [ ! -s said ] || fail "--check a formatted file: zerg fmt exits $code, and says $(cat said)"
+echo "ok    --check"
+
+# The source of zerg is in the style: CI runs this.
+(cd "$root" && "$root/bin/zerg" fmt --check src/compiler/*.zg) || fail "src/compiler is not formatted"
+echo "ok    src/compiler is formatted"
 
 # Nothing is forbidden to root.
 if [ "$(id -u)" != 0 ]; then

@@ -12,6 +12,7 @@ comment changes it.
 
 ```sh
 zerg fmt main.zg lexer.zg
+zerg fmt --check main.zg lexer.zg    # change nothing, only tell
 ```
 
 ## The style
@@ -78,5 +79,23 @@ The `{` of a block has a space before it. A `{` is a block when it follows the `
 
 Formatting a formatted file changes nothing. The exit codes are those of `zerg`: 1 for a refused file, 2 for a file that
 cannot be read or written, and 3 for an internal error.
+
+## zerg fmt --check
+
+`zerg fmt --check` changes no file: it only tells which files `zerg fmt` would change. CI checks `src/compiler` with it.
+
+```sh
+zerg fmt --check src/compiler/*.zg
+```
+
+When every file is formatted, it says nothing and exits 0. Else it prints each file that is not, one per line, then the
+command that formats them on stderr, and exits 1:
+
+```text
+src/compiler/a.zg
+run zerg fmt src/compiler/a.zg to format them
+```
+
+A file that breaks the syntax is refused as `zerg fmt` refuses it.
 
 `zerg fmt` does not order imports, break long lines or remove a `( )` that is not needed, since that changes the tokens.

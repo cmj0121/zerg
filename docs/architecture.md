@@ -224,7 +224,8 @@ module.
 Both call `cc`, found in `PATH`. The command line is `zerg [build] <file.zg> -o <out>`, and `zerg0 -v` logs each step.
 `zerg explain <code>` calls none: it prints the [explanation](errors.md#the-codes) of a code, from `../lib/zerg/explain`,
 then `../src/compiler/explain`.
-`zerg fmt <file.zg>...` builds nothing: it [formats](format.md) the files.
+`zerg fmt [--check] <file.zg>...` builds nothing: it [formats](format.md) the files, or with `--check` lists those
+it would change.
 
 | What                 | `zerg` looks in                      | `zerg0` looks in                       |
 | -------------------- | ------------------------------------ | -------------------------------------- |

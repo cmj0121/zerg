@@ -202,7 +202,8 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 
 兩者都呼叫在 `PATH` 中找到的 `cc`。命令列是 `zerg [build] <file.zg> -o <out>`；`zerg0 -v` 會記錄每個步驟。
 `zerg explain <code>` 不呼叫 `cc`，只從 `../lib/zerg/explain`，再找 `../src/compiler/explain`，印出代碼的[說明](errors.zh-TW.md#代碼)。
-`zerg fmt <file.zg>...` 不建出任何東西，只[排版](format.zh-TW.md)這些檔案。
+`zerg fmt [--check] <file.zg>...` 不建出任何東西，只[排版](format.zh-TW.md)這些檔案；加上 `--check` 時，
+只列出它會修改的檔案。
 
 | 尋找的東西 | `zerg`                               | `zerg0`                    |
 | ---------- | ------------------------------------ | -------------------------- |

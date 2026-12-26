@@ -68,13 +68,35 @@ The `{` of a block has a space before it. A `{` is a block when it follows the `
   belong to it, so the empty line goes above them.
 - A comment loses the spaces at the end of its line; its text stays as it is.
 
+### Imports
+
+The imports are in three groups, in this order, with one empty line between two groups and none inside a group:
+
+```zerg
+import "strings"
+
+import "github.com/cmj0121/zloc/text"
+
+import "pkg:lexer"
+import "pkg:parser"
+```
+
+- The groups are [the sources of a module](language.md#the-modules): the standard library, the remote repositories and
+  `pkg:`. A `pub import` goes in the group of its path.
+- In a group the imports are in the order of their paths, byte by byte.
+- The comments right above an import move with it, and so does a comment after it. Between two imports, each comment
+  goes with the import after it.
+- The comments that start the file, such as its license, stay where they are.
+
+An import runs nothing, so their order changes no behaviour.
+
 ## What zerg fmt does
 
 1. It reads every file and checks its syntax. A file that breaks it is refused as `zerg` refuses it, with
    [the line of the source](errors.md#the-line-of-the-source), and no file changes. A wrong type is not a syntax
    error, so such a file is formatted.
 2. It formats each file. Its tokens and comments are the same before and after, but for the line end inside an empty
-   block; when they are not, it is an internal error.
+   block and the order of the imports; when they are not, it is an internal error.
 3. It writes a file only when its text changes, as a whole or not at all, as `io.write_file` does.
 
 Formatting a formatted file changes nothing. The exit codes are those of `zerg`: 1 for a refused file, 2 for a file that
@@ -98,4 +120,4 @@ run zerg fmt src/compiler/a.zg to format them
 
 A file that breaks the syntax is refused as `zerg fmt` refuses it.
 
-`zerg fmt` does not order imports, break long lines or remove a `( )` that is not needed, since that changes the tokens.
+`zerg fmt` does not break long lines or remove a `( )` that is not needed, since that changes the tokens.

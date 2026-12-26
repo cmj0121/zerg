@@ -68,11 +68,32 @@ struct。
 - 函式前後各有一行空白，除非它在檔案的開頭或結尾。緊接在函式上方的註解屬於該函式，所以空白行放在註解上方。
 - 註解刪除行尾的空白；其餘文字不變。
 
+### import
+
+import 分成三組，依序排列，兩組之間有一行空白，組內沒有空白行：
+
+```zerg
+import "strings"
+
+import "github.com/cmj0121/zloc/text"
+
+import "pkg:lexer"
+import "pkg:parser"
+```
+
+- 三組是[模組的來源](language.zh-TW.md#模組)：標準函式庫、遠端 repository 與 `pkg:`。`pub import` 放在它的路徑
+  所屬的那一組。
+- 組內的 import 依路徑逐 byte 排序。
+- 緊接在 import 上方的註解跟著它移動，它後方的註解也一樣。兩個 import 之間的註解，都跟著後面那個 import。
+- 檔案開頭的註解，例如 license，留在原位。
+
+import 不執行任何程式碼，所以它們的順序不改變程式的行為。
+
 ## zerg fmt 做什麼
 
 1. 讀取每個檔案並檢查語法。違反語法的檔案會像 `zerg` 一樣被拒絕，並顯示[原始碼的那一行](errors.zh-TW.md)，而且
    不修改任何檔案。型別錯誤不是語法錯誤，所以這種檔案也會排版。
-2. 排版每個檔案。前後的 token 與註解相同，只有空區塊內的換行除外；不相同時是 internal error。
+2. 排版每個檔案。前後的 token 與註解相同，只有空區塊內的換行與 import 的順序除外；不相同時是 internal error。
 3. 只有內容改變時才寫入檔案，像 `io.write_file` 一樣整個寫入或完全不變。
 
 對已排版的檔案再排版，不會有任何改變。結束碼與 `zerg` 相同：1 是檔案被拒絕，2 是檔案無法讀寫，3 是 internal error。
@@ -95,4 +116,4 @@ run zerg fmt src/compiler/a.zg to format them
 
 違反語法的檔案會像 `zerg fmt` 一樣被拒絕。
 
-`zerg fmt` 不排序 import、不拆長行，也不刪除多餘的 `( )`，因為那會改變 token。
+`zerg fmt` 不拆長行，也不刪除多餘的 `( )`，因為那會改變 token。

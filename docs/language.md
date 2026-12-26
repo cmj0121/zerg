@@ -726,6 +726,10 @@ They are what the source of `zerg` needs and Zerg cannot express:
 | `io`   | `read_bytes(path: str) -> list[byte]` | the whole file, byte for byte; raises when it cannot be read   |
 | `io`   | `write_file(path: str, s: str)`       | makes `s` the whole file; raises when it cannot                |
 
+| Module    | Function                                    | What it does                                        |
+| --------- | ------------------------------------------- | --------------------------------------------------- |
+| `strings` | `find(s: str, part: str, from: int) -> int` | where the first `part` from `from` on starts, or -1 |
+
 ```zerg
 import "io"
 
@@ -743,3 +747,17 @@ fn size(path: str) -> int {
   file gets the permissions that the umask leaves.
 - It raises for a folder or a device, and for a file or a folder of the file that the user may not write.
 - The file is a new one for the system: another hard link keeps the old bytes, and an ACL is lost.
+
+`strings.find` counts bytes, as `slice` does:
+
+```zerg
+import "strings"
+
+fn main() {
+    print strings.find("a:b:c", ":", 0)      # 1
+    print strings.find("a:b:c", ":", 2)      # 3
+    print strings.find("a:b:c", "x", 0)      # -1
+}
+```
+
+An empty `part` is found at `from`. A `from` below 0, or above `len(s)`, raises `str index out of range`.

@@ -702,6 +702,10 @@ builtin 是 `zerg` 的原始碼需要、而 Zerg 無法表達的功能：
 | `io` | `read_bytes(path: str) -> list[byte]` | 整個檔案，內容完全不變；無法讀取時引發 runtime exception |
 | `io` | `write_file(path: str, s: str)`       | 把整個檔案換成 `s`；無法寫入時引發 runtime exception     |
 
+| 模組      | 函式                                        | 作用                                              |
+| --------- | ------------------------------------------- | ------------------------------------------------- |
+| `strings` | `find(s: str, part: str, from: int) -> int` | 從 `from` 起第一個 `part` 開始的位置，沒有時為 -1 |
+
 ```zerg
 import "io"
 
@@ -718,3 +722,17 @@ fn size(path: str) -> int {
 - 既有的檔案保留它的擁有者、群組與權限；無法保留時引發例外。新檔案的權限由 umask 決定。
 - 目標是資料夾或裝置，或使用者不能寫入該檔案或它所在的資料夾時，會引發例外。
 - 對系統來說這是一個新檔案：其他 hard link 仍是舊的內容，ACL 不會保留。
+
+`strings.find` 與 `slice` 一樣以位元組計算：
+
+```zerg
+import "strings"
+
+fn main() {
+    print strings.find("a:b:c", ":", 0)      # 1
+    print strings.find("a:b:c", ":", 2)      # 3
+    print strings.find("a:b:c", "x", 0)      # -1
+}
+```
+
+空的 `part` 在 `from` 找到。`from` 小於 0 或大於 `len(s)` 時，引發 `str index out of range`。

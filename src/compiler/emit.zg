@@ -87,9 +87,9 @@ fn struct_members(typ: str, functions: str) -> str {
 	mut members := ""
 	mut at := 0
 	for at < len(fields) {
-		word := bytes.up_to(fields, at, 32)
+		word := bytes.up_to(fields, at, " ")
 		members = members + "\t" + c_type(scope.type_at(fields, at + len(word) + 1)) + "v_" + word + ";\n"
-		at = at + len(bytes.up_to(fields, at, 44)) + 1
+		at = at + len(bytes.up_to(fields, at, ",")) + 1
 	}
 	if members == "" {
 		# C has no struct without a member.
@@ -103,7 +103,7 @@ fn enum_members(typ: str, functions: str) -> str {
 	mut members := ""
 	mut at := 0
 	for at < len(variants) {
-		word := bytes.up_to(variants, at, 44)
+		word := bytes.up_to(variants, at, ",")
 		types := scope.param_types(functions, typ + "." + word)
 		mut values := ""
 		mut i := 0
@@ -137,7 +137,7 @@ pub fn struct_functions(src: str, pos: int, functions: str) -> str {
 	mut before := "("
 	mut at := 0
 	for at < len(fields) {
-		word := bytes.up_to(fields, at, 32)
+		word := bytes.up_to(fields, at, " ")
 		found := scope.type_at(fields, at + len(word) + 1)
 		value := "v_all.v_" + word
 		if has_owner(found) {
@@ -148,7 +148,7 @@ pub fn struct_functions(src: str, pos: int, functions: str) -> str {
 		sames = sames + "t0 = " + compared("==", found, value, "v_other.v_" + word) + " && t0;\n"
 		texts = texts + join_text(at, before + word + ": ", value, found)
 		before = ", "
-		at = at + len(bytes.up_to(fields, at, 44)) + 1
+		at = at + len(bytes.up_to(fields, at, ",")) + 1
 	}
 	mut all := texts + literal(")", str(at)) + "return zg_join(t0, &l" + str(at) + ");\n"
 	if fields == "" {
@@ -212,7 +212,7 @@ pub fn enum_functions(src: str, pos: int, functions: str) -> str {
 	mut number := 0
 	mut at := 0
 	for at < len(variants) {
-		word := bytes.up_to(variants, at, 44)
+		word := bytes.up_to(variants, at, ",")
 		types := scope.param_types(functions, typ + "." + word)
 		is_this := all + "v_case == " + str(number)
 		mut keep := ""
@@ -342,7 +342,7 @@ fn c_name(path: str, word: str) -> str {
 		at = 1
 	}
 	for at < len(path) {
-		part := bytes.up_to(path, at, 47)
+		part := bytes.up_to(path, at, "/")
 		code = code + str(len(part)) + part
 		at = at + len(part) + 1
 	}

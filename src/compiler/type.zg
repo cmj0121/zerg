@@ -708,14 +708,14 @@ fn field_names(src: str, typ: str, only_private: bool, functions: str) -> str {
 	mut names := ""
 	mut at := 0
 	for at < len(all) {
-		word := bytes.up_to(all, at, 32)
+		word := bytes.up_to(all, at, " ")
 		if not only_private or is_private(src, typ, word, functions) {
 			if names != "" {
 				names = names + ", "
 			}
 			names = names + word
 		}
-		at = at + len(bytes.up_to(all, at, 44)) + 1
+		at = at + len(bytes.up_to(all, at, ",")) + 1
 	}
 	return names
 }
@@ -743,7 +743,7 @@ fn struct_type(src: str, pos: int, functions: str, variables: str) -> str {
 	mut i := 0
 	for token.text(src, at) != "}" {
 		word := token.text(src, at)
-		wanted := bytes.up_to(all, i, 32)
+		wanted := bytes.up_to(all, i, " ")
 		if i == len(all) or word != wanted {
 			refuse_field(src, first, at, typ, wanted, functions)
 		}
@@ -755,7 +755,7 @@ fn struct_type(src: str, pos: int, functions: str, variables: str) -> str {
 		at = syntax.next_given(src, at)
 	}
 	if i < len(all) {
-		refuse_missing(src, at, typ, bytes.up_to(all, i, 32), functions)
+		refuse_missing(src, at, typ, bytes.up_to(all, i, " "), functions)
 	}
 	return typ
 }
@@ -791,7 +791,7 @@ fn refuse_missing(src: str, pos: int, typ: str, word: str, functions: str) {
 # The line of the field word of the struct typ.
 pub fn field_line(functions: str, typ: str, word: str) -> str {
 	meaning := scope.field(functions, typ, word)
-	return bytes.up_to(meaning, len(scope.type_at(meaning, 0)) + 1, 32)
+	return bytes.up_to(meaning, len(scope.type_at(meaning, 0)) + 1, " ")
 }
 
 # Checks the call at pos, and returns the type of its result, or "" when it has none. A variant is as a

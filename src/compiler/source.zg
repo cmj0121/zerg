@@ -104,10 +104,7 @@ pub fn line_of(src: str, pos: int) -> int {
 
 # The line at start as it is shown, after a space when it is not empty.
 fn line_at(src: str, start: int) -> str {
-	mut end := start
-	for byte_at(src, end) != 10 {
-		end = end + 1
-	}
+	end := start + len(bytes.up_to(src, start, "\n"))
 	if end == start {
 		return ""
 	}
@@ -163,7 +160,7 @@ fn is_hidden(src: str, pos: int) -> bool {
 
 # The path of the module that src is, or "" for the file zerg is given.
 pub fn module(src: str) -> str {
-	return bytes.up_to(src, 0, 58)
+	return bytes.up_to(src, 0, ":")
 }
 
 # The name of the file of src, from the current folder.

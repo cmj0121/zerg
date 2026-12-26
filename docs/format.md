@@ -17,16 +17,17 @@ zerg fmt --check main.zg lexer.zg    # change nothing, only tell
 
 ## The style
 
-| What                      | Style                                                                                |
-| ------------------------- | ------------------------------------------------------------------------------------ |
-| Indent                    | one tab for each block around the line                                               |
-| Spaces                    | one on both sides of an operator, one after `,` and `:`, none inside `( )` and `[ ]` |
-| An empty block            | `{}`                                                                                 |
-| Between functions         | exactly one empty line                                                               |
-| Empty lines in a block    | kept, many in a row become one; none at the start or the end of a block              |
-| A comment on its own line | the indent of the block it is in                                                     |
-| A comment after code      | two spaces before it, and not lined up with other lines                              |
-| The end of the file       | exactly one line end                                                                 |
+| What                       | Style                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------ |
+| Indent                     | one tab for each block around the line                                               |
+| Spaces                     | one on both sides of an operator, one after `,` and `:`, none inside `( )` and `[ ]` |
+| An empty block             | `{}`                                                                                 |
+| Between functions          | exactly one empty line                                                               |
+| Empty lines in a block     | kept, many in a row become one; none at the start or the end of a block              |
+| A comment on its own line  | the indent of the block it is in                                                     |
+| A comment after code       | two spaces before it, and not lined up with other lines                              |
+| The end of the file        | exactly one line end                                                                 |
+| A `( )` that is not needed | removed: one around a `( )`, a whole expression, or one name or value                |
 
 Here a tab is shown as four spaces:
 
@@ -90,13 +91,32 @@ import "pkg:parser"
 
 An import runs nothing, so their order changes no behaviour.
 
+### Parentheses
+
+A `( )` that groups is removed when it is not needed:
+
+| Before           | After          |
+| ---------------- | -------------- |
+| `((a + b)) - c`  | `(a + b) - c`  |
+| `if (a == b) {`  | `if a == b {`  |
+| `x := (a + b)`   | `x := a + b`   |
+| `f((a), (1))`    | `f(a, 1)`      |
+| `(a and b) or c` | stays the same |
+
+- A `( )` goes when it is right around another `( )`, around one name or value, or around a whole expression.
+- An expression is whole when no operator is right before or after its `( )`. Before it there is a `:=`, a `=`, an
+  `if`, a `for`, an `in`, a `match`, a `return`, a `print`, a `(`, a `,`, a `[` or a `:`, and after it the end of the
+  line, a `{`, a `,`, a `)`, a `]`, a `}`, an `if`, a `=>` or a `for`.
+- Any other `( )` stays, also when the meaning would not change without it, since it groups a part to read.
+- The `( )` of a call is never removed: a `(` right after a name is a call.
+
 ## What zerg fmt does
 
 1. It reads every file and checks its syntax. A file that breaks it is refused as `zerg` refuses it, with
    [the line of the source](errors.md#the-line-of-the-source), and no file changes. A wrong type is not a syntax
    error, so such a file is formatted.
 2. It formats each file. Its tokens and comments are the same before and after, but for the line end inside an empty
-   block and the order of the imports; when they are not, it is an internal error.
+   block, the order of the imports and the `( )` it removes; when they are not, it is an internal error.
 3. It writes a file only when its text changes, as a whole or not at all, as `io.write_file` does.
 
 Formatting a formatted file changes nothing. The exit codes are those of `zerg`: 1 for a refused file, 2 for a file that
@@ -120,4 +140,4 @@ run zerg fmt src/compiler/a.zg to format them
 
 A file that breaks the syntax is refused as `zerg fmt` refuses it.
 
-`zerg fmt` does not break long lines or remove a `( )` that is not needed, since that changes the tokens.
+`zerg fmt` does not break long lines.

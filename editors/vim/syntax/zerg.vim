@@ -18,7 +18,7 @@ syntax keyword zergKeyword enum skipwhite nextgroup=zergEnum
 syntax keyword zergObject object
 syntax keyword zergConditional if else match _
 syntax keyword zergRepeat for in break continue
-syntax keyword zergStatement print return
+syntax keyword zergStatement print assert return
 syntax keyword zergList list skipwhite nextgroup=zergItems
 syntax keyword zergWordOperator and or not
 syntax keyword zergBoolean true false

@@ -96,3 +96,24 @@ each `examples/*.zg` with `bin/zerg`, runs it, and compares what it prints with 
 writes on stderr or exits with other than 0. A `.zg` without a `.out`, or a `.out` without a `.zg`, fails. At the first
 failure it prints `FAIL  <name>: <why>` and exits with 1. `make examples` runs it, in `make test` and in GitHub CI with
 both compilers. The examples have no cuts, are not run by `-same`, and are not built with the sanitizers.
+
+## The time of a build
+
+`make bench` measures how long `zerg` takes to build, as the user time in seconds: a busy machine changes it less than
+the real time. It is no check, since the time changes from one machine to the next: `make test` and CI never run it.
+
+```text
+make bench
+make bench BENCH_ZERG=<zerg> BENCH_SOURCE=<folder>
+```
+
+| Line        | What it measures                                                                          |
+| ----------- | ----------------------------------------------------------------------------------------- |
+| `itself`    | `zerg` builds `src/compiler/zerg.zg` of the folder, `cc` included                         |
+| `1000`      | `zerg` builds a program of 1000 functions, without `cc`: a `cc` first in `PATH` stands in |
+| `2000`      | the same with 2000 functions                                                              |
+| `2000/1000` | the time of `2000` divided by the time of `1000`                                          |
+
+Each function of the program declares a variable and calls the function before it. Without `BENCH_ZERG`, `make bench`
+builds `bin/zerg` first and measures it. `BENCH_SOURCE` is the repository that `BENCH_ZERG` is built from, and this one
+without it. When a build fails, `make bench` prints `FAIL  <line>: <why>` instead of its time, and exits with 1.

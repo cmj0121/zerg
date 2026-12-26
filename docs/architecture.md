@@ -82,6 +82,7 @@ A file imports only files above it here, since imports never form a cycle:
 | `constant.zg` | the values of constants                                                         |
 | `check.zg`    | the checks of a file, from its signatures to its statements                     |
 | `emit.zg`     | the C of a function, of a struct and of an enum                                 |
+| `format.zg`   | `zerg fmt`, which writes files in [the style](format.md)                        |
 | `zerg.zg`     | `main`: the command line, the order of the work, and the call of the C compiler |
 
 `explain/` holds the text of each [code](errors.md#the-codes) of a refusal, which `zerg explain` prints.
@@ -223,6 +224,7 @@ module.
 Both call `cc`, found in `PATH`. The command line is `zerg [build] <file.zg> -o <out>`, and `zerg0 -v` logs each step.
 `zerg explain <code>` calls none: it prints the [explanation](errors.md#the-codes) of a code, from `../lib/zerg/explain`,
 then `../src/compiler/explain`.
+`zerg fmt <file.zg>...` builds nothing: it [formats](format.md) the files.
 
 | What                 | `zerg` looks in                      | `zerg0` looks in                       |
 | -------------------- | ------------------------------------ | -------------------------------------- |

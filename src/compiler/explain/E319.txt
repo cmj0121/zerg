@@ -1,0 +1,20 @@
+E319: the constants form no cycle
+
+zerg works out the constants that a constant uses before it, so no constant uses itself, also not
+through others.
+
+wrong:
+const A := B + 1
+const B := A + 1
+
+fn main() {
+	print A
+}
+
+right:
+const A := B + 1
+const B := 1
+
+fn main() {
+	print A
+}

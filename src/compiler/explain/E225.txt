@@ -1,0 +1,15 @@
+E225: a module is imported before it is used
+
+A name before a '.' and a function is a module that the file imports at its start.
+
+wrong:
+fn main() {
+	print io.read_file("a.txt")
+}
+
+right:
+import "io"
+
+fn main() {
+	print io.read_file("a.txt")
+}

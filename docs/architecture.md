@@ -37,7 +37,8 @@ C. These are in `GRAMMAR`, but not in `zerg0`:
 - a number in hex, a FLOAT, a RUNE and a BYTE
 - an `import` with `as` or `pub`, or of a file in another folder, and a name with two `.`
 - a [`struct`](language.md#struct), its fields and `object{}`, and an [`enum`](language.md#enum)
-- [`print`](language.md#print), [sugar](language.md#the-sugar) and [shadowing](language.md#shadowing)
+- [`print`](language.md#print) of anything but a `str`, [sugar](language.md#the-sugar) and
+  [shadowing](language.md#shadowing)
 - [`break` and `continue`](language.md#break-and-continue), a [`list`](language.md#list) but for the few forms
   of a `list[byte]` that read a source, [`for x in xs`](language.md#for-x-in-xs), and a
   [list comprehension](language.md#a-list-comprehension)
@@ -82,6 +83,8 @@ A file imports only files above it here, since imports never form a cycle:
 | `check.zg`    | the checks of a file, from its signatures to its statements                     |
 | `emit.zg`     | the C of a function, of a struct and of an enum                                 |
 | `zerg.zg`     | `main`: the command line, the order of the work, and the call of the C compiler |
+
+`explain/` holds the text of each [code](errors.md#the-codes) of a refusal, which `zerg explain` prints.
 
 ## How zerg finds the first error
 
@@ -218,6 +221,8 @@ module.
 ## The call to the C compiler
 
 Both call `cc`, found in `PATH`. The command line is `zerg [build] <file.zg> -o <out>`, and `zerg0 -v` logs each step.
+`zerg explain <code>` calls none: it prints the [explanation](errors.md#the-codes) of a code, from `../lib/zerg/explain`,
+then `../src/compiler/explain`.
 
 | What                 | `zerg` looks in                      | `zerg0` looks in                       |
 | -------------------- | ------------------------------------ | -------------------------------------- |

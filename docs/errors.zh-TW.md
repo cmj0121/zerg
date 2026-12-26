@@ -13,7 +13,7 @@ SPDX-FileCopyrightText: 2026 cmj
 
 ## 所有拒絕的約定
 
-`zerg` 在第一個錯誤處拒絕程式，格式為 `file:line:col: message`。
+`zerg` 在第一個錯誤處拒絕程式，格式為 `file:line:col: message [code]`，其中[代碼](#代碼)指出違反的規則。
 行與欄從 1 起算，以位元組計，且只有 `\n` 會開始新的一行。哪個錯誤是第一個，由以下順序決定：
 
 1. lexer 讀取原始碼直到第一個壞 token，並停在那裡。壞 token 只在 parser 讀到它時才回報，
@@ -33,7 +33,7 @@ SPDX-FileCopyrightText: 2026 cmj
 每個拒絕都在訊息下方顯示那一行，並以 `^` 標出位置：
 
 ```text
-demo.zg:3:9: count is not declared
+demo.zg:3:9: count is not declared [E218]
   |
 3 |     x = count + 1
   |         ^^^^^
@@ -55,7 +55,7 @@ demo.zg:3:9: count is not declared
 標示之下，每個拒絕都說明原始碼違反了 Zerg 的哪一條規則，必要時也說明該改成什麼：
 
 ```text
-demo.zg:3:5: i is not mut
+demo.zg:3:5: i is not mut [E220]
   |
 3 |     i = i + 1
   |     ^
@@ -67,9 +67,150 @@ demo.zg:3:5: i is not mut
 - 問題牽涉到其他程式碼時，例如名稱的宣告，`why` 會寫出它的行號；在另一個檔案時，也寫出檔案。
 - 只有清楚知道該寫什麼時才有 `help`，內容是要寫的程式碼或要做的修改。修法不只一種時沒有 `help`，
   例如 `expected bool, found int`。
-- `source.refuse` 同時接收兩者，沒有 `help` 時是 `""`。測試或切割檢查中的拒絕缺少 `why` 時，`make testdata` 會失敗。
-  因此新的拒絕需要 `why`、一個顯示它的測試，以及下方表格中的一行。
+- `source.refuse` 同時接收兩者，沒有 `help` 時是 `""`。測試或切割檢查中的拒絕缺少 `why` 或代碼時，`make testdata` 會失敗。
+  因此新的拒絕需要 `why`、代碼、一個顯示它的測試，以及下方表格中的一行。
 - 每個訊息的 `why` 與 `help` 都是英文。
+
+## 代碼
+
+每個拒絕的第一行結尾都是原始碼違反的規則的代碼：
+
+```text
+demo.zg:3:5: i is not mut [E220]
+```
+
+`zerg explain E220` 印出那條規則、一個違反它的程式，以及一個沒有違反的程式：
+
+```text
+E220: only a variable declared with mut changes
+
+A variable that is declared with := never changes, nor does an item or a field of it. Declare it
+with mut to change it.
+
+wrong:
+fn main() {
+    i := 0
+    i = i + 1
+    print i
+}
+
+right:
+fn main() {
+    mut i := 0
+    i = i + 1
+    print i
+}
+```
+
+- 代碼是 `E` 加三個數字。`E1xx` 是 token 與語法，`E2xx` 是 import、名稱與宣告，`E3xx` 是型別與常數，
+  `E4xx` 是函式的流程與 `main`。
+- 代碼指向規則，而不是訊息：訊息的文字可以改，代碼不變。同一條規則的兩個訊息有同一個代碼。
+- 代碼永遠不改作其他規則。不再使用的規則在下表中保留它的那一行，標為 `retired`。
+- `zerg explain` 不需要網路。它從 `zerg` 所在的資料夾讀取 `../lib/zerg/explain`，否則讀取 `../src/compiler/explain`
+  中的 `<code>.txt` 並印出。沒有這個檔案時，它印出 `no refusal has the code <code>; the codes are in docs/errors.md`，
+  並以 1 結束。不是這種格式的代碼也得到同樣的回答。
+- 在檔案中，`wrong:` 這一行開始違反規則的程式，`right:` 開始遵守規則的程式。兩者中，`file: <path>`
+  這一行開始程式的另一個檔案，路徑從主檔案的資料夾算起。`<0xNN>` 代表一個位元組 `NN`，因為文字檔放不下不是 UTF-8 的位元組。
+- `make explain` 建出每個代碼的兩個程式：第一個以該代碼被拒絕，第二個能 build。`src/compiler` 的代碼沒有檔案或下表沒有那一行，
+  或檔案、表中的一行沒有對應的代碼時，它會失敗。
+
+| 代碼   | 規則                                             | 訊息                                            |
+| ------ | ------------------------------------------------ | ----------------------------------------------- |
+| `E101` | 位元組開始一個 token                             | `unexpected character <byte>`                   |
+| `E102` | Zerg 寫 `and`、`or` 與 `not`                     | `unexpected '&&'; use 'and'`, and of `\         |
+| `E103` | 數字在字母、數字或 `_` 之前結束                  | `a number cannot be followed by <byte>`         |
+| `E104` | 原始碼是 UTF-8                                   | `the comment is not UTF-8`, of a string, a rune |
+| `E105` | 字串在同一行結束                                 | `the string does not end on its line`           |
+| `E106` | 只有 `\n`、`\t`、引號與 `\\` 是跳脫              | `the string has an unknown escape; ...`, a rune |
+| `E107` | byte 是 ASCII                                    | `a byte holds only an ASCII character`          |
+| `E108` | 單引號只放一個字元                               | `single quotes hold exactly one character`      |
+| `E109` | f-string 的每個 `{` 都有它的 `}`                 | `this '{' has no '}'; ...`, and of `}`          |
+| `E110` | f-string 的值裡沒有字串                          | `a string cannot be inside {...}; ...`          |
+| `E111` | f-string 的值裡沒有註解                          | `a comment cannot be inside {...}`              |
+| `E112` | f-string 的 `{}` 放一個值                        | `this {} is empty; ...`                         |
+| `E113` | token 依照 `GRAMMAR`                             | `expected <wanted>, found <found>`              |
+| `E114` | 最多 100 層                                      | `nested more than 100 levels deep`              |
+| `E115` | import 在最前面                                  | `an import comes before every function, ...`    |
+| `E116` | `mut` 只在函式中                                 | `mut is only for a variable of a function; ...` |
+| `E117` | 常數以 `const` 開始                              | `a constant needs const; ...`                   |
+| `E118` | `pub import` 沒有 `as`                           | `pub import keeps the name of the module; ...`  |
+| `E119` | `const` 只在函式之外                             | `const is only for a constant of a file, ...`   |
+| `E120` | struct 只以完整的值建立                          | `<name>{...} is always a whole value; ...`      |
+| `E201` | 只有 `mod.zg` 有 `pub import`                    | `only a mod.zg makes a module public; ...`      |
+| `E202` | 路徑不是相對的                                   | `a path is never relative; ...`                 |
+| `E203` | 尚不支援遠端 repository                          | `a module of a remote repository is not ...`    |
+| `E204` | 沒有 `pkg:` 的路徑在標準函式庫中                 | `the standard library has no such module; ...`  |
+| `E205` | 路徑的每一段都是名稱                             | `<part> is a keyword, not a name`, `a path ...` |
+| `E206` | 沒有檔案 import 套件的 `mod.zg`                  | `the mod.zg beside the main file is ...`        |
+| `E207` | 有 `mod.zg` 的資料夾以自己的路徑 import          | `mod.zg is the module of its folder; ...`       |
+| `E208` | 有 `mod.zg` 的資料夾是封閉的                     | `only the files in <folder> can import ...`     |
+| `E209` | 路徑指向一個檔案，大小寫完全相同                 | `there is no file <file>, in this exact case`   |
+| `E210` | 路徑只指向一個檔案                               | `<file> and <file> are the same module; ...`    |
+| `E211` | import 不形成循環                                | `the imports form a cycle: ...`                 |
+| `E212` | 檔案只 import 一個模組一次                       | `<file> is already imported`                    |
+| `E213` | 名稱不取代 builtin 或型別                        | `<name> is a builtin`, `<name> is a type; ...`  |
+| `E214` | 名稱在它的位置只宣告一次                         | `<name> is already declared`, `... a module`    |
+| `E215` | 每個欄位與變體都有自己的名稱                     | `<name> is already a field`, `... a variant`    |
+| `E216` | 變數不遮蔽定義或模組                             | `<name> is already a function`, and the others  |
+| `E217` | 新變數不遮蔽 `mut` 變數                          | `<name> is already a mut variable; ...`         |
+| `E218` | 名稱在使用前宣告                                 | `<name> is not declared`                        |
+| `E219` | 型別是 Zerg 或檔案的型別                         | `<name> is not a type`                          |
+| `E220` | 只有以 `mut` 宣告的變數會改變                    | `<name> is not mut`                             |
+| `E221` | 常數與變體永不改變                               | `<name> is a constant, and never changes`       |
+| `E222` | 函式只能被呼叫                                   | `<name> is a function, not a value`             |
+| `E223` | 模組透過它的函式與常數使用                       | `<name> is a module; ...`                       |
+| `E224` | 只有函式能被呼叫                                 | `<name> is not a function`                      |
+| `E225` | 模組在使用前 import                              | `<name> is not an imported module`              |
+| `E226` | 其他檔案只用 `pub` 的部分                        | `<name> is private; write pub before ...`       |
+| `E227` | 模組只給其他檔案它的 `pub import`                | `<file> has no public module <name>`            |
+| `E228` | 沒有檔案呼叫 `main`                              | `main cannot be called from another file`       |
+| `E229` | 模組只有它自己的檔案定義的名稱                   | `<file> has no function <name>`, and the others |
+| `E230` | 變體是值，它的 `enum` 是型別                     | `<name> is a variant, not a type`               |
+| `E231` | 只有 struct 以 `{ }` 建立                        | `<name> is not a struct`                        |
+| `E232` | `enum` 的值是它的一個變體                        | `<name> is an enum, not a value`, and others    |
+| `E233` | struct 的值以 `{ }` 寫出                         | `<name> is a struct, not a value`, and one      |
+| `E234` | `enum` 只有定義中的變體                          | `<enum> has no variant <name>`                  |
+| `E235` | 值之後的 `.` 指向它的 struct 的欄位              | `<name> has no field <field>`                   |
+| `E236` | 每個欄位只給一個值                               | `the field <field> already has a value`         |
+| `E237` | 欄位依定義的順序                                 | `the field <field> comes before <field>`        |
+| `E238` | struct 以所有欄位建立                            | `the field <field> of <name> has no value`      |
+| `E239` | 有私有欄位的 struct 在它的檔案中建立             | `only <file> can create a <name>`               |
+| `E240` | 變體的每個型別各給一個值                         | `values of <name>: expected <count>, ...`       |
+| `E241` | 沒有型別的變體沒有 `( )`                         | `<name> holds no value; write it without ( )`   |
+| `E242` | case 是常數，不是變數                            | `<name> is a variable; ...`                     |
+| `E243` | case 是常數或變體，不是函式                      | `<name> is a function; a case takes only ...`   |
+| `E244` | 有 `\|` 的 case 不取出值                         | ` takes no value out                            |
+| `E301` | 值有它的位置需要的型別                           | `expected <type>, found <type>`                 |
+| `E302` | 運算子只接受它的型別                             | `<operator> cannot take <type> and <type>`      |
+| `E303` | 位元運算子不接受 `bool`                          | `<operator> cannot take bool; use <keywords>`   |
+| `E304` | 呼叫的每個參數各有一個引數                       | `arguments of <name>: expected <count>, ...`    |
+| `E305` | 沒有結果的呼叫不是值                             | `<name> returns nothing`                        |
+| `E306` | 數字符合它的型別                                 | `the number is too large for <type>`, too small |
+| `E307` | 轉換接受數字，`str(x)` 接受任何值                | `<type> cannot take <type>`, and the others     |
+| `E308` | 沒有 `bool(x)`                                   | `there is no bool(x); ...`                      |
+| `E309` | `match` 不接受 `float`、struct、`object` 或 list | `match cannot take <type>; ...`                 |
+| `E310` | 只有 list 有項目                                 | `<type> has no items; only a list does`         |
+| `E311` | `for` 走過 list 或 `str`                         | `a for goes through a list or a str, ...`       |
+| `E312` | 空 list 有已知的型別                             | `the type of [] is not known`                   |
+| `E313` | 型別只有自己的函式                               | `<type> has no function <name>`                 |
+| `E314` | list 的函式只改變變數                            | `<name> changes only the list of a variable`    |
+| `E315` | 結果不會被丟棄                                   | `the result of <name> is not used`              |
+| `E316` | 每個型別都能建立值                               | `no <name> can ever be created: ...`            |
+| `E317` | 常數是數字、`bool` 或 `str`                      | `a constant cannot be or use a list`, and two   |
+| `E318` | 常數不呼叫函式                                   | `a constant cannot call a function`             |
+| `E319` | 常數不形成循環                                   | `the constants form a cycle: ...`               |
+| `E320` | 常數不以 `float` 計算                            | `a constant cannot compute with float; ...`     |
+| `E321` | 常數不引發 exception                             | `int overflow`, `division by zero`, and others  |
+| `E401` | 程式有 `main`                                    | `the program has no main`                       |
+| `E402` | `main` 不是 `pub`                                | `main cannot be pub`                            |
+| `E403` | `main` 不接受參數                                | `main takes no parameters`                      |
+| `E404` | `main` 不回傳                                    | `main returns nothing`                          |
+| `E405` | 有結果的函式在每條路徑上都 return                | `<name> can end without a return`               |
+| `E406` | 每個敘述與每個 case 都能到達                     | `this is never reached`                         |
+| `E407` | `enum` 的 `match` 涵蓋每個變體                   | `the match has no case for <name>, ...`         |
+| `E408` | 每個值只有一個 case                              | `this value already has a case`                 |
+| `E409` | `break` 與 `continue` 在迴圈中                   | `<keyword> is outside every loop`               |
+| `E410` | 沒有結果的函式不回傳值                           | `this function returns nothing`                 |
 
 ## lexer
 

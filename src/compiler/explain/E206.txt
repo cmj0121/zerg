@@ -1,0 +1,26 @@
+E206: no file imports the mod.zg of the package
+
+The mod.zg beside the main file is the module of the whole package, and every file of the package is
+a part of it.
+
+wrong:
+import "pkg:mod"
+
+fn main() {
+	print mod.f()
+}
+file: mod.zg
+pub fn f() -> int {
+	return 1
+}
+
+right:
+import "pkg:a"
+
+fn main() {
+	print a.f()
+}
+file: a.zg
+pub fn f() -> int {
+	return 1
+}

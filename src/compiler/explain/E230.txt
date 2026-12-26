@@ -1,0 +1,31 @@
+E230: a variant is a value, and its enum the type
+
+The type of a value of an enum is the enum. A variant, as Shape.Dot, is one of its values.
+
+wrong:
+enum Shape {
+	Empty
+	Dot(int)
+}
+
+fn size(s: Shape.Dot) -> int {
+	return 1
+}
+
+fn main() {
+	print size(Shape.Dot(1))
+}
+
+right:
+enum Shape {
+	Empty
+	Dot(int)
+}
+
+fn size(s: Shape) -> int {
+	return 1
+}
+
+fn main() {
+	print size(Shape.Dot(1))
+}

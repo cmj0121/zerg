@@ -1,0 +1,18 @@
+E118: a pub import has no as
+
+Other files use a module of a pub import under the name of its file, so there is no other name to
+give.
+
+wrong:
+pub import "io" as files
+
+fn main() {
+	print "hi"
+}
+
+right:
+import "io" as files
+
+fn main() {
+	print files.read_file("a.txt")
+}

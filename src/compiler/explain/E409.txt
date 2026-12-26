@@ -1,0 +1,17 @@
+E409: break and continue are in a loop
+
+break ends the innermost for around it, and continue starts its next turn, so each is inside a for.
+
+wrong:
+fn main() {
+	print "hi"
+	break
+}
+
+right:
+fn main() {
+	for true {
+		print "hi"
+		break
+	}
+}

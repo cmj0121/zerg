@@ -1,0 +1,37 @@
+E244: a case with a '|' takes no value out
+
+A case with a '|' runs for each of its variants, and only one of them holds the value, so it takes
+none out. Write _ in its place, or a case for each variant.
+
+wrong:
+enum Shape {
+	Dot(int)
+	Ring(int)
+}
+
+fn size(s: Shape) -> int {
+	match s {
+		Shape.Dot(r) | Shape.Ring(r) => return r
+	}
+}
+
+fn main() {
+	print size(Shape.Dot(1))
+}
+
+right:
+enum Shape {
+	Dot(int)
+	Ring(int)
+}
+
+fn size(s: Shape) -> int {
+	match s {
+		Shape.Dot(r) => return r
+		Shape.Ring(r) => return r
+	}
+}
+
+fn main() {
+	print size(Shape.Dot(1))
+}

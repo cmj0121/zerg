@@ -1,0 +1,31 @@
+E407: a match on an enum covers every variant
+
+A match on an enum has a case for every variant, or a _ for the others, so a new variant is never
+forgotten.
+
+wrong:
+enum Shape {
+	Empty
+	Dot(int)
+}
+
+fn main() {
+	s := Shape.Empty
+	match s {
+		Shape.Empty => print "empty"
+	}
+}
+
+right:
+enum Shape {
+	Empty
+	Dot(int)
+}
+
+fn main() {
+	s := Shape.Empty
+	match s {
+		Shape.Empty => print "empty"
+		Shape.Dot(r) => print r
+	}
+}

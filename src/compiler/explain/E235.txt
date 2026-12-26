@@ -1,0 +1,25 @@
+E235: a '.' after a value names a field of its struct
+
+A '.' after a value of a struct comes before one of its fields. Any other type has no fields.
+
+wrong:
+struct P {
+	x: int
+	y: int
+}
+
+fn main() {
+	p := P{x: 1, y: 2}
+	print p.z
+}
+
+right:
+struct P {
+	x: int
+	y: int
+}
+
+fn main() {
+	p := P{x: 1, y: 2}
+	print p.x
+}

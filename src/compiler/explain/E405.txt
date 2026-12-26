@@ -1,0 +1,27 @@
+E405: a function with a result returns on each path
+
+A function with '->' and a type gives a value, so each path through it ends in a return. A loop may
+run no time, so a return in it is not enough.
+
+wrong:
+fn sign(n: int) -> int {
+	if n < 0 {
+		return -1
+	}
+}
+
+fn main() {
+	print sign(2)
+}
+
+right:
+fn sign(n: int) -> int {
+	if n < 0 {
+		return -1
+	}
+	return 1
+}
+
+fn main() {
+	print sign(2)
+}

@@ -1,0 +1,23 @@
+E316: a value of each type can be created
+
+A value is created after all that it holds. A struct that holds itself, also through others, would
+need another one first. An enum may hold itself in a variant when another variant needs none, and
+any type may through a list, which may be empty.
+
+wrong:
+struct Node {
+	next: Node
+}
+
+fn main() {
+	print "hi"
+}
+
+right:
+struct Node {
+	next: list[Node]
+}
+
+fn main() {
+	print Node{next: []}
+}

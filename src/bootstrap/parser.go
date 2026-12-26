@@ -199,7 +199,7 @@ func (p *parser) stmt() *Stmt {
 		p.next()
 		s.Value = p.expr()
 		s.Body = p.block()
-	case "return":
+	case "print", "return":
 		p.next()
 		s.Value = p.expr()
 	default:

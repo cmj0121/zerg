@@ -1,0 +1,16 @@
+E219: a type is a type of Zerg or of the file
+
+The types are int, uint, byte, rune, float, bool, str and object, list[T] for each type T, and each
+struct and enum of the file or of a module.
+
+wrong:
+fn main() {
+	n: integer = 1
+	print n
+}
+
+right:
+fn main() {
+	n: int = 1
+	print n
+}

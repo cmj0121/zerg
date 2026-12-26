@@ -1,0 +1,22 @@
+E203: a remote repository is not supported yet
+
+A path without pkg: and with a '.' in its first part is a module of a remote repository. zerg reads
+only files on the disk, so it has none yet.
+
+wrong:
+import "example.com/text"
+
+fn main() {
+	print text.f()
+}
+
+right:
+import "pkg:text"
+
+fn main() {
+	print text.f()
+}
+file: text.zg
+pub fn f() -> int {
+	return 1
+}

@@ -136,7 +136,7 @@ fn expected(src: str, pos: int, wanted: str, why: str, help: str) {
 	if k == "EOF" {
 		at = len(src) - 1
 	}
-	source.refuse(src, at, "expected " + wanted + ", found " + found, why, help)
+	source.refuse(src, at, "E113", "expected " + wanted + ", found " + found, why, help)
 }
 
 # Takes one token of a kind, and returns the position of the next one. why is the rule that needs it.
@@ -221,7 +221,7 @@ fn refuse_line(src: str, pos: int) {
 # One more level, refused before the token at pos is read.
 fn nest(src: str, pos: int, depth: int) -> int {
 	if depth == LEVELS {
-		source.refuse(src, pos, "nested more than 100 levels deep", "each block, case, ( ), argument, field, item, index, list of a type, not, ** and '-' or '~' with one side is a level; a part can be a variable or a function of its own", "")
+		source.refuse(src, pos, "E114", "nested more than 100 levels deep", "each block, case, ( ), argument, field, item, index, list of a type, not, ** and '-' or '~' with one side is a level; a part can be a variable or a function of its own", "")
 	}
 	return depth + 1
 }
@@ -261,7 +261,7 @@ pub fn read_program(src: str) {
 fn refuse_import(src: str, pos: int) {
 	if kind(src, pos) == "import" {
 		line := str(source.line_of(src, first_definition(src)))
-		source.refuse(src, pos, "an import comes before every function, constant, struct and enum", "the imports of a file are at its start, and its first definition is on line " + line, "move the import above line " + line)
+		source.refuse(src, pos, "E115", "an import comes before every function, constant, struct and enum", "the imports of a file are at its start, and its first definition is on line " + line, "move the import above line " + line)
 	}
 }
 
@@ -270,12 +270,12 @@ fn refuse_import(src: str, pos: int) {
 fn refuse_variable(src: str, pos: int, public: str) {
 	k := kind(src, pos)
 	if k == "mut" {
-		source.refuse(src, pos, "mut is only for a variable of a function; a file has only constants, and they never change", "a line that starts with mut declares a variable, and a variable is always inside a function", "")
+		source.refuse(src, pos, "E116", "mut is only for a variable of a function; a file has only constants, and they never change", "a line that starts with mut declares a variable, and a variable is always inside a function", "")
 	}
 	if k == "NAME" {
 		at := token.next(src, pos)
 		if byte_at(src, at) == 58 {
-			source.refuse(src, pos, "a constant needs const; write " + public + "const " + token.text(src, pos) + " := ...", "outside every function, only fn, const, struct and enum start a definition", "write " + public + "const " + token.text(src, pos) + " := ...")
+			source.refuse(src, pos, "E117", "a constant needs const; write " + public + "const " + token.text(src, pos) + " := ...", "outside every function, only fn, const, struct and enum start a definition", "write " + public + "const " + token.text(src, pos) + " := ...")
 		}
 	}
 }
@@ -296,7 +296,7 @@ pub fn read_import(src: str, pos: int) -> int {
 	at := take(src, take(src, start, "import", IMPORT), "STR", IMPORT)
 	if kind(src, at) == "as" {
 		if start != pos {
-			source.refuse(src, at, "pub import keeps the name of the module; write it without as", "other files use the module under the name of its file, so there is no other name to give", "write pub import " + source.visible(src, token.next(src, start), scan.end_of(src, token.next(src, start))))
+			source.refuse(src, at, "E118", "pub import keeps the name of the module; write it without as", "other files use the module under the name of its file, so there is no other name to give", "write pub import " + source.visible(src, token.next(src, start), scan.end_of(src, token.next(src, start))))
 		}
 		return take_name(src, token.next(src, at), IMPORT)
 	}
@@ -339,7 +339,7 @@ pub fn read_definition(src: str, pos: int) -> int {
 
 # Refuses the value at pos in the value of a constant. what is its type, "a struct" or "an enum".
 pub fn refuse_constant(src: str, pos: int, what: str) {
-	source.refuse(src, pos, "a constant cannot be or use " + what, "a constant is a number, a bool or a str, which zerg works out when it builds the program", "")
+	source.refuse(src, pos, "E317", "a constant cannot be or use " + what, "a constant is a number, a bool or a str, which zerg works out when it builds the program", "")
 }
 
 fn read_struct(src: str, pos: int) -> int {
@@ -543,7 +543,7 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 		refuse_struct(src, pos)
 	}
 	if k == "const" {
-		source.refuse(src, pos, "const is only for a constant of a file, outside every function; a variable is written without it", "a variable without mut never changes either, so a := 1 is all that a function needs", "")
+		source.refuse(src, pos, "E119", "const is only for a constant of a file, outside every function; a variable is written without it", "a variable without mut never changes either, so a := 1 is all that a function needs", "")
 	}
 	mut why := "a statement starts with a name, mut, if, for, match, print, return, break or continue"
 	mut help := ""
@@ -846,7 +846,7 @@ fn refuse_struct(src: str, pos: int) {
 }
 
 fn refuse_created(src: str, pos: int, value: str, help: str) {
-	source.refuse(src, pos, value + " is always a whole value; give it a name first", "a struct is created after :=, =, print or return, as an argument or as a field, and never in a condition or beside an operator, so a '{' after a condition always starts a block", help)
+	source.refuse(src, pos, "E120", value + " is always a whole value; give it a name first", "a struct is created after :=, =, print or return, as an argument or as a field, and never in a condition or beside an operator, so a '{' after a condition always starts a block", help)
 }
 
 # Refuses the struct that is created at pos as an item of a list. Its '{' is at start. No variable before the
@@ -1034,7 +1034,7 @@ fn read_embedded(src: str, pos: int, depth: int) {
 	mut at := first_brace(src, pos)
 	for byte_at(src, at) == 123 {
 		if kind(src, embedded(src, at)) == "}" {
-			source.refuse(src, at, "this {} is empty; write {{}} for the characters '{}'", "each {...} of an f-string shows one value, so it holds an expression", "")
+			source.refuse(src, at, "E112", "this {} is empty; write {{}} for the characters '{}'", "each {...} of an f-string shows one value, so it holds an expression", "")
 		}
 		end := read_expr(src, embedded(src, at), depth)
 		if kind(src, end) != "}" {

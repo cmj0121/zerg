@@ -6,6 +6,7 @@
 #
 # This file is the program: the command line, the order of the work, and the call of the C compiler.
 
+import "io"
 import "pkg:check"
 import "pkg:emit"
 import "pkg:package"
@@ -15,9 +16,17 @@ import "pkg:syntax"
 import "pkg:token"
 
 fn main() {
+	if arg(0) == "explain" {
+		explain(arg(1))
+	} else {
+		compile()
+	}
+}
+
+fn compile() {
 	out := arg(source.first_arg() + 2)
 	if source.source() == "" or arg(source.first_arg() + 1) != "-o" or out == "" or arg(source.first_arg() + 3) != "" {
-		fail("usage: zerg [build] <file.zg> -o <out>")
+		fail("usage: zerg [build] <file.zg> -o <out>, or zerg explain <code>")
 	}
 	code := build(program(), out)
 	if code < 0 {
@@ -29,6 +38,48 @@ fn main() {
 	if code != 0 {
 		internal_error("the C compiler failed on generated code; please report this bug, with the source, at https://github.com/cmj0121/zerg/issues")
 	}
+}
+
+# Prints what zerg explain <code> says: the rule of the code, a program that breaks it and one that keeps
+# it. Each code has a file of its own beside zerg, so no network is needed. Only a code becomes a path.
+fn explain(code: str) {
+	if arg(2) != "" {
+		fail("usage: zerg explain <code>")
+	}
+	folder := explain_folder()
+	if not is_code(code) or folder == "" or not file_exists(folder, code + ".txt") {
+		fail("no refusal has the code " + code + "; the codes are in docs/errors.md")
+	}
+	text := io.read_file(folder + code + ".txt")
+	print slice(text, 0, len(text) - 1)
+}
+
+# Tells whether s is a code: E and three digits.
+fn is_code(s: str) -> bool {
+	if len(s) != 4 or byte_at(s, 0) != 69 {
+		return false
+	}
+	mut i := 1
+	for i < 4 {
+		if byte_at(s, i) < 48 or byte_at(s, i) > 57 {
+			return false
+		}
+		i = i + 1
+	}
+	return true
+}
+
+# The folder of the explanations, or "" without one: where make install puts them, or else the one of the
+# repository, both from the folder of zerg, as for the standard library.
+fn explain_folder() -> str {
+	home := program_folder()
+	if home != "" and file_exists(home + "../lib/zerg/explain", "E101.txt") {
+		return home + "../lib/zerg/explain/"
+	}
+	if home != "" and file_exists(home + "../src/compiler/explain", "E101.txt") {
+		return home + "../src/compiler/explain/"
+	}
+	return ""
 }
 
 # Builds with the runtime that make install puts in lib/zerg, or else with the one of the

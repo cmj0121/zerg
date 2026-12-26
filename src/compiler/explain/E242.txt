@@ -1,0 +1,25 @@
+E242: a case is a constant, not a variable
+
+zerg works out every value of the cases when it builds the program, so a case is a number, a string,
+a character, true, false or a constant.
+
+wrong:
+fn main() {
+	limit := 3
+	n := 3
+	match n {
+		limit => print "limit"
+		_ => print "other"
+	}
+}
+
+right:
+const LIMIT := 3
+
+fn main() {
+	n := 3
+	match n {
+		LIMIT => print "limit"
+		_ => print "other"
+	}
+}

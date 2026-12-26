@@ -1,0 +1,26 @@
+E232: a value of an enum is one of its variants
+
+An enum is a type. A value of it is one of its variants, written with a '.' after the enum, as
+Shape.Empty.
+
+wrong:
+enum Shape {
+	Empty
+	Dot(int)
+}
+
+fn main() {
+	s := Shape
+	print s
+}
+
+right:
+enum Shape {
+	Empty
+	Dot(int)
+}
+
+fn main() {
+	s := Shape.Empty
+	print s
+}

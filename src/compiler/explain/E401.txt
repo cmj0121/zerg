@@ -1,0 +1,14 @@
+E401: a program has a main
+
+A program starts at the main of the file that zerg is given: fn main(), with what the program does
+between { and }.
+
+wrong:
+fn start() {
+	print "hi"
+}
+
+right:
+fn main() {
+	print "hi"
+}

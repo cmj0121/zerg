@@ -1,0 +1,14 @@
+E101: a byte starts a token
+
+Outside a string, a character and a comment, each byte starts a token: a name, a number, a keyword
+or an operator. A byte that starts none, such as $ or @, has no meaning in Zerg.
+
+wrong:
+fn main() {
+	print 1 $ 2
+}
+
+right:
+fn main() {
+	print 1 + 2
+}

@@ -27,12 +27,13 @@ SPDX-FileCopyrightText: 2026 cmj
 | `make files`    | 證明 `io` 讀寫整個檔案，而且 `str` 一定是 UTF-8              |
 | `make print`    | 證明 `print` 能寫出每種型別的值與 list，而且不會遺失文字     |
 | `make examples` | 執行 `examples/` 中的每個程式，並與它的 `.out` 比對輸出      |
+| `make explain`  | 證明每個拒絕的代碼都有說明，並附上錯誤與正確的程式           |
 | `make why`      | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因       |
 | `make contract` | 證明產生的 C 與 runtime 都遵循 [C 契約](c-contract.zh-TW.md) |
 | `make programs` | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試               |
 
 `testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
-執行 `make build selfhost anywhere failures files print examples contract`。`zerg-testdata` 的 CI
+執行 `make build selfhost anywhere failures files print examples explain contract`。`zerg-testdata` 的 CI
 每週以相同的 compiler 執行這些測試，也包括 macOS。
 `scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
 
@@ -49,8 +50,8 @@ SPDX-FileCopyrightText: 2026 cmj
   內容是程式寫到 stderr 的文字；`<kind>/<name>.out` 則是它印出的文字，沒有這個檔案就表示什麼都不印。
 - 在 `compile-fail` 中，檔案的 `.err` 以行號開頭；資料夾的 `.err` 以出錯檔案的路徑開頭，從該資料夾算起，
   例如 `a/b.zg:3:5: reason`。之後是[原始碼的那一行](errors.zh-TW.md#原始碼的那一行)。
-- `bin/testdata` 對測試與切割結果的每個拒絕，都從原始碼算出那一行與它的標示。沒有它們的拒絕就算失敗，
-  不論 `.err` 寫了什麼。
+- `bin/testdata` 對測試與切割結果的每個拒絕，都從原始碼算出那一行與它的標示。沒有它們，或第一行結尾沒有
+  [代碼](errors.zh-TW.md#代碼)的拒絕就算失敗，不論 `.err` 寫了什麼。
 - 永遠不會執行，或有兩種解讀的東西都算失敗，例如沒有 `main.zg` 的資料夾、沒有對應測試的 `.err`，以及同名的檔案與資料夾。
 
 ## 切割檢查

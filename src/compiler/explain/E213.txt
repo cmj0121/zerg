@@ -1,0 +1,22 @@
+E213: no name takes the place of a builtin or a type
+
+Every file has the builtins, such as len and arg, and the types, such as int and str. No definition
+and no module has one of their names.
+
+wrong:
+fn len(s: str) -> int {
+	return 0
+}
+
+fn main() {
+	print len("a")
+}
+
+right:
+fn size(s: str) -> int {
+	return 0
+}
+
+fn main() {
+	print size("a")
+}

@@ -1,0 +1,20 @@
+E317: a constant is a number, a bool or a str
+
+zerg works out a constant when it builds the program, so a constant is a number, a bool or a str. It
+is no list, struct or enum, and uses none.
+
+wrong:
+const PRIMES := [2, 3, 5]
+
+fn main() {
+	print PRIMES
+}
+
+right:
+fn primes() -> list[int] {
+	return [2, 3, 5]
+}
+
+fn main() {
+	print primes()
+}

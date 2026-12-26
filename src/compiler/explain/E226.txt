@@ -1,0 +1,26 @@
+E226: another file uses only what is pub
+
+A function, a constant, a struct, an enum, a field or an import without pub is for its own file.
+Write pub before it to give it to other files.
+
+wrong:
+import "pkg:a"
+
+fn main() {
+	print a.f()
+}
+file: a.zg
+fn f() -> int {
+	return 1
+}
+
+right:
+import "pkg:a"
+
+fn main() {
+	print a.f()
+}
+file: a.zg
+pub fn f() -> int {
+	return 1
+}

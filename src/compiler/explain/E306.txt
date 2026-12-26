@@ -1,0 +1,16 @@
+E306: a number fits its type
+
+Each type of number has a range, and a number written in the source lies in that of its type. A
+float that is not 0 does not become 0.
+
+wrong:
+fn main() {
+	b: byte = 300
+	print b
+}
+
+right:
+fn main() {
+	b: byte = 200
+	print b
+}

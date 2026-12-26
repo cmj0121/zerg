@@ -1,0 +1,14 @@
+E103: a number ends before a letter, a digit or _
+
+A number is digits, perhaps with a '.' or an exponent, or 0x and digits in hex. A letter, a digit or
+a _ right after it is no part of it, and starts no other token.
+
+wrong:
+fn main() {
+	print 12ab
+}
+
+right:
+fn main() {
+	print 12
+}

@@ -1,0 +1,16 @@
+E312: an empty list has a known type
+
+A list has the type of its items, and [] has none. A declaration with a type tells it, and so does a
+parameter or a result.
+
+wrong:
+fn main() {
+	xs := []
+	print xs
+}
+
+right:
+fn main() {
+	xs: list[int] = []
+	print xs
+}

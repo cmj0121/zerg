@@ -1,0 +1,23 @@
+E240: a variant gets one value for each of its types
+
+A variant with types in ( ) is written with one value for each of them, in their order.
+
+wrong:
+enum Shape {
+	Empty
+	Dot(int)
+}
+
+fn main() {
+	print Shape.Dot(1, 2)
+}
+
+right:
+enum Shape {
+	Empty
+	Dot(int)
+}
+
+fn main() {
+	print Shape.Dot(1)
+}

@@ -1,0 +1,14 @@
+E112: a {} of an f-string holds a value
+
+Each {...} of an f-string shows one value, so it holds an expression. The characters {} are written
+{{}}.
+
+wrong:
+fn main() {
+	print f"empty {}"
+}
+
+right:
+fn main() {
+	print f"empty {{}}"
+}

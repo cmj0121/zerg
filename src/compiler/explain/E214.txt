@@ -1,0 +1,30 @@
+E214: a name is declared once in its place
+
+A file has each name only once, for a function, a constant, a struct, an enum or a module. A
+function has each name of a parameter once, and a case each name that it takes out.
+
+wrong:
+fn f() -> int {
+	return 1
+}
+
+fn f() -> int {
+	return 2
+}
+
+fn main() {
+	print f()
+}
+
+right:
+fn f() -> int {
+	return 1
+}
+
+fn g() -> int {
+	return 2
+}
+
+fn main() {
+	print f() + g()
+}

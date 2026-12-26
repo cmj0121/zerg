@@ -1,0 +1,23 @@
+E241: a variant without types has no ( )
+
+A variant without types in its definition holds no value, and is written without ( ).
+
+wrong:
+enum Shape {
+	Empty
+	Dot(int)
+}
+
+fn main() {
+	print Shape.Empty()
+}
+
+right:
+enum Shape {
+	Empty
+	Dot(int)
+}
+
+fn main() {
+	print Shape.Empty
+}

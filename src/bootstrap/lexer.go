@@ -27,7 +27,7 @@ func (e *Error) Error() string { return fmt.Sprintf("%d: zerg0 cannot read %q", 
 
 var keywords = map[string]bool{
 	"and": true, "const": true, "else": true, "false": true, "fn": true, "for": true, "if": true,
-	"import": true, "mut": true, "not": true, "or": true, "pub": true, "return": true, "true": true,
+	"import": true, "mut": true, "not": true, "or": true, "print": true, "pub": true, "return": true, "true": true,
 }
 
 // Longer operators come first, so the longest one is taken.

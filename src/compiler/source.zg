@@ -57,10 +57,10 @@ pub fn source() -> str {
 }
 
 # Refuses the place pos of src, and shows its line. A '^' is below each character of the token at
-# pos, or below only the one at pos when the token is bad or a line end. why is the rule of Zerg that
-# the source breaks, and a test fails without it. help is the code to write instead, or "" when there
-# is more than one way to go on.
-pub fn refuse(src: str, pos: int, message: str, why: str, help: str) {
+# pos, or below only the one at pos when the token is bad or a line end. code names the rule of Zerg that
+# the source breaks, and why says it; a test fails without either. help is the code to write instead, or
+# "" when there is more than one way to go on.
+pub fn refuse(src: str, pos: int, code: str, message: str, why: str, help: str) {
 	mut start := len(module(src)) + 1
 	mut i := start
 	for i < pos {
@@ -84,7 +84,7 @@ pub fn refuse(src: str, pos: int, message: str, why: str, help: str) {
 	if help != "" {
 		hint = hint + "\n  help: " + help
 	}
-	fail(file(src) + ":" + number + ":" + str(pos - start + 1) + ": " + message + "\n" + margin + "\n" + number + " |" + line_at(src, start) + "\n" + margin + " " + mark(src, start, pos, end) + hint)
+	fail(file(src) + ":" + number + ":" + str(pos - start + 1) + ": " + message + " [" + code + "]\n" + margin + "\n" + number + " |" + line_at(src, start) + "\n" + margin + " " + mark(src, start, pos, end) + hint)
 }
 
 # The number of the line of pos, from 1.

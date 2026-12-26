@@ -1,0 +1,26 @@
+E202: a path is never relative
+
+Every path of this package starts at the folder of the main file, after pkg:, so no path starts with
+. or ..
+
+wrong:
+import "../a"
+
+fn main() {
+	print a.f()
+}
+file: a.zg
+pub fn f() -> int {
+	return 1
+}
+
+right:
+import "pkg:a"
+
+fn main() {
+	print a.f()
+}
+file: a.zg
+pub fn f() -> int {
+	return 1
+}

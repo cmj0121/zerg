@@ -1,0 +1,14 @@
+E106: only \n, \t, a quote and \\ are escapes
+
+A '\' in a string or a character starts an escape: \n, \t, \" in a string, \' in a character, and \\
+for the '\' itself. There is no other one.
+
+wrong:
+fn main() {
+	print "a\qb"
+}
+
+right:
+fn main() {
+	print "a\\qb"
+}

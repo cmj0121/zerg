@@ -1,0 +1,14 @@
+E404: main returns nothing
+
+Nothing calls main, so nothing takes a result. A program that ends well exits with 0, and fail(why)
+exits with 1.
+
+wrong:
+fn main() -> int {
+	return 0
+}
+
+right:
+fn main() {
+	print "done"
+}

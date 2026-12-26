@@ -421,6 +421,9 @@ func lineCol(src string, pos int) string {
 // refusal is the first line of what a compiler says when it refuses a program.
 var refusal = regexp.MustCompile(`^(.+?\.zg):([0-9]+):([0-9]+): [^\n]+\n`)
 
+// coded is the end of that line: the code of the rule that the program breaks.
+var coded = regexp.MustCompile(` \[E[0-9]{3}\]\n$`)
+
 // hints is the end of a refusal: the rule that the program breaks, and perhaps what to write instead.
 var hints = regexp.MustCompile(`^  why: \S[^\n]*\n(  help: \S[^\n]*\n)?$`)
 
@@ -430,6 +433,9 @@ func refused(says string) (string, error) {
 	match := refusal.FindStringSubmatch(says)
 	if match == nil {
 		return "", fmt.Errorf("%q does not start with a place and a reason", says)
+	}
+	if !coded.MatchString(match[0]) {
+		return "", fmt.Errorf("%q does not end its first line with a code", says)
 	}
 	src, err := os.ReadFile(match[1])
 	if err != nil {

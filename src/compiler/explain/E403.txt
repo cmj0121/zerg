@@ -1,0 +1,13 @@
+E403: main takes no parameters
+
+Nothing calls main, so nothing gives it an argument. arg(0) is the first one of the command line.
+
+wrong:
+fn main(name: str) {
+	print name
+}
+
+right:
+fn main() {
+	print arg(0)
+}

@@ -33,13 +33,15 @@ zerg hello.zg -o hello && ./hello
 A mistake looks like this:
 
 ```text
-demo.zg:3:5: count is not mut
+demo.zg:3:5: count is not mut [E220]
   |
 3 |     count = count + 1
   |     ^^^^^
   why: only a variable declared with mut can change, and line 2 declares count without it
   help: declare it as mut count := ...
 ```
+
+`zerg explain E220` tells the rule, with a program that breaks it and one that keeps it.
 
 ## Getting started
 

@@ -1,0 +1,22 @@
+E318: a constant calls no function
+
+zerg works out a constant when it builds the program, and runs no function then. A constant holds
+values, operators, conversions and other constants.
+
+wrong:
+fn two() -> int {
+	return 2
+}
+
+const N := two()
+
+fn main() {
+	print N
+}
+
+right:
+const N := 1 + 1
+
+fn main() {
+	print N
+}

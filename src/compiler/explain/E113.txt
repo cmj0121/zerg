@@ -1,0 +1,14 @@
+E113: the tokens follow GRAMMAR
+
+The parser reads one token after another, and refuses the first one that does not fit the rules of
+GRAMMAR. The message says what fits there.
+
+wrong:
+fn main {
+	print "hi"
+}
+
+right:
+fn main() {
+	print "hi"
+}

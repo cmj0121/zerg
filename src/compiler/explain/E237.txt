@@ -1,0 +1,24 @@
+E237: the fields come in the order of the definition
+
+The fields of a value are written in the order of the definition of its struct, so each one reads
+the same.
+
+wrong:
+struct P {
+	x: int
+	y: int
+}
+
+fn main() {
+	print P{y: 2, x: 1}
+}
+
+right:
+struct P {
+	x: int
+	y: int
+}
+
+fn main() {
+	print P{x: 1, y: 2}
+}

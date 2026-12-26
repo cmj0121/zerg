@@ -1,0 +1,26 @@
+E209: the path names a file, in its exact case
+
+"pkg:a/b" is the file a/b.zg, or the mod.zg in the folder a/b, below the folder of the main file,
+with the same case on every system.
+
+wrong:
+import "pkg:A"
+
+fn main() {
+	print A.f()
+}
+file: a.zg
+pub fn f() -> int {
+	return 1
+}
+
+right:
+import "pkg:a"
+
+fn main() {
+	print a.f()
+}
+file: a.zg
+pub fn f() -> int {
+	return 1
+}

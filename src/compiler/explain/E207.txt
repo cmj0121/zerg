@@ -1,0 +1,25 @@
+E207: a folder with a mod.zg is imported by its own path
+
+A folder and its mod.zg are one module, and the path of the folder is its only path.
+
+wrong:
+import "pkg:a/mod"
+
+fn main() {
+	print mod.f()
+}
+file: a/mod.zg
+pub fn f() -> int {
+	return 1
+}
+
+right:
+import "pkg:a"
+
+fn main() {
+	print a.f()
+}
+file: a/mod.zg
+pub fn f() -> int {
+	return 1
+}

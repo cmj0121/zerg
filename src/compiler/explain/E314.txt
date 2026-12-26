@@ -1,0 +1,16 @@
+E314: a function of a list changes only a variable
+
+append, insert, pop and remove change a list, so they are called on a mut variable, or on a field or
+an item of it.
+
+wrong:
+fn main() {
+	mut xs := [[1], [2]]
+	print xs.pop()[0].pop()
+}
+
+right:
+fn main() {
+	mut xs := [[1], [2]]
+	print xs[0].pop()
+}

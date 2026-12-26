@@ -1,0 +1,18 @@
+E201: only a mod.zg has a pub import
+
+A pub import is how the mod.zg of a folder decides what other files see of it. Any other file
+imports without pub.
+
+wrong:
+pub import "io"
+
+fn main() {
+	print io.read_file("a.txt")
+}
+
+right:
+import "io"
+
+fn main() {
+	print io.read_file("a.txt")
+}

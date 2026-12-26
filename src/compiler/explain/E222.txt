@@ -1,0 +1,23 @@
+E222: a function is only called
+
+No variable holds a function and none changes, so a function is always written with ( ) after it.
+
+wrong:
+fn f() -> int {
+	return 1
+}
+
+fn main() {
+	g := f
+	print g
+}
+
+right:
+fn f() -> int {
+	return 1
+}
+
+fn main() {
+	g := f()
+	print g
+}

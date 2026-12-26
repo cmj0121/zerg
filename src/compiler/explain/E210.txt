@@ -1,0 +1,29 @@
+E210: a path names one file
+
+"pkg:a" is a.zg, or else a/mod.zg. When both exist, the path could be either one.
+
+wrong:
+import "pkg:a"
+
+fn main() {
+	print a.f()
+}
+file: a.zg
+pub fn f() -> int {
+	return 1
+}
+file: a/mod.zg
+pub fn f() -> int {
+	return 2
+}
+
+right:
+import "pkg:a"
+
+fn main() {
+	print a.f()
+}
+file: a.zg
+pub fn f() -> int {
+	return 1
+}

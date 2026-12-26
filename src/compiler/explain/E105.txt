@@ -1,0 +1,14 @@
+E105: a string ends on its line
+
+A string ends with a '"' on the line where it starts. A line end in it is written \n.
+
+wrong:
+fn main() {
+	print "two
+	print "lines"
+}
+
+right:
+fn main() {
+	print "two\nlines"
+}

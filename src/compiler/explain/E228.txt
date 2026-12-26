@@ -1,0 +1,33 @@
+E228: main is called by no file
+
+The main of a file starts it as a program. A module gives no other file its main.
+
+wrong:
+import "pkg:a"
+
+fn main() {
+	a.main()
+}
+file: a.zg
+fn main() {
+	print "a"
+}
+
+pub fn f() -> int {
+	return 1
+}
+
+right:
+import "pkg:a"
+
+fn main() {
+	print a.f()
+}
+file: a.zg
+fn main() {
+	print "a"
+}
+
+pub fn f() -> int {
+	return 1
+}

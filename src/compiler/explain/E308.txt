@@ -1,0 +1,15 @@
+E308: there is no bool(x)
+
+A bool comes from a comparison, so it is written as one, as in x != 0.
+
+wrong:
+fn main() {
+	n := 1
+	print bool(n)
+}
+
+right:
+fn main() {
+	n := 1
+	print n != 0
+}

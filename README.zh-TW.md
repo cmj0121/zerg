@@ -32,13 +32,15 @@ zerg hello.zg -o hello && ./hello
 錯誤訊息的樣子：
 
 ```text
-demo.zg:3:5: count is not mut
+demo.zg:3:5: count is not mut [E220]
   |
 3 |     count = count + 1
   |     ^^^^^
   why: only a variable declared with mut can change, and line 2 declares count without it
   help: declare it as mut count := ...
 ```
+
+`zerg explain E220` 說明這條規則，並附上違反它與遵守它的程式。
 
 ## 開始使用
 

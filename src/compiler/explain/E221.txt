@@ -1,0 +1,21 @@
+E221: a constant and a variant never change
+
+Only a variable declared with mut changes. A constant and a variant of an enum are values that never
+do.
+
+wrong:
+const N := 1
+
+fn main() {
+	N = 2
+	print N
+}
+
+right:
+const N := 1
+
+fn main() {
+	mut n := N
+	n = 2
+	print n
+}

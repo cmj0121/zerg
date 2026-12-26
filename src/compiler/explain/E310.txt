@@ -1,0 +1,15 @@
+E310: only a list has items
+
+An index, as in xs[0], gives one item of a list. No other type has items.
+
+wrong:
+fn main() {
+	n := 12
+	print n[0]
+}
+
+right:
+fn main() {
+	xs := [1, 2]
+	print xs[0]
+}

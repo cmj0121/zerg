@@ -77,7 +77,7 @@ imports() {
 	code=0
 	"$root/bin/zerg" "$2" -o main >said 2>&1 || code=$?
 	[ "$code" = 1 ] || fail "import from $2: zerg exits $code"
-	[ "$(cat said)" = "$3a/wrong.zg:1:1: expected a function, a constant, a struct or an enum, found wrong
+	[ "$(cat said)" = "$3a/wrong.zg:1:1: expected a function, a constant, a struct or an enum, found wrong [E113]
   |
 1 | wrong
   | ^^^^^
@@ -115,6 +115,8 @@ installs() {
 prefix="a user's prefix"
 installs
 cmp "$root/src/std/io.zg" "$prefix/lib/zerg/std/io.zg" || fail "scripts/install.sh installs another io.zg"
+"$prefix/bin/zerg" explain E101 | cmp - "$root/src/compiler/explain/E101.txt" || fail "an installed zerg explains E101 in another way"
+echo "ok    an installed zerg explains a code"
 builds "an installed zerg" "$prefix/bin/zerg"
 reads "an installed zerg" "$prefix/bin/zerg"
 PATH="$dir/$prefix/bin:$PATH"

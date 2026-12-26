@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The header.
+import "io"
+const LIMIT := 9
+
+# Prints numbers.
+fn main() {
+	mut i := 0  # a counter
+	for i < LIMIT {
+		print -i * 2
+
+		i = i + 1
+	}
+	# before the struct
+	p := Point{x: 1, y: f(2)}
+	if p.x == 1 {}
+	xs := [1, -2]
+	xs[0] = xs[1] - -1
+	match i {
+		1 | -2 => {}
+		_ if i > 2 => p = Point{x: 1, y: 2}
+	}
+	t: list[int] = [x * 2 for x in xs if x > 0]
+	io.write_file("a", f"{i} {{")
+}
+
+fn f(a: int) -> int {
+	return ~a
+}  # done
+
+struct Point {
+	x: int
+
+	y: int
+}

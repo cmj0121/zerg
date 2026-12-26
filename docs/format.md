@@ -1,0 +1,82 @@
+---
+SPDX-License-Identifier: CC-BY-SA-4.0
+SPDX-FileCopyrightText: 2026 cmj
+---
+
+# The style of Zerg
+
+English | [繁體中文](format.zh-TW.md)
+
+`zerg fmt` writes each file in the one style of Zerg, so that nobody has to choose or argue about one. No option and no
+comment changes it.
+
+```sh
+zerg fmt main.zg lexer.zg
+```
+
+## The style
+
+| What                      | Style                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------ |
+| Indent                    | one tab for each block around the line                                               |
+| Spaces                    | one on both sides of an operator, one after `,` and `:`, none inside `( )` and `[ ]` |
+| An empty block            | `{}`                                                                                 |
+| Between functions         | exactly one empty line                                                               |
+| Empty lines in a block    | kept, many in a row become one; none at the start or the end of a block              |
+| A comment on its own line | the indent of the block it is in                                                     |
+| A comment after code      | two spaces before it, and not lined up with other lines                              |
+| The end of the file       | exactly one line end                                                                 |
+
+Here a tab is shown as four spaces:
+
+```zerg
+import "io"
+
+const LIMIT := 9
+
+# Prints the first numbers.
+fn main() {
+    mut i := 0
+    for i < LIMIT {
+        print -i * 2  # a value of any type
+    }
+    p := Point{x: 1, y: f(2)}
+    if p.x == 1 {}
+}
+```
+
+### Spaces
+
+Between two tokens of a line there is one space, but none:
+
+- after `(`, `[` and `.`, and before `)`, `]`, `,`, `:` and `.`;
+- after a `-` or a `~` with one side: one that follows no name, value, `)`, `]` or `}`;
+- before a `(` after a name, which is a call, and before a `[` after a name, a value, `)`, `]` or `list`;
+- around the `{` and the `}` of a struct that is created, as in `Point{x: 1}`, and inside `{}`.
+
+The `{` of a block has a space before it. A `{` is a block when it follows the `=>` of a case, or when it is outside
+`( )`, `[ ]` and every other `{` of its line, in a statement or a definition that starts with `fn`, `pub`, `struct`,
+`enum`, `if`, `for`, `match` or `}`. Any other `{` creates a struct.
+
+### Lines
+
+- A line keeps its tokens: `zerg fmt` never splits lines, since a statement is on one line. It only joins a block
+  with nothing in it, so that it is `{}` on the line that opens it.
+- An empty line at the start of the file, and more than one in a row, are removed.
+- A function has one empty line before and after it, unless it starts or ends the file. The comments right above it
+  belong to it, so the empty line goes above them.
+- A comment loses the spaces at the end of its line; its text stays as it is.
+
+## What zerg fmt does
+
+1. It reads every file and checks its syntax. A file that breaks it is refused as `zerg` refuses it, with
+   [the line of the source](errors.md#the-line-of-the-source), and no file changes. A wrong type is not a syntax
+   error, so such a file is formatted.
+2. It formats each file. Its tokens and comments are the same before and after, but for the line end inside an empty
+   block; when they are not, it is an internal error.
+3. It writes a file only when its text changes, as a whole or not at all, as `io.write_file` does.
+
+Formatting a formatted file changes nothing. The exit codes are those of `zerg`: 1 for a refused file, 2 for a file that
+cannot be read or written, and 3 for an internal error.
+
+`zerg fmt` does not order imports, break long lines or remove a `( )` that is not needed, since that changes the tokens.

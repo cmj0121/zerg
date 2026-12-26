@@ -78,6 +78,7 @@ import 不能形成循環，因此每個檔案只引入表中在它上面的檔�
 | `constant.zg` | 常數的值                                                   |
 | `check.zg`    | 一個檔案的檢查，從簽章到述句                               |
 | `emit.zg`     | 函式、`struct` 與 `enum` 的 C                              |
+| `format.zg`   | `zerg fmt`，把檔案寫成[唯一的風格](format.zh-TW.md)        |
 | `zerg.zg`     | `main`：命令列、工作的順序，以及呼叫 C 編譯器              |
 
 `explain/` 放著每個拒絕[代碼](errors.zh-TW.md#代碼)的說明，由 `zerg explain` 印出。
@@ -201,6 +202,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 
 兩者都呼叫在 `PATH` 中找到的 `cc`。命令列是 `zerg [build] <file.zg> -o <out>`；`zerg0 -v` 會記錄每個步驟。
 `zerg explain <code>` 不呼叫 `cc`，只從 `../lib/zerg/explain`，再找 `../src/compiler/explain`，印出代碼的[說明](errors.zh-TW.md#代碼)。
+`zerg fmt <file.zg>...` 不建出任何東西，只[排版](format.zh-TW.md)這些檔案。
 
 | 尋找的東西 | `zerg`                               | `zerg0`                    |
 | ---------- | ------------------------------------ | -------------------------- |

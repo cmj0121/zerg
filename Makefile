@@ -8,7 +8,7 @@ STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_le
 # Who runs make works on the compiler, and a test must not miss a warning: zerg shows what cc says.
 export ZERG_DEBUG_CC := 1
 
-.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures files print examples explain why contract programs build install upgrade help bench $(SUBDIR)
+.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures files print fmt examples explain why contract programs build install upgrade help bench $(SUBDIR)
 
 all: $(SUBDIR) 		# set up the git hooks and the commit template
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -18,7 +18,7 @@ clean: $(SUBDIR)	## clean-up environment
 	@find . -name '*.sw[po]' -delete
 	@rm -rf bin
 
-test: lint grammar testdata same selfhost anywhere failures files print examples explain why contract programs	## run the linters and the tests
+test: lint grammar testdata same selfhost anywhere failures files print fmt examples explain why contract programs	## run the linters and the tests
 
 lint:				# run the pre-commit hooks on all files, and go vet
 	pre-commit run --all-files
@@ -65,6 +65,9 @@ files: build			# prove that a program writes a whole file or changes nothing
 
 print: build			# prove that print writes a value of each type, and that no text is lost
 	scripts/print.sh
+
+fmt: build bin/testdata	# prove that zerg fmt writes the one style, and changes no behaviour
+	scripts/fmt.sh
 
 examples: build			# prove that every example in examples/ prints what its .out says
 	scripts/examples.sh

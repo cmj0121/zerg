@@ -5,10 +5,12 @@
 # first error of its meaning, and then turns the forms of GRAMMAR into C, one by one.
 #
 # This file is the program: the command line, the order of the work, and the call of the C compiler.
+# zerg fmt formats files instead, in format.zg.
 
 import "io"
 import "pkg:check"
 import "pkg:emit"
+import "pkg:format"
 import "pkg:package"
 import "pkg:scope"
 import "pkg:source"
@@ -19,14 +21,18 @@ fn main() {
 	if arg(0) == "explain" {
 		explain(arg(1))
 	} else {
-		compile()
+		if arg(0) == "fmt" {
+			format.files()
+		} else {
+			compile()
+		}
 	}
 }
 
 fn compile() {
 	out := arg(source.first_arg() + 2)
 	if source.source() == "" or arg(source.first_arg() + 1) != "-o" or out == "" or arg(source.first_arg() + 3) != "" {
-		fail("usage: zerg [build] <file.zg> -o <out>, or zerg explain <code>")
+		fail("usage: zerg [build] <file.zg> -o <out>, zerg fmt <file.zg>... or zerg explain <code>")
 	}
 	code := build(program(), out)
 	if code < 0 {

@@ -58,6 +58,7 @@ make install    # ~/.local/bin/zerg
 - [docs/language.zh-TW.md](docs/language.zh-TW.md)：Zerg 語言與標準函式庫
 - [docs/errors.zh-TW.md](docs/errors.zh-TW.md)：所有錯誤訊息
 - [docs/architecture.zh-TW.md](docs/architecture.zh-TW.md)：編譯器如何運作
+- [docs/format.zh-TW.md](docs/format.zh-TW.md)：唯一的風格，由 `zerg fmt` 寫出
 - [docs/testing.zh-TW.md](docs/testing.zh-TW.md)：`make test` 執行什麼
 - [docs/c-contract.zh-TW.md](docs/c-contract.zh-TW.md)：它寫出的 C
 - [examples](examples/README.md)：小程式，從簡單到較複雜

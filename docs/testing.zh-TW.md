@@ -15,25 +15,26 @@ SPDX-FileCopyrightText: 2026 cmj
 
 每個步驟都是獨立的 target，`make help` 不列出它們：
 
-| 指令            | 作用                                                         |
-| --------------- | ------------------------------------------------------------ |
-| `make lint`     | 對所有檔案執行 `pre-commit` hooks，並執行 `go vet`           |
-| `make grammar`  | 證明 [`GRAMMAR`](../GRAMMAR) 只有一種讀法                    |
-| `make testdata` | 執行以 Zerg 寫成的測試；未取得 `testdata` submodule 時略過   |
-| `make same`     | 證明 `zerg1` 與 `zerg` 的行為與產生的 C 都相同               |
-| `make selfhost` | 證明 `zerg` 能編譯自己，且結果逐位元組相同                   |
-| `make anywhere` | 證明 `zerg` 在任何資料夾都找得到 runtime 與標準函式庫        |
-| `make failures` | 證明 C compiler 失敗時 `zerg` 的回報，以及它隱藏 `cc` 的訊息 |
-| `make files`    | 證明 `io` 讀寫整個檔案，而且 `str` 一定是 UTF-8              |
-| `make print`    | 證明 `print` 能寫出每種型別的值與 list，而且不會遺失文字     |
-| `make examples` | 執行 `examples/` 中的每個程式，並與它的 `.out` 比對輸出      |
-| `make explain`  | 證明每個拒絕的代碼都有說明，並附上錯誤與正確的程式           |
-| `make why`      | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因       |
-| `make contract` | 證明產生的 C 與 runtime 都遵循 [C 契約](c-contract.zh-TW.md) |
-| `make programs` | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試               |
+| 指令            | 作用                                                            |
+| --------------- | --------------------------------------------------------------- |
+| `make lint`     | 對所有檔案執行 `pre-commit` hooks，並執行 `go vet`              |
+| `make grammar`  | 證明 [`GRAMMAR`](../GRAMMAR) 只有一種讀法                       |
+| `make testdata` | 執行以 Zerg 寫成的測試；未取得 `testdata` submodule 時略過      |
+| `make same`     | 證明 `zerg1` 與 `zerg` 的行為與產生的 C 都相同                  |
+| `make selfhost` | 證明 `zerg` 能編譯自己，且結果逐位元組相同                      |
+| `make anywhere` | 證明 `zerg` 在任何資料夾都找得到 runtime 與標準函式庫           |
+| `make failures` | 證明 C compiler 失敗時 `zerg` 的回報，以及它隱藏 `cc` 的訊息    |
+| `make files`    | 證明 `io` 讀寫整個檔案，而且 `str` 一定是 UTF-8                 |
+| `make print`    | 證明 `print` 能寫出每種型別的值與 list，而且不會遺失文字        |
+| `make fmt`      | 證明 `zerg fmt` 寫出[唯一的風格](format.zh-TW.md)，且不改變行為 |
+| `make examples` | 執行 `examples/` 中的每個程式，並與它的 `.out` 比對輸出         |
+| `make explain`  | 證明每個拒絕的代碼都有說明，並附上錯誤與正確的程式              |
+| `make why`      | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因          |
+| `make contract` | 證明產生的 C 與 runtime 都遵循 [C 契約](c-contract.zh-TW.md)    |
+| `make programs` | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試                  |
 
 `testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
-執行 `make build selfhost anywhere failures files print examples explain contract`。`zerg-testdata` 的 CI
+執行 `make build selfhost anywhere failures files print fmt examples explain contract`。`zerg-testdata` 的 CI
 每週以相同的 compiler 執行這些測試，也包括 macOS。
 `scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
 

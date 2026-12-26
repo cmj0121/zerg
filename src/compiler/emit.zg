@@ -539,6 +539,9 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 		value := converted(pos, given(src, after, functions, variables), "str")
 		return step_code(value) + "zg_print(" + step_name(value) + ");\n"
 	}
+	if word == "assert" {
+		return assertion(src, pos, functions, variables)
+	}
 	if word == "return" {
 		value := typed(given(src, after, functions, variables), scope.type_of(variables, "return"))
 		code := step_code(value) + live + "return " + step_name(value) + ";\n"
@@ -557,6 +560,60 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 		return change(src, pos, functions, variables)
 	}
 	return step_code(call(src, pos, functions, variables))
+}
+
+# The C of the assert at pos. Its message is l<pos>, which tells where it is and what its condition is. Of a
+# comparison it shows both sides too: each runs once, and keeps one more owner for the text of the message, which
+# it releases when the condition holds. l<pos + 1> is the text between them, inside the word assert.
+fn assertion(src: str, pos: int, functions: str, variables: str) -> str {
+	at := token.next(src, pos)
+	end := syntax.read_expr(src, at, 0)
+	mut last := at
+	mut shown := at
+	for shown != end {
+		last = token.token_end(src, shown)
+		shown = token.next(src, shown)
+	}
+	condition := bytes.replace(bytes.replace(source.visible(src, at, last), "\\", "\\\\"), "\"", "\\\"")
+	where := constant.c_text(source.place(src, pos) + ": assert failed: " + condition)
+	op := comparison(src, at, end)
+	if op < 0 {
+		value := expr(src, at, functions, variables)
+		return step_code(value) + "if (!" + step_name(value) + ") {\n" + literal(where, str(pos)) + "zg_fail_assert(&l" + str(pos) + ");\n}\n"
+	}
+	first := add_expr(src, at, functions, variables)
+	second := add_expr(src, token.next(src, op), functions, variables)
+	typ := compared_type(first, second)
+	left := typed(first, typ)
+	right := typed(second, typ)
+	a := step_name(left)
+	b := step_name(right)
+	name := "t" + str(pos)
+	code := step_code(left) + step_code(right) + "bool " + name + " = " + compared(token.text(src, op), typ, kept(a, typ), kept(b, typ)) + ";\n"
+	message := "zg_join(zg_join(zg_join(&l" + str(pos) + ", " + shown_text(a, typ) + "), &l" + str(pos + 1) + "), " + shown_text(b, typ) + ")"
+	failed := literal(where + "\\n  left:  ", str(pos)) + literal("\\n  right: ", str(pos + 1)) + "zg_fail_assert(" + message + ");\n"
+	return code + "if (!" + name + ") {\n" + failed + "}\n" + release(a, typ) + release(b, typ)
+}
+
+# The operator of the comparison that is all of the expression from pos up to end, or -1 when it is none.
+fn comparison(src: str, pos: int, end: int) -> int {
+	if token.text(src, pos) == "not" {
+		return 0 - 1
+	}
+	op := syntax.read_add(src, pos, 0)
+	if not syntax.is_compare(token.text(src, op)) or syntax.read_add(src, token.next(src, op), 0) != end {
+		return 0 - 1
+	}
+	return op
+}
+
+# The C of the text of the value in the C place name, of the type typ, as an assert shows it: that of str(x), but a
+# str in quotes, and a list[byte] as its numbers.
+fn shown_text(name: str, typ: str) -> str {
+	if typ == "str" {
+		return "zg_quote(" + name + ")"
+	}
+	return as_text(typ) + name + ")"
 }
 
 # The C of the for at pos over the items of a list. The step of the list owns it up to the end of the loop, so
@@ -971,10 +1028,7 @@ fn compare_expr(src: str, pos: int, functions: str, variables: str) -> str {
 		return first
 	}
 	second := add_expr(src, token.next(src, op), functions, variables)
-	mut typ := common(first, second)
-	if type.is_open(typ) {
-		typ = type.settled(typ, "int")
-	}
+	typ := compared_type(first, second)
 	left := typed(first, typ)
 	right := typed(second, typ)
 	mut code := step_code(left) + step_code(right)
@@ -982,6 +1036,15 @@ fn compare_expr(src: str, pos: int, functions: str, variables: str) -> str {
 		code = code + unused(step_name(left)) + unused(step_name(right))
 	}
 	return step("bool", op, code, compared(sign, typ, step_name(left), step_name(right)))
+}
+
+# The type that the two sides of a comparison have, also when both are numbers without one.
+fn compared_type(first: str, second: str) -> str {
+	typ := common(first, second)
+	if type.is_open(typ) {
+		return type.settled(typ, "int")
+	}
+	return typ
 }
 
 # The C of the comparison sign of two values of the type typ in C, which it takes over.

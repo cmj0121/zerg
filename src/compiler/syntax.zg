@@ -74,7 +74,7 @@ const COMPARE := "a comparison has two sides, and is no side of another one; the
 
 # No rule of GRAMMAR has some of them: impl and spec are kept for a later syntax.
 pub fn is_keyword(word: str) -> bool {
-	return word == "_" or word == "and" or word == "as" or word == "break" or word == "const" or word == "continue" or word == "else" or word == "enum" or word == "false" or word == "fn" or word == "for" or word == "if" or word == "impl" or word == "import" or word == "in" or word == "list" or word == "match" or word == "mut" or word == "not" or word == "object" or word == "or" or word == "print" or word == "pub" or word == "return" or word == "spec" or word == "struct" or word == "true"
+	return word == "_" or word == "and" or word == "as" or word == "assert" or word == "break" or word == "const" or word == "continue" or word == "else" or word == "enum" or word == "false" or word == "fn" or word == "for" or word == "if" or word == "impl" or word == "import" or word == "in" or word == "list" or word == "match" or word == "mut" or word == "not" or word == "object" or word == "or" or word == "print" or word == "pub" or word == "return" or word == "spec" or word == "struct" or word == "true"
 }
 
 pub fn is_compare(word: str) -> bool {
@@ -521,6 +521,16 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 		}
 		return read_value(src, token.next(src, pos), depth)
 	}
+	if k == "assert" {
+		after := kind_below(src, token.next(src, pos), depth)
+		if is_change(after) {
+			expected(src, token.next(src, pos), "a value", "assert is a keyword, so no variable has it as its name", "")
+		}
+		if after == "NEWLINE" or after == "EOF" or after == "}" {
+			expected(src, token.next(src, pos), "a value", "an assert takes one condition, a bool, as in assert x == 1", "")
+		}
+		return read_condition(src, token.next(src, pos), depth, "NEWLINE")
+	}
 	if k == "return" {
 		after := kind_below(src, token.next(src, pos), depth)
 		if after == "NEWLINE" or after == "EOF" or after == "}" or after == "if" {
@@ -545,7 +555,7 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 	if k == "const" {
 		source.refuse(src, pos, "const is only for a constant of a file, outside every function; a variable is written without it", "a variable without mut never changes either, so a := 1 is all that a function needs", "")
 	}
-	mut why := "a statement starts with a name, mut, if, for, match, print, return, break or continue"
+	mut why := "a statement starts with a name, mut, if, for, match, print, assert, return, break or continue"
 	mut help := ""
 	if is_keyword(k) {
 		why = k + " is a keyword, so no variable has it as its name; " + why
@@ -674,7 +684,7 @@ pub fn read_case(src: str, pos: int, depth: int) -> int {
 	if k == "object" and byte_at(src, token.next(src, at)) == 123 {
 		refuse_struct(src, at)
 	}
-	if k != "NAME" and k != "mut" and k != "if" and k != "for" and k != "match" and k != "print" and k != "return" and k != "break" and k != "continue" and k != "const" {
+	if k != "NAME" and k != "mut" and k != "if" and k != "for" and k != "match" and k != "print" and k != "assert" and k != "return" and k != "break" and k != "continue" and k != "const" {
 		expected(src, at, "a statement or '{'", BODY, "")
 	}
 	return read_stmt(src, at, nest(src, at, depth))
@@ -1067,7 +1077,7 @@ fn refuse_no_value(src: str, pos: int) {
 	if k == "match" {
 		why = "match is a keyword that starts a statement: it gives no value, but its cases can change a variable, as in 1 => a = 2, and no name is match"
 	}
-	if k == "print" or k == "break" or k == "continue" {
+	if k == "print" or k == "assert" or k == "break" or k == "continue" {
 		why = k + " is a keyword that starts a statement: it gives no value, and no name is " + k
 	}
 	if k == "object" {

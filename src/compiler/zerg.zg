@@ -8,6 +8,7 @@
 # zerg fmt formats files instead, in format.zg.
 
 import "io"
+
 import "pkg:check"
 import "pkg:emit"
 import "pkg:format"

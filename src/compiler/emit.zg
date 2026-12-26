@@ -1397,7 +1397,8 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 		return conversion(src, pos, functions, variables)
 	}
 	word := scope.known_as(src, pos, functions)
-	types := scope.param_types(functions, word)
+	entry := scope.meaning_at(functions, word)
+	types := scope.params_at(functions, entry)
 	mut code := ""
 	mut args := ""
 	mut found := ""
@@ -1417,7 +1418,7 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 	}
 	if scope.is_variant(src, pos, functions) {
-		typ := scope.type_of(functions, word)
+		typ := scope.type_at(functions, entry)
 		variant := token.text(src, syntax.called_name(src, pos))
 		mut value := "{.v_case = " + str(scope.variant_number(functions, typ, variant))
 		if args != "" {
@@ -1434,7 +1435,7 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 	if word == "len" and scope.is_list(found) {
 		called = "zg_len_list"
 	}
-	return step(scope.type_of(functions, word), pos, code, called + "(" + args + ")")
+	return step(scope.type_at(functions, entry), pos, code, called + "(" + args + ")")
 }
 
 # The step of the conversion T(x) at pos.

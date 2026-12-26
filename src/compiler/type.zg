@@ -797,12 +797,12 @@ pub fn field_line(functions: str, typ: str, word: str) -> str {
 # Checks the call at pos, and returns the type of its result, or "" when it has none. A variant is as a
 # function that gives its enum, also when it holds nothing and has no '('.
 pub fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
-	scope.check_used(src, pos, true, functions, variables)
+	entry := scope.check_called(src, pos, functions, variables)
 	if scope.is_type(token.text(src, pos)) {
 		return conversion_type(src, pos, functions, variables)
 	}
 	word := scope.known_as(src, pos, functions)
-	types := scope.param_types(functions, word)
+	types := scope.params_at(functions, entry)
 	wanted := count_types(types)
 	open := token.next(src, syntax.called_name(src, pos))
 	if scope.is_variant(src, pos, functions) {
@@ -834,7 +834,7 @@ pub fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
 		i = i + len(typ) + 1
 		at = token.next(src, syntax.read_value(src, at, 0))
 	}
-	return scope.type_of(functions, word)
+	return scope.type_at(functions, entry)
 }
 
 # The number of types, as scope.param_types gives them.

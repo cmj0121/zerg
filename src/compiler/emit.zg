@@ -543,8 +543,11 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 		return assertion(src, pos, functions, variables)
 	}
 	if word == "return" {
-		value := typed(given(src, after, functions, variables), scope.type_of(variables, "return"))
-		code := step_code(value) + live + "return " + step_name(value) + ";\n"
+		mut code := live + "return;\n"
+		if syntax.return_value(src, pos) >= 0 {
+			value := typed(given(src, after, functions, variables), scope.type_of(variables, "return"))
+			code = step_code(value) + live + "return " + step_name(value) + ";\n"
+		}
 		condition := syntax.return_condition(src, pos)
 		if condition < 0 {
 			return code

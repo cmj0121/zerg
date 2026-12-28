@@ -219,6 +219,7 @@ fn main() {
 | `E408` | each value has one case                              | `this value already has a case`                  |
 | `E409` | `break` and `continue` are in a loop                 | `<keyword> is outside every loop`                |
 | `E410` | a function without a result returns no value         | `this function returns nothing`                  |
+| `E411` | a function with a result returns a value             | `this return has no value`                       |
 
 ## The lexer
 
@@ -545,7 +546,8 @@ as `a/b.P`, or a list of one of them, as `list[int]`. It is `list[]` for an empt
 | `<type> cannot take float; round it down ...`          | the type's name     | an integer type of a `float`         |
 | `<type> cannot take bool; choose the value with an if` | the type's name     | a conversion of a `bool` to a number |
 | `there is no bool(x); compare instead, as in x != 0`   | the `bool`          | `bool` with `(` after it             |
-| `this function returns nothing`                        | the `return`        | the function has no result           |
+| `this function returns nothing`                        | the `return`        | it has a value, the function none    |
+| `this return has no value`                             | the `return`        | the function has a result            |
 | `match cannot take float; ...`                         | the `match`         | its value is a `float`               |
 | `match cannot take <type>; ...`                        | the `match`         | of a `struct`, an `object` or a list |
 | `<type> has no items; only a list does`                | the `[`             | an index after any other type        |
@@ -583,7 +585,7 @@ The order of the checks in one statement:
 | an index              | the value before it, that it is a list, then the index                                     |
 | a declaration         | its type when it has one, the value, the type of the value, then the name                  |
 | an assignment         | its variable, that it is `mut`, each field and index, the value, then the type             |
-| a `return`            | that the function has a result, the value, its type, then the condition after an `if`      |
+| a `return`            | that it has a value only for a result, the value, its type, then the condition of its `if` |
 | an `if`, a `for`      | the condition, then the block                                                              |
 | an `assert`           | the condition, then its type                                                               |
 | a `for x in xs`       | the list, its type, the name, then the block                                               |

@@ -593,6 +593,26 @@ fn main() {
   `mod.zg` can import, also one outside the folder.
 - The modules and the definitions of `mod.zg` share their names, as in any file.
 
+## return
+
+`return x` ends the function with the result `x`. In a function without a result, `return` stands alone, and ends it
+early:
+
+```zerg
+fn greet(name: str) {
+    if name == "" {
+        return              # nothing is printed
+    }
+    print "Hello, " + name
+}
+```
+
+- A function with a result gives one at each `return`, so a `return` alone is an error there. In a function without a
+  result, a `return x` is an error.
+- A function without a result also ends at its `}`, so it needs no `return` there. In `main`, a `return` ends the
+  program, which exits 0.
+- Nothing after a `return` in its block runs, so a statement there is an error.
+
 ## break and continue
 
 `break` ends the innermost loop around it. `continue` starts the next turn of that loop, and its condition is checked
@@ -672,6 +692,7 @@ Sugar is a shorter way to write what Zerg can already say:
 | Sugar           | The same as         |
 | --------------- | ------------------- |
 | `return x if c` | `if c { return x }` |
+| `return if c`   | `if c { return }`   |
 | `match`         | one `if` in another |
 | `f"a {x}"`      | `"a " + str(x)`     |
 
@@ -679,6 +700,8 @@ Sugar is a shorter way to write what Zerg can already say:
 
 `return x if c` runs `c` first, and `x` only when `c` is true. The function goes on when it is false, so this never ends
 a path. The `if` belongs to the `return`: it follows no other statement, and has no `else`.
+
+`return if c` is the same in a function without a result: it ends the function only when `c` is true.
 
 ### match
 

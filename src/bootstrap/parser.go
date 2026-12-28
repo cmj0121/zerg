@@ -32,7 +32,7 @@ type Param struct{ Name, Type Token }
 //	call     Value, a call
 //	if       Value, Body and Else
 //	for      Value and Body
-//	return   Value
+//	return   Value, nil when it has none
 type Stmt struct {
 	Kind  string
 	Line  int
@@ -199,9 +199,14 @@ func (p *parser) stmt() *Stmt {
 		p.next()
 		s.Value = p.expr()
 		s.Body = p.block()
-	case "print", "return":
+	case "print":
 		p.next()
 		s.Value = p.expr()
+	case "return":
+		p.next()
+		if !p.at("NEWLINE") {
+			s.Value = p.expr()
+		}
 	default:
 		p.refuse()
 	}

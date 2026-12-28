@@ -311,7 +311,7 @@ fn check_signature(src: str, pos: int, functions: str) -> str {
 		source.refuse(src, first, "E403", "main takes no parameters", "nothing calls main, so nothing gives it an argument; arg(0) is the first one of the command line", "write fn main()")
 	}
 	if word == "main" and token.text(src, arrow) == "->" {
-		source.refuse(src, result, "E404", "main returns nothing", "nothing calls main, so nothing takes a result, and main has no return; a program that ends well exits with 0", "write fn main()")
+		source.refuse(src, result, "E404", "main returns nothing", "nothing calls main, so nothing takes a result; a program that ends well exits with 0", "write fn main()")
 	}
 	return functions + word + ":=" + returned + "(" + types + ")" + str(source.line_of(src, name)) + ":"
 }
@@ -564,10 +564,16 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 	if word == "return" {
 		result := scope.type_of(variables, "return")
 		line := scope.line_of(variables, "return")
-		if result == "" {
-			source.refuse(src, pos, "E410", "this function returns nothing", "the function on line " + line + " has no '->' and a type, so it gives no value and ends only at its '}'", "")
+		value := syntax.return_value(src, pos)
+		if result == "" and value >= 0 {
+			source.refuse(src, pos, "E410", "this function returns nothing", "the function on line " + line + " has no '->' and a type, so it gives no value, and a return in it stands alone", "")
 		}
-		type.want(src, after, type.given_type(src, after, functions, variables), result, "the function on line " + line + " returns " + scope.type_name(src, result))
+		if result != "" and value < 0 {
+			source.refuse(src, pos, "E411", "this return has no value", "the function on line " + line + " returns " + scope.type_name(src, result) + ", so each return in it gives one, as in return x or return x if c", "")
+		}
+		if value >= 0 {
+			type.want(src, value, type.given_type(src, value, functions, variables), result, "the function on line " + line + " returns " + scope.type_name(src, result))
+		}
 		condition := syntax.return_condition(src, pos)
 		if condition >= 0 {
 			type.want(src, condition, type.expr_type(src, condition, functions, variables), "bool", "the condition of a return is a bool")

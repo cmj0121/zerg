@@ -572,6 +572,24 @@ fn main() {
 - `pub import` 還會以模組自己的名稱公開它，因此不接受 `as`。`mod.zg` 能引入的模組都能公開，包括資料夾外的。
 - 模組與 `mod.zg` 的定義共用名稱，與任何檔案相同。
 
+## return
+
+`return x` 以結果 `x` 結束函式。在沒有結果的函式中，`return` 單獨出現，讓函式提早結束：
+
+```zerg
+fn greet(name: str) {
+    if name == "" {
+        return              # 什麼都不印
+    }
+    print "Hello, " + name
+}
+```
+
+- 有結果的函式在每個 `return` 都要給出結果，因此在那裡單獨寫 `return` 是錯誤。沒有結果的函式沒有值可給，
+  因此寫 `return x` 是錯誤。
+- 沒有結果的函式也會在它的 `}` 結束，因此那裡不需要 `return`。在 `main` 中，`return` 結束程式，exit code 是 0。
+- 區塊中寫在 `return` 之後的內容都不會執行，因此在那裡寫述句是錯誤。
+
 ## break 與 continue
 
 `break` 結束它外面最內層的迴圈。`continue` 開始該迴圈的下一輪，並重新檢查條件：
@@ -649,6 +667,7 @@ Sugar 是 Zerg 既有寫法的簡短形式：
 | Sugar           | 等同於              |
 | --------------- | ------------------- |
 | `return x if c` | `if c { return x }` |
+| `return if c`   | `if c { return }`   |
 | `match`         | 一層包一層的 `if`   |
 | `f"a {x}"`      | `"a " + str(x)`     |
 
@@ -656,6 +675,8 @@ Sugar 是 Zerg 既有寫法的簡短形式：
 
 `return x if c` 先求 `c`，成立時才求 `x`。`c` 不成立時函式會繼續執行，因此它永遠不會結束一條路徑。
 這個 `if` 屬於 `return`：不能接在其他述句之後，也沒有 `else`。
+
+在沒有結果的函式中，`return if c` 也一樣：只在 `c` 成立時結束函式。
 
 ### match
 

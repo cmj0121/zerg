@@ -74,7 +74,9 @@ block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 #
 # 'name_stmt' is a declaration, an assignment or a call. They share one rule because all
 # three start with a NAME. A 'declare' always has a value, also when it has a type. The 'if' of a
-# 'return' belongs to the statement: of the expressions, only a 'list_for' has one inside.
+# 'return' belongs to the statement: of the expressions, only a 'list_for' has one inside. No 'value' starts with
+# an 'if', so the token after a 'return' tells whether it has one. The compiler checks after the syntax that it has
+# one exactly when the function has a result.
 #
 # A 'value' creates a struct, or is an expression. The 'expr' before a '{' is only the name of a struct,
 # with a '.' when it is one of an imported file. A condition and the list of a for are each an 'expr',
@@ -113,7 +115,7 @@ takes       ::= '(' taken ( ',' taken )* ')'
 taken       ::= NAME | '_'
 print_stmt  ::= 'print' value
 assert_stmt ::= 'assert' expr
-return_stmt ::= 'return' value ( 'if' expr )?
+return_stmt ::= 'return' value? ( 'if' expr )?
 value       ::= expr fields? | 'object' '{' '}'
 fields      ::= '{' ( NAME ':' value ( ',' NAME ':' value )* )? '}'
 

@@ -625,14 +625,14 @@ pub fn check_used(src: str, pos: int, called: bool, functions: str, variables: s
 	name := syntax.called_name(src, pos)
 	if name == pos {
 		check_name(src, pos, called, functions, variables)
-	} else {
-		check_module(src, pos, functions)
-		if is_defined(path_of(src, pos, functions)) {
-			check_variant(src, pos, functions)
-		} else {
-			check_exported(src, pos, called, functions)
-		}
+		return
 	}
+	check_module(src, pos, functions)
+	if is_defined(path_of(src, pos, functions)) {
+		check_variant(src, pos, functions)
+		return
+	}
+	check_exported(src, pos, called, functions)
 }
 
 # Refuses the variant at pos unless its enum has it.

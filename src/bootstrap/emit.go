@@ -194,6 +194,11 @@ func (e *emitter) stmt(s *Stmt) {
 		value, _ := e.expr(s.Value)
 		e.line("zg_print(%s);", value)
 	case "return":
+		if s.Value == nil {
+			e.release(e.owners)
+			e.line("return;")
+			return
+		}
 		value, _ := e.expr(s.Value)
 		e.release(e.owners)
 		e.line("return %s;", value)

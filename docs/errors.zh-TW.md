@@ -211,6 +211,7 @@ fn main() {
 | `E408` | 每個值只有一個 case                              | `this value already has a case`                 |
 | `E409` | `break` 與 `continue` 在迴圈中                   | `<keyword> is outside every loop`               |
 | `E410` | 沒有結果的函式不回傳值                           | `this function returns nothing`                 |
+| `E411` | 有結果的函式回傳值                               | `this return has no value`                      |
 
 ## lexer
 
@@ -525,7 +526,8 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `<type> cannot take float; round it down ...`          | 型別的名稱  | 把 `float` 轉換成整數型別                    |
 | `<type> cannot take bool; choose the value with an if` | 型別的名稱  | 把 `bool` 轉換成數字的型別                   |
 | `there is no bool(x); compare instead, as in x != 0`   | 該 `bool`   | `bool` 之後有 `(`                            |
-| `this function returns nothing`                        | 該 `return` | 函式沒有結果                                 |
+| `this function returns nothing`                        | 該 `return` | 它有值，函式卻沒有結果                       |
+| `this return has no value`                             | 該 `return` | 函式有結果                                   |
 | `match cannot take float; ...`                         | 該 `match`  | 它的值是 `float`                             |
 | `match cannot take <type>; ...`                        | 該 `match`  | 它的值是 `struct`、`object` 或 list          |
 | `<type> has no items; only a list does`                | 該 `[`      | 索引在其他型別之後                           |
@@ -560,7 +562,7 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | 索引               | 它之前的值、該值是否為 list，再檢查索引                                               |
 | 宣告               | 寫出的型別、值、值的型別，再檢查名稱                                                  |
 | 指派               | 變數、它是否為 `mut`、每個欄位與索引、值，再檢查型別                                  |
-| `return`           | 函式是否有結果、值、值的型別，再檢查 `if` 之後的條件                                  |
+| `return`           | 有沒有值是否與函式有沒有結果相符、值、值的型別，再檢查 `if` 之後的條件                |
 | `if`、`for`        | 條件，再檢查區塊                                                                      |
 | `assert`           | 條件，再檢查它的型別                                                                  |
 | `for x in xs`      | list、它的型別、名稱，再檢查區塊                                                      |

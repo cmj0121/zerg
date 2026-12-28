@@ -133,8 +133,8 @@ fields      ::= '{' NEWLINE? ( NAME ':' value NEWLINE? ( ',' NEWLINE? NAME ':' v
 # Any operand may have an 'index' or a '.' after it, as in f().x, (p).x or f().xs[0].y, but a call
 # only follows a NAME. The compiler checks after the syntax what is before a '.': a module, an enum or a value.
 #
-# A list has its items, or one 'expr' and a 'list_for', which makes an item of each one of another
-# list, as in [x * 2 for x in xs if x > 2].
+# A list has its items, or one 'value' and a 'list_for', which makes an item of each one of another
+# list, as in [x * 2 for x in xs if x > 2]. An item may create a struct, since no block starts inside '[ ]'.
 
 expr         ::= or_expr
 or_expr      ::= and_expr ( 'or' and_expr )*
@@ -147,7 +147,7 @@ unary_expr   ::= ( '-' | '~' ) unary_expr | power_expr
 power_expr   ::= primary_expr ( '**' unary_expr )?
 primary_expr ::= operand ( index | '.' NAME call_args? )*
 operand      ::= INT | FLOAT | STR | FSTR | RUNE | BYTE | 'true' | 'false' | NAME call_args? | '(' expr ')' | list
-list         ::= '[' ( expr ( list_for | ( ',' expr )* ) )? ']'
+list         ::= '[' ( value ( list_for | ( ',' value )* ) )? ']'
 list_for     ::= 'for' NAME 'in' expr ( 'if' expr )?
 index        ::= '[' expr ']'
 call_args    ::= '(' ( value ( ',' value )* )? ')'

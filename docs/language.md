@@ -105,7 +105,10 @@ What raises says why on stderr, and the program exits 2. A program cannot handle
 ## The names
 
 A variable ends with its block, and its name may then be declared again. The value of a declaration comes before the
-name it declares. A type is not a function, so a variable may be named `str`; `str(x)` is then a call of the variable.
+name it declares.
+
+No definition, module, variable or parameter has the name of a builtin or a type, so `str(x)` is always a conversion.
+A field may have one, as in `s.len` or `s.str`: it is only written after a `.`.
 
 A keyword is never a name. `impl` and `spec` are keywords for a syntax that Zerg does not have yet, so a program cannot
 write them.
@@ -267,14 +270,16 @@ fn main() {
 | a `return`                             | `return Point{x: 1, y: 2}`             | yes     |
 | an argument                            | `move(Point{x: 1, y: 2})`              | yes     |
 | a `print`                              | `print Point{x: 1, y: 2}`              | yes     |
+| an item of a list in `[ ]`             | `[Point{x: 1, y: 2}, p]`               | yes     |
+| the item before the `for` of a list    | `[Point{x: n, y: 0} for n in ns]`      | yes     |
 | a side of an operator, or in `( )`     | `(Point{x: 1, y: 2})`                  | no      |
-| an item of a list in `[ ]`             | `[Point{x: 1, y: 2}]`                  | no      |
+| an index                               | `xs[Point{x: 1, y: 2}]`                | no      |
 | a condition, or the value of a `match` | `if p == Point{x: 1, y: 2} {`          | no      |
 | the list of a `for`                    | `for p in Path{points: ps} {`          | no      |
 | a statement                            | `Point{x: 1, y: 2}`                    | no      |
 
 Where it is not allowed, give it a name first. So a `{` after a condition or the list of a `for` always starts a block,
-and `if a {}` has only one reading.
+and `if a {}` has only one reading. In `for p in [Point{x: 1, y: 2}] {`, the block starts after the `]`.
 
 ### The fields of another file
 
@@ -449,8 +454,8 @@ fn main() {
 - `x` is only known in `v` and `c`, and ends with the `]`.
 - The items have the type of `v`, and take one from the place of the list when `v` is made only of numbers.
 - There is one `for`, and at most one `if`. `v` may be a list comprehension too, which makes a list of lists.
-- No part of it [creates a `struct`](#where-a-value-is-created) by itself, but a function may, as in
-  `[point(n) for n in ns]`.
+- `v` may [create a `struct`](#where-a-value-is-created), as in `[Point{x: n, y: 0} for n in ns]`, but `xs` and `c` may
+  not.
 
 ### A list in a struct
 

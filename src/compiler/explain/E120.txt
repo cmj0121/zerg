@@ -1,7 +1,8 @@
 E120: a struct is created only as a whole value
 
-A struct is created after :=, =, print or return, as an argument or as a field. It is never in a
-condition or beside an operator, so a '{' after a condition always starts a block.
+A struct is created after :=, =, print or return, as an argument, a field or an item of a list. It
+is never in a condition, in ( ), as an index or beside an operator, so a '{' after a condition
+always starts a block.
 
 wrong:
 struct P {

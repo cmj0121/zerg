@@ -552,17 +552,17 @@ fn list_type(src: str, pos: int, functions: str, variables: str) -> str {
 	made := syntax.list_for(src, pos)
 	if made >= 0 {
 		inner := declare_item(src, made, " made", functions, variables, variables)
-		typ := expr_type(src, first, functions, inner)
+		typ := given_type(src, first, functions, inner)
 		condition := syntax.list_condition(src, made)
 		if condition >= 0 {
 			want(src, condition, expr_type(src, condition, functions, inner), "bool", "the condition in a list is a bool")
 		}
 		return scope.list_of(typ)
 	}
-	mut typ := expr_type(src, first, functions, variables)
+	mut typ := given_type(src, first, functions, variables)
 	mut at := syntax.next_item(src, first)
 	for token.text(src, at) != "]" {
-		found := expr_type(src, at, functions, variables)
+		found := given_type(src, at, functions, variables)
 		both := common_type(typ, found)
 		if both == "" {
 			wanted := settled_alone(typ)

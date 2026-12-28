@@ -1,7 +1,7 @@
-E216: a variable never hides a definition or a module
+E216: a variable never hides a definition, module or type
 
 A variable or a parameter may hide another variable, but never a function, a constant, a struct, an
-enum or a module of the file.
+enum or a module of the file, and never a builtin or a type, such as len and str.
 
 wrong:
 fn f() -> int {

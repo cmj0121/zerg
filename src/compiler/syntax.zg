@@ -807,8 +807,8 @@ fn read_taken(src: str, pos: int) -> int {
 	return take(src, at, ")", TAKEN)
 }
 
-# What a variable, a field, an argument, a return or a print takes: a struct that is created here, or
-# an expression.
+# What a variable, a field, an argument, an item of a list, a return or a print takes: a struct that is created
+# here, or an expression.
 pub fn read_value(src: str, pos: int, depth: int) -> int {
 	if kind_below(src, pos, depth) == "object" {
 		brace := token.next(src, pos)
@@ -908,7 +908,7 @@ fn is_fields(src: str, pos: int) -> bool {
 	}
 	if k == "}" and scan.end_of(src, token.next(src, at)) >= 0 {
 		after := kind(src, token.next(src, at))
-		return after == "{" or after == "=>" or is_operator(after)
+		return after == "{" or after == "=>" or after == "]" or is_operator(after)
 	}
 	return false
 }
@@ -939,31 +939,7 @@ fn refuse_struct(src: str, pos: int) {
 	if value == "object{...}" {
 		value = "object{}"
 	}
-	refuse_created(src, pos, value, "declare a variable before this line, as in x := " + value + ", and use x")
-}
-
-fn refuse_created(src: str, pos: int, value: str, help: str) {
-	source.refuse(src, pos, "E120", value + " is always a whole value; give it a name first", "a struct is created after :=, =, print or return, as an argument or as a field, and never in a condition or beside an operator, so a '{' after a condition always starts a block", help)
-}
-
-# Refuses the struct that is created at pos as an item of a list. Its '{' is at start. No variable before the
-# line can have the name of a for after it, so only a function helps there.
-fn refuse_item(src: str, pos: int, start: int) {
-	mut at := start
-	mut open := 0
-	for scan.end_of(src, at) >= 0 and kind(src, at) != "NEWLINE" and kind(src, at) != "EOF" {
-		if kind(src, at) == "{" {
-			open = open + 1
-		}
-		if kind(src, at) == "}" {
-			open = open - 1
-			if open == 0 and scan.end_of(src, token.next(src, at)) >= 0 and kind(src, token.next(src, at)) == "for" {
-				refuse_created(src, pos, shown(src, pos) + "{...}", "write a function that returns it, and call that one before the for, as in [f(x) for x in xs]")
-			}
-		}
-		at = token.next(src, at)
-	}
-	refuse_struct(src, pos)
+	source.refuse(src, pos, "E120", value + " is always a whole value; give it a name first", "a struct is created after :=, =, print or return, as an argument, a field or an item of a list, and never in a condition, in ( ), as an index or beside an operator, so a '{' after a condition always starts a block", "declare a variable before this line, as in x := " + value + ", and use x")
 }
 
 pub fn read_expr(src: str, pos: int, depth: int) -> int {
@@ -1049,7 +1025,10 @@ pub fn read_primary(src: str, pos: int, depth: int) -> int {
 
 # The index at pos.
 fn read_index(src: str, pos: int, depth: int) -> int {
-	return take(src, read_expr(src, token.next(src, pos), depth), "]", INDEX)
+	value := token.next(src, pos)
+	end := read_expr(src, value, depth)
+	refuse_fields(src, value, end)
+	return take(src, end, "]", INDEX)
 }
 
 # Every '.' from pos on with the name after it, of which there may be none.
@@ -1099,15 +1078,12 @@ pub fn read_operand(src: str, pos: int, depth: int) -> int {
 fn read_list(src: str, pos: int, depth: int) -> int {
 	mut at := token.next(src, pos)
 	if kind(src, at) != "]" {
-		at = read_expr(src, at, depth)
+		at = read_value(src, at, depth)
 		if kind(src, at) == "for" {
 			return token.next(src, read_list_for(src, at, depth))
 		}
 		for kind(src, at) == "," {
-			at = read_expr(src, token.next(src, at), depth)
-		}
-		if kind(src, at) == "{" and is_named(src, pos, at) {
-			refuse_item(src, last_operand(src, pos, at), at)
+			at = read_value(src, token.next(src, at), depth)
 		}
 	}
 	if kind(src, at) == "for" or kind(src, at) == "if" {
@@ -1607,7 +1583,7 @@ pub fn first_item(src: str, pos: int) -> int {
 
 # The item after the one at pos, or the ']' of the list.
 pub fn next_item(src: str, pos: int) -> int {
-	end := read_expr(src, pos, 0)
+	end := read_value(src, pos, 0)
 	if token.text(src, end) == "," {
 		return token.next(src, end)
 	}
@@ -1618,7 +1594,7 @@ pub fn next_item(src: str, pos: int) -> int {
 pub fn list_for(src: str, pos: int) -> int {
 	first := first_item(src, pos)
 	if token.text(src, first) != "]" {
-		end := read_expr(src, first, 0)
+		end := read_value(src, first, 0)
 		if token.text(src, end) == "for" {
 			return end
 		}

@@ -35,4 +35,17 @@ fn main() {
 		}
 		_ => {}
 	}
+	for q in [Q{y: 1}, Q{
+		y: 2
+	}] {}
+	qs := [
+		Q{y: 1},
+
+		Q{
+			y: 2}
+	]
+	print [
+		Q{
+			y: n} for n in xs
+	]
 }

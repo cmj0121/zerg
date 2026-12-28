@@ -1,0 +1,26 @@
+E245: no file imports a file of tests
+
+A file whose name ends with _test.zg is a part of the module beside it, and only zerg test reads it.
+A function that both need belongs in a module of its own.
+
+wrong:
+import "pkg:text_test"
+
+fn main() {
+	print text_test.sample()
+}
+file: text_test.zg
+pub fn sample() -> str {
+	return "a b"
+}
+
+right:
+import "pkg:sample"
+
+fn main() {
+	print sample.text()
+}
+file: sample.zg
+pub fn text() -> str {
+	return "a b"
+}

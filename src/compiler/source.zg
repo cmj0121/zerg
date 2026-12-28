@@ -8,6 +8,10 @@
 # module it is, before a ':', so every position knows its file: "a/b:" for a/b.zg, "@io:" for io.zg of the
 # standard library, and ":" for the file zerg is given. No name has an '@', so io and @io never meet. zerg fmt
 # reads the file at arg(n) as "#n:".
+#
+# zerg test has no main file. A file of tests is a part of its module, and starts with it and a '!': "a/b!:" for
+# a/b_test.zg. A module that no import can name starts with a '?' and its path without the .zg, as "?my-app/main:",
+# and its file of tests with "?my-app/main!:". Such a module has the path "", as the file zerg is given.
 
 import "io"
 
@@ -85,31 +89,46 @@ pub fn refuse(src: str, pos: int, code: str, message: str, why: str, help: str) 
 # Where pos is, as a message of the program names it: the file from the folder of the file zerg is given, its
 # line and its column. So the message does not depend on the folder of the build.
 pub fn place(src: str, pos: int) -> str {
-	path := module(src)
-	mut name := slice(source(), len(folder()), len(source()))
-	if path != "" {
-		name = file_of(path)
+	return file_name(src) + ":" + str(line_of(src, pos)) + ":" + str(pos - line_start(src, pos) + 1)
+}
+
+# The file of src, from the folder of the file zerg is given, or for one of the standard library from there.
+pub fn file_name(src: str) -> str {
+	head := slice(src, 0, source_start(src) - 1)
+	mut named := slice(source(), len(folder()), len(source()))
+	if head != "" {
+		if byte_at(head, 0) == 63 {
+			named = slice(head, 1, len(head)) + ".zg"
+			if is_test(src) {
+				named = slice(head, 1, len(head) - 1) + ".zg"
+			}
+		} else {
+			named = file_of(module(src))
+		}
 	}
-	return name + ":" + str(line_of(src, pos)) + ":" + str(pos - line_start(src, pos) + 1)
+	if is_test(src) {
+		return slice(named, 0, len(named) - 3) + "_test.zg"
+	}
+	return named
 }
 
 # Where the line of pos starts.
 fn line_start(src: str, pos: int) -> int {
-	mut start := len(module(src)) + 1
-	mut i := start
+	mut line := source_start(src)
+	mut i := line
 	for i < pos {
 		if byte_at(src, i) == 10 {
-			start = i + 1
+			line = i + 1
 		}
 		i = i + 1
 	}
-	return start
+	return line
 }
 
 # The number of the line of pos, from 1.
 pub fn line_of(src: str, pos: int) -> int {
 	mut line := 1
-	mut i := len(module(src)) + 1
+	mut i := source_start(src)
 	for i < pos {
 		if byte_at(src, i) == 10 {
 			line = line + 1
@@ -175,21 +194,54 @@ fn is_hidden(src: str, pos: int) -> bool {
 	return c == 194 and byte_at(src, pos + 1) < 160
 }
 
+# Where the source of src starts, after the module it is and the ':'.
+pub fn source_start(src: str) -> int {
+	return len(bytes.up_to(src, 0, ":")) + 1
+}
+
 # The path of the module that src is, or "" for the file zerg is given.
 pub fn module(src: str) -> str {
-	return bytes.up_to(src, 0, ":")
+	path := bytes.up_to(src, 0, ":")
+	if path == "" or byte_at(path, 0) == 63 {
+		return ""
+	}
+	if byte_at(path, len(path) - 1) == 33 {
+		return slice(path, 0, len(path) - 1)
+	}
+	return path
+}
+
+# Tells whether src is the file zerg is given.
+pub fn is_main(src: str) -> bool {
+	return source_start(src) == 1
+}
+
+# Tells whether src is a file of tests.
+pub fn is_test(src: str) -> bool {
+	at := source_start(src) - 2
+	return at >= 0 and byte_at(src, at) == 33
+}
+
+# Tells whether the file at path has the name of a file of tests.
+pub fn has_tests(path: str) -> bool {
+	return bytes.has_at(path, len(path) - 8, "_test.zg")
+}
+
+# Tells whether there is a file at path, from the current folder, in its exact case.
+pub fn is_file(path: str) -> bool {
+	home := folder_of(path)
+	return file_exists(home, slice(path, len(home), len(path)))
 }
 
 # The name of the file of src, from the current folder.
 fn file(src: str) -> str {
-	path := module(src)
-	if path == "" {
+	if is_main(src) {
 		return source()
 	}
-	if byte_at(path, 0) == 35 {
-		return arg(arg_index(path))
+	if byte_at(src, 0) == 35 {
+		return arg(arg_index(module(src)))
 	}
-	return root(path) + file_of(path)
+	return root(module(src)) + file_name(src)
 }
 
 # The place on the command line of the file of path, which is the number after its '#'.
@@ -277,11 +329,19 @@ pub fn is_mod(src: str) -> bool {
 }
 
 # The folder of the file zerg is given, with its '/', or "" for the current one. Every path of a
-# module of this package starts there.
+# module of this package starts there. zerg test is given none, so every path starts at the current folder.
 pub fn folder() -> str {
-	mut end := len(source())
-	for end > 0 and byte_at(source(), end - 1) != 47 {
+	if arg(0) == "test" {
+		return ""
+	}
+	return folder_of(source())
+}
+
+# The folder of the file at path, with its '/', or "" for the current one.
+fn folder_of(path: str) -> str {
+	mut end := len(path)
+	for end > 0 and byte_at(path, end - 1) != 47 {
 		end = end - 1
 	}
-	return slice(source(), 0, end)
+	return slice(path, 0, end)
 }

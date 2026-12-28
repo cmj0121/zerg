@@ -329,6 +329,13 @@ pub fn signature(src: str, pos: int, functions: str) -> str {
 	return result + c_name(source.module(src), token.text(src, syntax.name_of(src, pos))) + "(" + params + ")"
 }
 
+# The C that runs the test at pos, and prints its file and its name.
+pub fn test_call(src: str, pos: int) -> str {
+	word := token.text(src, syntax.name_of(src, pos))
+	file := bytes.replace(bytes.replace(source.file_name(src), "\\", "\\\\"), "\"", "\\\"")
+	return "\tzg_test(\"" + constant.c_text(file) + "  " + word + "\", " + c_name(source.module(src), word) + ");\n"
+}
+
 # The C name of a function: f_f in the file zerg is given, m1a1b_f in a/b.zg, and std2io_f in io.zg of
 # the standard library. Each part of the path comes after its size, so no two functions get one name.
 fn c_name(path: str, word: str) -> str {

@@ -81,7 +81,7 @@ SPDX-FileCopyrightText: 2026 cmj
 | `<stdio.h>`     | `fclose`、`ferror`、`fflush`、`fopen`、`fprintf`、`fread`、`fwrite`                            |
 | `<stdio.h>`     | `rename`、`rewind`、`tmpfile`                                                                  |
 | `<stdlib.h>`    | `atexit`、`exit`、`free`、`getenv`、`malloc`、`realloc`                                        |
-| `<string.h>`    | `memchr`、`memcmp`、`memcpy`、`memmove`                                                        |
+| `<string.h>`    | `memchr`、`memcmp`、`memcpy`、`memmove`、`strcmp`                                              |
 | `<string.h>`    | `strchr`、`strerror`、`strlen`、`strrchr`                                                      |
 
 | POSIX 的 header | 使用的項目                                                    | 用途                 |
@@ -94,10 +94,12 @@ SPDX-FileCopyrightText: 2026 cmj
 | `<signal.h>`    | `SIGCHLD`                                                     | 它的結束碼           |
 | `<signal.h>`    | `SIGXFSZ`                                                     | 檔案超過大小上限     |
 | `<stdio.h>`     | `fileno`                                                      | `cc` 的 stdin 與輸出 |
+| `<unistd.h>`    | `write`                                                       | 回報測試的結果       |
 | `<unistd.h>`    | `access`、`R_OK`、`X_OK`、`link`、`rmdir`、`unlink`           | 尋找與放置檔案       |
 | `<unistd.h>`    | `W_OK`、`fchown`、`readlink`                                  | 寫入檔案             |
 | `<dirent.h>`    | `opendir`、`readdir`、`closedir`                              | 讀取檔案的確切名稱   |
 | `<sys/stat.h>`  | `stat`、`lstat`、`S_ISREG`                                    | 判斷檔案是什麼       |
+| `<sys/stat.h>`  | `S_ISDIR`                                                     | 尋找測試檔案         |
 | `<sys/stat.h>`  | `S_ISLNK`、`fchmod`                                           | 寫入檔案             |
 | `<stdlib.h>`    | `mkdtemp`、`realpath`                                         | 新資料夾、路徑       |
 | `<sys/types.h>` | `pid_t`                                                       | process 的型別       |

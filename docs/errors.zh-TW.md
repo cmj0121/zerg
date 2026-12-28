@@ -26,7 +26,8 @@ SPDX-FileCopyrightText: 2026 cmj
    再計算每個常數，然後從第一個 token 到最後一個，逐一讀取每個函式。
 
 主檔案是交給 `zerg` 的那個檔案，它的 `file` 就是輸入的路徑。模組的 `file` 是輸入的主檔案資料夾加上模組的路徑：
-執行 `zerg src/main.zg` 時是 `src/a/b.zg:3:5`。
+執行 `zerg src/main.zg` 時是 `src/a/b.zg:3:5`。執行 `zerg test` 時是從目前資料夾算起的路徑，測試檔案則在它的模組之後
+經過 1 到 4。
 
 ## 原始碼的那一行
 
@@ -103,7 +104,7 @@ fn main() {
 ```
 
 - 代碼是 `E` 加三個數字。`E1xx` 是 token 與語法，`E2xx` 是 import、名稱與宣告，`E3xx` 是型別與常數，
-  `E4xx` 是函式的流程與 `main`。
+  `E4xx` 是函式的流程、`main` 與測試。
 - 代碼指向規則，而不是訊息：訊息的文字可以改，代碼不變。同一條規則的兩個訊息有同一個代碼。
 - 代碼永遠不改作其他規則。不再使用的規則在下表中保留它的那一行，標為 `retired`。
 - `zerg explain` 不需要網路。它從 `zerg` 所在的資料夾讀取 `../lib/zerg/explain`，否則讀取 `../src/compiler/explain`
@@ -180,6 +181,7 @@ fn main() {
 | `E242` | case 是常數，不是變數                            | `<name> is a variable; ...`                     |
 | `E243` | case 是常數或變體，不是函式                      | `<name> is a function; a case takes only ...`   |
 | `E244` | 有 `\|` 的 case 不取出值                         | ` takes no value out                            |
+| `E245` | 沒有檔案引入測試檔案                             | `<file> holds tests, which no file imports`     |
 | `E301` | 值有它的位置需要的型別                           | `expected <type>, found <type>`                 |
 | `E302` | 運算子只接受它的型別                             | `<operator> cannot take <type> and <type>`      |
 | `E303` | 位元運算子不接受 `bool`                          | `<operator> cannot take bool; use <keywords>`   |
@@ -212,6 +214,8 @@ fn main() {
 | `E409` | `break` 與 `continue` 在迴圈中                   | `<keyword> is outside every loop`               |
 | `E410` | 沒有結果的函式不回傳值                           | `this function returns nothing`                 |
 | `E411` | 有結果的函式回傳值                               | `this return has no value`                      |
+| `E412` | 測試不接受參數                                   | `a test takes no parameters`                    |
+| `E413` | 測試不回傳                                       | `a test returns nothing`                        |
 
 ## lexer
 

@@ -80,7 +80,7 @@ with `__` or with `_` and a capital.
 | `<stdio.h>`     | `fclose`, `ferror`, `fflush`, `fopen`, `fprintf`, `fread`, `fwrite`                              |
 | `<stdio.h>`     | `rename`, `rewind`, `tmpfile`                                                                    |
 | `<stdlib.h>`    | `atexit`, `exit`, `free`, `getenv`, `malloc`, `realloc`                                          |
-| `<string.h>`    | `memchr`, `memcmp`, `memcpy`, `memmove`                                                          |
+| `<string.h>`    | `memchr`, `memcmp`, `memcpy`, `memmove`, `strcmp`                                                |
 | `<string.h>`    | `strchr`, `strerror`, `strlen`, `strrchr`                                                        |
 
 | Header of POSIX | What is used                                                  | For                              |
@@ -93,10 +93,12 @@ with `__` or with `_` and a capital.
 | `<signal.h>`    | `SIGCHLD`                                                     | its exit code                    |
 | `<signal.h>`    | `SIGXFSZ`                                                     | a file that grows too large      |
 | `<stdio.h>`     | `fileno`                                                      | the stdin and output of `cc`     |
+| `<unistd.h>`    | `write`                                                       | to tell the result of a test     |
 | `<unistd.h>`    | `access`, `R_OK`, `X_OK`, `link`, `rmdir`, `unlink`           | to find and to place files       |
 | `<unistd.h>`    | `W_OK`, `fchown`, `readlink`                                  | to write a file                  |
 | `<dirent.h>`    | `opendir`, `readdir`, `closedir`                              | to read the exact name of a file |
 | `<sys/stat.h>`  | `stat`, `lstat`, `S_ISREG`                                    | to tell what a file is           |
+| `<sys/stat.h>`  | `S_ISDIR`                                                     | to find the files of tests       |
 | `<sys/stat.h>`  | `S_ISLNK`, `fchmod`                                           | to write a file                  |
 | `<stdlib.h>`    | `mkdtemp`, `realpath`                                         | a new folder, a path             |
 | `<sys/types.h>` | `pid_t`                                                       | the type of a process            |

@@ -662,6 +662,46 @@ math.zg:7:5: assert failed: add(1, 2) == 4
 - 其他條件，包括比較外面有 `not`、`and`、`or` 或 `( )` 的條件，只顯示原始碼。
 - 它不接受自訂訊息。每次 build 都會執行它，無法關閉。
 
+## 模組的測試
+
+名稱以 `_test.zg` 結尾的檔案存放旁邊那個模組的測試，由 `zerg test` 執行：
+
+```zerg
+# text.zg
+fn first(line: str) -> str {
+    return slice(line, 0, 1)
+}
+
+# text_test.zg
+fn test_first() {
+    assert first("ab") == "a"
+}
+
+fn test_space() {
+    assert first(" ab") == "a"
+}
+```
+
+```text
+$ zerg test
+ok    text_test.zg  test_first
+FAIL  text_test.zg  test_space
+text_test.zg:6:5: assert failed: first(" ab") == "a"
+  left:  " "
+  right: "a"
+
+1 passed, 1 failed
+```
+
+- `text_test.zg` 是模組 `text` 的一部分：它能使用 `text.zg` 的每個名稱，包括沒有 `pub` 的；兩者的定義不能同名。
+  它的 import 是自己的。旁邊沒有 `text.zg` 時是錯誤。
+- 名稱以 `test` 或 `Test` 開頭的函式是測試，不接受參數，也不回傳。其他函式只是測試的輔助。
+- 測試執行到結束就是通過；`assert` 為 false、引發 exception，或被 signal 終止時是失敗。每個測試在自己的 process
+  執行，因此其他測試仍會執行。
+- 沒有檔案能引入 `_test.zg`；除非直接指定它，`zerg build` 也不會讀取它。
+
+執行哪些檔案與執行的順序，見 [zerg test](architecture.zh-TW.md#zerg-test)。
+
 ## Sugar
 
 Sugar 是 Zerg 既有寫法的簡短形式：
@@ -743,11 +783,15 @@ builtin 是 `zerg` 的原始碼需要、而 Zerg 無法表達的功能：
 | `slice(s: str, from: int, to: int) -> str`      | 從 `from` 到 `to`（不含 `to`）的位元組                           |
 | `cc(code: str, runtime: str, out: str) -> int`  | 編譯 C；回傳 `cc` 的結束碼，沒有 `cc` 為 127，沒有 runtime 為 -1 |
 | `run_c(code: str, runtime: str, i: int) -> int` | 編譯 C、執行它，並以相同的結果結束                               |
+| `test_file(path: str) -> str`                   | 對每個測試檔案各繼續執行一次，每次都在自己的 process             |
 | `fail(why: str)`                                | 在 stderr 說明原因並以 1 結束                                    |
 | `internal_error(why: str)`                      | 在 stderr 印出 `internal error:` 與原因，並以 3 結束             |
 
 C 無法編譯時，`run_c` 不執行任何東西，並回傳與 `cc` 相同的值。程式收到的是從第 `i` 個開始的參數。
 其餘規則見 [zerg run](architecture.zh-TW.md#zerg-run)。
+
+`test_file` 回傳位於 `path` 的檔案；`path` 是空的時，則是 [zerg test](architecture.zh-TW.md#zerg-test) 找到的每一個。
+程式本身不會繼續執行：它等待、計算測試的數量，然後結束。
 
 ## 標準函式庫
 

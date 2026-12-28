@@ -31,6 +31,40 @@ pub fn load(src: str, files: str, loading: str) -> str {
 	return all + sized(src)
 }
 
+# The files of the program that runs the tests of file, which comes last, after its module.
+pub fn load_tests(file: str) -> str {
+	module := tested(file)
+	files := load(source.read(module, beside(file)), "", "//" + beside(file) + "//")
+	return load(source.read(module + "!", file), files, "//" + file + "//")
+}
+
+# The file of the module that the tests of file are for.
+pub fn beside(file: str) -> str {
+	return slice(file, 0, len(file) - 8) + ".zg"
+}
+
+# What the src of that module starts with, before its ':'. It is a path that an import can name only when an
+# import of it reads the same file.
+pub fn tested(file: str) -> str {
+	whole := slice(file, 0, len(file) - 8)
+	mut path := whole
+	if bytes.has_at(whole, len(whole) - 4, "/mod") {
+		path = slice(whole, 0, len(whole) - 4)
+	}
+	mut at := 0
+	for at <= len(path) {
+		part := bytes.up_to(path, at, "/")
+		if not is_name(part) or syntax.is_keyword(part) {
+			return "?" + whole
+		}
+		at = at + len(part) + 1
+	}
+	if source.file_of(path) != beside(file) {
+		return "?" + whole
+	}
+	return path
+}
+
 fn is_loaded(files: str, path: str) -> bool {
 	mut at := 0
 	for at < len(files) {
@@ -75,6 +109,9 @@ fn check_import(src: str, pos: int, names: str, loading: str) {
 	path := syntax.import_path(src, pos)
 	check_folders(src, at, path)
 	file := source.title(path)
+	if not source.is_std(path) and source.has_tests(file) {
+		source.refuse(src, at, "E245", file + " holds tests, which no file imports", "a file whose name ends with _test.zg is a part of the module beside it, and only zerg test reads it", "")
+	}
 	if not source.is_std(path) and not file_exists(source.folder(), file) {
 		source.refuse(src, at, "E209", "there is no file " + file + ", in this exact case", "\"pkg:" + path + "\" is the file " + path + ".zg, or the mod.zg in the folder " + path + ", below the folder of the main file" + source.std_hint(path), "")
 	}

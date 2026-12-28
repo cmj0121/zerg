@@ -1529,20 +1529,17 @@ static void on_end(void (*handler)(int)) {
 	}
 }
 
-// run runs a program until it ends, and gives its exit code as a shell does: 128 and the number of the signal
-// that ended it. The program gets child as its handler of SIGCHLD, and on_end(note) is on.
-static int run(const char *path, char **argv, void (*child)(int)) {
-	pid_t pid = fork();
-	if (pid == 0) {
-		signal(SIGCHLD, child);
-		on_end(SIG_DFL);
-		if (ended_by) { // before the program could take it
-			_exit(128 + ended_by);
-		}
-		execv(path, argv);
-		fprintf(stderr, "runtime error: %s: %s\n", path, strerror(errno));
-		_exit(2);
+// begin starts the work of a new process: a signal ends it again. child is its handler of SIGCHLD.
+static void begin(void (*child)(int)) {
+	signal(SIGCHLD, child);
+	on_end(SIG_DFL);
+	if (ended_by) { // before this process could take it
+		_exit(128 + ended_by);
 	}
+}
+
+// wait_for waits until a process ends, and gives its status. on_end(note) is on.
+static int wait_for(pid_t pid) {
 	if (pid < 0) {
 		raise_error("cannot run the program");
 	}
@@ -1555,6 +1552,20 @@ static int run(const char *path, char **argv, void (*child)(int)) {
 		}
 	}
 	running = 0;
+	return status;
+}
+
+// run runs a program until it ends, and gives its exit code as a shell does: 128 and the number of the signal
+// that ended it. The program gets child as its handler of SIGCHLD, and on_end(note) is on.
+static int run(const char *path, char **argv, void (*child)(int)) {
+	pid_t pid = fork();
+	if (pid == 0) {
+		begin(child);
+		execv(path, argv);
+		fprintf(stderr, "runtime error: %s: %s\n", path, strerror(errno));
+		_exit(2);
+	}
+	int status = wait_for(pid);
 	return WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
 }
 
@@ -1591,6 +1602,146 @@ int64_t f_run_c(zg_str *code, zg_str *runtime, int64_t from) {
 	argv[0] = (char *)run_program->data;
 	memcpy(argv + 1, arg_values + 1 + from, (size_t)(count - from + 1) * sizeof *argv);
 	exit(run(argv[0], argv, child));
+}
+
+// Where a program of tests leaves a byte for each test: '1' for one that passed and '0' for one that failed. It
+// is the first file after stdin, stdout and stderr, and stays open when a process starts another program.
+enum { RESULTS = 3 };
+
+// new_file makes a file without a name, so nothing is left behind.
+static FILE *new_file(void) {
+	FILE *file = tmpfile();
+	if (!file) {
+		raise_about(copy("a temporary file", 16), strerror(errno));
+	}
+	return file;
+}
+
+// tell prints the line of a test or of a file, then what it said, and the signal that ended it. result and said
+// may be NULL, for nothing to print.
+static void tell(const char *result, const char *name, FILE *said, int status) {
+	if (ended_by) {
+		exit(128 + ended_by);
+	}
+	if (result) {
+		zg_print(zg_join(copy(result, strlen(result)), copy(name, strlen(name))));
+	}
+	if (said) {
+		rewind(said);
+		char text[4096];
+		size_t len;
+		while ((len = fread(text, 1, sizeof text, said)) > 0) {
+			fwrite(text, 1, len, stdout);
+		}
+	}
+	if (WIFSIGNALED(status)) {
+		fprintf(stdout, "ended by signal %d\n", WTERMSIG(status));
+	}
+	if (fflush(stdout) != 0) {
+		raise_about(copy("stdout", 6), strerror(errno));
+	}
+}
+
+void zg_test(const char *name, void (*test)(void)) {
+	FILE *said = new_file();
+	on_end(note);
+	pid_t pid = fork();
+	if (pid == 0) {
+		begin(SIG_DFL);
+		dup2(fileno(said), STDOUT_FILENO);
+		dup2(fileno(said), STDERR_FILENO);
+		(*test)();
+		exit(zg_end());
+	}
+	int status = wait_for(pid);
+	tell(status == 0 ? "ok    " : "FAIL  ", name, status == 0 ? NULL : said, status);
+	fclose(said);
+	if (write(RESULTS, status == 0 ? "1" : "0", 1) != 1) {
+		raise_error("cannot tell the result of a test");
+	}
+}
+
+// find_tests adds the path of every file of tests below folder, which is empty or ends with "/", to files. They
+// are in the order of their bytes, whatever the order that the system lists them in.
+static void find_tests(zg_list **files, zg_str *folder) {
+	static const char end[] = "_test.zg";
+	const char *at = folder->len > 0 ? folder->data : ".";
+	DIR *dir = opendir(at);
+	struct dirent *entry;
+	while (dir && (errno = 0, entry = readdir(dir))) {
+		if (entry->d_name[0] == '.') {
+			continue;
+		}
+		size_t len = strlen(entry->d_name);
+		zg_str *path = zg_join(zg_keep(folder), copy(entry->d_name, len));
+		struct stat st;
+		bool there = lstat(path->data, &st) == 0;
+		if (there && S_ISDIR(st.st_mode)) {
+			find_tests(files, zg_join(path, copy("/", 1)));
+		} else if (there && S_ISREG(st.st_mode) && len >= sizeof end - 1 && strcmp(entry->d_name + len - (sizeof end - 1), end) == 0) {
+			if (!is_utf8(path->data, (size_t)path->len)) {
+				raise_about(path, "is not UTF-8");
+			}
+			int64_t i = (*files)->len;
+			while (i > 0 && strcmp((*(zg_str **)zg_item(*files, i - 1))->data, path->data) > 0) {
+				i--;
+			}
+			zg_insert(files, i, &path);
+		} else {
+			zg_drop(path);
+		}
+	}
+	if (errno != 0) {
+		fprintf(stderr, "runtime error: %s: %s\n", at, strerror(errno));
+		exit(2);
+	}
+	closedir(dir);
+	zg_drop(folder);
+}
+
+zg_str *f_test_file(zg_str *path) {
+	zg_list *files = zg_list_of(&zg_str_items, 0, NULL);
+	if (path->len > 0) {
+		zg_append(&files, &path);
+	} else {
+		find_tests(&files, path);
+	}
+	FILE *results = new_file();
+	signal(SIGCHLD, SIG_DFL);
+	on_end(note);
+	int64_t passed = 0, failed = 0;
+	for (int64_t i = 0; i < files->len; i++) {
+		zg_str *file = *(zg_str **)zg_item(files, i);
+		FILE *said = new_file();
+		pid_t pid = fork();
+		if (pid == 0) {
+			begin(SIG_DFL);
+			dup2(fileno(said), STDERR_FILENO);
+			dup2(fileno(results), RESULTS);
+			zg_keep(file);
+			zg_drop_list(files);
+			return file;
+		}
+		int status = wait_for(pid);
+		failed += status != 0;
+		tell(status == 0 ? NULL : "FAIL  ", file->data, said, status);
+		fclose(said);
+	}
+	rewind(results);
+	char result;
+	while (fread(&result, 1, 1, results) == 1) {
+		if (result == '1') {
+			passed++;
+		} else {
+			failed++;
+		}
+	}
+	if (passed + failed == 0) {
+		fprintf(stderr, "no test is found: a test is a function of a _test.zg, and its name starts with test\n");
+		exit(1);
+	}
+	fprintf(stdout, "\n%" PRId64 " passed, %" PRId64 " failed\n", passed, failed);
+	exit(failed > 0 || fflush(stdout) != 0 ? 1 : 0);
 }
 
 void f_fail(zg_str *why) {

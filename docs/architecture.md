@@ -232,6 +232,7 @@ module.
 
 Both call `cc`, found in `PATH`. The command line is `zerg [build] <file.zg> -o <out>`, and `zerg0 -v` logs each step.
 `zerg run <file.zg> [<argument>...]` builds a program for one run, and [runs it](#zerg-run).
+`zerg test [<file.zg>]` builds and runs [the tests](#zerg-test).
 `zerg explain <code>` calls none: it prints the [explanation](errors.md#the-codes) of a code, from `../lib/zerg/explain`,
 then `../src/compiler/explain`.
 `zerg fmt [--check] <file.zg>...` builds nothing: it [formats](format.md) the files, or with `--check` lists those
@@ -282,6 +283,30 @@ leaves a file of its own in it.
 A Ctrl-C goes to the program too, which decides what it does. `zerg` waits for `cc` or the program to end, and then
 removes what it made. It passes a `SIGTERM` and a `SIGHUP` on to the program. Only a `SIGKILL` of `zerg` leaves the
 folder behind.
+
+### zerg test
+
+| Command            | The [tests](language.md#the-tests-of-a-module) that it runs                  |
+| ------------------ | ---------------------------------------------------------------------------- |
+| `zerg test`        | those of each `_test.zg` in the current folder, and in every folder below it |
+| `zerg test a/b.zg` | those of `a/b_test.zg`                                                       |
+
+- The files run in the order of the bytes of their paths, and the tests of a file in the order of the source, so it is
+  the same on every system. What starts with a `.` is left out, and no symbolic link is followed.
+- `pkg:` starts at the current folder. No `main` runs, and an import runs no test.
+- A test that fails shows all that it printed, and the signal that ended it. What a test that passes prints is not shown.
+- A file that does not build counts as one that failed, with `FAIL`, its path and why. The other files still run.
+- `zerg` exits with 0 when all passed, and with 1 when one failed or when there is none.
+
+`zerg` ends when it refuses a program, so each file needs a process: the builtin `test_file` finds the files, and goes on
+in a new process for each. That one builds a program of the module, the file and all that they import, and runs it with
+`run_c`, as `zerg run` does. The C `main` of that program calls `zg_test` for each test, which runs it in one more
+process, prints the line of its result, and leaves a byte for `zerg` to count. What a test prints waits in a file without
+a name, so nothing is left behind, also after a Ctrl-C.
+
+The `src` of a test file starts with its module and a `!`, as `a/b!:`. `check` gives it the names of `a/b.zg` first, each
+with a line such as `3 of a/b.zg`. A file that no import can name, as `my-app/main.zg`, is no module of the package: its
+`src` starts with a `?` and its path, as `?my-app/main:`, and its names in C are those of a main file.
 
 ### When the C compiler fails
 

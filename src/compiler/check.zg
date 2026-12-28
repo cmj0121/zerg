@@ -18,7 +18,8 @@ import "pkg:type"
 
 # Refuses the first thing in a file that has no meaning, and returns the functions, the constants, the
 # structs and the enums it can use. known holds the builtins and what the files before it define. Only a
-# file of the standard library gets the functions of the runtime for it.
+# file of the standard library gets the functions of the runtime for it. A file of tests has the names of its
+# module there too, as scope.shared gives them.
 pub fn check(src: str, known: str) -> str {
 	mut functions := known
 	if source.is_std(source.module(src)) {
@@ -26,6 +27,9 @@ pub fn check(src: str, known: str) -> str {
 	}
 	mut pos := syntax.first_token(src)
 	for syntax.is_import(src, pos) {
+		if source.is_test(src) {
+			check_new(src, syntax.import_name(src, pos), syntax.import_word(src, pos), functions)
+		}
 		functions = functions + scope.import_entry(src, pos)
 		pos = token.next(src, syntax.read_import(src, pos))
 	}
@@ -33,7 +37,7 @@ pub fn check(src: str, known: str) -> str {
 	for pos < len(src) {
 		name := syntax.name_of(src, pos)
 		kind := syntax.definition(src, pos)
-		check_new(src, name, functions)
+		check_new(src, name, token.text(src, name), functions)
 		if kind == "const" {
 			functions = functions + "at " + token.text(src, name) + ":=" + str(name) + ":" + scope.line_entry(src, name, token.text(src, name))
 		}
@@ -48,7 +52,7 @@ pub fn check(src: str, known: str) -> str {
 		}
 		pos = token.next(src, syntax.read_definition(src, pos))
 	}
-	if source.module(src) == "" and not scope.has(functions, "main") {
+	if source.is_main(src) and not scope.has(functions, "main") {
 		source.refuse(src, 1, "E401", "the program has no main", "a program starts at the main of the file that zerg is given", "add fn main() {}, with what the program does as lines of its own between { and }")
 	}
 	functions = check_created(src, functions)
@@ -265,9 +269,12 @@ fn type_at(src: str, word: str) -> int {
 	return pos
 }
 
-# Refuses the name at pos of a definition when the file has it already.
-fn check_new(src: str, pos: int, functions: str) {
-	word := token.text(src, pos)
+# Refuses the name word at pos, of a definition or in a file of tests of a module, when the file has it already.
+fn check_new(src: str, pos: int, word: str, functions: str) {
+	mut once := ", and a file has each name only once"
+	if source.is_test(src) {
+		once = ", and a file of tests shares the names of its module"
+	}
 	if scope.has(scope.BUILTINS, word) or scope.is_type(word) {
 		source.refuse(src, pos, "E213", word + " is a builtin", "every file has the builtin " + word + ", and no definition takes its place", "")
 	}
@@ -276,10 +283,10 @@ fn check_new(src: str, pos: int, functions: str) {
 	}
 	typ := source.module(src) + "." + word
 	if scope.has(functions, "struct " + typ) or scope.has(functions, "enum " + typ) {
-		source.refuse(src, pos, "E214", word + " is already declared", word + " is declared on line " + scope.value_of(functions, "type " + typ) + ", and a file has each name only once", "")
+		source.refuse(src, pos, "E214", word + " is already declared", word + " is declared on line " + scope.value_of(functions, "type " + typ) + once, "")
 	}
 	if scope.has(functions, word) or scope.has(functions, "at " + word) {
-		source.refuse(src, pos, "E214", word + " is already declared", word + " is declared on line " + scope.line_of(functions, word) + ", and a file has each name only once", "")
+		source.refuse(src, pos, "E214", word + " is already declared", word + " is declared on line " + scope.line_of(functions, word) + once, "")
 	}
 }
 
@@ -312,6 +319,12 @@ fn check_signature(src: str, pos: int, functions: str) -> str {
 	}
 	if word == "main" and token.text(src, arrow) == "->" {
 		source.refuse(src, result, "E404", "main returns nothing", "nothing calls main, so nothing takes a result; a program that ends well exits with 0", "write fn main()")
+	}
+	if syntax.is_test(src, pos) and first < end {
+		source.refuse(src, first, "E412", "a test takes no parameters", "zerg test calls each function of this file whose name starts with test or Test, and has no argument to give", "write fn " + word + "(), or give a function that is no test another name")
+	}
+	if syntax.is_test(src, pos) and returned != "" {
+		source.refuse(src, result, "E413", "a test returns nothing", "zerg test calls each function of this file whose name starts with test or Test, and takes no result: a test fails by an assert", "write fn " + word + "(), or give a function that is no test another name")
 	}
 	return functions + word + ":=" + returned + "(" + types + ")" + str(source.line_of(src, name)) + ":"
 }

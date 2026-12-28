@@ -1,0 +1,34 @@
+E412: a test takes no parameters
+
+A function of a _test.zg whose name starts with test or Test is a test. zerg test calls it, and has no
+argument to give. A function that only helps the tests has another name.
+
+wrong:
+fn double(n: int) -> int {
+	return n * 2
+}
+
+fn main() {
+	print double(2)
+}
+file: main_test.zg
+fn test_double(n: int) {
+	assert double(n) == n + n
+}
+
+right:
+fn double(n: int) -> int {
+	return n * 2
+}
+
+fn main() {
+	print double(2)
+}
+file: main_test.zg
+fn check(n: int) {
+	assert double(n) == n + n
+}
+
+fn test_double() {
+	check(3)
+}

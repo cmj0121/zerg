@@ -1,0 +1,30 @@
+E413: a test returns nothing
+
+A function of a _test.zg whose name starts with test or Test is a test. zerg test calls it, and takes no
+result: a test fails by an assert.
+
+wrong:
+fn double(n: int) -> int {
+	return n * 2
+}
+
+fn main() {
+	print double(2)
+}
+file: main_test.zg
+fn test_double() -> bool {
+	return double(3) == 6
+}
+
+right:
+fn double(n: int) -> int {
+	return n * 2
+}
+
+fn main() {
+	print double(2)
+}
+file: main_test.zg
+fn test_double() {
+	assert double(3) == 6
+}

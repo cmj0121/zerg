@@ -752,11 +752,16 @@ void zg_print(zg_str *text) {
 	zg_drop(text);
 }
 
+// say writes a line on stderr, also the text after a zero byte in it.
+static void say(zg_str *text) {
+	fwrite(text->data, 1, (size_t)text->len, stderr);
+	fwrite("\n", 1, 1, stderr);
+}
+
 // An assert that is false is a runtime exception, but its message tells the place, so it is not said
 // to be a runtime error.
 void zg_fail_assert(zg_str *message) {
-	fwrite(message->data, 1, (size_t)message->len, stderr);
-	fwrite("\n", 1, 1, stderr);
+	say(message);
 	exit(2);
 }
 
@@ -1745,11 +1750,11 @@ zg_str *f_test_file(zg_str *path) {
 }
 
 void f_fail(zg_str *why) {
-	fprintf(stderr, "%s\n", why->data);
+	say(why);
 	exit(1);
 }
 
 void f_internal_error(zg_str *why) {
-	fprintf(stderr, "internal error: %s\n", why->data);
+	say(zg_join(copy("internal error: ", 16), why));
 	exit(3);
 }

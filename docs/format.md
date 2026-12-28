@@ -17,17 +17,18 @@ zerg fmt --check main.zg lexer.zg    # change nothing, only tell
 
 ## The style
 
-| What                       | Style                                                                                |
-| -------------------------- | ------------------------------------------------------------------------------------ |
-| Indent                     | one tab for each block around the line                                               |
-| Spaces                     | one on both sides of an operator, one after `,` and `:`, none inside `( )` and `[ ]` |
-| An empty block             | `{}`                                                                                 |
-| Between functions          | exactly one empty line                                                               |
-| Empty lines in a block     | kept, many in a row become one; none at the start or the end of a block              |
-| A comment on its own line  | the indent of the block it is in                                                     |
-| A comment after code       | two spaces before it, and not lined up with other lines                              |
-| The end of the file        | exactly one line end                                                                 |
-| A `( )` that is not needed | removed: one around a `( )`, a whole expression, or one name or value                |
+| What                       | Style                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------- |
+| Indent                     | one tab for each block around the line                                                |
+| A line inside brackets     | one tab more than the line of its `(`, `[` or `{`; the closing one is as deep as that |
+| Spaces                     | one on both sides of an operator, one after `,` and `:`, none inside `( )` and `[ ]`  |
+| An empty block             | `{}`                                                                                  |
+| Between functions          | exactly one empty line                                                                |
+| Empty lines in a block     | kept, many in a row become one; none at the start or the end of a block               |
+| A comment on its own line  | the indent of the block it is in                                                      |
+| A comment after code       | two spaces before it, and not lined up with other lines                               |
+| The end of the file        | exactly one line end                                                                  |
+| A `( )` that is not needed | removed: one around a `( )`, a whole expression, or one name or value                 |
 
 Here a tab is shown as four spaces:
 
@@ -57,13 +58,16 @@ Between two tokens of a line there is one space, but none:
 - around the `{` and the `}` of a struct that is created, as in `Point{x: 1}`, and inside `{}`.
 
 The `{` of a block has a space before it. A `{` is a block when it follows the `=>` of a case, or when it is outside
-`( )`, `[ ]` and every other `{` of its line, in a statement or a definition that starts with `fn`, `pub`, `struct`,
+`( )`, `[ ]` and every other `{` of its statement, in a statement or a definition that starts with `fn`, `pub`, `struct`,
 `enum`, `if`, `for`, `match` or `}`. Any other `{` creates a struct.
 
 ### Lines
 
-- A line keeps its tokens: `zerg fmt` never splits lines, since a statement is on one line. It only joins a block
-  with nothing in it, so that it is `{}` on the line that opens it.
+- A line keeps its tokens: `zerg fmt` never splits a line, and joins none. Only a block with nothing in it becomes `{}`
+  on the line that opens it.
+- Inside the `( )`, the `[ ]` or the `{ }` of a `struct` that [goes on over more lines](language.md#the-lines), each line
+  is one tab deeper than the line of the bracket around it, also when that line opens more than one. A line that starts
+  with the closing bracket is as deep as the line that opens it. Empty lines are kept there as in a block.
 - An empty line at the start of the file, and more than one in a row, are removed.
 - A function has one empty line before and after it, unless it starts or ends the file. The comments right above it
   belong to it, so the empty line goes above them.
@@ -107,6 +111,7 @@ A `( )` that groups is removed when it is not needed:
 - An expression is whole when no operator is right before or after its `( )`. Before it there is a `:=`, a `=`, an
   `if`, a `for`, an `in`, a `match`, a `return`, a `print`, a `(`, a `,`, a `[` or a `:`, and after it the end of the
   line, a `{`, a `,`, a `)`, a `]`, a `}`, an `if`, a `=>` or a `for`.
+- A `( )` with a line end in it stays, since the expression goes on over that line only inside of it.
 - Any other `( )` stays, also when the meaning would not change without it, since it groups a part to read.
 - The `( )` of a call is never removed: a `(` right after a name is a call.
 

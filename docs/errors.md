@@ -17,7 +17,8 @@ this order:
 
 1. The lexer reads the source up to its first bad token, and stops there. A bad token is reported only when the parser
    reaches it, so an error of the parser before it wins.
-2. The parser reads the tokens. It looks only at the next token, and refuses at the first one that does not fit.
+2. The parser reads the tokens. It looks only at the next token, and refuses at the first one that does not fit, or at
+   [a bracket that is never closed](#the-parser) before it.
 3. When a whole file parses, its imports are checked in the order of the source. Then each file it imports goes
    through 1 to 3, in the same order, unless it already did.
 4. After every file of the program, the checker goes through them again, and a file comes after all that it imports. In
@@ -145,6 +146,7 @@ fn main() {
 | `E118` | a `pub import` has no `as`                           | `pub import keeps the name of the module; ...`   |
 | `E119` | `const` is only outside a function                   | `const is only for a constant of a file, ...`    |
 | `E120` | a struct is created only as a whole value            | `<name>{...} is always a whole value; ...`       |
+| `E121` | each bracket is closed                               | `this '(' has no ')'`, and of `[` and `{`        |
 | `E201` | only a `mod.zg` has a `pub import`                   | `only a mod.zg makes a module public; ...`       |
 | `E202` | a path is never relative                             | `a path is never relative; ...`                  |
 | `E203` | a remote repository is not supported yet             | `a module of a remote repository is not ...`     |
@@ -278,7 +280,7 @@ message of the lexer is given instead. `<found>` is the text of a NAME, an INT o
 `'fn'` or `':='`. `_` is a keyword.
 
 A NEWLINE is at the first `\n` of line breaks with only spaces and comments between them. A file that does not end
-with `\n` has one at its end, at the offset of the EOF.
+with `\n` has one at its end, at the offset of the EOF. A line break inside a `( )` or a `[ ]` is none.
 
 | `<wanted>`                        | Rule                               | Where                                      |
 | --------------------------------- | ---------------------------------- | ------------------------------------------ |
@@ -328,6 +330,12 @@ with `\n` has one at its end, at the offset of the EOF.
 
 An `in` is refused where a condition or a statement ends, unless it follows a `for` and one name alone. A second `for`
 or `if` in a list is refused where its `]` has to be.
+
+`this '(' has no ')'` is at a `(`, a `[` or the `{` that creates a `struct`, when the bracket around it, its block or the
+file ends first. The line breaks after such a bracket are NEWLINEs, so the parser stops where its line ends, or at a
+later line of a `fields`: at the EOF, or at a line that starts as a statement does, with a keyword such as `print`, or
+with a NAME before a `:=`, or after a value also before a `(`, a `.` or a `[`. A `}` always ends the `fields`, also one
+that was meant for the block. A token that does not fit on the line of the bracket itself is refused as any other.
 
 `an import comes before every function, constant, struct and enum` is at an `import` after a definition, also at one
 with a `pub` before it. `pub import keeps the name of the module; write it without as` is at the `as`.

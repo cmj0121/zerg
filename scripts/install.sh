@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 cmj
 
-# Installs zerg, its runtime, the standard library and the explanations of the codes below a prefix, and the syntax of
-# Zerg for the editors that are found. It runs from the root of the repository, after make build.
+# Installs zerg, its runtime, the standard library and the explanations of the codes below a prefix, and the
+# package of Zerg for the editors that are found. It runs from the root of the repository, after make build.
 set -eu
 
 mkdir -p "$1/bin" "$1/lib/zerg/std" "$1/lib/zerg/explain"
@@ -22,16 +22,17 @@ if [ -e "$prefix/bin/zerg0" ]; then
 	echo "$prefix/bin/zerg0 is from an earlier install and is not updated: use zerg, and remove zerg0"
 fi
 
-# syntax <editor> <folder of its packages>
-syntax() {
+# package <editor> <folder of its packages>
+package() {
 	if ! command -v "$1" >/dev/null; then
 		return 0
 	fi
-	package=$2/pack/zerg/start/zerg
-	mkdir -p "$package/syntax" "$package/ftdetect"
-	cp editors/vim/syntax/zerg.vim "$package/syntax/"
-	cp editors/vim/ftdetect/zerg.vim "$package/ftdetect/"
-	echo "installed $package"
+	folder=$2/pack/zerg/start/zerg
+	mkdir -p "$folder/syntax" "$folder/ftdetect" "$folder/plugin"
+	cp editors/vim/syntax/zerg.vim "$folder/syntax/"
+	cp editors/vim/ftdetect/zerg.vim "$folder/ftdetect/"
+	cp editors/vim/plugin/zerg.vim "$folder/plugin/"
+	echo "installed $folder"
 }
-syntax vim "$HOME/.vim"
-syntax nvim "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site"
+package vim "$HOME/.vim"
+package nvim "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site"

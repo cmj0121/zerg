@@ -29,6 +29,7 @@ SPDX-FileCopyrightText: 2026 cmj
 | `make files`     | 證明 `io` 讀寫整個檔案，而且 `str` 一定是 UTF-8                   |
 | `make print`     | 證明 `print` 能寫出每種型別的值與 list，而且不會遺失文字          |
 | `make fmt`       | 證明 `zerg fmt` 寫出[唯一的風格](format.zh-TW.md)，且不改變行為   |
+| `make vim`       | 證明 Vim 與 Neovim 存檔時執行 `zerg fmt`，而且不會遺失任何內容    |
 | `make examples`  | 執行 `examples/` 中的每個程式，並與它的 `.out` 比對輸出           |
 | `make explain`   | 證明每個拒絕的代碼都有說明，並附上錯誤與正確的程式                |
 | `make why`       | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因            |
@@ -36,8 +37,8 @@ SPDX-FileCopyrightText: 2026 cmj
 | `make programs`  | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試                    |
 
 `testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
-執行 `make build selfhost anywhere failures run testfiles files print fmt examples explain contract`。`zerg-testdata` 的 CI
-每週以相同的 compiler 執行這些測試，也包括 macOS。
+執行 `make build selfhost anywhere failures run testfiles files print fmt vim examples explain contract`。`zerg-testdata`
+的 CI 每週以相同的 compiler 執行這些測試，也包括 macOS。
 `scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
 
 當 pull request 改動語言本身，也就是 `GRAMMAR`、`docs/language.md` 或 `editors/vim`，`design-gate` 檢查會失敗。
@@ -97,6 +98,11 @@ SPDX-FileCopyrightText: 2026 cmj
 沒有 `.out` 的 `.zg`，或沒有 `.zg` 的 `.out`，都算失敗。遇到第一個失敗時，它印出 `FAIL  <name>: <why>` 並以 1 結束。
 `make examples` 執行它，包含在 `make test` 中，GitHub CI 也以兩種 compiler 執行它。
 範例沒有切割檢查，`-same` 不執行它們，也不以 sanitizer 建置。
+
+## 編輯器
+
+`scripts/vim.sh` 以 `scripts/install.sh` 把 `zerg` 與 `editors/vim` 安裝到暫存的家目錄，再於沒有畫面的 Vim 與 Neovim
+執行 `scripts/vim/save.vim` 的檢查。未安裝的編輯器會略過，並由 script 說明。CI 會安裝這兩個編輯器。
 
 ## 建置的時間
 

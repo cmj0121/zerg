@@ -118,6 +118,8 @@ import 不執行任何程式碼，所以它們的順序不改變程式的行為�
 
 對已排版的檔案再排版，不會有任何改變。結束碼與 `zerg` 相同：1 是檔案被拒絕，2 是檔案無法讀寫，3 是 internal error。
 
+Vim 與 Neovim 會[在存檔時執行它](../editors/vim/README.md)。
+
 ## zerg fmt --check
 
 `zerg fmt --check` 不修改任何檔案：它只說出 `zerg fmt` 會修改哪些檔案。CI 用它檢查 `src/compiler`。

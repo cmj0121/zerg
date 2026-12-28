@@ -27,6 +27,7 @@ Each step is a target of its own, and `make help` leaves it out:
 | `make files`     | prove that `io` reads and writes whole files, and that no `str` is not UTF-8         |
 | `make print`     | prove that `print` writes a value and a list of each type, and loses no text         |
 | `make fmt`       | prove that `zerg fmt` writes [the style](format.md), and changes no behaviour        |
+| `make vim`       | prove that Vim and Neovim run `zerg fmt` on save, and lose nothing                   |
 | `make examples`  | run every program in `examples/`, and compare what it prints with its `.out`         |
 | `make explain`   | prove that each code of a refusal is explained, with a wrong and a right program     |
 | `make why`       | prove that `make build` says why when a mistake keeps `zerg1` from ending            |
@@ -34,8 +35,8 @@ Each step is a target of its own, and `make help` leaves it out:
 | `make programs`  | run the tests written in Zerg, built with the flags of the C contract                |
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
-`make build selfhost anywhere failures run testfiles files print fmt examples explain contract`, with GCC and Clang on
-Linux. The CI of `zerg-testdata` runs the tests with the same compilers once a week, also on macOS.
+`make build selfhost anywhere failures run testfiles files print fmt vim examples explain contract`, with GCC and Clang
+on Linux. The CI of `zerg-testdata` runs the tests with the same compilers once a week, also on macOS.
 `scripts/with-cc.sh gcc make programs` runs a command with one C compiler as `cc`.
 
 The `design-gate` check fails when a pull request changes the language: `GRAMMAR`, `docs/language.md` or
@@ -100,6 +101,12 @@ each `examples/*.zg` with `bin/zerg`, runs it, and compares what it prints with 
 writes on stderr or exits with other than 0. A `.zg` without a `.out`, or a `.out` without a `.zg`, fails. At the first
 failure it prints `FAIL  <name>: <why>` and exits with 1. `make examples` runs it, in `make test` and in GitHub CI with
 both compilers. The examples have no cuts, are not run by `-same`, and are not built with the sanitizers.
+
+## The editors
+
+`scripts/vim.sh` installs `zerg` and `editors/vim` with `scripts/install.sh` into a temporary home, and runs the checks
+of `scripts/vim/save.vim` in Vim and in Neovim, without a screen. An editor that is not installed is skipped, and the
+script says so. The CI installs both.
 
 ## The time of a build
 

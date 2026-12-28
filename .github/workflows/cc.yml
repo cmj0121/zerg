@@ -28,8 +28,10 @@ jobs:
         with:
           go-version-file: src/bootstrap/go.mod
           cache: false
+      - name: the editors of make vim
+        run: sudo apt-get update && sudo apt-get install -y vim neovim
       - name: gcc
-        run: scripts/with-cc.sh gcc make build selfhost anywhere failures run testfiles files print fmt examples explain contract
+        run: scripts/with-cc.sh gcc make build selfhost anywhere failures run testfiles files print fmt vim examples explain contract
       - name: clang
         if: ${{ !cancelled() }} # both compilers report, also when the first one fails
-        run: scripts/with-cc.sh clang make build selfhost anywhere failures run testfiles files print fmt examples explain contract
+        run: scripts/with-cc.sh clang make build selfhost anywhere failures run testfiles files print fmt vim examples explain contract

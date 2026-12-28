@@ -8,7 +8,7 @@ STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_le
 # Who runs make works on the compiler, and a test must not miss a warning: zerg shows what cc says.
 export ZERG_DEBUG_CC := 1
 
-.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures run testfiles files print fmt examples explain why contract programs build install upgrade help bench $(SUBDIR)
+.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures run testfiles files print fmt vim examples explain why contract programs build install upgrade help bench $(SUBDIR)
 
 all: $(SUBDIR) 		# set up the git hooks and the commit template
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -18,7 +18,7 @@ clean: $(SUBDIR)	## clean-up environment
 	@find . -name '*.sw[po]' -delete
 	@rm -rf bin
 
-test: lint grammar testdata same selfhost anywhere failures run testfiles files print fmt examples explain why contract programs	## run the linters and the tests
+test: lint grammar testdata same selfhost anywhere failures run testfiles files print fmt vim examples explain why contract programs	## run the linters and the tests
 
 lint:				# run the pre-commit hooks on all files, and go vet
 	pre-commit run --all-files
@@ -75,6 +75,9 @@ print: build			# prove that print writes a value of each type, and that no text 
 fmt: build bin/testdata	# prove that zerg fmt writes the one style, and changes no behaviour
 	scripts/fmt.sh
 
+vim: build			# prove that Vim and Neovim run zerg fmt on save, and lose nothing
+	scripts/vim.sh
+
 examples: build			# prove that every example in examples/ prints what its .out says
 	scripts/examples.sh
 
@@ -104,7 +107,7 @@ build:				## build zerg0, then zerg1 from zerg0, then zerg from zerg1
 	bin/zerg0 src/compiler/zerg.zg -o bin/zerg1 || scripts/why.sh
 	perl -e 'alarm 60; exec @ARGV' bin/zerg1 src/compiler/zerg.zg -o bin/zerg || scripts/why.sh
 
-install: build			## install zerg below PREFIX (~/.local), and the syntax for Vim and Neovim
+install: build			## install zerg below PREFIX (~/.local), and the package for Vim and Neovim
 	scripts/install.sh "$(PREFIX)"
 
 upgrade:			# upgrade all the necessary packages

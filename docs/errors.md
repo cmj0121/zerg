@@ -234,6 +234,7 @@ fn main() {
 | `unexpected character <byte>`                                       | the byte  | a byte that starts no token        |
 | `unexpected '<operator>'; use '<keyword>'`                          | it        | `&&`, `\|\|` or `!` not before `=` |
 | `a number cannot be followed by <byte>`                             | the byte  | `[A-Za-z0-9_]` after a number      |
+| `a number cannot be followed by <byte>; write <number>`             | the byte  | `1e+5`, `1E5` or `0XFF`            |
 | `the comment is not UTF-8`                                          | its `#`   | not UTF-8, up to `\n`, `\r` or EOF |
 | `the string does not end on its line`                               | its `"`   | `\n`, `\r` or EOF before its end   |
 | `the string has an unknown escape; only \n, \t, \" and \\ exist`    | its `"`   | anything else, or EOF, after a `\` |
@@ -248,6 +249,8 @@ fn main() {
   before the byte is a token, and the parser may refuse it first.
 - What does not fit a FLOAT is no part of it: `1e+9` and `1E9` are refused at the letter, and `1.` at the `.`, by the
   parser.
+- `<number>` is the whole number as Zerg writes it: `1e5` for `1e+5` and `1E5`, `1e-5` for `1E-5`, and `0xFF` for
+  `0XFF`. When that is still no number, as for `1E` or `0XG`, the message ends after `<byte>`.
 - A string is read from left to right and its first problem wins, so only a string that ends is checked for UTF-8. The
   problems of a character are looked for in the order of the table.
 - An f-string is one token, and has the messages of a string, at its `f`. Those of its braces are below.

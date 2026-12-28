@@ -226,6 +226,7 @@ fn main() {
 | `unexpected character <byte>`                                       | 該位元組 | 不開始任何 token 的位元組           |
 | `unexpected '<operator>'; use '<keyword>'`                          | 它的開頭 | `&&`、`\|\|`，或後面不是 `=` 的 `!` |
 | `a number cannot be followed by <byte>`                             | 該位元組 | 緊接在數字之後的 `[A-Za-z0-9_]`     |
+| `a number cannot be followed by <byte>; write <number>`             | 該位元組 | `1e+5`、`1E5` 或 `0XFF`             |
 | `the comment is not UTF-8`                                          | 它的 `#` | 到 `\n`、`\r` 或 EOF 為止不是 UTF-8 |
 | `the string does not end on its line`                               | 它的 `"` | 結束前遇到 `\n`、`\r` 或 EOF        |
 | `the string has an unknown escape; only \n, \t, \" and \\ exist`    | 它的 `"` | `\` 之後是其他字元或 EOF            |
@@ -239,6 +240,8 @@ fn main() {
 - `0` 是一個完整的 INT，所以 `01` 會在 `1` 處被拒絕；之後沒有十六進位數字的 `0x`，以及 `0X`，則在 `x` 處被拒絕。
   該位元組之前的 INT 是一個 token，parser 可能先拒絕它。
 - 不符合 FLOAT 的部分不屬於該數字：`1e+9` 與 `1E9` 在該字母處被拒絕，`1.` 則由 parser 在 `.` 處拒絕。
+- `<number>` 是整個數字在 Zerg 的寫法：`1e+5` 與 `1E5` 是 `1e5`，`1E-5` 是 `1e-5`，`0XFF` 是 `0xFF`。這樣仍不是數字時，
+  例如 `1E` 或 `0XG`，訊息在 `<byte>` 之後結束。
 - 字串由左到右讀取，第一個問題優先，所以只有有結束的字串才會檢查 UTF-8。字元的問題依表格的順序尋找。
 - f-string 是一個 token，有字串的訊息，位置在它的 `f`。大括號的訊息在下方。
 

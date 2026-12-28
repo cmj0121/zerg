@@ -62,7 +62,7 @@ syntax match zergNumberError "\<\d\w*"
 syntax match zergNumber "\<\%(0\|[1-9]\d*\|0x\x\+\)\>"
 syntax match zergNumber "\<\%(0\|[1-9]\d*\)\%(\.\d\+\%(e-\?\d\+\)\?\|e-\?\d\+\)\>"
 
-" A string ends on its line, and knows only the escapes \n, \t, \" and \\.
+" A string ends on its line, and knows only the escapes \n, \r, \t, \0, \" and \\.
 syntax region zergString start=+"+ end=+"+ end=+$+ contains=zergEscapeError,zergEscape,@Spell
 
 " An f-string is one too, with an expression in each {...}. '{{' and '}}' are the characters '{'
@@ -73,10 +73,10 @@ syntax region zergEmbedded matchgroup=zergEmbeddedBrace start="{" end="}" onelin
 syntax match zergBrace "{{\|}}" contained
 syntax match zergEmbeddedError +["#{]+ contained containedin=zergEmbedded
 syntax match zergEscapeError "\\." contained
-syntax match zergEscape "\\[nt\"\\]" contained
+syntax match zergEscape "\\[nrt0\"\\]" contained
 
-" A rune, as 'a', or a byte, as b'a', is one character or one of the escapes \n, \t, \' and \\.
-syntax match zergCharacter "\%(\<b\)\?'\%([^'\\]\|\\[nt'\\]\)'"
+" A rune, as 'a', or a byte, as b'a', is one character or one of the escapes \n, \r, \t, \0, \' and \\.
+syntax match zergCharacter "\%(\<b\)\?'\%([^'\\]\|\\[nrt0'\\]\)'"
 
 " ---- Comments ----
 

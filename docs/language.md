@@ -224,6 +224,17 @@ What would give any other `str` raises at once:
 
 `len`, `byte_at` and `slice` count bytes, not characters.
 
+A string, a rune and a byte are written with these escapes, and no other one:
+
+| Escape     | The character                                                 |
+| ---------- | ------------------------------------------------------------- |
+| `\n`       | the end of a line, 10                                         |
+| `\r`       | the carriage return, 13, as in `"a\r\n"`                      |
+| `\t`       | the tab, 9                                                    |
+| `\0`       | the character 0, also before a digit: `"\01"` is it and a `1` |
+| `\"`, `\'` | the quote, each only between its own quotes                   |
+| `\\`       | the `\`                                                       |
+
 ## struct
 
 A `struct` is a type of its own, made of fields with a name:
@@ -327,8 +338,8 @@ fn main() {
 
 `str(x)` and `print x` show the names and the values of the fields, and not the name of the type:
 
-- A `str` inside is in quotes, with the escapes `\n`, `\t`, `\"` and `\\`, as in `(name: "a \"b\"")`. A `list[byte]`
-  has its numbers, as in `(data: [97, 98])`. Any other field is as `str(x)` gives it.
+- A `str` inside is in quotes, with [its escapes](#str), as in `(name: "a \"b\"")`. A `list[byte]` has its
+  numbers, as in `(data: [97, 98])`. Any other field is as `str(x)` gives it.
 - A `struct` inside has its own `( )`, as in `(from: (x: 0, y: 0), to: (x: 1, y: 2))`.
 
 ### object

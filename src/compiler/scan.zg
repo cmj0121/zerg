@@ -163,13 +163,17 @@ fn operator_size(src: str, pos: int) -> int {
 	return 0
 }
 
+# Tells whether c, after a '\', makes an escape in a text that ends with the character quote.
+fn is_escape(c: int, quote: int) -> bool {
+	return c == 110 or c == 114 or c == 116 or c == 48 or c == quote or c == 92
+}
+
 fn str_end(src: str, pos: int) -> int {
 	mut end := pos + 1
 	for byte_at(src, end) != 34 {
 		if byte_at(src, end) == 92 {
 			end = end + 1
-			c := byte_at(src, end)
-			if c != 110 and c != 116 and c != 34 and c != 92 {
+			if not is_escape(byte_at(src, end), 34) {
 				return STR_ESCAPE
 			}
 		}
@@ -220,8 +224,7 @@ pub fn fstr_text_end(src: str, from: int) -> int {
 		mut size := 1
 		more = c != 34 and c != 10 and c != 13
 		if c == 92 {
-			escaped := byte_at(src, at + 1)
-			more = escaped == 110 or escaped == 116 or escaped == 34 or escaped == 92
+			more = is_escape(byte_at(src, at + 1), 34)
 			size = 2
 		}
 		if c == 123 or c == 125 {
@@ -279,8 +282,7 @@ fn char_end(src: str, pos: int) -> int {
 	c := byte_at(src, start)
 	mut end := start + 1
 	if c == 92 {
-		escaped := byte_at(src, end)
-		if escaped != 110 and escaped != 116 and escaped != 39 and escaped != 92 {
+		if not is_escape(byte_at(src, end), 39) {
 			return CHAR_ESCAPE
 		}
 		end = end + 1

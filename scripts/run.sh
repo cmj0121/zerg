@@ -52,6 +52,9 @@ printf 'fn main() {\n\tprint 1\n\tfail("no")\n}\n' >work/fails.zg
 same "a program that fails" work/fails.zg
 printf 'fn main() {\n\tassert arg(0) == "a"\n}\n' >work/assert.zg
 same "an assert that fails" work/assert.zg b
+cp work/assert.zg 'work/a\é"0.zg'
+same "an assert in a file with a strange name" 'work/a\é"0.zg' b
+grep -qF 'a\é"0.zg:2:2: assert failed: ' said.err || fail "an assert in a file with a strange name: it says: $(cat said.err)"
 printf 'fn main() {\n\tprint nothing\n}\n' >work/bad.zg
 same "a program that zerg refuses" work/bad.zg
 same "a source that is not there" work/none.zg

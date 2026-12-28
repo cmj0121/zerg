@@ -26,7 +26,7 @@ fn refuse_token(src: str, pos: int, reason: int) {
 		source.refuse(src, pos, "E104", "the comment is not UTF-8", "the whole source is UTF-8, and a comment is part of it", "")
 	}
 	if reason == scan.STR_ESCAPE {
-		source.refuse(src, pos, "E106", "the string has an unknown escape; only \\n, \\t, \\\" and \\\\ exist", "a '\\' in a string starts an escape, so the character '\\' itself is written \\\\; a single quote needs no escape", "")
+		source.refuse(src, pos, "E106", "the string has an unknown escape; only \\n, \\r, \\t, \\0, \\\" and \\\\ exist", "a '\\' in a string starts an escape, so the character '\\' itself is written \\\\; a single quote needs no escape", "")
 	}
 	if reason == scan.STR_OPEN {
 		source.refuse(src, pos, "E105", "the string does not end on its line", "a string ends with a '\"' on the line where it starts, and a line end in it is written \\n", "")
@@ -35,7 +35,7 @@ fn refuse_token(src: str, pos: int, reason: int) {
 		source.refuse(src, pos, "E104", "the string is not UTF-8", "the whole source is UTF-8, and a string is part of it", "")
 	}
 	if reason == scan.CHAR_ESCAPE {
-		source.refuse(src, pos, "E106", "the character has an unknown escape; only \\n, \\t, \\' and \\\\ exist", "a '\\' in single quotes starts an escape, so the character '\\' itself is written \\\\; a double quote needs no escape", "")
+		source.refuse(src, pos, "E106", "the character has an unknown escape; only \\n, \\r, \\t, \\0, \\' and \\\\ exist", "a '\\' in single quotes starts an escape, so the character '\\' itself is written \\\\; a double quote needs no escape", "")
 	}
 	if reason == scan.CHAR_NOT_UTF8 {
 		source.refuse(src, pos, "E104", "the character is not UTF-8", "the whole source is UTF-8, and a character is part of it", "")
@@ -56,7 +56,7 @@ fn refuse_token(src: str, pos: int, reason: int) {
 fn refuse_fstr(src: str, pos: int, at: int) {
 	c := byte_at(src, at)
 	if c == 92 {
-		source.refuse(src, pos, "E106", "the string has an unknown escape; only \\n, \\t, \\\" and \\\\ exist", "a '\\' in a string starts an escape, so the character '\\' itself is written \\\\; a single quote needs no escape", "")
+		source.refuse(src, pos, "E106", "the string has an unknown escape; only \\n, \\r, \\t, \\0, \\\" and \\\\ exist", "a '\\' in a string starts an escape, so the character '\\' itself is written \\\\; a single quote needs no escape", "")
 	}
 	if c == 123 {
 		source.refuse(src, at, "E109", "this '{' has no '}'; write {{ for the character '{'", "a '{' in an f-string starts a value, which ends with a '}' on the same line and has no '{' in it", "")
@@ -188,8 +188,14 @@ pub fn char_value(word: str) -> int {
 		if escaped == 110 {
 			return 10
 		}
+		if escaped == 114 {
+			return 13
+		}
 		if escaped == 116 {
 			return 9
+		}
+		if escaped == 48 {
+			return 0
 		}
 		return escaped
 	}

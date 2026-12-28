@@ -62,6 +62,16 @@ ends "a program that fails" 1 '\tfail("no")'
 ends "a program with an internal error" 3 '\tinternal_error("no")'
 ends "a program that raises" 2 '\tmut n := 0\n\tn = 1 // n'
 
+# A text of C ends at a zero byte, and a str does not.
+for call in print fail internal_error; do
+	program "\t$call(\"a\\\\0b\\\\r\")"
+	./a >out 2>&1 || true
+	before=
+	[ "$call" != internal_error ] || before='internal error: '
+	printf '%sa\0b\r\n' "$before" | cmp - out || fail "$call loses the text after a zero byte"
+	echo "ok    $call of a zero byte"
+done
+
 program '\tprint "one"\n\tfor true {\n\t}'
 rm out
 ./a >out &

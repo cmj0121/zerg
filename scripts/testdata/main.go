@@ -317,9 +317,9 @@ var operators = []string{":=", "->", "=>", "==", "!=", "<=", ">=", "**", "//", "
 // The tokens of GRAMMAR that are more than one fixed text, and how a RUNE or a BYTE starts.
 var (
 	charStart   = regexp.MustCompile(`^b?'`)
-	charToken   = regexp.MustCompile(`^(b'([\x00-\x09\x0b\x0c\x0e-&(-[\]-\x7f]|\\[nt'\\])'|'([^'\\\n\r]|\\[nt'\\])')`)
-	fstrToken   = regexp.MustCompile(`^f"([^"\\\n\r{}]|\\[nt"\\]|\{\{|\}\}|\{([^"'#{}\n\r]|'([^'\\\n\r]|\\[nt'\\])')*\})*"`)
-	strToken    = regexp.MustCompile(`^"([^"\\\n\r]|\\[nt"\\])*"`)
+	charToken   = regexp.MustCompile(`^(b'([\x00-\x09\x0b\x0c\x0e-&(-[\]-\x7f]|\\[nrt0'\\])'|'([^'\\\n\r]|\\[nrt0'\\])')`)
+	fstrToken   = regexp.MustCompile(`^f"([^"\\\n\r{}]|\\[nrt0"\\]|\{\{|\}\}|\{([^"'#{}\n\r]|'([^'\\\n\r]|\\[nrt0'\\])')*\})*"`)
+	strToken    = regexp.MustCompile(`^"([^"\\\n\r]|\\[nrt0"\\])*"`)
 	numberToken = regexp.MustCompile(`^(0x[0-9a-fA-F]+|(0|[1-9][0-9]*)(\.[0-9]+)?(e-?[0-9]+)?)`)
 	wordToken   = regexp.MustCompile(`^[0-9A-Za-z_]+`)
 )

@@ -612,8 +612,8 @@ fn ends_line(src: str, from: int, to: int) -> bool {
 fn assertion(src: str, pos: int, functions: str, variables: str) -> str {
 	at := token.next(src, pos)
 	end := syntax.read_expr(src, at, 0)
-	condition := bytes.replace(bytes.replace(on_one_line(src, at, end), "\\", "\\\\"), "\"", "\\\"")
-	where := constant.c_text(source.place(src, pos) + ": assert failed: " + condition)
+	said := source.place(src, pos) + ": assert failed: " + on_one_line(src, at, end)
+	where := constant.c_text(bytes.replace(bytes.replace(said, "\\", "\\\\"), "\"", "\\\""))
 	op := comparison(src, at, end)
 	if op < 0 {
 		value := expr(src, at, functions, variables)

@@ -5,6 +5,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -21,6 +22,8 @@ const (
 var drops = map[string]string{Str: "zg_drop", List: "zg_drop_list"}
 
 var cTypes = map[string]string{Int: "int64_t ", Bool: "bool ", Str: "zg_str *", List: "zg_list *", Nothing: "void "}
+
+var escape = regexp.MustCompile(`\\.`)
 
 // An emitter writes the functions of a program as C. Names of Zerg get a prefix: f_ for a
 // function of the main file, m<size><module>_ for one of a module, and v_ for a variable.
@@ -224,7 +227,13 @@ func (e *emitter) expr(x *Expr) (value, typ string) {
 	case "INT":
 		return e.step(Int, "INT64_C(%s)", text)
 	case "STR":
-		// The escapes of Zerg mean the same in C.
+		// The escapes of Zerg mean the same in C, but C reads a digit after a \0 as a part of it.
+		text = escape.ReplaceAllStringFunc(text, func(found string) string {
+			if found == `\0` {
+				return `\000`
+			}
+			return found
+		})
 		literal := fmt.Sprintf("s%d", e.steps)
 		e.line("ZG_LITERAL(%s, %s);", literal, text)
 		return e.step(Str, "&%s", literal)

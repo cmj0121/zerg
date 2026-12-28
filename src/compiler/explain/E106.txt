@@ -1,7 +1,7 @@
-E106: only \n, \t, a quote and \\ are escapes
+E106: only \n, \r, \t, \0, a quote and \\ are escapes
 
-A '\' in a string or a character starts an escape: \n, \t, \" in a string, \' in a character, and \\
-for the '\' itself. There is no other one.
+A '\' in a string or a character starts an escape: \n, \r, \t, \0, \" in a string, \' in a
+character, and \\ for the '\' itself. There is no other one.
 
 wrong:
 fn main() {

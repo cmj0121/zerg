@@ -714,7 +714,7 @@ zg_str *zg_object_to_str(zg_object o) {
 
 // The character after the '\\' that stands for c in a string of Zerg, or 0 when c stands for itself.
 static char escape_of(char c) {
-	return c == '\n' ? 'n' : c == '\t' ? 't' : c == '"' || c == '\\' ? c : 0;
+	return c == '\n' ? 'n' : c == '\r' ? 'r' : c == '\t' ? 't' : c == 0 ? '0' : c == '"' || c == '\\' ? c : 0;
 }
 
 zg_str *zg_quote(zg_str *s) {

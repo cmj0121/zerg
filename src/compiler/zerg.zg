@@ -42,7 +42,9 @@ fn main() {
 fn compile() {
 	out := arg(source.first_arg() + 2)
 	if source.source() == "" or arg(source.first_arg() + 1) != "-o" or out == "" or arg(source.first_arg() + 3) != "" {
-		fail("usage: zerg [build] <file.zg> -o <out>, zerg run <file.zg> [<argument>...], zerg test [<file.zg>], zerg fmt <file.zg>... or zerg explain <code>")
+		fail(
+			"usage: zerg [build] <file.zg> -o <out>, zerg run <file.zg> [<argument>...], zerg test [<file.zg>], zerg fmt <file.zg>... or zerg explain <code>"
+		)
 	}
 	check_build(build(main_program(), out))
 }
@@ -101,7 +103,9 @@ fn check_build(code: int) {
 		fail("no C compiler: cc is not found")
 	}
 	if code != 0 {
-		internal_error("the C compiler failed on generated code; please report this bug, with the source, at https://github.com/cmj0121/zerg/issues")
+		internal_error(
+			"the C compiler failed on generated code; please report this bug, with the source, at https://github.com/cmj0121/zerg/issues"
+		)
 	}
 }
 
@@ -207,5 +211,8 @@ fn program(files: str, tested: str) -> str {
 		known = known + scope.exports(src, functions)
 		at = at + len(package.sized(src))
 	}
-	return head + body + "\nint main(int argc, char **argv) {\n\tzg_start(argc, argv);\n" + calls + "\treturn zg_end();\n}\n"
+	return (
+		head + body + "\nint main(int argc, char **argv) {\n\tzg_start(argc, argv);\n"
+		+ calls + "\treturn zg_end();\n}\n"
+	)
 }

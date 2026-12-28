@@ -56,7 +56,9 @@ const ENUM := "an enum starts with enum A {, and has at least one variant below 
 const FIELDS := "a struct is created with the name and the value of each field and a ',' between them, as in Point{x: 1, y: 2}; a line ends only after its '{', a ',' or a value"
 const IMPORT := "an import is written import \"pkg:a/b\", or import \"pkg:a/b\" as c to give the module b another name"
 const CLOSE := "each '(' has its ')', and arguments have a ',' between them"
-const BLOCK := "a block starts with '{' on the line of its fn, if, for or else, and an if or a for has one condition before it"
+const BLOCK := (
+	"a block starts with '{' on the line of its fn, if, for or else, and an if or a for has one condition before it"
+)
 const MATCH := "a match starts with match x {, and has at least one case below it, each on a line of its own, as in 1 => f() or _ => f()"
 const CASE := "a case is one or more values with a '|' between them, or _ alone for every value, then perhaps an if with a condition, and a '=>', as in 1 | 2 => f() or _ if n > 9 => f()"
 const CASE_VALUE := "a value of a case is an integer, a string, a character, true, false or the name of a constant or a variant, and never an expression or a float"
@@ -74,7 +76,13 @@ const COMPARE := "a comparison has two sides, and is no side of another one; the
 
 # No rule of GRAMMAR has some of them: impl and spec are kept for a later syntax.
 pub fn is_keyword(word: str) -> bool {
-	return word == "_" or word == "and" or word == "as" or word == "assert" or word == "break" or word == "const" or word == "continue" or word == "else" or word == "enum" or word == "false" or word == "fn" or word == "for" or word == "if" or word == "impl" or word == "import" or word == "in" or word == "list" or word == "match" or word == "mut" or word == "not" or word == "object" or word == "or" or word == "print" or word == "pub" or word == "return" or word == "spec" or word == "struct" or word == "true"
+	return (
+		word == "_" or word == "and" or word == "as" or word == "assert" or word == "break" or word == "const"
+		or word == "continue" or word == "else" or word == "enum" or word == "false" or word == "fn" or word == "for"
+		or word == "if" or word == "impl" or word == "import" or word == "in" or word == "list" or word == "match"
+		or word == "mut" or word == "not" or word == "object" or word == "or" or word == "print" or word == "pub"
+		or word == "return" or word == "spec" or word == "struct" or word == "true"
+	)
 }
 
 pub fn is_compare(word: str) -> bool {
@@ -154,7 +162,12 @@ fn refuse_open(src: str, pos: int) {
 	if open == "{" {
 		close = "}"
 	}
-	source.refuse(src, pos, "E121", "this '" + open + "' has no '" + close + "'", "what starts with a '" + open + "' goes on over every line up to its '" + close + "', and there is none", "")
+	source.refuse(
+		src, pos, "E121",
+		"this '" + open + "' has no '" + close + "'",
+		"what starts with a '" + open + "' goes on over every line up to its '" + close + "', and there is none",
+		""
+	)
 }
 
 # Takes one token of a kind, and returns the position of the next one. why is the rule that needs it.
@@ -239,7 +252,12 @@ fn refuse_line(src: str, pos: int) {
 # One more level, refused before the token at pos is read.
 fn nest(src: str, pos: int, depth: int) -> int {
 	if depth == LEVELS {
-		source.refuse(src, pos, "E114", "nested more than 100 levels deep", "each block, case, ( ), argument, field, item, index, list of a type, not, ** and '-' or '~' with one side is a level; a part can be a variable or a function of its own", "")
+		source.refuse(
+			src, pos, "E114",
+			"nested more than 100 levels deep",
+			"each block, case, ( ), argument, field, item, index, list of a type, not, ** and '-' or '~' with one side is a level; a part can be a variable or a function of its own",
+			""
+		)
 	}
 	return depth + 1
 }
@@ -261,7 +279,13 @@ pub fn read_program(src: str) {
 	for is_import(src, pos) {
 		pos = take_line_end(src, read_import(src, pos))
 	}
-	for kind(src, pos) == "fn" or kind(src, pos) == "const" or kind(src, pos) == "struct" or kind(src, pos) == "enum" or kind(src, pos) == "pub" {
+	for (
+		kind(src, pos) == "fn"
+		or kind(src, pos) == "const"
+		or kind(src, pos) == "struct"
+		or kind(src, pos) == "enum"
+		or kind(src, pos) == "pub"
+	) {
 		pos = take_line_end(src, read_definition(src, pos))
 	}
 	refuse_import(src, pos)
@@ -279,7 +303,12 @@ pub fn read_program(src: str) {
 fn refuse_import(src: str, pos: int) {
 	if kind(src, pos) == "import" {
 		line := str(source.line_of(src, first_definition(src)))
-		source.refuse(src, pos, "E115", "an import comes before every function, constant, struct and enum", "the imports of a file are at its start, and its first definition is on line " + line, "move the import above line " + line)
+		source.refuse(
+			src, pos, "E115",
+			"an import comes before every function, constant, struct and enum",
+			"the imports of a file are at its start, and its first definition is on line " + line,
+			"move the import above line " + line
+		)
 	}
 }
 
@@ -288,12 +317,22 @@ fn refuse_import(src: str, pos: int) {
 fn refuse_variable(src: str, pos: int, public: str) {
 	k := kind(src, pos)
 	if k == "mut" {
-		source.refuse(src, pos, "E116", "mut is only for a variable of a function; a file has only constants, and they never change", "a line that starts with mut declares a variable, and a variable is always inside a function", "")
+		source.refuse(
+			src, pos, "E116",
+			"mut is only for a variable of a function; a file has only constants, and they never change",
+			"a line that starts with mut declares a variable, and a variable is always inside a function",
+			""
+		)
 	}
 	if k == "NAME" {
 		at := token.next(src, pos)
 		if byte_at(src, at) == 58 {
-			source.refuse(src, pos, "E117", "a constant needs const; write " + public + "const " + token.text(src, pos) + " := ...", "outside every function, only fn, const, struct and enum start a definition", "write " + public + "const " + token.text(src, pos) + " := ...")
+			source.refuse(
+				src, pos, "E117",
+				"a constant needs const; write " + public + "const " + token.text(src, pos) + " := ...",
+				"outside every function, only fn, const, struct and enum start a definition",
+				"write " + public + "const " + token.text(src, pos) + " := ..."
+			)
 		}
 	}
 }
@@ -314,7 +353,15 @@ pub fn read_import(src: str, pos: int) -> int {
 	at := take(src, take(src, start, "import", IMPORT), "STR", IMPORT)
 	if kind(src, at) == "as" {
 		if start != pos {
-			source.refuse(src, at, "E118", "pub import keeps the name of the module; write it without as", "other files use the module under the name of its file, so there is no other name to give", "write pub import " + source.visible(src, token.next(src, start), scan.end_of(src, token.next(src, start))))
+			source.refuse(
+				src, at, "E118",
+				"pub import keeps the name of the module; write it without as",
+				"other files use the module under the name of its file, so there is no other name to give",
+				(
+					"write pub import "
+					+ source.visible(src, token.next(src, start), scan.end_of(src, token.next(src, start)))
+				)
+			)
 		}
 		return take_name(src, token.next(src, at), IMPORT)
 	}
@@ -325,16 +372,27 @@ pub fn read_definition(src: str, pos: int) -> int {
 	mut at := pos
 	if kind(src, at) == "pub" {
 		at = token.next(src, at)
-		if kind(src, at) != "fn" and kind(src, at) != "const" and kind(src, at) != "struct" and kind(src, at) != "enum" {
+		if (
+			kind(src, at) != "fn" and kind(src, at) != "const" and kind(src, at) != "struct" and kind(src, at) != "enum"
+		) {
 			refuse_import(src, at)
 			refuse_variable(src, at, "pub ")
-			expected(src, at, "'fn', 'const', 'struct' or 'enum'", "pub makes a function, a constant, a struct, an enum or an import public, and nothing else", "")
+			expected(
+				src, at,
+				"'fn', 'const', 'struct' or 'enum'",
+				"pub makes a function, a constant, a struct, an enum or an import public, and nothing else",
+				""
+			)
 		}
 	}
 	if kind(src, at) == "const" {
 		why := "a constant is written const A := 1, and has the type of its value"
 		if kind(src, token.next(src, at)) == "mut" {
-			expected(src, token.next(src, at), describe("NAME"), "a constant never changes, so none is mut", "write const without mut")
+			expected(
+				src, token.next(src, at), describe("NAME"),
+				"a constant never changes, so none is mut",
+				"write const without mut"
+			)
 		}
 		value := take_declare(src, take_name(src, token.next(src, at), why), describe(":="), why)
 		if kind(src, value) == "object" {
@@ -357,7 +415,12 @@ pub fn read_definition(src: str, pos: int) -> int {
 
 # Refuses the value at pos in the value of a constant. what is its type, "a struct" or "an enum".
 pub fn refuse_constant(src: str, pos: int, what: str) {
-	source.refuse(src, pos, "E317", "a constant cannot be or use " + what, "a constant is a number, a bool or a str, which zerg works out when it builds the program", "")
+	source.refuse(
+		src, pos, "E317",
+		"a constant cannot be or use " + what,
+		"a constant is a number, a bool or a str, which zerg works out when it builds the program",
+		""
+	)
 }
 
 fn read_struct(src: str, pos: int) -> int {
@@ -366,7 +429,12 @@ fn read_struct(src: str, pos: int) -> int {
 		at = token.next(src, at)
 		for kind(src, at) != "}" {
 			if at == len(src) {
-				expected(src, at, "a field or '}'", "the struct that starts on line " + str(source.line_of(src, pos)) + " has no '}' of its own", "")
+				expected(
+					src, at,
+					"a field or '}'",
+					"the struct that starts on line " + str(source.line_of(src, pos)) + " has no '}' of its own",
+					""
+				)
 			}
 			at = take_line_end(src, read_field(src, at))
 		}
@@ -474,13 +542,23 @@ pub fn read_block(src: str, pos: int, depth: int) -> int {
 		at = token.next(src, at)
 		for kind(src, at) != "}" {
 			if at == len(src) {
-				expected(src, at, "a statement or '}'", "the block that starts on line " + str(source.line_of(src, pos)) + " has no '}' of its own", "")
+				expected(
+					src, at,
+					"a statement or '}'",
+					"the block that starts on line " + str(source.line_of(src, pos)) + " has no '}' of its own",
+					""
+				)
 			}
 			at = take_line_end(src, read_stmt(src, at, inner))
 		}
 	}
 	if kind(src, at) != "}" {
-		expected(src, at, describe("}"), "each statement of a block has a line of its own, below the '{'", "start a new line after the '{'")
+		expected(
+			src, at,
+			describe("}"),
+			"each statement of a block has a line of its own, below the '{'",
+			"start a new line after the '{'"
+		)
 	}
 	return token.next(src, at)
 }
@@ -514,13 +592,23 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 		if (is_term(after) or is_factor(after) or after == "**") and byte_at(src, scan.end_of(src, at)) == 61 {
 			help = "write " + token.text(src, pos) + " = " + token.text(src, pos) + " " + after + " ..."
 		}
-		expected(src, at, "':=', ':', '=', '.', '[' or '('", "a statement that starts with a name declares it with := or a type, changes it or an item of it with =, or calls it with ( ), as in a := 1, a: int = 1, a = 1 or f(1)", help)
+		expected(
+			src, at,
+			"':=', ':', '=', '.', '[' or '('",
+			"a statement that starts with a name declares it with := or a type, changes it or an item of it with =, or calls it with ( ), as in a := 1, a: int = 1, a = 1 or f(1)",
+			help
+		)
 	}
 	if k == "if" or k == "for" {
 		end := read_block(src, read_head(src, pos, depth), depth)
 		if k == "if" and kind(src, end) == "else" {
 			if kind(src, token.next(src, end)) == "if" {
-				expected(src, token.next(src, end), describe("{"), "there is no else if: an else is followed by a block, which can hold another if", "write else {, then the if on the next line, and one more '}' at the end")
+				expected(
+					src, token.next(src, end),
+					describe("{"),
+					"there is no else if: an else is followed by a block, which can hold another if",
+					"write else {, then the if on the next line, and one more '}' at the end"
+				)
 			}
 			return read_block(src, token.next(src, end), depth)
 		}
@@ -535,7 +623,12 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 			expected(src, token.next(src, pos), "a value", "print is a keyword, so no variable has it as its name", "")
 		}
 		if after == "NEWLINE" or after == "EOF" or after == "}" {
-			expected(src, token.next(src, pos), "a value", "a print takes one value, as in print x; an empty line is print \"\"", "")
+			expected(
+				src, token.next(src, pos),
+				"a value",
+				"a print takes one value, as in print x; an empty line is print \"\"",
+				""
+			)
 		}
 		return read_value(src, token.next(src, pos), depth)
 	}
@@ -545,7 +638,9 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 			expected(src, token.next(src, pos), "a value", "assert is a keyword, so no variable has it as its name", "")
 		}
 		if after == "NEWLINE" or after == "EOF" or after == "}" {
-			expected(src, token.next(src, pos), "a value", "an assert takes one condition, a bool, as in assert x == 1", "")
+			expected(
+				src, token.next(src, pos), "a value", "an assert takes one condition, a bool, as in assert x == 1", ""
+			)
 		}
 		return read_condition(src, token.next(src, pos), depth, "NEWLINE")
 	}
@@ -562,7 +657,11 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 	if k == "break" or k == "continue" {
 		after := kind(src, token.next(src, pos))
 		if is_change(after) or after == "(" {
-			expected(src, token.next(src, pos), describe("NEWLINE"), k + " is a keyword, so nothing can have it as its name", "")
+			expected(
+				src, token.next(src, pos), describe("NEWLINE"),
+				k + " is a keyword, so nothing can have it as its name",
+				""
+			)
 		}
 		return token.next(src, pos)
 	}
@@ -570,7 +669,12 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 		refuse_struct(src, pos)
 	}
 	if k == "const" {
-		source.refuse(src, pos, "E119", "const is only for a constant of a file, outside every function; a variable is written without it", "a variable without mut never changes either, so a := 1 is all that a function needs", "")
+		source.refuse(
+			src, pos, "E119",
+			"const is only for a constant of a file, outside every function; a variable is written without it",
+			"a variable without mut never changes either, so a := 1 is all that a function needs",
+			""
+		)
 	}
 	mut why := "a statement starts with a name, mut, if, for, match, print, assert, return, break or continue"
 	mut help := ""
@@ -582,7 +686,9 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 		help = "write } else {"
 	}
 	if (k == "struct" or k == "enum") and bytes.is_word(byte_at(src, token.next(src, pos))) {
-		why = "structs and enums are only defined outside every function, and the function around this line has not ended"
+		why = (
+			"structs and enums are only defined outside every function, and the function around this line has not ended"
+		)
 	}
 	if k == "fn" or k == "import" or k == "pub" {
 		why = "functions and imports are only outside every function, and the function around this line has not ended"
@@ -614,7 +720,11 @@ fn read_condition(src: str, pos: int, depth: int, end: str) -> int {
 		refuse_struct(src, last_operand(src, pos, at))
 	}
 	if k == "=" {
-		expected(src, at, describe(end), "a condition is one value of type bool, and = gives none: it only changes a variable", "write == to compare")
+		expected(
+			src, at, describe(end),
+			"a condition is one value of type bool, and = gives none: it only changes a variable",
+			"write == to compare"
+		)
 	}
 	if is_compare(k) {
 		expected(src, at, describe(end), COMPARE, "")
@@ -733,7 +843,10 @@ pub fn read_case(src: str, pos: int, depth: int) -> int {
 	if k == "object" and byte_at(src, token.next(src, at)) == 123 {
 		refuse_struct(src, at)
 	}
-	if k != "NAME" and k != "mut" and k != "if" and k != "for" and k != "match" and k != "print" and k != "assert" and k != "return" and k != "break" and k != "continue" and k != "const" {
+	if (
+		k != "NAME" and k != "mut" and k != "if" and k != "for" and k != "match" and k != "print" and k != "assert"
+		and k != "return" and k != "break" and k != "continue" and k != "const"
+	) {
 		expected(src, at, "a statement or '{'", BODY, "")
 	}
 	return read_stmt(src, at, nest(src, at, depth))
@@ -770,7 +883,10 @@ fn read_pattern(src: str, pos: int) -> int {
 pub fn read_case_value(src: str, pos: int) -> int {
 	k := kind(src, pos)
 	if k == "-" {
-		return take(src, token.next(src, pos), "INT", "a '-' in a case is only before an integer, as in -1 => f(); the name of a constant has none before it, and no case has a float")
+		return take(
+			src, token.next(src, pos), "INT",
+			"a '-' in a case is only before an integer, as in -1 => f(); the name of a constant has none before it, and no case has a float"
+		)
 	}
 	if k == "NAME" {
 		at := read_dotted(src, token.next(src, pos))
@@ -939,7 +1055,12 @@ fn refuse_struct(src: str, pos: int) {
 	if value == "object{...}" {
 		value = "object{}"
 	}
-	source.refuse(src, pos, "E120", value + " is always a whole value; give it a name first", "a struct is created after :=, =, print or return, as an argument, a field or an item of a list, and never in a condition, in ( ), as an index or beside an operator, so a '{' after a condition always starts a block", "declare a variable before this line, as in x := " + value + ", and use x")
+	source.refuse(
+		src, pos, "E120",
+		value + " is always a whole value; give it a name first",
+		"a struct is created after :=, =, print or return, as an argument, a field or an item of a list, and never in a condition, in ( ), as an index or beside an operator, so a '{' after a condition always starts a block",
+		"declare a variable before this line, as in x := " + value + ", and use x"
+	)
 }
 
 pub fn read_expr(src: str, pos: int, depth: int) -> int {
@@ -1111,11 +1232,21 @@ fn read_embedded(src: str, pos: int, depth: int) {
 	mut at := first_brace(src, pos)
 	for byte_at(src, at) == 123 {
 		if kind(src, embedded(src, at)) == "}" {
-			source.refuse(src, at, "E112", "this {} is empty; write {{}} for the characters '{}'", "each {...} of an f-string shows one value, so it holds an expression", "")
+			source.refuse(
+				src, at, "E112",
+				"this {} is empty; write {{}} for the characters '{}'",
+				"each {...} of an f-string shows one value, so it holds an expression",
+				""
+			)
 		}
 		end := read_expr(src, embedded(src, at), depth)
 		if kind(src, end) != "}" {
-			expected(src, end, "'}'", "each {...} of an f-string holds one expression and nothing else, such as a format or a second value", "")
+			expected(
+				src, end,
+				"'}'",
+				"each {...} of an f-string holds one expression and nothing else, such as a format or a second value",
+				""
+			)
 		}
 		at = next_brace(src, at)
 	}
@@ -1127,7 +1258,9 @@ fn refuse_no_value(src: str, pos: int) {
 	if k == "object" and byte_at(src, token.next(src, pos)) == 123 {
 		refuse_struct(src, pos)
 	}
-	mut why := "a value is a number, a string, a character, true, false, a name, a call, a list, or an expression in ( )"
+	mut why := (
+		"a value is a number, a string, a character, true, false, a name, a call, a list, or an expression in ( )"
+	)
 	mut help := ""
 	if k == "NEWLINE" or k == "EOF" {
 		why = "outside ( ) and [ ], an expression ends on the line where it starts, and every operator, '(', ',', := and = has a value after it"
@@ -1174,7 +1307,10 @@ fn refuse_no_value(src: str, pos: int) {
 
 # Takes the '.' at pos and the name after it.
 fn take_dotted(src: str, pos: int) -> int {
-	return take_name(src, token.next(src, pos), "after a '.' comes a name of the module before it, as in lexer.next(), a field of the value before it, as in p.x, a function of a list, as in xs.pop(), or a variant of the enum before it, as in Shape.Empty; a number has a digit there, as in 1.5")
+	return take_name(
+		src, token.next(src, pos),
+		"after a '.' comes a name of the module before it, as in lexer.next(), a field of the value before it, as in p.x, a function of a list, as in xs.pop(), or a variant of the enum before it, as in Shape.Empty; a number has a digit there, as in 1.5"
+	)
 }
 
 # The call that starts at pos, or the assignment to a field or an item.
@@ -1200,7 +1336,12 @@ fn read_place_stmt(src: str, pos: int, depth: int) -> int {
 		refuse_struct(src, pos)
 	}
 	if k != "(" {
-		expected(src, at, "'=' or '('", "a statement that starts with a name and a '.' changes a field, as in p.x = 1, or calls a function, as in lexer.next() or xs.append(1)", "")
+		expected(
+			src, at,
+			"'=' or '('",
+			"a statement that starts with a name and a '.' changes a field, as in p.x = 1, or calls a function, as in lexer.next() or xs.append(1)",
+			""
+		)
 	}
 	return read_call_args(src, at, depth)
 }
@@ -1405,7 +1546,11 @@ pub fn first_definition(src: str) -> int {
 # Tells whether the definition at pos is a test: a function of a file of tests whose name starts with test.
 pub fn is_test(src: str, pos: int) -> bool {
 	name := name_of(src, pos)
-	return source.is_test(src) and definition(src, pos) == "fn" and (bytes.has_at(src, name, "test") or bytes.has_at(src, name, "Test"))
+	return (
+		source.is_test(src)
+		and definition(src, pos) == "fn"
+		and (bytes.has_at(src, name, "test") or bytes.has_at(src, name, "Test"))
+	)
 }
 
 # What the definition at pos is: "fn", "const", "struct" or "enum".

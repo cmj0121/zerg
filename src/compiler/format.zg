@@ -37,7 +37,10 @@ pub fn files() {
 		ordered := order(src)
 		formatted := format(ordered)
 		if not same_imports(src, ordered) or shape(ordered, source.source_start(src)) != shape(formatted, 0) {
-			internal_error("zerg fmt changed the tokens of " + arg(n) + "; please report this bug, with the source, at https://github.com/cmj0121/zerg/issues")
+			internal_error(
+				"zerg fmt changed the tokens of " + arg(n)
+				+ "; please report this bug, with the source, at https://github.com/cmj0121/zerg/issues"
+			)
 		}
 		if io.read_file(arg(n)) != formatted {
 			if check {
@@ -522,13 +525,21 @@ fn commented(src: str, pos: int, end: int) -> bool {
 
 # Tells whether word starts a statement or a definition whose '{' is a block.
 fn has_block(word: str) -> bool {
-	return word == "fn" or word == "pub" or word == "struct" or word == "enum" or word == "if" or word == "for" or word == "match" or word == "}"
+	return (
+		word == "fn" or word == "pub" or word == "struct" or word == "enum" or word == "if" or word == "for"
+		or word == "match" or word == "}"
+	)
 }
 
 # Tells whether word is a name, before the '(' of a call. An f-string and a byte end with a quote.
 fn is_name(word: str) -> bool {
 	c := byte_at(word, 0)
-	return bytes.is_word(c) and not bytes.is_digit(c) and not syntax.is_keyword(word) and bytes.is_word(byte_at(word, len(word) - 1))
+	return (
+		bytes.is_word(c)
+		and not bytes.is_digit(c)
+		and not syntax.is_keyword(word)
+		and bytes.is_word(byte_at(word, len(word) - 1))
+	)
 }
 
 # The code of the statement line, which ends with a line end, with its comments, without that line end and its
@@ -701,13 +712,19 @@ fn is_value(word: str) -> bool {
 
 # Tells whether a whole expression may start right after the token prev.
 fn starts_expr(prev: str) -> bool {
-	return prev == ":=" or prev == "=" or prev == "if" or prev == "for" or prev == "in" or prev == "match" or prev == "return" or prev == "print" or prev == "(" or prev == "," or prev == "[" or prev == ":"
+	return (
+		prev == ":=" or prev == "=" or prev == "if" or prev == "for" or prev == "in" or prev == "match"
+		or prev == "return" or prev == "print" or prev == "(" or prev == "," or prev == "[" or prev == ":"
+	)
 }
 
 # Tells whether a whole expression may end right before the token next, which is "" at the end of
 # the line.
 fn ends_expr(next: str) -> bool {
-	return next == "" or next == "{" or next == "," or next == ")" or next == "]" or next == "}" or next == "if" or next == "=>" or next == "for"
+	return (
+		next == "" or next == "{" or next == "," or next == ")" or next == "]" or next == "}" or next == "if"
+		or next == "=>" or next == "for"
+	)
 }
 
 # Tells whether a space goes between the token prev and the token word. tight tells whether prev is a

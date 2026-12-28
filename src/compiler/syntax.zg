@@ -200,7 +200,7 @@ fn refuse_line(src: str, pos: int) {
 		why = COMPARE
 	}
 	if k == "." {
-		why = "a '.' is between a module and a name of it, as in lexer.next(), between a variable and a field, as in p.x, after a list in a variable, as in xs.pop(), or between two digits, as in 1.5"
+		why = "a call that is a statement ends with its ')'; a '.' after it takes a part of its result, which only a value does, as in x := f().x, and only a variable changes"
 	}
 	if k == "else" {
 		why = "an else belongs to an if, and follows the '}' of its block; a for, a match and a return x if c have none"
@@ -971,11 +971,11 @@ fn read_power(src: str, pos: int, depth: int) -> int {
 
 pub fn read_primary(src: str, pos: int, depth: int) -> int {
 	mut at := read_operand(src, pos, depth)
-	for kind(src, at) == "[" {
-		item := read_index(src, at, depth)
-		at = read_dotted(src, item)
-		if at != item and kind(src, at) == "(" {
-			at = read_call_args(src, at, depth)
+	for kind(src, at) == "[" or kind(src, at) == "." {
+		if kind(src, at) == "[" {
+			at = read_index(src, at, depth)
+		} else {
+			at = read_called(src, take_dotted(src, at), depth)
 		}
 	}
 	return at
@@ -995,6 +995,14 @@ fn read_dotted(src: str, pos: int) -> int {
 	return at
 }
 
+# The arguments at pos, right after a name, of which there may be none.
+fn read_called(src: str, pos: int, depth: int) -> int {
+	if kind(src, pos) == "(" {
+		return read_call_args(src, pos, depth)
+	}
+	return pos
+}
+
 pub fn read_operand(src: str, pos: int, depth: int) -> int {
 	k := kind(src, pos)
 	if k == "INT" or k == "FLOAT" or k == "STR" or k == "RUNE" or k == "BYTE" or k == "true" or k == "false" {
@@ -1005,11 +1013,7 @@ pub fn read_operand(src: str, pos: int, depth: int) -> int {
 		return token.next(src, pos)
 	}
 	if k == "NAME" {
-		at := read_dotted(src, token.next(src, pos))
-		if kind(src, at) == "(" {
-			return read_call_args(src, at, depth)
-		}
-		return at
+		return read_called(src, token.next(src, pos), depth)
 	}
 	if k == "(" {
 		at := token.next(src, pos)
@@ -1128,7 +1132,7 @@ fn refuse_no_value(src: str, pos: int) {
 
 # Takes the '.' at pos and the name after it.
 fn take_dotted(src: str, pos: int) -> int {
-	return take_name(src, token.next(src, pos), "after a '.' comes a name of the module before it, as in lexer.next(), a field of the value before it, as in p.x, a function of a list, as in xs.pop(), or a variant of the enum before it, as in Shape.Empty")
+	return take_name(src, token.next(src, pos), "after a '.' comes a name of the module before it, as in lexer.next(), a field of the value before it, as in p.x, a function of a list, as in xs.pop(), or a variant of the enum before it, as in Shape.Empty; a number has a digit there, as in 1.5")
 }
 
 # The call that starts at pos, or the assignment to a field or an item.
@@ -1258,6 +1262,14 @@ pub fn called_name(src: str, pos: int) -> int {
 		name = after_dot(src, name)
 	}
 	return name
+}
+
+# The token after the operand at pos, which has every '.' of the name that is used there: all of a.b.f().
+pub fn operand_end(src: str, pos: int) -> int {
+	if kind(src, pos) == "NAME" {
+		return read_called(src, token.next(src, called_name(src, pos)), 0)
+	}
+	return read_operand(src, pos, 0)
 }
 
 # The name after the one at pos and its '.'.

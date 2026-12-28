@@ -259,6 +259,9 @@ pub fn declare_new(src: str, pos: int, typ: str, functions: str, variables: str)
 	if has(functions, word) {
 		source.refuse(src, pos, "E216", word + " is already a function", word + place(functions, "", word) + ", and a variable or a parameter never hides a function", "")
 	}
+	if is_type(word) {
+		source.refuse(src, pos, "E216", word + " is already a type", word + " is a builtin, and a variable or a parameter never hides a type", "")
+	}
 	if has(functions, "at " + word) {
 		source.refuse(src, pos, "E216", word + " is already a constant", "const " + word + " is on line " + line_of(functions, word) + ", and a variable or a parameter never hides a constant", "")
 	}
@@ -608,7 +611,7 @@ fn check_other(src: str, pos: int, called: bool, functions: str) {
 	if has(functions, "type " + source.module(src) + "." + word) {
 		refuse_type(src, pos, called, functions)
 	}
-	# A type is no function, so T(x) is a conversion: a variable with the name of T was found before.
+	# No variable has the name of a type, so T(x) is always a conversion.
 	if not (called and is_type(word)) {
 		if not has(functions, "at " + word) {
 			if called and word == "read_file" {

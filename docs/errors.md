@@ -162,7 +162,7 @@ fn main() {
 | `E213` | no name takes the place of a builtin or a type       | `<name> is a builtin`, `<name> is a type; ...`   |
 | `E214` | a name is declared once in its place                 | `<name> is already declared`, `... a module`     |
 | `E215` | each field and each variant has a name of its own    | `<name> is already a field`, `... a variant`     |
-| `E216` | a variable never hides a definition or a module      | `<name> is already a function`, and the others   |
+| `E216` | a variable never hides a definition, module or type  | `<name> is already a function`, and the others   |
 | `E217` | no new variable hides a `mut` variable               | `<name> is already a mut variable; ...`          |
 | `E218` | a name is declared before it is used                 | `<name> is not declared`                         |
 | `E219` | a type is a type of Zerg or of the file              | `<name> is not a type`                           |
@@ -410,6 +410,7 @@ Then each function is checked in the order of its source, its parameters first:
 | Message                                   | At                  | When                                            |
 | ----------------------------------------- | ------------------- | ----------------------------------------------- |
 | `<name> is already a function`            | the declared name   | a function or a builtin has the name            |
+| `<name> is already a type`                | the declared name   | it is the name of a type, such as `str`         |
 | `<name> is already a constant`            | the declared name   | a constant of the file has the name             |
 | `<name> is already a struct`              | the declared name   | a `struct` of the file has the name             |
 | `<name> is already an enum`               | the declared name   | an `enum` of the file has the name              |

@@ -154,7 +154,7 @@ fn main() {
 | `E213` | 名稱不取代 builtin 或型別                        | `<name> is a builtin`, `<name> is a type; ...`  |
 | `E214` | 名稱在它的位置只宣告一次                         | `<name> is already declared`, `... a module`    |
 | `E215` | 每個欄位與變體都有自己的名稱                     | `<name> is already a field`, `... a variant`    |
-| `E216` | 變數不遮蔽定義或模組                             | `<name> is already a function`, and the others  |
+| `E216` | 變數不遮蔽定義、模組或型別                       | `<name> is already a function`, and the others  |
 | `E217` | 新變數不遮蔽 `mut` 變數                          | `<name> is already a mut variable; ...`         |
 | `E218` | 名稱在使用前宣告                                 | `<name> is not declared`                        |
 | `E219` | 型別是 Zerg 或檔案的型別                         | `<name> is not a type`                          |
@@ -393,6 +393,7 @@ NEWLINE，所以 parser 停在它的行尾，或 `fields` 中更後面的一行�
 | 訊息                                      | 位置       | 時機                                           |
 | ----------------------------------------- | ---------- | ---------------------------------------------- |
 | `<name> is already a function`            | 宣告的名稱 | 某個函式或 builtin 已有這個名稱                |
+| `<name> is already a type`                | 宣告的名稱 | 它是型別的名稱，例如 `str`                     |
 | `<name> is already a constant`            | 宣告的名稱 | 該檔案的某個常數已有這個名稱                   |
 | `<name> is already a struct`              | 宣告的名稱 | 該檔案的某個 `struct` 已有這個名稱             |
 | `<name> is already an enum`               | 宣告的名稱 | 該檔案的某個 `enum` 已有這個名稱               |

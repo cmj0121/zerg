@@ -493,7 +493,8 @@ In a function, `<name>{...}` is a value that is created:
 | `only <file> can create a <name>`             | the name            | of another file, with a private field |
 | `the field <field> of <name> is private; ...` | the field           | read or changed in another file       |
 
-¹ [Where a value is created](language.md#where-a-value-is-created). The parser finds it, before any other error here.
+¹ [Where a value is created](language.md#where-a-value-is-created). An item of a list is a whole value; an index is
+none. The parser finds it, before any other error here.
 
 The fields are checked one by one, each name before its value.
 

@@ -258,13 +258,16 @@ fn main() {
 | `return`                    | `return Point{x: 1, y: 2}`             | 可以   |
 | 參數                        | `move(Point{x: 1, y: 2})`              | 可以   |
 | `print`                     | `print Point{x: 1, y: 2}`              | 可以   |
+| list 在 `[ ]` 中的項目      | `[Point{x: 1, y: 2}, p]`               | 可以   |
+| list 在 `for` 之前的項目    | `[Point{x: n, y: 0} for n in ns]`      | 可以   |
 | 運算子的一側，或在 `( )` 中 | `(Point{x: 1, y: 2})`                  | 不行   |
-| list 在 `[ ]` 中的項目      | `[Point{x: 1, y: 2}]`                  | 不行   |
+| 索引                        | `xs[Point{x: 1, y: 2}]`                | 不行   |
 | 條件，或 `match` 比對的值   | `if p == Point{x: 1, y: 2} {`          | 不行   |
 | `for` 走訪的 list           | `for p in Path{points: ps} {`          | 不行   |
 | 單獨一個述句                | `Point{x: 1, y: 2}`                    | 不行   |
 
 不行的位置請先把它存成變數。因此條件或 `for` 走訪的 list 之後的 `{` 一定是區塊的開頭，`if a {}` 只有一種讀法。
+在 `for p in [Point{x: 1, y: 2}] {` 中，區塊從 `]` 之後開始。
 
 ### 其他檔案的欄位
 
@@ -433,7 +436,7 @@ fn main() {
 - `x` 只能在 `v` 與 `c` 中使用，並隨 `]` 結束。
 - 項目的型別是 `v` 的型別；`v` 只由數字組成時，由 list 所在的位置決定。
 - 只有一個 `for`，以及最多一個 `if`。`v` 也可以是 list comprehension，用來產生 list 的 list。
-- 其中沒有一處能直接[建立 `struct`](#可以建立值的位置)，但可以由函式建立，例如 `[point(n) for n in ns]`。
+- `v` 可以[建立 `struct`](#可以建立值的位置)，例如 `[Point{x: n, y: 0} for n in ns]`，但 `xs` 與 `c` 不行。
 
 ### struct 裡的 list
 

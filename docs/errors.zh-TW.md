@@ -474,7 +474,8 @@ NEWLINE，所以 parser 停在它的行尾，或 `fields` 中更後面的一行�
 | `only <file> can create a <name>`             | 該名稱           | 屬於其他檔案，且有 private 欄位    |
 | `the field <field> of <name> is private; ...` | 該欄位           | 在其他檔案讀取或修改               |
 
-¹ 見[可以建立值的位置](language.zh-TW.md#可以建立值的位置)。由 parser 找到，因此先於這裡的其他錯誤。
+¹ 見[可以建立值的位置](language.zh-TW.md#可以建立值的位置)。list 的項目是一整個值，索引則不是。
+由 parser 找到，因此先於這裡的其他錯誤。
 
 欄位逐一檢查，先檢查名稱，再檢查它的值。
 

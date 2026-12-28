@@ -16,7 +16,8 @@ fn main() {
 ```
 
 ```sh
-zerg hello.zg -o hello && ./hello
+zerg run hello.zg          # build it and run it
+zerg hello.zg -o hello     # build the program hello
 ```
 
 ## Highlights

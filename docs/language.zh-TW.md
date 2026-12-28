@@ -709,18 +709,22 @@ f-string 是帶有值的文字，寫出來就像它的結果：
 
 builtin 是 `zerg` 的原始碼需要、而 Zerg 無法表達的功能：
 
-| Builtin                                        | 作用                                                             |
-| ---------------------------------------------- | ---------------------------------------------------------------- |
-| `arg(i: int) -> str`                           | 程式的一個引數，從 0 起算；數量不足時為空                        |
-| `program_folder() -> str`                      | 程式所在的資料夾，以 `/` 結尾；找不到時為空                      |
-| `file_exists(folder: str, path: str) -> bool`  | `folder` 之下的檔案，大小寫須完全相同；`folder` 可以是空的       |
-| `len(s: str) -> int`                           | 位元組數                                                         |
-| `len(xs: list[T]) -> int`                      | 項目的數量，適用於任何型別的 list                                |
-| `byte_at(s: str, i: int) -> int`               | 一個位元組                                                       |
-| `slice(s: str, from: int, to: int) -> str`     | 從 `from` 到 `to`（不含 `to`）的位元組                           |
-| `cc(code: str, runtime: str, out: str) -> int` | 編譯 C；回傳 `cc` 的結束碼，沒有 `cc` 為 127，沒有 runtime 為 -1 |
-| `fail(why: str)`                               | 在 stderr 說明原因並以 1 結束                                    |
-| `internal_error(why: str)`                     | 在 stderr 印出 `internal error:` 與原因，並以 3 結束             |
+| Builtin                                         | 作用                                                             |
+| ----------------------------------------------- | ---------------------------------------------------------------- |
+| `arg(i: int) -> str`                            | 程式的一個引數，從 0 起算；數量不足時為空                        |
+| `program_folder() -> str`                       | 程式所在的資料夾，以 `/` 結尾；找不到時為空                      |
+| `file_exists(folder: str, path: str) -> bool`   | `folder` 之下的檔案，大小寫須完全相同；`folder` 可以是空的       |
+| `len(s: str) -> int`                            | 位元組數                                                         |
+| `len(xs: list[T]) -> int`                       | 項目的數量，適用於任何型別的 list                                |
+| `byte_at(s: str, i: int) -> int`                | 一個位元組                                                       |
+| `slice(s: str, from: int, to: int) -> str`      | 從 `from` 到 `to`（不含 `to`）的位元組                           |
+| `cc(code: str, runtime: str, out: str) -> int`  | 編譯 C；回傳 `cc` 的結束碼，沒有 `cc` 為 127，沒有 runtime 為 -1 |
+| `run_c(code: str, runtime: str, i: int) -> int` | 編譯 C、執行它，並以相同的結果結束                               |
+| `fail(why: str)`                                | 在 stderr 說明原因並以 1 結束                                    |
+| `internal_error(why: str)`                      | 在 stderr 印出 `internal error:` 與原因，並以 3 結束             |
+
+C 無法編譯時，`run_c` 不執行任何東西，並回傳與 `cc` 相同的值。程式收到的是從第 `i` 個開始的參數。
+其餘規則見 [zerg run](architecture.zh-TW.md#zerg-run)。
 
 ## 標準函式庫
 

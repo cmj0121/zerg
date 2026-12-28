@@ -231,6 +231,7 @@ module.
 ## The call to the C compiler
 
 Both call `cc`, found in `PATH`. The command line is `zerg [build] <file.zg> -o <out>`, and `zerg0 -v` logs each step.
+`zerg run <file.zg> [<argument>...]` builds a program for one run, and [runs it](#zerg-run).
 `zerg explain <code>` calls none: it prints the [explanation](errors.md#the-codes) of a code, from `../lib/zerg/explain`,
 then `../src/compiler/explain`.
 `zerg fmt [--check] <file.zg>...` builds nothing: it [formats](format.md) the files, or with `--check` lists those
@@ -262,6 +263,25 @@ appears at `out`, or takes the place of the program there, while `cc` runs. It r
 `zerg0` has `cc` write to `out`, whatever is there: only `make build` calls it.
 
 A build that fails never leaves an executable.
+
+### zerg run
+
+`zerg run main.zg a b` builds `main.zg` and runs it with the arguments `a` and `b`. It does what `zerg main.zg -o main`
+and then `./main a b` do, without a `main` to look after:
+
+- All that follows the file is for the program, byte for byte, also `-o` or an empty argument. `zerg` never reads it.
+- The program runs in the current folder, with the stdin, stdout and stderr of `zerg`.
+- `zerg` exits with the exit code of the program, or with 128 and the number of the signal that ended it, as a shell
+  does.
+- When the build fails, nothing runs. The message and the exit code are those of `zerg build`.
+
+The builtin `run_c` does it. It has `cc` write the program to a new folder in `TMPDIR`, or in `/tmp` without one, and
+removes both when the program ends. That folder is the `program_folder()` of the program, and stays when the program
+leaves a file of its own in it.
+
+A Ctrl-C goes to the program too, which decides what it does. `zerg` waits for `cc` or the program to end, and then
+removes what it made. It passes a `SIGTERM` and a `SIGHUP` on to the program. Only a `SIGKILL` of `zerg` leaves the
+folder behind.
 
 ### When the C compiler fails
 

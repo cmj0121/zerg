@@ -734,18 +734,22 @@ A new sugar is added only when all of these hold, and the change that adds it pu
 
 They are what the source of `zerg` needs and Zerg cannot express:
 
-| Builtin                                        | What it does                                                       |
-| ---------------------------------------------- | ------------------------------------------------------------------ |
-| `arg(i: int) -> str`                           | an argument of the program, from 0; empty when there are fewer     |
-| `program_folder() -> str`                      | the folder of the program, with its `/`; empty when not found      |
-| `file_exists(folder: str, path: str) -> bool`  | a file below `folder`, by its exact case; `folder` may be empty    |
-| `len(s: str) -> int`                           | the number of bytes                                                |
-| `len(xs: list[T]) -> int`                      | the number of items, for a list of any type                        |
-| `byte_at(s: str, i: int) -> int`               | one byte                                                           |
-| `slice(s: str, from: int, to: int) -> str`     | the bytes from `from` up to, but not including, `to`               |
-| `cc(code: str, runtime: str, out: str) -> int` | compiles C: the code of `cc`, 127 with no `cc`, -1 with no runtime |
-| `fail(why: str)`                               | says why on stderr and exits 1                                     |
-| `internal_error(why: str)`                     | says `internal error:` and why on stderr, and exits 3              |
+| Builtin                                         | What it does                                                       |
+| ----------------------------------------------- | ------------------------------------------------------------------ |
+| `arg(i: int) -> str`                            | an argument of the program, from 0; empty when there are fewer     |
+| `program_folder() -> str`                       | the folder of the program, with its `/`; empty when not found      |
+| `file_exists(folder: str, path: str) -> bool`   | a file below `folder`, by its exact case; `folder` may be empty    |
+| `len(s: str) -> int`                            | the number of bytes                                                |
+| `len(xs: list[T]) -> int`                       | the number of items, for a list of any type                        |
+| `byte_at(s: str, i: int) -> int`                | one byte                                                           |
+| `slice(s: str, from: int, to: int) -> str`      | the bytes from `from` up to, but not including, `to`               |
+| `cc(code: str, runtime: str, out: str) -> int`  | compiles C: the code of `cc`, 127 with no `cc`, -1 with no runtime |
+| `run_c(code: str, runtime: str, i: int) -> int` | compiles C, runs it, and ends as it does                           |
+| `fail(why: str)`                                | says why on stderr and exits 1                                     |
+| `internal_error(why: str)`                      | says `internal error:` and why on stderr, and exits 3              |
+
+When the C does not compile, `run_c` runs nothing and gives what `cc` gives. The program gets the arguments
+from the one at `i` on. [zerg run](architecture.md#zerg-run) tells the rest.
 
 ## The standard library
 

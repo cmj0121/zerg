@@ -86,6 +86,8 @@ block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 #
 # A 'print' takes a value of any type. 'object' is a type without fields, and 'object{}' its only value.
 #
+# An 'assert' takes one condition, a bool, as an 'if' does, and no message of its own.
+#
 # An assignment may change one item of a list or one field of a struct, as in xs[0] = 1 or p.x = 1, also one further
 # inside, as in p.items[0].x = 1. A call is also one of a function of a list, as in xs.append(1) or p.items[0].append(1).
 # So 'change' reads every '.' and every 'index' first, and an 'indexed' has no call right after it. The compiler checks
@@ -96,7 +98,7 @@ block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 #
 # A 'break' and a 'continue' are only inside a loop, which the compiler checks after the syntax.
 
-stmt        ::= mut_stmt | name_stmt | if_stmt | for_stmt | match_stmt | print_stmt | return_stmt | 'break' | 'continue'
+stmt        ::= mut_stmt | name_stmt | if_stmt | for_stmt | match_stmt | print_stmt | assert_stmt | return_stmt | 'break' | 'continue'
 mut_stmt    ::= 'mut' NAME declare
 name_stmt   ::= NAME ( declare | change )
 declare     ::= ':=' value | ':' type '=' value
@@ -110,6 +112,7 @@ case_value  ::= '-'? INT | STR | RUNE | BYTE | 'true' | 'false' | NAME ( '.' NAM
 takes       ::= '(' taken ( ',' taken )* ')'
 taken       ::= NAME | '_'
 print_stmt  ::= 'print' value
+assert_stmt ::= 'assert' expr
 return_stmt ::= 'return' value ( 'if' expr )?
 value       ::= expr fields? | 'object' '{' '}'
 fields      ::= '{' ( NAME ':' value ( ',' NAME ':' value )* )? '}'

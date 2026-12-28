@@ -131,6 +131,7 @@ zg_str *zg_bytes_to_str(zg_list *bytes); // the text that a list[byte] holds
 zg_str *zg_quote(zg_str *s);
 
 void zg_print(zg_str *text); // writes text and a line end to stdout, at once
+void zg_fail_assert(zg_str *message); // writes message and a line end to stderr, and exits 2
 
 zg_str *zg_join(zg_str *a, zg_str *b);
 bool zg_same(zg_str *a, zg_str *b);

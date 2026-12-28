@@ -36,6 +36,9 @@ SPDX-FileCopyrightText: 2026 cmj
 | `make contract`  | 證明產生的 C 與 runtime 都遵循 [C 契約](c-contract.zh-TW.md)      |
 | `make programs`  | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試                    |
 
+`make fmt` 也把 repository 中的程式的每個 `\n` 換成 `\r\n` 再建出，證明 `zerg` 的輸出與產生的 C 都相同。
+這些檔案由它自己寫出，因為 git 可能改變檔案的換行。
+
 `testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
 執行 `make build selfhost anywhere failures run testfiles files print fmt vim examples explain contract`。`zerg-testdata`
 的 CI 每週以相同的 compiler 執行這些測試，也包括 macOS。

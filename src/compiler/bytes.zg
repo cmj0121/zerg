@@ -32,7 +32,7 @@ pub fn is_hex_digit(c: int) -> bool {
 # byte. After its last line end, where no token starts, it notes what they were, as ":12=255:".
 #
 # It also turns each line end inside a ( ) or a [ ] into a '\r', and notes the first '\r' that the source
-# itself has, which zerg refuses, as ":12=13:".
+# itself has with no '\n' after it, which zerg refuses, as ":12=13:".
 
 # The notes of src, or "" when it has none.
 pub fn notes(src: str) -> str {

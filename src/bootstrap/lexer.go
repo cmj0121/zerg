@@ -37,8 +37,10 @@ var operators = []string{
 }
 
 // Lex splits a source into tokens. The last one is the EOF. It panics with an *Error at text
-// that is no token. Every line of the source has its line end, so no token runs past the end.
+// that is no token. A "\r\n" is a line end as a "\n" is. Every line of the source has its
+// line end, so no token runs past the end.
 func Lex(src string) []Token {
+	src = strings.ReplaceAll(src, "\r\n", "\n")
 	var tokens []Token
 	line := 1
 	nest := 0 // the '(' and '[' that are open: a line end inside of one ends no statement
@@ -55,7 +57,7 @@ func Lex(src string) []Token {
 			line++
 		case c == ' ' || c == '\t':
 		case c == '#':
-			for src[end] != '\n' {
+			for src[end] != '\n' && src[end] != '\r' {
 				end++
 			}
 		case c == '"':
@@ -63,7 +65,7 @@ func Lex(src string) []Token {
 				if src[end] == '\\' {
 					end++
 				}
-				if src[end] == '\n' {
+				if src[end] == '\n' || src[end] == '\r' {
 					panic(&Error{line, src[pos:end]})
 				}
 				end++

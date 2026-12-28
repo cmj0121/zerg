@@ -17,6 +17,7 @@ Vim also needs `syntax on` and `filetype on` in its `vimrc`. Neovim has both by 
 Saving a whole buffer to a `.zg` file first writes it in [the one style](../../docs/format.md), with the `zerg` in
 `PATH`. The file is then what `zerg fmt` makes of it.
 
+- Each line then ends with `\n`, also in a file that had `\r\n`.
 - The cursor stays at the same code, and one undo takes the format back.
 - When `zerg fmt` refuses the source, the file is saved as it is, and the first line of the error is shown:
   `main.zg:3:5: ...`. `:messages` shows it again.

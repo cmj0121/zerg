@@ -12,8 +12,8 @@ What `zerg` refuses, in which order, and what it says.
 ## The contract of every refusal
 
 `zerg` refuses a program at its first error, as `file:line:col: message [code]`, where [the code](#the-codes) names
-the rule. Line and column count from 1, in bytes, and only `\n` starts a line. Which error is the first follows from
-this order:
+the rule. Line and column count from 1, in bytes, and only `\n` starts a line. A `\r\n` is read as a `\n`, so a
+file with either line end has the same errors at the same places. Which error is the first follows from this order:
 
 1. The lexer reads the source up to its first bad token, and stops there. A bad token is reported only when the parser
    reaches it, so an error of the parser before it wins.
@@ -244,7 +244,8 @@ fn main() {
 | `a byte holds only an ASCII character`                  | its `b`   | a character above 0x7f in a BYTE   |
 | `single quotes hold exactly one character`              | its start | not one, or no `'` after it        |
 
-- `\r` starts no token, also where it ends a comment. `!=` is an operator, and so is a single `&` or `|`.
+- A `\r` without a `\n` after it starts no token, also where it ends a comment. `!=` is an operator, and so is a
+  single `&` or `|`.
 - `0` is a whole INT, so `01` is refused at the `1`, and `0x` without a digit in hex, or `0X`, at the `x`. The INT
   before the byte is a token, and the parser may refuse it first.
 - What does not fit a FLOAT is no part of it: `1e+9` and `1E9` are refused at the letter, and `1.` at the `.`, by the

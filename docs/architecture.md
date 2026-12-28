@@ -101,10 +101,13 @@ error comes only from the recognizer. The C generator refuses nothing.
   becomes a SUB, the control character 26, so every position stays. What the bytes were comes after the last line end,
   as `:12=255:`, only for the first line that has one: no message is about a later line. So a `src` that ends with a
   line end is UTF-8, and has no note.
+- `source.read` turns each `\r\n` into a `\n` before anything else, so a file gives the same `src`, and the same C, with
+  either line end.
 - A line end inside a `( )` or a `[ ]` ends no statement, and a position does not tell whether it is inside of one. So
   `source.read` turns each such line end into a `\r`, which the lexer skips as a space and which still counts as a line.
-  No token has a `\r`, so the first one that the source itself has is noted, as `:12=13:`, and is refused. When a
-  bracket is never closed, the line ends after it stay, and `:open=12:` notes it: the parser stops at the first one.
+  No token has a `\r`, so the first one that the source itself has without a `\n` after it is noted, as `:12=13:`, and
+  is refused. When a bracket is never closed, the line ends after it stay, and `:open=12:` notes it: the parser stops
+  at the first one.
 - `load` gives every file once, as one `str`, each after its size and after the files it imports. `loading` holds the
   files that wait for `src`, which is how a cycle is found.
 - `number`, `signed` and `whole` are the types of an expression without a type, and tell what it can become: any type of

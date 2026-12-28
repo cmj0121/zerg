@@ -28,6 +28,7 @@ zerg fmt --check main.zg lexer.zg    # change nothing, only tell
 | A comment on its own line  | the indent of the block it is in                                                      |
 | A comment after code       | two spaces before it, and not lined up with other lines                               |
 | The end of the file        | exactly one line end                                                                  |
+| A line end                 | `\n`, also for a line that ended with `\r\n`                                          |
 | A `( )` that is not needed | removed: one around a `( )`, a whole expression, or one name or value                 |
 
 Here a tab is shown as four spaces:

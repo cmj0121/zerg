@@ -25,7 +25,7 @@
 #
 # NEWLINE ends a statement. Line breaks with nothing but SPACE and COMMENT between them are
 # one NEWLINE, and a file that does not end with one is read as if it did. EOF is the end
-# of the file.
+# of the file. A '\r' is only in a line break, right before its '\n'.
 #
 # A line break between a '(' and its ')', or between a '[' and its ']', is no NEWLINE: it is dropped
 # as a SPACE is. One after a '{' stays, since a '{' may start a 'block', so 'fields' reads its own.
@@ -46,7 +46,7 @@ STR     ::= '"' ( [^"\\\n\r] | '\' ( 'n' | 'r' | 't' | '0' | '"' | '\' ) )* '"'
 FSTR    ::= 'f"' ( [^"\\\n\r{}] | '\' ( 'n' | 'r' | 't' | '0' | '"' | '\' ) | '{{' | '}}' | '{' ( [^"'#{}\n\r] | ['] ( [^'\\\n\r] | '\' [nrt0'\\] ) ['] )* '}' )* '"'
 RUNE    ::= ['] ( [^'\\\n\r] | '\' [nrt0'\\] ) [']
 BYTE    ::= 'b' ['] ( [^'\\\n\r] | '\' [nrt0'\\] ) [']
-NEWLINE ::= [\n]
+NEWLINE ::= [\r]? [\n]
 SPACE   ::= [ \t] [ \t]*
 COMMENT ::= '#' [^\n\r]*
 

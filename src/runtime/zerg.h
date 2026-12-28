@@ -182,6 +182,10 @@ zg_str *f_slice(zg_str *s, int64_t from, int64_t to);
 // without the runtime. What cc says is shown only when ZERG_DEBUG_CC is set in the environment, and
 // is not empty.
 int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out);
+// Compiles C as cc does, into a new folder for temporary files, and runs the program with the arguments of
+// this one from the one at from on. Then it ends this one with the exit code of the program, or 128 and the
+// number of the signal that ended it, and leaves no program behind. When cc fails, it gives what cc gives.
+int64_t f_run_c(zg_str *code, zg_str *runtime, int64_t from);
 void f_fail(zg_str *why); // says why and exits 1
 void f_internal_error(zg_str *why); // says why the program itself is wrong and exits 3
 

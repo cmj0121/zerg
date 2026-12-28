@@ -46,9 +46,9 @@ pub fn read(name: str, path: str) -> str {
 	return name + ":" + str(text) + "\n" + notes
 }
 
-# The word build may be left out.
+# The place of the source on the command line. The word build may be left out.
 pub fn first_arg() -> int {
-	if arg(0) == "build" {
+	if arg(0) == "build" or arg(0) == "run" {
 		return 1
 	}
 	return 0

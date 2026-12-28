@@ -168,7 +168,7 @@ pub fn char_value(word: str) -> int {
 fn source_byte(src: str, pos: int) -> int {
 	if bytes.is_wrong(src, pos) {
 		notes := bytes.notes(src)
-		return integer.number(bytes.up_to(notes, bytes.after_part(notes, ":" + str(pos) + "="), 58))
+		return integer.number(bytes.up_to(notes, bytes.after_part(notes, ":" + str(pos) + "="), ":"))
 	}
 	return byte_at(src, pos)
 }

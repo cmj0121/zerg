@@ -39,7 +39,8 @@ for code in E000 e101 ../E101 E1011; do
 done
 echo "ok    the codes"
 
-# build <code> <side>: builds the main.zg of the program that the file of the code has after the line <side>:.
+# build <code> <side>: builds the main.zg of the program that the file of the code has after the line <side>:, or
+# runs its tests when it has a main_test.zg. The first line of err is what zerg refuses it with.
 build() {
 	rm -rf "$dir/$2"
 	mkdir "$dir/$2"
@@ -51,6 +52,11 @@ build() {
 	# <0xNN> stands for the one byte NN, which a file of text cannot hold when it is no UTF-8.
 	find "$dir/$2" -name '*.zg' -exec perl -pi -e 's/<0x([0-9a-f]{2})>/chr(hex($1))/ge' {} +
 	[ -s "$dir/$2/main.zg" ] || fail "$1: it has no $2 program"
+	if [ -e "$dir/$2/main_test.zg" ]; then
+		(cd "$dir/$2" && "$root/bin/zerg" test main.zg) >"$dir/tests" 2>&1 && return
+		sed 1d "$dir/tests" >"$dir/err"
+		return 1
+	fi
 	(cd "$dir/$2" && "$root/bin/zerg" main.zg -o prog) >/dev/null 2>"$dir/err"
 }
 

@@ -59,6 +59,9 @@ void zg_start(int argc, char **argv);
 // Called once after the program's main. Returns the exit code of the program.
 int zg_end(void);
 
+// Runs one test in a process of its own, prints name and how it ended, and tells zerg.
+void zg_test(const char *name, void (*test)(void));
+
 // Every function below takes over the strs and the lists it is given, and gives its result to the caller.
 // What cannot be done raises a runtime exception: the program says why and exits 2.
 
@@ -186,6 +189,9 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out);
 // this one from the one at from on. Then it ends this one with the exit code of the program, or 128 and the
 // number of the signal that ended it, and leaves no program behind. When cc fails, it gives what cc gives.
 int64_t f_run_c(zg_str *code, zg_str *runtime, int64_t from);
+// Goes on once for each file of tests, in a process of its own, and gives the file: the one at path, or all those
+// below the current folder when path is empty. This process waits, counts what zg_test tells, and ends.
+zg_str *f_test_file(zg_str *path);
 void f_fail(zg_str *why); // says why and exits 1
 void f_internal_error(zg_str *why); // says why the program itself is wrong and exits 3
 

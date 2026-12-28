@@ -9,6 +9,7 @@
 
 import "io"
 
+import "pkg:bytes"
 import "pkg:check"
 import "pkg:emit"
 import "pkg:format"
@@ -28,7 +29,11 @@ fn main() {
 			if arg(0) == "run" {
 				run()
 			} else {
-				compile()
+				if arg(0) == "test" {
+					test()
+				} else {
+					compile()
+				}
 			}
 		}
 	}
@@ -37,9 +42,9 @@ fn main() {
 fn compile() {
 	out := arg(source.first_arg() + 2)
 	if source.source() == "" or arg(source.first_arg() + 1) != "-o" or out == "" or arg(source.first_arg() + 3) != "" {
-		fail("usage: zerg [build] <file.zg> -o <out>, zerg run <file.zg> [<argument>...], zerg fmt <file.zg>... or zerg explain <code>")
+		fail("usage: zerg [build] <file.zg> -o <out>, zerg run <file.zg> [<argument>...], zerg test [<file.zg>], zerg fmt <file.zg>... or zerg explain <code>")
 	}
-	check_build(build(program(), out))
+	check_build(build(main_program(), out))
 }
 
 # Builds the program for this one run, and ends as it does. Only a build that fails comes back here. All that
@@ -48,7 +53,38 @@ fn run() {
 	if source.source() == "" {
 		fail("usage: zerg run <file.zg> [<argument>...]")
 	}
-	code := program()
+	run_program(main_program())
+}
+
+# Runs the tests beside the source, or all of them without one. zerg goes on after test_file once for each file
+# of tests, in a process of its own, so a file that is refused ends only that.
+fn test() {
+	name := arg(1)
+	if arg(2) != "" or (name != "" and not bytes.has_at(name, len(name) - 3, ".zg")) {
+		fail("usage: zerg test [<file.zg>]")
+	}
+	mut only := name
+	if name != "" {
+		only = slice(name, 0, len(name) - 3) + "_test.zg"
+	}
+	for bytes.has_at(only, 0, "./") {
+		only = slice(only, 2, len(only))
+	}
+	file := test_file(only)
+	if bytes.after_part(file, ":") >= 0 {
+		fail("the path of a file of tests has no ':'")
+	}
+	if not source.is_file(file) {
+		fail("there is no file " + file + ", in this exact case")
+	}
+	if not source.is_file(package.beside(file)) {
+		fail("there is no file " + package.beside(file) + ", and " + file + " is a part of that module")
+	}
+	run_program(program(package.load_tests(file), package.tested(file) + ":"))
+}
+
+# Builds the program of code and ends as it does, so only a build that fails comes back.
+fn run_program(code: str) {
 	mut result := run_c(code, "../lib/zerg", 2)
 	if result < 0 {
 		result = run_c(code, "../src/runtime", 2)
@@ -122,22 +158,43 @@ fn build(code: str, out: str) -> int {
 	return result
 }
 
-fn program() -> str {
+# The C of the program that the source is the main file of.
+fn main_program() -> str {
 	name := slice(source.source(), len(source.folder()), len(source.source()))
-	files := package.load(source.read("", source.source()), "", "//" + name + "//")
+	return program(package.load(source.read("", source.source()), "", "//" + name + "//"), "")
+}
+
+# The C of the program with these files. It runs the main of the file zerg is given, or the tests of the module
+# whose src starts with tested.
+fn program(files: str, tested: str) -> str {
+	mut shared := ""
+	mut calls := ""
+	if tested == "" {
+		calls = "\tf_main();\n"
+	}
 	mut known := scope.BUILTINS
 	mut head := "#include \"zerg.h\"\n\n"
 	mut body := ""
 	mut at := 0
 	for at < len(files) {
 		src := package.file_at(files, at)
-		functions := check.check(src, known)
+		mut names := known
+		if source.is_test(src) {
+			names = shared + known
+		}
+		functions := check.check(src, names)
+		if tested != "" and bytes.has_at(src, 0, tested) {
+			shared = scope.shared(src, functions)
+		}
 		head = head + emit.declarations(src, functions)
 		mut pos := syntax.first_definition(src)
 		for pos < len(src) {
 			if syntax.definition(src, pos) == "fn" {
 				head = head + emit.signature(src, pos, functions) + ";\n"
 				body = body + "\n" + emit.function(src, pos, functions)
+			}
+			if syntax.is_test(src, pos) {
+				calls = calls + emit.test_call(src, pos)
 			}
 			if syntax.definition(src, pos) == "struct" {
 				body = body + "\n" + emit.struct_functions(src, pos, functions)
@@ -150,5 +207,5 @@ fn program() -> str {
 		known = known + scope.exports(src, functions)
 		at = at + len(package.sized(src))
 	}
-	return head + body + "\nint main(int argc, char **argv) {\n\tzg_start(argc, argv);\n\tf_main();\n\treturn zg_end();\n}\n"
+	return head + body + "\nint main(int argc, char **argv) {\n\tzg_start(argc, argv);\n" + calls + "\treturn zg_end();\n}\n"
 }

@@ -63,6 +63,10 @@ pub fn line_of(names: str, word: str) -> str {
 		return value_of(names, "private " + word)
 	}
 	meaning := value_of(names, word)
+	params := bytes.after_part(meaning, ")")
+	if params >= 0 {
+		return slice(meaning, params, len(meaning))
+	}
 	mut start := len(meaning)
 	for start > 0 and bytes.is_digit(byte_at(meaning, start - 1)) {
 		start = start - 1
@@ -160,6 +164,30 @@ pub fn exports(src: str, functions: str) -> str {
 	return names
 }
 
+# The names of the definitions of src, as the file of its tests knows them besides what exports gives: without the
+# module before them. The line of each one also has the file, as "3 of a/b.zg".
+pub fn shared(src: str, functions: str) -> str {
+	of := " of " + source.file_name(src) + ":"
+	mut names := ":"
+	mut pos := syntax.first_definition(src)
+	for pos < len(src) {
+		word := token.text(src, syntax.name_of(src, pos))
+		line := str(source.line_of(src, pos)) + of
+		kind := syntax.definition(src, pos)
+		if kind == "fn" {
+			names = names + word + ":=" + value_of(functions, word) + of
+		}
+		if kind == "const" {
+			names = names + "at " + word + ":=:const " + word + ":=" + constant(functions, word) + ":line " + word + ":=" + line
+		}
+		if kind == "struct" or kind == "enum" {
+			names = names + "type " + source.module(src) + "." + word + ":=" + line
+		}
+		pos = token.next(src, syntax.read_definition(src, pos))
+	}
+	return names
+}
+
 # The enum typ and its variants, as they are among the names.
 fn enum_entries(functions: str, typ: str) -> str {
 	all := variants(functions, typ)
@@ -177,7 +205,7 @@ fn enum_entries(functions: str, typ: str) -> str {
 }
 
 # The functions of the runtime.
-pub const BUILTINS := ":arg:=str(int,):program_folder:=str():file_exists:=bool(str,str,):len:=int(str,):byte_at:=int(str,int,):slice:=str(str,int,int,):cc:=int(str,str,str,):run_c:=int(str,str,int,):fail:=(str,):internal_error:=(str,):"
+pub const BUILTINS := ":arg:=str(int,):program_folder:=str():file_exists:=bool(str,str,):len:=int(str,):byte_at:=int(str,int,):slice:=str(str,int,int,):cc:=int(str,str,str,):run_c:=int(str,str,int,):test_file:=str(str,):fail:=(str,):internal_error:=(str,):"
 
 # The functions of the runtime that only a file of the standard library has, under their names in C.
 pub const RUNTIME := ":zg_read_file:=str(str,):zg_read_bytes:=list[byte](str,):zg_write_file:=(str,str,):zg_find:=int(str,str,int,):"
@@ -778,7 +806,7 @@ fn refuse_module(src: str, pos: int) {
 # Refuses the enum typ, whose name is at at in the use at pos, when another file keeps it, and a '.' after
 # its variant.
 fn check_enum(src: str, pos: int, at: int, typ: str, functions: str) {
-	if has(functions, "private type " + typ) {
+	if module_of(typ) != source.module(src) and has(functions, "private type " + typ) {
 		refuse_private(src, pos, at, typ, functions)
 	}
 	variant := syntax.after_dot(src, at)

@@ -34,10 +34,10 @@ pub fn files() {
 	n = first
 	for arg(n) != "" {
 		src := read(n)
-		text := slice(src, len(source.module(src)) + 1, len(src) - 1)
+		text := slice(src, source.source_start(src), len(src) - 1)
 		ordered := order(src)
 		formatted := format(ordered)
-		if not same_imports(src, ordered) or shape(ordered, len(source.module(src)) + 1) != shape(formatted, 0) {
+		if not same_imports(src, ordered) or shape(ordered, source.source_start(src)) != shape(formatted, 0) {
 			internal_error("zerg fmt changed the tokens of " + arg(n) + "; please report this bug, with the source, at https://github.com/cmj0121/zerg/issues")
 		}
 		if formatted != text {
@@ -152,7 +152,7 @@ fn kind(src: str, pos: int, end: int) -> int {
 # Where the imports of src start: the comments right above the first import. The comments that
 # start the file stay, and so does what is between them and those.
 fn imports_from(src: str) -> int {
-	mut head := len(source.module(src)) + 1
+	mut head := source.source_start(src)
 	for head < len(src) and kind(src, head, line_end(src, head)) == 0 {
 		head = line_end(src, head) + 1
 	}
@@ -332,7 +332,7 @@ fn format(src: str) -> str {
 	mut held := ""
 	mut held_pending := false
 	mut held_depth := 0
-	mut pos := len(source.module(src)) + 1
+	mut pos := source.source_start(src)
 	for pos < len(src) {
 		end := line_end(src, pos)
 		at := skip_spaces(src, pos)

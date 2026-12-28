@@ -236,7 +236,7 @@ fn kind_below(src: str, pos: int, depth: int) -> str {
 }
 
 pub fn read_program(src: str) {
-	mut pos := scan.skip(src, len(source.module(src)) + 1)
+	mut pos := scan.skip(src, source.source_start(src))
 	if kind(src, pos) == "NEWLINE" {
 		pos = token.next(src, pos)
 	}
@@ -1310,7 +1310,7 @@ pub fn parts_end(src: str, pos: int) -> int {
 
 # The first token that is not a line end.
 pub fn first_token(src: str) -> int {
-	pos := scan.skip(src, len(source.module(src)) + 1)
+	pos := scan.skip(src, source.source_start(src))
 	if token.text(src, pos) == "\n" {
 		return token.next(src, pos)
 	}
@@ -1324,6 +1324,12 @@ pub fn first_definition(src: str) -> int {
 		pos = token.next(src, read_import(src, pos))
 	}
 	return pos
+}
+
+# Tells whether the definition at pos is a test: a function of a file of tests whose name starts with test.
+pub fn is_test(src: str, pos: int) -> bool {
+	name := name_of(src, pos)
+	return source.is_test(src) and definition(src, pos) == "fn" and (bytes.has_at(src, name, "test") or bytes.has_at(src, name, "Test"))
 }
 
 # What the definition at pos is: "fn", "const", "struct" or "enum".

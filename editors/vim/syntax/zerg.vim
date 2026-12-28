@@ -29,7 +29,7 @@ syntax keyword zergBoolean true false
 " stand out only where they are called.
 syntax match zergFunction "\<\h\w*\>" contained
 syntax match zergCall "\<\h\w*\>\ze\s*("
-syntax match zergBuiltin "\<\%(arg\|program_folder\|file_exists\|len\|byte_at\|slice\|cc\|run_c\|fail\|internal_error\)\>\ze\s*("
+syntax match zergBuiltin "\<\%(arg\|program_folder\|file_exists\|len\|byte_at\|slice\|cc\|run_c\|test_file\|fail\|internal_error\)\>\ze\s*("
 
 " A struct and an enum are types where they are defined, and a struct before the '{' of its fields.
 syntax match zergStruct "\<\h\w*\>" contained

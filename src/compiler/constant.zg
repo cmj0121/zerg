@@ -67,7 +67,7 @@ fn use_constants(src: str, start: int, end: int, functions: str, known: str, wai
 				source.refuse(src, name, "E318", "a constant cannot call a function", "zerg works a constant out when it builds the program, and runs no function then; a constant holds values, operators, conversions as str(x), and other constants", "")
 			}
 			used := token.text(src, at)
-			if name == at and scope.has(functions, "at " + used) {
+			if name == at and scope.has(functions, "at " + used) and not scope.has(all, "const " + used) {
 				if bytes.after_part(waiting, "//" + used + "//") >= 0 {
 					source.refuse(src, at, "E319", "the constants form a cycle: " + package.cycle(waiting, used), "zerg works out what a constant uses before the constant, and " + used + ", on line " + scope.line_of(functions, used) + ", waits for this value", "")
 				}

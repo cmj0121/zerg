@@ -123,7 +123,7 @@ fn main() {
 | `E103` | 數字在字母、數字或 `_` 之前結束                  | `a number cannot be followed by <byte>`         |
 | `E104` | 原始碼是 UTF-8                                   | `the comment is not UTF-8`, of a string, a rune |
 | `E105` | 字串在同一行結束                                 | `the string does not end on its line`           |
-| `E106` | 只有 `\n`、`\t`、引號與 `\\` 是跳脫              | `the string has an unknown escape; ...`, a rune |
+| `E106` | 只有 `\n`、`\r`、`\t`、`\0`、引號與 `\\` 是跳脫  | `the string has an unknown escape; ...`, a rune |
 | `E107` | byte 是 ASCII                                    | `a byte holds only an ASCII character`          |
 | `E108` | 單引號只放一個字元                               | `single quotes hold exactly one character`      |
 | `E109` | f-string 的每個 `{` 都有它的 `}`                 | `this '{' has no '}'; ...`, and of `}`          |
@@ -221,20 +221,20 @@ fn main() {
 
 ## lexer
 
-| 訊息                                                                | 位置     | 時機                                |
-| ------------------------------------------------------------------- | -------- | ----------------------------------- |
-| `unexpected character <byte>`                                       | 該位元組 | 不開始任何 token 的位元組           |
-| `unexpected '<operator>'; use '<keyword>'`                          | 它的開頭 | `&&`、`\|\|`，或後面不是 `=` 的 `!` |
-| `a number cannot be followed by <byte>`                             | 該位元組 | 緊接在數字之後的 `[A-Za-z0-9_]`     |
-| `a number cannot be followed by <byte>; write <number>`             | 該位元組 | `1e+5`、`1E5` 或 `0XFF`             |
-| `the comment is not UTF-8`                                          | 它的 `#` | 到 `\n`、`\r` 或 EOF 為止不是 UTF-8 |
-| `the string does not end on its line`                               | 它的 `"` | 結束前遇到 `\n`、`\r` 或 EOF        |
-| `the string has an unknown escape; only \n, \t, \" and \\ exist`    | 它的 `"` | `\` 之後是其他字元或 EOF            |
-| `the string is not UTF-8`                                           | 它的 `"` | 字串有結束，但不是 UTF-8            |
-| `the character has an unknown escape; only \n, \t, \' and \\ exist` | 它的開頭 | `\` 之後是其他字元或 EOF            |
-| `the character is not UTF-8`                                        | 它的開頭 | `'` 之後的位元組不是字元            |
-| `a byte holds only an ASCII character`                              | 它的 `b` | BYTE 裡有大於 0x7f 的字元           |
-| `single quotes hold exactly one character`                          | 它的開頭 | 沒有字元、超過一個，或之後沒有 `'`  |
+| 訊息                                                    | 位置     | 時機                                |
+| ------------------------------------------------------- | -------- | ----------------------------------- |
+| `unexpected character <byte>`                           | 該位元組 | 不開始任何 token 的位元組           |
+| `unexpected '<operator>'; use '<keyword>'`              | 它的開頭 | `&&`、`\|\|`，或後面不是 `=` 的 `!` |
+| `a number cannot be followed by <byte>`                 | 該位元組 | 緊接在數字之後的 `[A-Za-z0-9_]`     |
+| `a number cannot be followed by <byte>; write <number>` | 該位元組 | `1e+5`、`1E5` 或 `0XFF`             |
+| `the comment is not UTF-8`                              | 它的 `#` | 到 `\n`、`\r` 或 EOF 為止不是 UTF-8 |
+| `the string does not end on its line`                   | 它的 `"` | 結束前遇到 `\n`、`\r` 或 EOF        |
+| `the string has an unknown escape; ...`                 | 它的 `"` | `\` 之後是其他字元或 EOF            |
+| `the string is not UTF-8`                               | 它的 `"` | 字串有結束，但不是 UTF-8            |
+| `the character has an unknown escape; ...`              | 它的開頭 | `\` 之後是其他字元或 EOF            |
+| `the character is not UTF-8`                            | 它的開頭 | `'` 之後的位元組不是字元            |
+| `a byte holds only an ASCII character`                  | 它的 `b` | BYTE 裡有大於 0x7f 的字元           |
+| `single quotes hold exactly one character`              | 它的開頭 | 沒有字元、超過一個，或之後沒有 `'`  |
 
 - `\r` 不開始任何 token，即使它出現在註解的結尾也一樣。`!=` 是運算子，單獨的 `&` 或 `|` 也是。
 - `0` 是一個完整的 INT，所以 `01` 會在 `1` 處被拒絕；之後沒有十六進位數字的 `0x`，以及 `0X`，則在 `x` 處被拒絕。
@@ -243,6 +243,7 @@ fn main() {
 - `<number>` 是整個數字在 Zerg 的寫法：`1e+5` 與 `1E5` 是 `1e5`，`1E-5` 是 `1e-5`，`0XFF` 是 `0xFF`。這樣仍不是數字時，
   例如 `1E` 或 `0XG`，訊息在 `<byte>` 之後結束。
 - 字串由左到右讀取，第一個問題優先，所以只有有結束的字串才會檢查 UTF-8。字元的問題依表格的順序尋找。
+- 未知跳脫的訊息以全部的跳脫結尾：字串是 `only \n, \r, \t, \0, \" and \\ exist`，字元是 `only \n, \r, \t, \0, \' and \\ exist`。
 - f-string 是一個 token，有字串的訊息，位置在它的 `f`。大括號的訊息在下方。
 
 `<byte>` 是被拒絕內容的第一個位元組，以單引號括住：

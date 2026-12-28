@@ -131,7 +131,7 @@ fn main() {
 | `E103` | a number ends before a letter, a digit or `_`        | `a number cannot be followed by <byte>`          |
 | `E104` | the source is UTF-8                                  | `the comment is not UTF-8`, of a string, a rune  |
 | `E105` | a string ends on its line                            | `the string does not end on its line`            |
-| `E106` | only `\n`, `\t`, a quote and `\\` are escapes        | `the string has an unknown escape; ...`, a rune  |
+| `E106` | `\n`, `\r`, `\t`, `\0`, `\\` and a quote are escapes | `the string has an unknown escape; ...`, a rune  |
 | `E107` | a byte is ASCII                                      | `a byte holds only an ASCII character`           |
 | `E108` | single quotes hold one character                     | `single quotes hold exactly one character`       |
 | `E109` | each `{` of an f-string has its `}`                  | `this '{' has no '}'; ...`, and of `}`           |
@@ -229,20 +229,20 @@ fn main() {
 
 ## The lexer
 
-| Message                                                             | At        | When                               |
-| ------------------------------------------------------------------- | --------- | ---------------------------------- |
-| `unexpected character <byte>`                                       | the byte  | a byte that starts no token        |
-| `unexpected '<operator>'; use '<keyword>'`                          | it        | `&&`, `\|\|` or `!` not before `=` |
-| `a number cannot be followed by <byte>`                             | the byte  | `[A-Za-z0-9_]` after a number      |
-| `a number cannot be followed by <byte>; write <number>`             | the byte  | `1e+5`, `1E5` or `0XFF`            |
-| `the comment is not UTF-8`                                          | its `#`   | not UTF-8, up to `\n`, `\r` or EOF |
-| `the string does not end on its line`                               | its `"`   | `\n`, `\r` or EOF before its end   |
-| `the string has an unknown escape; only \n, \t, \" and \\ exist`    | its `"`   | anything else, or EOF, after a `\` |
-| `the string is not UTF-8`                                           | its `"`   | it ends, and is not UTF-8          |
-| `the character has an unknown escape; only \n, \t, \' and \\ exist` | its start | anything else, or EOF, after a `\` |
-| `the character is not UTF-8`                                        | its start | no character after the `'`         |
-| `a byte holds only an ASCII character`                              | its `b`   | a character above 0x7f in a BYTE   |
-| `single quotes hold exactly one character`                          | its start | not one, or no `'` after it        |
+| Message                                                 | At        | When                               |
+| ------------------------------------------------------- | --------- | ---------------------------------- |
+| `unexpected character <byte>`                           | the byte  | a byte that starts no token        |
+| `unexpected '<operator>'; use '<keyword>'`              | it        | `&&`, `\|\|` or `!` not before `=` |
+| `a number cannot be followed by <byte>`                 | the byte  | `[A-Za-z0-9_]` after a number      |
+| `a number cannot be followed by <byte>; write <number>` | the byte  | `1e+5`, `1E5` or `0XFF`            |
+| `the comment is not UTF-8`                              | its `#`   | not UTF-8, up to `\n`, `\r` or EOF |
+| `the string does not end on its line`                   | its `"`   | `\n`, `\r` or EOF before its end   |
+| `the string has an unknown escape; ...`                 | its `"`   | anything else, or EOF, after a `\` |
+| `the string is not UTF-8`                               | its `"`   | it ends, and is not UTF-8          |
+| `the character has an unknown escape; ...`              | its start | anything else, or EOF, after a `\` |
+| `the character is not UTF-8`                            | its start | no character after the `'`         |
+| `a byte holds only an ASCII character`                  | its `b`   | a character above 0x7f in a BYTE   |
+| `single quotes hold exactly one character`              | its start | not one, or no `'` after it        |
 
 - `\r` starts no token, also where it ends a comment. `!=` is an operator, and so is a single `&` or `|`.
 - `0` is a whole INT, so `01` is refused at the `1`, and `0x` without a digit in hex, or `0X`, at the `x`. The INT
@@ -253,6 +253,8 @@ fn main() {
   `0XFF`. When that is still no number, as for `1E` or `0XG`, the message ends after `<byte>`.
 - A string is read from left to right and its first problem wins, so only a string that ends is checked for UTF-8. The
   problems of a character are looked for in the order of the table.
+- The message of an unknown escape ends with all that exist: `only \n, \r, \t, \0, \" and \\ exist` for a string, and
+  `only \n, \r, \t, \0, \' and \\ exist` for a character.
 - An f-string is one token, and has the messages of a string, at its `f`. Those of its braces are below.
 
 `<byte>` is the first byte of what is refused, between single quotes:

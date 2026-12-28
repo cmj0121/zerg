@@ -64,7 +64,7 @@ make install    # ~/.local/bin/zerg
 - [docs/testing.zh-TW.md](docs/testing.zh-TW.md)：`make test` 執行什麼
 - [docs/c-contract.zh-TW.md](docs/c-contract.zh-TW.md)：它寫出的 C
 - [examples](examples/README.md)：小程式，從簡單到較複雜
-- [editors/vim](editors/vim/README.md)：Vim 與 Neovim 的語法
+- [editors/vim](editors/vim/README.md)：Vim 與 Neovim 的語法，以及存檔時執行 `zerg fmt`
 
 ## DDD (Dream-Driven Development)
 

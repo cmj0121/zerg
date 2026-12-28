@@ -122,6 +122,8 @@ A `( )` that groups is removed when it is not needed:
 Formatting a formatted file changes nothing. The exit codes are those of `zerg`: 1 for a refused file, 2 for a file that
 cannot be read or written, and 3 for an internal error.
 
+Vim and Neovim [run it on save](../editors/vim/README.md).
+
 ## zerg fmt --check
 
 `zerg fmt --check` changes no file: it only tells which files `zerg fmt` would change. CI checks `src/compiler` with it.

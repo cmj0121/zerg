@@ -65,7 +65,7 @@ make install    # ~/.local/bin/zerg
 - [docs/testing.md](docs/testing.md): what `make test` runs
 - [docs/c-contract.md](docs/c-contract.md): the C that it writes
 - [examples](examples/README.md): small programs, from easy to more complex
-- [editors/vim](editors/vim/README.md): the syntax for Vim and Neovim
+- [editors/vim](editors/vim/README.md): the syntax for Vim and Neovim, and `zerg fmt` on save
 
 ## DDD (Dream-Driven Development)
 

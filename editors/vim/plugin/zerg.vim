@@ -41,8 +41,12 @@ function! s:format(name) abort
   try
     call mkdir(dir)
     let old = getline(1, '$')
-    let end = &fileformat ==# 'unix' ? '' : "\r"
-    call writefile(map(copy(old), 'v:val . end'), copy)
+    if &fileformat ==# 'mac'
+      " Its lines end with a '\r' alone, which zerg refuses.
+      call writefile([join(old, "\r") . "\r"], copy, 'b')
+    else
+      call writefile(old, copy)
+    endif
     let said = system('zerg fmt ' . shellescape(copy))
     if v:shell_error
       let line = get(split(said, "\n"), 0, 'zerg fmt exits with ' . v:shell_error)
@@ -59,7 +63,7 @@ function! s:format(name) abort
       let view.curswant = view.col
       call winrestview(view)
     endif
-    setlocal endofline
+    setlocal endofline fileformat=unix
   catch
     let s:message = 'zerg fmt: ' . v:exception
   finally

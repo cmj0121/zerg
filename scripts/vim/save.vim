@@ -118,7 +118,11 @@ function! Checks() abort
   call Open('dos.zg', ['fn  main() {}'])
   setlocal fileformat=dos
   write
-  call assert_equal(["fn  main() {}\r", ''], readfile('dos.zg', 'b'), 'a line end that zerg refuses')
+  call assert_equal(['fn main() {}', ''], readfile('dos.zg', 'b'), 'the line end \r\n')
+  call Open('mac.zg', ['fn  main() {}'])
+  setlocal fileformat=mac
+  write
+  call assert_equal(["fn  main() {}\r"], readfile('mac.zg', 'b'), 'a line end that zerg refuses')
 
   " A zerg that fails and says nothing, and then no zerg.
   call mkdir('none')

@@ -160,6 +160,41 @@ literals, operators, conversions `T(x)` and other constants, in any order in the
 - A constant may be a `float`: a number, a `-` before it, another constant, or `float(x)` of an integer. Nothing else is
   computed with a `float`, since `zerg` does not round as IEEE-754 does.
 
+## The lines
+
+A statement ends where its line ends. Only inside a `( )`, a `[ ]` or the `{ }` that creates a `struct` does it go on
+over more than one line:
+
+```zerg
+fn area(
+    width: int,
+    height: int
+) -> int {
+    return width * height
+}
+
+fn main() {
+    sizes := [
+        area(1, 2),     # a comment
+
+        area(3, 4)
+    ]
+    p := Point{
+        x: 1,
+        y: sizes[0]
+    }
+    same := (p.x == 1
+        and p.y == 2)
+}
+```
+
+- An empty line and a comment may be anywhere between two of these lines.
+- Nothing else makes a line go on, so a long expression goes into a `( )`, as that of `same`.
+- There is no `,` after the last argument, parameter, item, type or field.
+- In the `{ }` of a `struct`, a line ends after the `{`, a `,` or a value. A value that is longer than its line has a
+  `( )` or a `[ ]` of its own.
+- The `{ }` of an [f-string](#fx) is on one line, since a string is.
+
 ## str
 
 A `str` is always valid UTF-8, so a program can use every one as text. Bytes of any other kind are a `list[byte]`:
@@ -213,7 +248,8 @@ fn main() {
 - Each field is on a line of its own, and has any type, also another `struct`, [a list](#a-list-in-a-struct) or an
   `enum`. The order of the definitions in a file does not matter. A `struct` may
   [contain itself](#a-type-that-contains-itself) only through a list or an `enum`.
-- A value is created with the name and the value of every field, in the order of the definition, on one line.
+- A value is created with the name and the value of every field, in the order of the definition, on one line or
+  [on several](#the-lines).
 - Only a field of a `mut` variable can change, also one further inside, as in `line.from.x = 1`.
 - An assignment, an argument and a `return` copy the value: a change of one never shows in the other.
 - `Point(...)` is kept for a function that creates a `Point`, which Zerg does not have yet.

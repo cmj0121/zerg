@@ -27,6 +27,9 @@
 # one NEWLINE, and a file that does not end with one is read as if it did. EOF is the end
 # of the file.
 #
+# A line break between a '(' and its ')', or between a '[' and its ']', is no NEWLINE: it is dropped
+# as a SPACE is. One after a '{' stays, since a '{' may start a 'block', so 'fields' reads its own.
+#
 # A RUNE is one character. A BYTE is one too, and holds only ASCII.
 #
 # An FSTR is text with values in it. '{{' and '}}' are the characters '{' and '}', and the longest
@@ -117,7 +120,7 @@ print_stmt  ::= 'print' value
 assert_stmt ::= 'assert' expr
 return_stmt ::= 'return' value? ( 'if' expr )?
 value       ::= expr fields? | 'object' '{' '}'
-fields      ::= '{' ( NAME ':' value ( ',' NAME ':' value )* )? '}'
+fields      ::= '{' NEWLINE? ( NAME ':' value NEWLINE? ( ',' NEWLINE? NAME ':' value NEWLINE? )* )? '}'
 
 # ---- Expressions ----
 #

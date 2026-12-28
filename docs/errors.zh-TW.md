@@ -18,7 +18,8 @@ SPDX-FileCopyrightText: 2026 cmj
 
 1. lexer 讀取原始碼直到第一個壞 token，並停在那裡。壞 token 只在 parser 讀到它時才回報，
    因此在它之前的 parser 錯誤優先。
-2. parser 讀取 token。它只看下一個 token，並在第一個不符合的 token 處拒絕。
+2. parser 讀取 token。它只看下一個 token，並在第一個不符合的 token 處拒絕，或指向在它之前、
+   [沒有關閉的括號](#parser)。
 3. 一個檔案整份剖析完成後，依原始碼順序檢查它的 import。接著依同樣的順序，讓它引入的每個檔案經過 1 到 3，
    已經檢查過的檔案除外。
 4. 程式的所有檔案都完成後，checker 再逐一檢查它們，每個檔案都排在它引入的檔案之後。在每個檔案中，它依原始碼順序讀取
@@ -137,6 +138,7 @@ fn main() {
 | `E118` | `pub import` 沒有 `as`                           | `pub import keeps the name of the module; ...`  |
 | `E119` | `const` 只在函式之外                             | `const is only for a constant of a file, ...`   |
 | `E120` | struct 只以完整的值建立                          | `<name>{...} is always a whole value; ...`      |
+| `E121` | 每個括號都有關閉                                 | `this '(' has no ')'`, and of `[` and `{`       |
 | `E201` | 只有 `mod.zg` 有 `pub import`                    | `only a mod.zg makes a module public; ...`      |
 | `E202` | 路徑不是相對的                                   | `a path is never relative; ...`                 |
 | `E203` | 尚不支援遠端 repository                          | `a module of a remote repository is not ...`    |
@@ -268,7 +270,7 @@ fn main() {
 或以單引號括住的關鍵字或運算子，如 `'fn'` 或 `':='`。`_` 是關鍵字。
 
 NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格與註解。檔案不以 `\n` 結尾時，結尾會有一個 NEWLINE，
-位於 EOF 的位移。
+位於 EOF 的位移。`( )` 或 `[ ]` 內的換行不是 NEWLINE。
 
 | `<wanted>`                        | 規則                                     | 位置                                 |
 | --------------------------------- | ---------------------------------------- | ------------------------------------ |
@@ -317,6 +319,11 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 
 `in` 除非緊接在 `for` 與單獨一個名稱之後，否則在條件或述句結束的地方被拒絕。list 裡的第二個 `for` 或 `if`，在應該是
 `]` 的地方被拒絕。
+
+`this '(' has no ')'` 位於 `(`、`[` 或建立 `struct` 的 `{`，時機是外面的括號、所在的區塊或檔案先結束。這種括號之後的換行都是
+NEWLINE，所以 parser 停在它的行尾，或 `fields` 中更後面的一行：檔案結尾，或以述句開頭的一行，也就是 `print` 這類關鍵字，或
+`:=` 之前的 NAME；在值之後，還包括 `(`、`.` 或 `[` 之前的 NAME。`}` 一定結束 `fields`，即使它原本要結束的是區塊。
+與該括號同一行、不符合的 token，則和其他 token 一樣被拒絕。
 
 `an import comes before every function, constant, struct and enum` 位於定義之後的 `import`，前面有 `pub` 時也一樣。
 `pub import keeps the name of the module; write it without as` 位於該 `as`。

@@ -41,6 +41,8 @@ fn half(b: byte) -> float {
   it is never a `float`, so for a `float` `x` write `x + float(7 // 2)`. With a `-` with one side, it is an `int` or a
   `float`.
 - A number in hex is a number like any other: `0xFFFFFFFFFFFFFFFF` is too large for an `int`, and is not `-1`.
+- A `-` right before a number is part of it, so `-9223372036854775808` is the smallest `int`, also in hex, in a `const`
+  and in a `match`. A `**` comes before the `-`: in `-9223372036854775808 ** 2` the number is too large for an `int`.
 - A number in decimal becomes the nearest `float`.
 
 ### The operators

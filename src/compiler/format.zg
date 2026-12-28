@@ -479,21 +479,6 @@ fn has_block(word: str) -> bool {
 	return word == "fn" or word == "pub" or word == "struct" or word == "enum" or word == "if" or word == "for" or word == "match" or word == "}"
 }
 
-# Tells whether the token word ends a value, so that a '-' after it has two sides.
-fn ends_value(word: str) -> bool {
-	if word == "" {
-		return false
-	}
-	c := byte_at(word, 0)
-	if word == "true" or word == "false" {
-		return true
-	}
-	if bytes.is_word(c) {
-		return not syntax.is_keyword(word)
-	}
-	return c == 34 or c == 39 or word == ")" or word == "]" or word == "}"
-}
-
 # Tells whether word is a name, before the '(' of a call. An f-string and a byte end with a quote.
 fn is_name(word: str) -> bool {
 	c := byte_at(word, 0)
@@ -531,7 +516,7 @@ fn code(src: str, pos: int, end: int) -> str {
 			line = line + " "
 		}
 		line = line + word
-		unary = (word == "-" or word == "~") and not ends_value(prev)
+		unary = (word == "-" or word == "~") and not syntax.ends_value(prev)
 		opened = word == "{" and not is_block
 		if word == "{" {
 			if is_block {
@@ -640,7 +625,7 @@ fn needless(line: str) -> int {
 
 # Tells whether the token word is one name or value alone.
 fn is_value(word: str) -> bool {
-	return ends_value(word) and word != ")" and word != "]" and word != "}"
+	return syntax.ends_value(word) and word != ")" and word != "]" and word != "}"
 }
 
 # Tells whether a whole expression may start right after the token prev.
@@ -669,7 +654,7 @@ fn space(prev: str, word: str, tight: bool, closes: bool) -> bool {
 	if word == "(" and is_name(prev) {
 		return false
 	}
-	if word == "[" and (ends_value(prev) or prev == "list") {
+	if word == "[" and (syntax.ends_value(prev) or prev == "list") {
 		return false
 	}
 	return true

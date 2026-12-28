@@ -1150,32 +1150,54 @@ fn settle(src: str, pos: int, end: int, typ: str, wanted: str) -> str {
 	return found
 }
 
-# Refuses the first number from pos up to end that is too large for typ. The count of a shift is
+# Refuses the first number from pos up to end that does not fit typ. The count of a shift is
 # no part of it: it is an int, and is already checked, as is all after the for in a list. The exponent of
 # a float is an int too.
 fn check_numbers(src: str, pos: int, end: int, typ: str) {
 	mut at := pos
+	mut ended := false
+	mut minus := false
 	for at < end {
 		word := token.text(src, at)
-		if bytes.is_digit(byte_at(src, at)) and not fits(word, typ) {
-			mut why := "this number is of type " + typ + " here, and " + range_of(typ)
-			if typ == "int" {
-				why = why + "; a '-' before it is no part of it"
-			}
-			source.refuse(src, at, "E306", "the number is too large for " + typ, why, "")
+		if bytes.is_digit(byte_at(src, at)) {
+			check_number(src, at, typ, minus and typ == "int")
 		}
+		minus = word == "-" and not ended
+		ended = syntax.ends_value(word)
 		if word == "**" and typ == "float" {
 			check_numbers(src, token.next(src, at), syntax.read_unary(src, token.next(src, at), 0), "int")
 		}
 		if syntax.is_shift(word) or (word == "**" and typ == "float") {
 			at = syntax.read_unary(src, token.next(src, at), 0)
+			ended = true
 		} else {
 			if word == "for" {
 				at = syntax.list_for_end(src, at)
+				ended = true
 			}
 			at = token.next(src, at)
 		}
 	}
+}
+
+# Refuses the number at pos when it does not fit typ. signed tells whether it is an int with a '-' of one side
+# right before it, which is part of the number, unless a ** takes the number first.
+fn check_number(src: str, pos: int, typ: str, signed: bool) {
+	word := token.text(src, pos)
+	if fits(word, typ) {
+		return
+	}
+	mut why := "this number is of type " + typ + " here, and " + range_of(typ)
+	if signed {
+		if token.text(src, token.next(src, pos)) != "**" {
+			if is_smallest(word) {
+				return
+			}
+			source.refuse(src, pos, "E306", "the number is too small for int", why, "")
+		}
+		why = why + "; the ** comes before the '-', which is no part of the number"
+	}
+	source.refuse(src, pos, "E306", "the number is too large for " + typ, why, "")
 }
 
 # Refuses the FLOAT at pos when no float is near it. One between two floats is the nearest of them.
@@ -1264,9 +1286,20 @@ pub fn range_of(typ: str) -> str {
 		return "float goes up to about 1.8e308"
 	}
 	if typ == "int" {
-		return "int is from -9223372036854775808 to " + largest(typ)
+		return "int is from -" + SMALLEST + " to " + largest(typ)
 	}
 	return typ + " is from 0 to " + largest(typ)
+}
+
+# The smallest int, without its '-'.
+pub const SMALLEST := "9223372036854775808"
+
+# Tells whether the INT word is the smallest int once a '-' is before it.
+pub fn is_smallest(word: str) -> bool {
+	if scan.is_hex(word, 0) {
+		return integer.hex_digits(word) == "8000000000000000"
+	}
+	return word == SMALLEST
 }
 
 pub fn largest(typ: str) -> str {

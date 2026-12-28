@@ -542,6 +542,7 @@ as `a/b.P`, or a list of one of them, as `list[int]`. It is `list[]` for an empt
 | `<name> returns nothing`                               | the function's name | a call without a result, as a value  |
 | `the number is too large for <type>`                   | the number          | above the largest value of the type  |
 | `the number is too small for float`                    | the number          | not 0, but it would become 0         |
+| `the number is too small for int`                      | the number          | below the smallest `int`, with a `-` |
 | `<type> cannot take <type>`                            | the type's name     | of a `str`, or a type with values    |
 | `<type> cannot take float; round it down ...`          | the type's name     | an integer type of a `float`         |
 | `<type> cannot take bool; choose the value with an if` | the type's name     | a conversion of a `bool` to a number |
@@ -563,8 +564,8 @@ as `a/b.P`, or a list of one of them, as `list[int]`. It is `list[]` for an empt
 - [The operators](language.md#the-operators) tell what each one takes. Beside a `bool`, the message for an operator on
   bits names what Zerg writes instead: `'and'` for `&`, `'or'` for `|`, `'not'` for `~`, and all three for a shift or a
   `^`. A `bool` is looked for before anything else is wrong with the two sides, and then, also for `%`, a `float`.
-- A number is checked as soon as its type is known, so in `256 + b` that is after `b` is read. One after a `-` is
-  checked without it, so `-9223372036854775808` is refused at the number.
+- A number is checked as soon as its type is known, so in `256 + b` that is after `b` is read. For an `int`, a `-` right
+  before the number is checked with it, unless a `**` follows.
 - A number is too large for `float` from `1.7976931348623158e308` on, and in hex where it is for `uint`. It is too small
   below `2.5e-324`.
 - The place of an expression is its first token after any `(`, so `(1) + 2` is at the `1`. For a `-` or a `not`, a wrong

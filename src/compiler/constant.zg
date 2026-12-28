@@ -516,7 +516,7 @@ fn power(src: str, op: int, typ: str, base: str, exponent: str) -> str {
 fn in_range(src: str, pos: int, typ: str, n: str) -> str {
 	mut fit := type.fits(integer.size_of(n), typ)
 	if integer.is_minus(n) {
-		fit = typ == "int" and integer.at_most(integer.size_of(n), "9223372036854775808")
+		fit = typ == "int" and integer.at_most(integer.size_of(n), type.SMALLEST)
 	}
 	if not fit {
 		source.refuse(src, pos, "E321", typ + " overflow", "zerg works a constant out when it builds the program, and this result does not fit: " + type.range_of(typ), "")

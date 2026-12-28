@@ -19,11 +19,12 @@ pub const BYTE_NOT_ASCII := 0 - 9
 pub const CHAR_COUNT := 0 - 10
 pub const FSTR_BAD := 0 - 11
 
-# Skips spaces and comments, and stops at a comment that is not UTF-8: it is a bad token.
+# Skips spaces, comments and the line ends inside a ( ) or a [ ], and stops at a comment that is not UTF-8:
+# it is a bad token.
 pub fn skip(src: str, from: int) -> int {
 	mut pos := from
 	mut more := true
-	for more and pos < len(src) and (byte_at(src, pos) == 32 or byte_at(src, pos) == 9 or byte_at(src, pos) == 35) {
+	for more and pos < len(src) and (byte_at(src, pos) == 32 or byte_at(src, pos) == 9 or byte_at(src, pos) == 35 or (byte_at(src, pos) == 13 and bytes.is_joined(src, pos))) {
 		if byte_at(src, pos) == 35 {
 			end := comment_end(src, pos)
 			more = bytes.is_utf8(src, pos, end)
@@ -38,7 +39,7 @@ pub fn skip(src: str, from: int) -> int {
 }
 
 # A comment ends before a line end, '\r' or the end of the file.
-fn comment_end(src: str, pos: int) -> int {
+pub fn comment_end(src: str, pos: int) -> int {
 	mut end := pos
 	for end < len(src) and byte_at(src, end) != 10 and byte_at(src, end) != 13 {
 		end = end + 1

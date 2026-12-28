@@ -1,0 +1,21 @@
+E121: each bracket is closed
+
+What starts with a '(' or a '[', or with the '{' that creates a struct, goes on over every line up to
+its ')', ']' or '}'. Without that one, it has no end.
+
+wrong:
+fn main() {
+	xs := [
+		1,
+		2
+	print xs
+}
+
+right:
+fn main() {
+	xs := [
+		1,
+		2
+	]
+	print xs
+}

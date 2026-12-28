@@ -41,6 +41,7 @@ var operators = []string{
 func Lex(src string) []Token {
 	var tokens []Token
 	line := 1
+	nest := 0 // the '(' and '[' that are open: a line end inside of one ends no statement
 	add := func(kind, text string) { tokens = append(tokens, Token{kind, text, line}) }
 
 	for pos := 0; pos < len(src); {
@@ -48,7 +49,7 @@ func Lex(src string) []Token {
 		switch c := src[pos]; {
 		case c == '\n':
 			// Empty lines belong to the line end before them.
-			if len(tokens) == 0 || tokens[len(tokens)-1].Kind != "NEWLINE" {
+			if nest == 0 && (len(tokens) == 0 || tokens[len(tokens)-1].Kind != "NEWLINE") {
 				add("NEWLINE", "\n")
 			}
 			line++
@@ -87,6 +88,12 @@ func Lex(src string) []Token {
 			op := operatorAt(src[pos:])
 			if op == "" {
 				panic(&Error{line, string(c)})
+			}
+			switch op {
+			case "(", "[":
+				nest++
+			case ")", "]":
+				nest--
 			}
 			end = pos + len(op)
 			add(op, op)

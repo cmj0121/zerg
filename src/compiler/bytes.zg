@@ -30,8 +30,11 @@ pub fn is_hex_digit(c: int) -> bool {
 
 # A source that is not UTF-8 is no str, so source.read puts a SUB, which is 26, in place of each wrong
 # byte. After its last line end, where no token starts, it notes what they were, as ":12=255:".
+#
+# It also turns each line end inside a ( ) or a [ ] into a '\r', and notes the first '\r' that the source
+# itself has, which zerg refuses, as ":12=13:".
 
-# The notes of src, or "" when its source is UTF-8.
+# The notes of src, or "" when it has none.
 pub fn notes(src: str) -> str {
 	mut start := len(src)
 	for byte_at(src, start - 1) != 10 {
@@ -43,6 +46,16 @@ pub fn notes(src: str) -> str {
 # Tells whether the source of src had a wrong byte at pos.
 pub fn is_wrong(src: str, pos: int) -> bool {
 	return byte_at(src, pos) == 26 and after_part(notes(src), ":" + str(pos) + "=") >= 0
+}
+
+# Tells whether a line ends at pos inside a ( ) or a [ ], where it does not end a statement.
+pub fn is_joined(src: str, pos: int) -> bool {
+	return byte_at(src, pos) == 13 and (byte_at(src, len(src) - 1) == 10 or after_part(notes(src), ":" + str(pos) + "=") < 0)
+}
+
+# Tells whether a line ends at pos.
+pub fn is_line_end(src: str, pos: int) -> bool {
+	return byte_at(src, pos) == 10 or is_joined(src, pos)
 }
 
 # Tells whether the source of src was UTF-8 from from up to to.

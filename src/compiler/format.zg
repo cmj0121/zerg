@@ -3,9 +3,9 @@
 
 # zerg fmt: it writes each file in the one style of docs/format.md.
 #
-# It needs no tree: a statement is on one line, so each line keeps its tokens, and only the spaces
-# between them, its indent and the empty lines around it change. The src of the file at arg(n) is
-# "#n:...", so that a refusal names that file.
+# It needs no tree: each line keeps its tokens, and only the spaces between them, its indent and the
+# empty lines around it change. A statement ends with its line, but for the lines inside its brackets,
+# and is written as a whole. The src of the file at arg(n) is "#n:...", so that a refusal names that file.
 import "io"
 
 import "pkg:bytes"
@@ -34,13 +34,12 @@ pub fn files() {
 	n = first
 	for arg(n) != "" {
 		src := read(n)
-		text := slice(src, source.source_start(src), len(src) - 1)
 		ordered := order(src)
 		formatted := format(ordered)
 		if not same_imports(src, ordered) or shape(ordered, source.source_start(src)) != shape(formatted, 0) {
 			internal_error("zerg fmt changed the tokens of " + arg(n) + "; please report this bug, with the source, at https://github.com/cmj0121/zerg/issues")
 		}
-		if formatted != text {
+		if not same_text(src, source.source_start(src), formatted) {
 			if check {
 				print arg(n)
 				changed = changed + " " + arg(n)
@@ -59,7 +58,24 @@ fn read(n: int) -> str {
 	return source.read("#" + str(n), arg(n))
 }
 
-# The position of the line end at or after pos, or the end of s.
+# Tells whether text is what the source of src has from start on, before the line end zerg adds. In src, a line end
+# inside a ( ) or a [ ] is a '\r'.
+fn same_text(src: str, start: int, text: str) -> bool {
+	if len(src) - 1 - start != len(text) {
+		return false
+	}
+	mut i := 0
+	for i < len(text) {
+		c := byte_at(src, start + i)
+		if c != byte_at(text, i) and not (c == 13 and byte_at(text, i) == 10) {
+			return false
+		}
+		i = i + 1
+	}
+	return true
+}
+
+# The position of the line end at or after pos that no ( ) or [ ] is around, or the end of s.
 fn line_end(s: str, pos: int) -> int {
 	return pos + len(bytes.up_to(s, pos, "\n"))
 }
@@ -82,12 +98,58 @@ fn comment(s: str, pos: int, end: int) -> str {
 	return slice(s, pos, stop)
 }
 
-# The position after the token at pos, or after the comment there, up to the line end at end.
-fn token_after(s: str, pos: int, end: int) -> int {
+# Tells whether a line ends at pos, also one inside a bracket.
+fn is_break(s: str, pos: int) -> bool {
+	return byte_at(s, pos) == 10 or byte_at(s, pos) == 13
+}
+
+# The position after the token at pos, or after the comment there.
+fn token_after(s: str, pos: int) -> int {
 	if byte_at(s, pos) == 35 {
-		return end
+		return scan.comment_end(s, pos)
 	}
 	return scan.end_of(s, pos)
+}
+
+# The first token at or after pos in the statement that ends at end, or end.
+fn token_from(s: str, pos: int, end: int) -> int {
+	mut at := skip_spaces(s, pos)
+	for at < end and (is_break(s, at) or byte_at(s, at) == 35) {
+		if byte_at(s, at) == 35 {
+			at = scan.comment_end(s, at)
+		} else {
+			at = skip_spaces(s, at + 1)
+		}
+	}
+	return at
+}
+
+# The line end after the statement at pos: the first one that no bracket is around, but for the '{' of a block.
+fn statement_end(src: str, pos: int) -> int {
+	mut starts := true
+	mut block := false
+	mut nest := 0
+	mut at := skip_spaces(src, pos)
+	for byte_at(src, at) != 10 or nest > 0 {
+		if is_break(src, at) {
+			at = skip_spaces(src, at + 1)
+		} else {
+			after := token_after(src, at)
+			word := slice(src, at, after)
+			if syntax.opens(word) and not (word == "{" and nest == 0 and (block or starts)) {
+				nest = nest + 1
+			}
+			if nest > 0 and syntax.closes(word) {
+				nest = nest - 1
+			}
+			if starts {
+				block = has_block(word)
+			}
+			starts = word == "=>"
+			at = skip_spaces(src, after)
+		}
+	}
+	return at
 }
 
 # The tokens and the comments of s from start, each after its size, and a line end after each line
@@ -98,12 +160,12 @@ fn shape(s: str, start: int) -> str {
 	mut open := false
 	mut pos := start
 	for pos < len(s) {
-		end := line_end(s, pos)
+		end := scan.comment_end(s, pos)
 		mut at := skip_spaces(s, pos)
 		mut line := ""
 		mut last := ""
 		for at < end {
-			after := token_after(s, at, end)
+			after := token_after(s, at)
 			last = comment(s, at, after)
 			if last != "(" and last != ")" {
 				line = line + str(len(last)) + ":" + last
@@ -334,7 +396,7 @@ fn format(src: str) -> str {
 	mut held_depth := 0
 	mut pos := source.source_start(src)
 	for pos < len(src) {
-		end := line_end(src, pos)
+		end := statement_end(src, pos)
 		at := skip_spaces(src, pos)
 		if at == end {
 			if held != "" {
@@ -359,6 +421,10 @@ fn format(src: str) -> str {
 		}
 		if at < end and byte_at(src, at) != 35 {
 			first := slice(src, at, scan.end_of(src, at))
+			mut level := depth
+			if first == "}" {
+				level = level - 1
+			}
 			is_fn := depth == 0 and (first == "fn" or (first == "pub" and is_fn_after(src, at)))
 			if held == "" and bare and first == "}" {
 				out = slice(out, 0, len(out) - 1)
@@ -374,15 +440,11 @@ fn format(src: str) -> str {
 						out = out + "\n"
 					}
 				}
-				mut level := depth
-				if first == "}" {
-					level = level - 1
-				}
 				out = out + tabs(level)
 			}
 			pending = false
 			line := unparen(src, at, end)
-			out = out + code(line, 0, len(line) - 1) + "\n"
+			out = out + code(line, tabs(level)) + "\n"
 			if is_fn {
 				in_fn = true
 			}
@@ -435,11 +497,11 @@ fn tabs(n: int) -> str {
 	return indent
 }
 
-# How many '{' the line from pos up to end has more than '}'.
+# How many '{' the statement from pos up to end has more than '}'.
 fn braces(src: str, pos: int, end: int) -> int {
 	mut count := 0
 	mut at := pos
-	for at < end and byte_at(src, at) != 35 {
+	for at < end {
 		after := scan.end_of(src, at)
 		word := slice(src, at, after)
 		if word == "{" {
@@ -448,30 +510,31 @@ fn braces(src: str, pos: int, end: int) -> int {
 		if word == "}" {
 			count = count - 1
 		}
-		at = skip_spaces(src, after)
+		at = token_from(src, after, end)
 	}
 	return count
 }
 
-# Tells whether the last token of the line from pos up to end is a '{'.
+# Tells whether the last token of the statement from pos up to end is a '{'.
 fn opens(src: str, pos: int, end: int) -> bool {
-	mut last := ""
-	mut at := pos
-	for at < end and byte_at(src, at) != 35 {
-		after := scan.end_of(src, at)
-		last = slice(src, at, after)
-		at = skip_spaces(src, after)
-	}
-	return last == "{"
+	last := last_token(src, pos, end)
+	return slice(src, last, scan.end_of(src, last)) == "{"
 }
 
-# Tells whether the line from pos up to end has a comment after its code.
-fn commented(src: str, pos: int, end: int) -> bool {
+# The last token of the statement from pos up to end.
+fn last_token(src: str, pos: int, end: int) -> int {
+	mut last := pos
 	mut at := pos
-	for at < end and byte_at(src, at) != 35 {
-		at = skip_spaces(src, scan.end_of(src, at))
+	for at < end {
+		last = at
+		at = token_from(src, scan.end_of(src, at), end)
 	}
-	return at < end
+	return last
+}
+
+# Tells whether the statement from pos up to end has a comment after its code.
+fn commented(src: str, pos: int, end: int) -> bool {
+	return skip_spaces(src, scan.end_of(src, last_token(src, pos, end))) < end
 }
 
 # Tells whether word starts a statement or a definition whose '{' is a block.
@@ -485,91 +548,104 @@ fn is_name(word: str) -> bool {
 	return bytes.is_word(c) and not bytes.is_digit(c) and not syntax.is_keyword(word) and bytes.is_word(byte_at(word, len(word) - 1))
 }
 
-# The code of the line from pos up to end, with its comment, without its indent. kinds holds a B for
-# each block and an S for each struct that is open on the line, and nest counts the '(' and the '['.
-fn code(src: str, pos: int, end: int) -> str {
-	mut line := ""
+# The code of the statement line, which ends with a line end, with its comments, without that line end and its
+# indent. open holds each bracket that is open, after it the indent of the line that opens it: a 'B' for the '{'
+# of a block, and any other bracket as itself.
+fn code(line: str, indent: str) -> str {
+	end := len(line) - 1
+	mut out := ""
 	mut prev := ""
 	mut unary := false
 	mut opened := false
 	mut starts := true
 	mut block := false
-	mut nest := 0
-	mut kinds := ""
-	mut at := pos
-	for at < end and byte_at(src, at) != 35 {
-		after := scan.end_of(src, at)
-		word := slice(src, at, after)
-		mut is_block := false
-		if word == "{" {
-			is_block = nest == 0 and kinds == "" and (block or starts)
-		}
-		if starts {
-			block = has_block(word)
-		}
-		mut closes := false
-		if word == "}" and kinds != "" {
-			closes = byte_at(kinds, len(kinds) - 1) == 83
-			kinds = slice(kinds, 0, len(kinds) - 1)
-		}
-		if space(prev, word, unary or opened, closes) and not (word == "{" and not is_block) {
-			line = line + " "
-		}
-		line = line + word
-		unary = (word == "-" or word == "~") and not syntax.ends_value(prev)
-		opened = word == "{" and not is_block
-		if word == "{" {
-			if is_block {
-				kinds = kinds + "B"
+	mut open := ""
+	mut here := indent
+	mut breaks := 0
+	mut tight := false
+	mut at := skip_spaces(line, 0)
+	for at < end {
+		mut after := at + 1
+		if is_break(line, at) {
+			breaks = breaks + 1
+		} else {
+			after = token_after(line, at)
+			word := comment(line, at, after)
+			is_comment := byte_at(line, at) == 35
+			ends := syntax.closes(word)
+			is_block := word == "{" and open == "" and (block or starts)
+			last := last_bracket(open)
+			closes := word == "}" and last >= 0 and byte_at(open, last) == 123
+			if breaks > 0 {
+				here = slice(open, last + 1, len(open))
+				if not ends {
+					here = here + "\t"
+				}
+				if breaks > 1 and not tight and not ends {
+					out = out + "\n"
+				}
+				out = out + "\n" + here
 			} else {
-				kinds = kinds + "S"
+				if is_comment {
+					out = out + "  "
+				} else {
+					if space(prev, word, unary or opened, closes) and not (word == "{" and not is_block) {
+						out = out + " "
+					}
+				}
+			}
+			out = out + word
+			tight = syntax.opens(word) or (is_comment and tight and breaks == 0)
+			breaks = 0
+			if ends and last >= 0 {
+				open = slice(open, 0, last)
+			}
+			if is_block {
+				open = open + "B" + here
+			} else {
+				if syntax.opens(word) {
+					open = open + word + here
+				}
+			}
+			if not is_comment {
+				if starts {
+					block = has_block(word)
+				}
+				unary = (word == "-" or word == "~") and not syntax.ends_value(prev)
+				opened = word == "{" and not is_block
+				starts = word == "=>"
+				prev = word
 			}
 		}
-		if word == "(" or word == "[" {
-			nest = nest + 1
-		}
-		if word == ")" or word == "]" {
-			nest = nest - 1
-		}
-		starts = word == "=>"
-		prev = word
-		at = skip_spaces(src, after)
+		at = skip_spaces(line, after)
 	}
-	if at < end {
-		line = line + "  " + comment(src, at, end)
-	}
-	return line
+	return out
 }
 
-# The line from pos up to end, its tokens one space apart and without each ( ) of docs/format.md
-# that is not needed, then its comment and a line end.
-fn unparen(src: str, pos: int, end: int) -> str {
-	mut line := ""
-	mut at := pos
-	for at < end and byte_at(src, at) != 35 {
-		after := scan.end_of(src, at)
-		if line != "" {
-			line = line + " "
-		}
-		line = line + slice(src, at, after)
-		at = skip_spaces(src, after)
+# Where the last bracket in open is, before the indent of its line, or -1 without one.
+fn last_bracket(open: str) -> int {
+	mut at := len(open) - 1
+	for at >= 0 and byte_at(open, at) == 9 {
+		at = at - 1
 	}
-	line = line + "\n"
+	return at
+}
+
+# The statement from pos up to end without each ( ) of docs/format.md that is not needed, and a line end.
+fn unparen(src: str, pos: int, end: int) -> str {
+	mut line := slice(src, pos, end) + "\n"
 	mut open := needless(line)
 	for open >= 0 {
 		close := closing(line, open)
-		line = slice(line, 0, open) + slice(line, open + 2, close - 1) + slice(line, close + 1, len(line))
+		line = slice(line, 0, open) + " " + slice(line, open + 1, close) + " " + slice(line, close + 1, len(line))
 		open = needless(line)
-	}
-	if at < end {
-		line = slice(line, 0, len(line) - 1) + " " + slice(src, at, end) + "\n"
 	}
 	return line
 }
 
 # The position of the token after the one at pos in line, which ends with a line end.
 fn next_token(line: str, pos: int) -> int {
-	return skip_spaces(line, scan.end_of(line, pos))
+	return token_from(line, scan.end_of(line, pos), len(line) - 1)
 }
 
 # The token at pos in line, or "" at its line end.
@@ -602,10 +678,10 @@ fn closing(line: str, pos: int) -> int {
 
 # The position of the first '(' in line whose ( ) is not needed, or -1. A '(' after a name is a call.
 # A ( ) is not needed around one name or value, or around a whole expression, as one around another
-# ( ) is. One right before an in stays, since only a name may be there.
+# ( ) is. One right before an in stays, since only a name may be there, and so does one with a line end in it.
 fn needless(line: str) -> int {
 	mut prev := ""
-	mut at := 0
+	mut at := token_from(line, 0, len(line) - 1)
 	for at < len(line) - 1 {
 		word := token_at(line, at)
 		if word == "(" and not is_name(prev) {
@@ -613,7 +689,7 @@ fn needless(line: str) -> int {
 			inner := next_token(line, at)
 			next := token_at(line, next_token(line, close))
 			alone := next_token(line, inner) == close and is_value(token_at(line, inner))
-			if next != "in" and (alone or (starts_expr(prev) and ends_expr(next))) {
+			if next != "in" and not has_break(line, at, close) and (alone or (starts_expr(prev) and ends_expr(next))) {
 				return at
 			}
 		}
@@ -621,6 +697,18 @@ fn needless(line: str) -> int {
 		at = next_token(line, at)
 	}
 	return 0 - 1
+}
+
+# Tells whether a line ends in line between from and to.
+fn has_break(line: str, from: int, to: int) -> bool {
+	mut at := from
+	for at < to {
+		if is_break(line, at) {
+			return true
+		}
+		at = at + 1
+	}
+	return false
 }
 
 # Tells whether the token word is one name or value alone.

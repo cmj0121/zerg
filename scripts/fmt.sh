@@ -3,9 +3,11 @@
 # Copyright (c) 2026 cmj
 
 # Proves that zerg fmt writes the style of docs/format.md, changes nothing a second time, removes each ( ) that is
-# not needed, refuses a wrong file without a change, and writes a file only when it changes; that --check changes
-# nothing and lists what is not formatted; and that src/compiler is formatted. Also that the formatted compiler and
-# the formatted tests of testdata/run do what they did. It runs from the root of the repository, after make build.
+# not needed, keeps the lines inside brackets, refuses a wrong file without a change, and writes a file only when it
+# changes; that --check changes nothing and lists what is not formatted; and that src/compiler is formatted. Also that
+# the C of a statement on several lines is the one of the same statement on one line, that a real '\r' is refused
+# inside brackets too, and that the formatted compiler and the formatted tests of testdata/run do what they did. It
+# runs from the root of the repository, after make build.
 set -eu
 
 root=$(pwd -P)
@@ -78,6 +80,45 @@ parens 'x := -(2) ** ((n)) # a comment (here)' 'x := -2 ** n  # a comment (here)
 parens 'xs := [(x * 2) for x in (xs) if (x > (0))]' 'xs := [x * 2 for x in xs if x > 0]'
 parens 'return (-a) if (c)' 'return -a if c'
 echo "ok    the ( ) that are not needed"
+
+# The lines inside brackets, written in no style; scripts/fmt/lines.zg is what they become.
+printf '# SPDX-License-Identifier: MIT\n# Copyright (c) 2026 cmj\n\n' >lines.zg
+printf 'fn f( # c\n  a:int,\n\n\n      # b\n   b: int\n\n   )->int{\nreturn (a\n+b)\n}\n' >>lines.zg
+printf 'fn main(){\nxs:=[\n\n1 , (2) # two\n,3 ]\nx := (f(f(1,\n(2)),\n3))\n' >>lines.zg
+printf 'p := P{ # p\n\nx: 1,\nq: Q{\ny:(2)}\n}\nif ( x==\n1 ) {\n\nprint f(\n0,xs[\n0])\n}\n' >>lines.zg
+printf 'match x {\n1 => p = P{\nx: 1, q: Q{y: 2}\n }\n_ => {}\n}\n}\n' >>lines.zg
+zerg fmt lines.zg || fail "the lines inside brackets: zerg fmt exits $?"
+cmp lines.zg "$root/scripts/fmt/lines.zg" || fail "the lines inside brackets: they become $(cat lines.zg)"
+zerg fmt --check lines.zg >said 2>&1 || fail "the lines inside brackets: a second time changes them: $(cat said)"
+echo "ok    the lines inside brackets"
+
+# A statement on several lines and the same one on one line give the same C: each @ is a line end or a space.
+mkdir cc
+printf '#!/bin/sh\ncat >"$ZERG_TEST_C"\nexit 1\n' >cc/cc
+chmod +x cc/cc
+c_of() {
+	printf 'struct P {\n\tx: int\n\tys: list[int]\n}\n\nenum E {\n\tA(@int,@int@)\n}\n\n' >c.in
+	printf 'fn f(@a: int,@@b: int@) -> int {\n\treturn (a@+ b)\n}\n\nfn main() {\n' >>c.in
+	printf '\txs := [@1,@f(@2, 3)@]\n\tp := P{@x: xs[@0@]@,@ys: [x for x@in xs@if x > 1]@}\n' >>c.in
+	printf '\te := E.A(1,@2)\n\tprint p\n\tprint e\n}\n' >>c.in
+	tr @ "$1" <c.in >c_of.zg
+	ZERG_TEST_C="$dir/$2" PATH="$dir/cc:$PATH" zerg c_of.zg -o c_of >said 2>&1 || true
+	[ -s "$2" ] || fail "the C of the lines inside brackets: zerg says $(cat said)"
+}
+c_of '\n' several.c
+c_of ' ' one.c
+cmp several.c one.c || fail "the C of the lines inside brackets: it is not the C of one line"
+echo "ok    the C of the lines inside brackets"
+
+# A real '\r' is no line end inside brackets either: zerg0 and zerg both refuse it.
+for text in 'x := 1\r' 'print f(1,\r2)' 'x := [1,\r2]'; do
+	printf "fn main() {\n\t$text\n}\n" >cr.zg
+	"$root/bin/zerg0" cr.zg -o cr >said 2>&1 && fail "a real \\r: zerg0 takes $text"
+	grep -qF 'zerg0 cannot read "\r"' said || fail "a real \\r: zerg0 says $(cat said)"
+	zerg cr.zg -o cr >said 2>&1 && fail "a real \\r: zerg takes $text"
+	grep -qF '[E101]' said || fail "a real \\r: zerg says $(cat said)"
+done
+echo "ok    a real \\\\r"
 
 messy c.zg
 cp c.zg c.old

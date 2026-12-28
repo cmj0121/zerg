@@ -659,6 +659,28 @@ fn refuse_case(src: str, pos: int, start: int, wanted: str) {
 	expected(src, pos, wanted, why, help)
 }
 
+# Tells whether the token word ends a value, so that a '-' after it has two sides.
+pub fn ends_value(word: str) -> bool {
+	if word == "" {
+		return false
+	}
+	c := byte_at(word, 0)
+	if word == "true" or word == "false" {
+		return true
+	}
+	if bytes.is_word(c) {
+		return not is_keyword(word)
+	}
+	return c == 34 or c == 39 or word == ")" or word == "]" or word == "}"
+}
+
+# Tells whether the '-' at pos, which has one side, is part of an INT right after it. A ** takes the number
+# before the '-' does.
+pub fn is_signed(src: str, pos: int) -> bool {
+	at := token.next(src, pos)
+	return kind(src, at) == "INT" and token.text(src, token.next(src, at)) != "**"
+}
+
 # Tells whether a case starts with a token of the kind k.
 fn is_case(k: str) -> bool {
 	return k == "_" or k == "-" or is_literal(k) or k == "NAME"

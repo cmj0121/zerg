@@ -1209,6 +1209,9 @@ fn mul_expr(src: str, pos: int, functions: str, variables: str) -> str {
 
 fn unary_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	if token.text(src, pos) == "-" {
+		if syntax.is_signed(src, pos) and type.is_smallest(token.text(src, token.next(src, pos))) {
+			return step("signed", pos, "", "(number\t)(" + below("-" + type.SMALLEST) + ")")
+		}
 		mut value := unary_expr(src, token.next(src, pos), functions, variables)
 		mut typ := step_type(value)
 		if typ == "number" {
@@ -1451,10 +1454,15 @@ fn constant_step(pos: int, value: str) -> str {
 		return step(typ, pos, "", word)
 	}
 	if integer.is_minus(word) {
-		# C has no literal below 0, and the smallest int without its sign is too large for one.
-		return step(typ, pos, "", "-INT64_C(" + integer.size_of(integer.sum(word, "1")) + ") - 1")
+		return step(typ, pos, "", below(word))
 	}
 	return step(typ, pos, "", "UINT64_C(" + word + ")")
+}
+
+# The integer word, which is below 0, in C. C has no literal below 0, and the smallest int without its
+# sign is too large for one.
+fn below(word: str) -> str {
+	return "-INT64_C(" + integer.size_of(integer.sum(word, "1")) + ") - 1"
 }
 
 # The step of the call at pos, or of the variant there, which may have no '('.

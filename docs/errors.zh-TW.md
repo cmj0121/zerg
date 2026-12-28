@@ -522,6 +522,7 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `<name> returns nothing`                               | 函式的名稱  | 把沒有結果的呼叫當成值使用                   |
 | `the number is too large for <type>`                   | 該數字      | 大於該型別的最大值                           |
 | `the number is too small for float`                    | 該數字      | 不是 0，卻會變成 0                           |
+| `the number is too small for int`                      | 該數字      | 連同 `-` 小於最小的 `int`                    |
 | `<type> cannot take <type>`                            | 型別的名稱  | 轉換 `str`，或帶有值的型別                   |
 | `<type> cannot take float; round it down ...`          | 型別的名稱  | 把 `float` 轉換成整數型別                    |
 | `<type> cannot take bool; choose the value with an if` | 型別的名稱  | 把 `bool` 轉換成數字的型別                   |
@@ -542,8 +543,8 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 - 各運算子接受的型別見[運算子](language.zh-TW.md#運算子)。旁邊是 `bool` 時，位元運算子的訊息會說出 Zerg 的寫法：
   `&` 是 `'and'`，`|` 是 `'or'`，`~` 是 `'not'`，位移與 `^` 則三者都列出。先檢查有沒有 `bool`，
   再檢查有沒有 `float`（`%` 也是），最後才是兩側的其他問題。
-- 數字在型別確定後立刻檢查，因此 `256 + b` 要讀完 `b` 才檢查。`-` 之後的數字單獨檢查，
-  因此 `-9223372036854775808` 在該數字處被拒絕。
+- 數字在型別確定後立刻檢查，因此 `256 + b` 要讀完 `b` 才檢查。對 `int` 而言，
+  緊接在數字之前的 `-` 與數字一起檢查，除非數字之後是 `**`。
 - 數字從 `1.7976931348623158e308` 起放不進 `float`，十六進位數字則是放不進 `uint` 時。小於 `2.5e-324` 則太小。
 - 運算式的位置是略過所有 `(` 之後的第一個 token，因此 `(1) + 2` 位於 `1`。`-` 與 `not` 的型別錯誤位於它的運算元。
 

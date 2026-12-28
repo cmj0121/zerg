@@ -124,8 +124,11 @@ fields      ::= '{' ( NAME ':' value ( ',' NAME ':' value )* )? '}'
 # From the loosest to the tightest. '**' groups from the right, a comparison does not chain, and
 # every other operator with two sides groups from the left. '**' binds tighter than a '-' or a '~'
 # on its left, so -2 ** 2 is -(2 ** 2), and takes one on its right, as in 2 ** -1. The operators
-# on bits bind tighter than a comparison, so a & 1 == 0 is (a & 1) == 0. An 'index' binds tightest, so
-# -xs[0] is -(xs[0]). A '[' starts a list where a value starts, and an 'index' after one.
+# on bits bind tighter than a comparison, so a & 1 == 0 is (a & 1) == 0. An 'index' and a '.' bind
+# tightest, so -xs[0] is -(xs[0]). A '[' starts a list where a value starts, and an 'index' after one.
+#
+# Any operand may have an 'index' or a '.' after it, as in f().x, (p).x or f().xs[0].y, but a call
+# only follows a NAME. The compiler checks after the syntax what is before a '.': a module, an enum or a value.
 #
 # A list has its items, or one 'expr' and a 'list_for', which makes an item of each one of another
 # list, as in [x * 2 for x in xs if x > 2].
@@ -139,8 +142,8 @@ add_expr     ::= mul_expr ( ( '+' | '-' | '|' | '^' ) mul_expr )*
 mul_expr     ::= unary_expr ( ( '*' | '/' | '//' | '%' | '<<' | '>>' | '&' ) unary_expr )*
 unary_expr   ::= ( '-' | '~' ) unary_expr | power_expr
 power_expr   ::= primary_expr ( '**' unary_expr )?
-primary_expr ::= operand ( index ( '.' NAME ( '.' NAME )* call_args? )? )*
-operand      ::= INT | FLOAT | STR | FSTR | RUNE | BYTE | 'true' | 'false' | NAME ( '.' NAME )* call_args? | '(' expr ')' | list
+primary_expr ::= operand ( index | '.' NAME call_args? )*
+operand      ::= INT | FLOAT | STR | FSTR | RUNE | BYTE | 'true' | 'false' | NAME call_args? | '(' expr ')' | list
 list         ::= '[' ( expr ( list_for | ( ',' expr )* ) )? ']'
 list_for     ::= 'for' NAME 'in' expr ( 'if' expr )?
 index        ::= '[' expr ']'

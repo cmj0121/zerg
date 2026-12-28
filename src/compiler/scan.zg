@@ -24,7 +24,16 @@ pub const FSTR_BAD := 0 - 11
 pub fn skip(src: str, from: int) -> int {
 	mut pos := from
 	mut more := true
-	for more and pos < len(src) and (byte_at(src, pos) == 32 or byte_at(src, pos) == 9 or byte_at(src, pos) == 35 or (byte_at(src, pos) == 13 and bytes.is_joined(src, pos))) {
+	for (
+		more
+		and pos < len(src)
+		and (
+			byte_at(src, pos) == 32
+			or byte_at(src, pos) == 9
+			or byte_at(src, pos) == 35
+			or (byte_at(src, pos) == 13 and bytes.is_joined(src, pos))
+		)
+	) {
 		if byte_at(src, pos) == 35 {
 			end := comment_end(src, pos)
 			more = bytes.is_utf8(src, pos, end)
@@ -49,7 +58,12 @@ pub fn comment_end(src: str, pos: int) -> int {
 
 # Tells whether an INT in hex starts at pos. A 0x without a digit is a 0 before an x.
 pub fn is_hex(src: str, pos: int) -> bool {
-	return pos + 2 < len(src) and byte_at(src, pos) == 48 and byte_at(src, pos + 1) == 120 and bytes.is_hex_digit(byte_at(src, pos + 2))
+	return (
+		pos + 2 < len(src)
+		and byte_at(src, pos) == 48
+		and byte_at(src, pos + 1) == 120
+		and bytes.is_hex_digit(byte_at(src, pos + 2))
+	)
 }
 
 # The position after the token at pos, or one of the reasons above when it is bad. Empty lines
@@ -151,13 +165,21 @@ pub fn is_float(src: str, pos: int) -> bool {
 fn operator_size(src: str, pos: int) -> int {
 	c := byte_at(src, pos)
 	after := byte_at(src, pos + 1)
-	if (after == 61 and (c == 58 or c == 61 or c == 33 or c == 60 or c == 62)) or ((c == 45 or c == 61) and after == 62) or (after == c and (c == 42 or c == 47 or c == 60 or c == 62)) {
+	if (
+		(after == 61 and (c == 58 or c == 61 or c == 33 or c == 60 or c == 62))
+		or ((c == 45 or c == 61) and after == 62)
+		or (after == c and (c == 42 or c == 47 or c == 60 or c == 62))
+	) {
 		return 2
 	}
 	if after == c and (c == 38 or c == 124) {
 		return 0
 	}
-	if c == 38 or c == 124 or c == 94 or c == 126 or c == 40 or c == 41 or c == 91 or c == 93 or c == 123 or c == 125 or c == 44 or c == 58 or c == 61 or c == 60 or c == 62 or c == 43 or c == 45 or c == 42 or c == 47 or c == 37 or c == 46 {
+	if (
+		c == 38 or c == 124 or c == 94 or c == 126 or c == 40 or c == 41 or c == 91 or c == 93 or c == 123 or c == 125
+		or c == 44 or c == 58 or c == 61 or c == 60 or c == 62 or c == 43 or c == 45 or c == 42 or c == 47 or c == 37
+		or c == 46
+	) {
 		return 1
 	}
 	return 0

@@ -229,7 +229,12 @@ pub fn refuse(src: str, pos: int, code: str, message: str, why: str, help: str) 
 	if help != "" {
 		hint = hint + "\n  help: " + help
 	}
-	fail(file(src) + ":" + number + ":" + str(pos - start + 1) + ": " + message + " [" + code + "]\n" + margin + "\n" + number + " |" + line_at(src, start) + "\n" + margin + " " + mark(src, start, pos, end) + hint)
+	fail(
+		file(src) + ":" + number + ":" + str(pos - start + 1) + ": " + message + " [" + code + "]\n"
+		+ margin + "\n"
+		+ number + " |" + line_at(src, start) + "\n"
+		+ margin + " " + mark(src, start, pos, end) + hint
+	)
 }
 
 # Where pos is, as a message of the program names it: the file from the folder of the file zerg is given, its

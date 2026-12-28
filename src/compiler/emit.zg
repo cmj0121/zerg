@@ -77,9 +77,16 @@ fn with_type(typ: str, functions: str, code: str) -> str {
 	}
 	mut declared := "typedef struct {\n" + members + "} type_" + name + ";\n"
 	if scope.is_boxed(functions, typ) {
-		declared = "struct box_" + name + " {\n\tzg_box v_box;\n" + members + "};\nvoid empty_" + name + "(zg_box *v_box);\n"
+		declared = (
+			"struct box_" + name + " {\n\tzg_box v_box;\n" + members + "};\nvoid empty_" + name + "(zg_box *v_box);\n"
+		)
 	}
-	return before + declared + c_type(typ) + "keep_" + name + "(" + c_type(typ) + "v_all);\nvoid drop_" + name + "(" + c_type(typ) + "v_all);\nzg_str *text_" + name + "(" + c_type(typ) + "v_all);\nbool same_" + name + "(" + c_type(typ) + "v_all, " + c_type(typ) + "v_other);\n" + type_items(name)
+	return (
+		before + declared + c_type(typ) + "keep_" + name + "(" + c_type(typ) + "v_all);\nvoid drop_" + name + "("
+		+ c_type(typ) + "v_all);\nzg_str *text_" + name + "(" + c_type(typ) + "v_all);\nbool same_" + name + "("
+		+ c_type(typ) + "v_all, " + c_type(typ) + "v_other);\n"
+		+ type_items(name)
+	)
 }
 
 fn struct_members(typ: str, functions: str) -> str {
@@ -174,13 +181,24 @@ fn join_text(at: int, before: str, value: str, typ: str) -> str {
 fn type_functions(typ: str, keeps: str, drops: str, texts: str, sames: str) -> str {
 	name := c_defined(typ)
 	taken := "(" + c_type(typ) + "v_all) {\n"
-	return c_type(typ) + "keep_" + name + taken + keeps + "return v_all;\n}\nvoid drop_" + name + taken + unused("v_all") + drops + "}\nzg_str *text_" + name + taken + texts + "}\nbool same_" + name + "(" + c_type(typ) + "v_all, " + c_type(typ) + "v_other) {\n" + unused("v_all") + unused("v_other") + sames + "return t0;\n}\n" + item_functions(name)
+	return (
+		c_type(typ) + "keep_" + name + taken + keeps + "return v_all;\n}\nvoid drop_" + name + taken + unused("v_all")
+		+ drops + "}\nzg_str *text_" + name + taken + texts + "}\nbool same_" + name + "(" + c_type(typ) + "v_all, "
+		+ c_type(typ) + "v_other) {\n"
+		+ unused("v_all") + unused("v_other") + sames + "return t0;\n}\n"
+		+ item_functions(name)
+	)
 }
 
 # The C that tells the runtime how to hold items of the type with the C name.
 fn type_items(name: str) -> str {
 	taken := "_" + name + "(const void *v_item);\n"
-	return "void item_keep" + taken + "void item_drop" + taken + "bool item_same_" + name + "(const void *v_item, const void *v_other);\nzg_str *item_text" + taken + "const zg_items items_" + name + " = {sizeof(type_" + name + "), item_keep_" + name + ", item_drop_" + name + ", item_same_" + name + ", item_text_" + name + "};\n"
+	return (
+		"void item_keep" + taken + "void item_drop" + taken + "bool item_same_" + name
+		+ "(const void *v_item, const void *v_other);\nzg_str *item_text" + taken + "const zg_items items_" + name
+		+ " = {sizeof(type_" + name + "), item_keep_" + name + ", item_drop_" + name + ", item_same_" + name
+		+ ", item_text_" + name + "};\n"
+	)
 }
 
 # The C of the functions that type_items names.
@@ -188,7 +206,12 @@ fn item_functions(name: str) -> str {
 	taken := "_" + name + "(const void *v_item) {\n"
 	item := "_" + name + "(*(const type_" + name + " *)v_item)"
 	other := "_" + name + "(*(const type_" + name + " *)v_other)"
-	return "void item_keep" + taken + "keep" + item + ";\n}\nvoid item_drop" + taken + "drop" + item + ";\n}\nbool item_same_" + name + "(const void *v_item, const void *v_other) {\nreturn same_" + name + "(keep" + item + ", keep" + other + ");\n}\nzg_str *item_text" + taken + "return text_" + name + "(keep" + item + ");\n}\n"
+	return (
+		"void item_keep" + taken + "keep" + item + ";\n}\nvoid item_drop" + taken + "drop" + item
+		+ ";\n}\nbool item_same_" + name + "(const void *v_item, const void *v_other) {\nreturn same_" + name + "(keep"
+		+ item + ", keep" + other + ");\n}\nzg_str *item_text" + taken + "return text_" + name + "(keep" + item
+		+ ");\n}\n"
+	)
 }
 
 # The C of the functions of the enum at pos. Each has an if for every variant that it does something for.
@@ -262,8 +285,21 @@ pub fn enum_functions(src: str, pos: int, functions: str) -> str {
 		}
 	}
 	if boxed {
-		empty := "void empty_" + name + "(zg_box *v_box) {\n" + c_type(typ) + "v_all = (type_" + name + ")v_box;\n" + drops + "}\n"
-		return empty + type_functions(typ, "zg_keep_box(&v_all->v_box);\n", "zg_drop_box(&v_all->v_box);\n", texts, sames + last + "drop_" + name + "(v_other);\n")
+		empty := (
+			"void empty_" + name + "(zg_box *v_box) {\n"
+			+ c_type(typ) + "v_all = (type_" + name + ")v_box;\n"
+			+ drops + "}\n"
+		)
+		return (
+			empty
+			+ type_functions(
+				typ,
+				"zg_keep_box(&v_all->v_box);\n",
+				"zg_drop_box(&v_all->v_box);\n",
+				texts,
+				sames + last + "drop_" + name + "(v_other);\n"
+			)
+		)
 	}
 	return type_functions(typ, keeps, drops, texts, sames)
 }
@@ -313,7 +349,9 @@ pub fn signature(src: str, pos: int, functions: str) -> str {
 	mut params := ""
 	mut at := token.next(src, syntax.params(src, pos))
 	for at < end {
-		params = params + c_type(scope.named_type(src, syntax.type_after(src, at), functions)) + "v_" + token.text(src, at)
+		params = (
+			params + c_type(scope.named_type(src, syntax.type_after(src, at), functions)) + "v_" + token.text(src, at)
+		)
 		at = syntax.next_param(src, at)
 		if at < end {
 			params = params + ", "
@@ -465,10 +503,10 @@ fn release(name: str, typ: str) -> str {
 
 # ---- Statements ----
 
-# The C of a block, or of the only statement of a case, after its '{'. A block releases its own variables at its end, and every
-# variable before a return: live releases those of the blocks around it. A break and a continue release
-# only what is inside their loop. own releases what the block starts with, and around holds the names as
-# in scope.zg, each with its meaning. leave comes last, unless the block ends in one of the three.
+# The C of a block, or of the only statement of a case, after its '{'. A block releases its own variables at its end,
+# and every variable before a return: live releases those of the blocks around it. A break and a continue release only
+# what is inside their loop. own releases what the block starts with, and around holds the names as in scope.zg, each
+# with its meaning. leave comes last, unless the block ends in one of the three.
 fn block(src: str, start: int, functions: str, around: str, live: str, own: str, leave: str) -> str {
 	mut pos := syntax.first_stmt(src, start)
 	mut code := ""
@@ -490,7 +528,9 @@ fn block(src: str, start: int, functions: str, around: str, live: str, own: str,
 			typ := step_type(value)
 			variables = scope.declare(variables, word, meaning(src, name, typ, variables))
 			variable := c_variable(variables, word)
-			code = code + step_code(value) + c_type(typ) + variable + " = " + step_name(value) + ";\n" + unused(variable)
+			code = (
+				code + step_code(value) + c_type(typ) + variable + " = " + step_name(value) + ";\n" + unused(variable)
+			)
 			mine = release(variable, typ) + mine
 		}
 		returned = syntax.is_final(src, pos)
@@ -617,7 +657,10 @@ fn assertion(src: str, pos: int, functions: str, variables: str) -> str {
 	op := comparison(src, at, end)
 	if op < 0 {
 		value := expr(src, at, functions, variables)
-		return step_code(value) + "if (!" + step_name(value) + ") {\n" + literal(where, str(pos)) + "zg_fail_assert(&l" + str(pos) + ");\n}\n"
+		return (
+			step_code(value) + "if (!" + step_name(value) + ") {\n"
+			+ literal(where, str(pos)) + "zg_fail_assert(&l" + str(pos) + ");\n}\n"
+		)
 	}
 	first := add_expr(src, at, functions, variables)
 	second := add_expr(src, token.next(src, op), functions, variables)
@@ -627,9 +670,18 @@ fn assertion(src: str, pos: int, functions: str, variables: str) -> str {
 	a := step_name(left)
 	b := step_name(right)
 	name := "t" + str(pos)
-	code := step_code(left) + step_code(right) + "bool " + name + " = " + compared(token.text(src, op), typ, kept(a, typ), kept(b, typ)) + ";\n"
-	message := "zg_join(zg_join(zg_join(&l" + str(pos) + ", " + shown_text(a, typ) + "), &l" + str(pos + 1) + "), " + shown_text(b, typ) + ")"
-	failed := literal(where + "\\n  left:  ", str(pos)) + literal("\\n  right: ", str(pos + 1)) + "zg_fail_assert(" + message + ");\n"
+	code := (
+		step_code(left) + step_code(right) + "bool " + name + " = "
+		+ compared(token.text(src, op), typ, kept(a, typ), kept(b, typ)) + ";\n"
+	)
+	message := (
+		"zg_join(zg_join(zg_join(&l" + str(pos) + ", " + shown_text(a, typ) + "), &l" + str(pos + 1) + "), "
+		+ shown_text(b, typ) + ")"
+	)
+	failed := (
+		literal(where + "\\n  left:  ", str(pos)) + literal("\\n  right: ", str(pos + 1)) + "zg_fail_assert(" + message
+		+ ");\n"
+	)
 	return code + "if (!" + name + ") {\n" + failed + "}\n" + release(a, typ) + release(b, typ)
 }
 
@@ -679,12 +731,21 @@ fn turns(pos: int, held: str, variable: str, body: str) -> str {
 	typ := scope.each_of(step_type(held))
 	next := "t" + str(pos)
 	start := step_code(held) + "int64_t " + next + " = 0;\n" + label(body, "n" + str(pos))
-	mut item := c_type(typ) + variable + ";\nif (!zg_next_rune(" + step_name(held) + ", &" + next + ", &" + variable + ")) {\nbreak;\n}\n" + unused(variable)
+	mut item := (
+		c_type(typ) + variable + ";\nif (!zg_next_rune(" + step_name(held) + ", &" + next + ", &" + variable
+		+ ")) {\nbreak;\n}\n"
+		+ unused(variable)
+	)
 	if step_type(held) != "str" {
 		ended := "if (" + next + " == zg_len_list(" + kept(step_name(held), step_type(held)) + ")) {\nbreak;\n}\n"
-		item = ended + c_type(typ) + variable + " = " + item_at(step_name(held), next, typ) + ";\n" + unused(variable) + next + "++;\n"
+		item = (
+			ended + c_type(typ) + variable + " = " + item_at(step_name(held), next, typ) + ";\n"
+			+ unused(variable) + next + "++;\n"
+		)
 	}
-	return start + "for (;;) {\n" + item + body + label(body, "b" + str(pos)) + release(step_name(held), step_type(held))
+	return (
+		start + "for (;;) {\n" + item + body + label(body, "b" + str(pos)) + release(step_name(held), step_type(held))
+	)
 }
 
 # The C of the item at the place i of a list, with one more owner. typ is the type of the item.
@@ -698,7 +759,10 @@ fn change(src: str, pos: int, functions: str, variables: str) -> str {
 	typ := step_type(item)
 	equals := syntax.parts_end(src, token.next(src, pos))
 	value := typed(given(src, token.next(src, equals), functions, variables), typ)
-	return place_indexes(item) + step_code(value) + place_code(item) + release(place_name(item), typ) + place_name(item) + " = " + step_name(value) + ";\n"
+	return (
+		place_indexes(item) + step_code(value) + place_code(item) + release(place_name(item), typ) + place_name(item)
+		+ " = " + step_name(value) + ";\n"
+	)
 }
 
 # Where the variable at pos, or the field or the item of it that the parts after it tell, is, for a change of
@@ -739,7 +803,10 @@ fn place_code(item: str) -> str {
 }
 
 fn place_name(item: str) -> str {
-	return slice(item, len(step_type(item)) + 1 + len(package.sized(place_indexes(item))) + len(package.sized(place_code(item))), len(item))
+	return slice(
+		item, len(step_type(item)) + 1 + len(package.sized(place_indexes(item))) + len(package.sized(place_code(item))),
+		len(item)
+	)
 }
 
 # The label name, when the C in body goes to it: C warns about any other one. No literal has a line end in it.
@@ -782,14 +849,22 @@ fn match_cases(src: str, pos: int, functions: str, variables: str, live: str) ->
 				if word != "_" {
 					inner = scope.declare(inner, word, meaning(src, taken, found, inner))
 					variable := c_variable(inner, word)
-					takes = takes + c_type(found) + variable + " = " + kept(held_value(name + dot(functions, typ), variant, n), found) + ";\n" + unused(variable)
+					takes = (
+						takes + c_type(found) + variable + " = "
+						+ kept(held_value(name + dot(functions, typ), variant, n), found) + ";\n"
+						+ unused(variable)
+					)
 					own = release(variable, found) + own
 				}
 				i = i + len(found) + 1
 				n = n + 1
 			}
 		}
-		body := "{\n" + takes + release(name, typ) + block(src, syntax.case_body(src, at), functions, inner, live, own, "break;\n")
+		body := (
+			"{\n"
+			+ takes + release(name, typ)
+			+ block(src, syntax.case_body(src, at), functions, inner, live, own, "break;\n")
+		)
 		if condition < 0 and (token.text(src, at) == "_" or constant.covers(functions, typ, seen)) {
 			return code + body + "}\n"
 		}
@@ -845,7 +920,10 @@ fn case_step(src: str, pos: int, name: str, typ: str, guard: str, functions: str
 fn equal_step(src: str, pos: int, name: str, typ: str, functions: str, variables: str) -> str {
 	if scope.is_defined(typ) {
 		number := scope.variant_number(functions, typ, token.text(src, syntax.called_name(src, pos)))
-		return "bool:c" + str(pos) + ":bool c" + str(pos) + " = " + name + dot(functions, typ) + "v_case == " + str(number) + ";\n"
+		return (
+			"bool:c" + str(pos) + ":bool c" + str(pos) + " = " + name + dot(functions, typ) + "v_case == " + str(number)
+			+ ";\n"
+		)
 	}
 	value := typed(unary_expr(src, pos, functions, variables), typ)
 	equal := compared("==", typ, kept(name, typ), step_name(value))
@@ -1047,7 +1125,10 @@ fn and_expr(src: str, pos: int, functions: str, variables: str) -> str {
 # decide: sign is "!" when false leaves it open.
 fn decide(op: int, left: str, sign: str, right: str) -> str {
 	name := "t" + str(op)
-	return step("bool", op, step_code(left), step_name(left)) + "if (" + sign + name + ") {\n" + step_code(right) + name + " = " + step_name(right) + ";\n}\n"
+	return (
+		step("bool", op, step_code(left), step_name(left)) + "if (" + sign + name + ") {\n"
+		+ step_code(right) + name + " = " + step_name(right) + ";\n}\n"
+	)
 }
 
 fn not_expr(src: str, pos: int, functions: str, variables: str) -> str {
@@ -1177,7 +1258,10 @@ fn power_step(op: int, left: str, right: str) -> str {
 fn shift(op: int, run: str, left: str, count: str) -> str {
 	value := as_whole(left)
 	typ := step_type(value)
-	return step(typ, op, step_code(value) + step_code(count), run + open_call(typ) + step_name(value) + ", " + step_name(count) + ")")
+	return step(
+		typ, op, step_code(value) + step_code(count),
+		run + open_call(typ) + step_name(value) + ", " + step_name(count) + ")"
+	)
 }
 
 # The step last as a side of an operator that gives no float.
@@ -1311,7 +1395,10 @@ fn method_step(src: str, pos: int, name: int, functions: str, variables: str) ->
 fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 	method := scope.method_of(src, pos, variables)
 	if method >= 0 {
-		return parts(src, syntax.read_call_args(src, token.next(src, method), 0), method_step(src, pos, method, functions, variables), functions, variables)
+		return parts(
+			src, syntax.read_call_args(src, token.next(src, method), 0),
+			method_step(src, pos, method, functions, variables), functions, variables
+		)
 	}
 	if not scope.is_place(src, pos, variables) {
 		return parts(src, syntax.operand_end(src, pos), operand(src, pos, functions, variables), functions, variables)
@@ -1339,13 +1426,19 @@ fn parts(src: str, start: int, last: str, functions: str, variables: str) -> str
 		if token.text(src, at) == "." {
 			field := token.next(src, at)
 			typ := type.field_type(src, field, step_type(left), functions)
-			left = step(typ, field, step_code(left), kept(step_name(left) + ".v_" + token.text(src, field), typ)) + release(step_name(left), step_type(left))
+			left = (
+				step(typ, field, step_code(left), kept(step_name(left) + ".v_" + token.text(src, field), typ))
+				+ release(step_name(left), step_type(left))
+			)
 		} else {
 			values := typed(left, "list[int]")
 			index := typed(expr(src, token.next(src, at), functions, variables), "int")
 			typ := scope.item_of(step_type(values))
 			item := item_at(step_name(values), step_name(index), typ)
-			left = step(typ, at, step_code(values) + step_code(index), item) + release(step_name(values), step_type(values))
+			left = (
+				step(typ, at, step_code(values) + step_code(index), item)
+				+ release(step_name(values), step_type(values))
+			)
 		}
 		at = syntax.part_end(src, at)
 	}
@@ -1390,7 +1483,10 @@ fn list_step(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 		names = names + step_name(value)
 	}
-	return step(scope.list_of(typ), pos, code, "zg_list_of(" + items(typ) + ", " + str(count) + ", (" + c_type(typ) + "[]){" + names + "})")
+	return step(
+		scope.list_of(typ), pos, code,
+		"zg_list_of(" + items(typ) + ", " + str(count) + ", (" + c_type(typ) + "[]){" + names + "})"
+	)
 }
 
 # The step of the list at pos, whose for is at made. It is an empty list, and each turn of the loop adds an
@@ -1467,12 +1563,18 @@ fn fstr(src: str, pos: int, functions: str, variables: str) -> str {
 		if left == "" {
 			left = value
 		} else {
-			left = step("str", close, step_code(left) + step_code(value), "zg_join(" + step_name(left) + ", " + step_name(value) + ")")
+			left = step(
+				"str", close, step_code(left) + step_code(value),
+				"zg_join(" + step_name(left) + ", " + step_name(value) + ")"
+			)
 		}
 		at = syntax.next_brace(src, at)
 		if at > close + 1 {
 			id := str(close + 1)
-			left = step("str", close + 1, step_code(left) + literal(constant.fstr_text(src, close + 1, at), id), "zg_join(" + step_name(left) + ", &l" + id + ")")
+			left = step(
+				"str", close + 1, step_code(left) + literal(constant.fstr_text(src, close + 1, at), id),
+				"zg_join(" + step_name(left) + ", &l" + id + ")"
+			)
 		}
 	}
 	return left
@@ -1536,7 +1638,10 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 		value = value + "}"
 		if scope.is_boxed(functions, typ) {
 			box := "struct box_" + c_defined(typ)
-			return step(typ, pos, code, "zg_box_of(&(" + box + ")" + value + ", sizeof(" + box + "), empty_" + c_defined(typ) + ")")
+			return step(
+				typ, pos, code,
+				"zg_box_of(&(" + box + ")" + value + ", sizeof(" + box + "), empty_" + c_defined(typ) + ")"
+			)
 		}
 		return step(typ, pos, code, "(type_" + c_defined(typ) + ")" + value)
 	}

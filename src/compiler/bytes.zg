@@ -50,7 +50,10 @@ pub fn is_wrong(src: str, pos: int) -> bool {
 
 # Tells whether a line ends at pos inside a ( ) or a [ ], where it does not end a statement.
 pub fn is_joined(src: str, pos: int) -> bool {
-	return byte_at(src, pos) == 13 and (byte_at(src, len(src) - 1) == 10 or after_part(notes(src), ":" + str(pos) + "=") < 0)
+	return (
+		byte_at(src, pos) == 13
+		and (byte_at(src, len(src) - 1) == 10 or after_part(notes(src), ":" + str(pos) + "=") < 0)
+	)
 }
 
 # Tells whether a line ends at pos.
@@ -110,7 +113,12 @@ pub fn rune_end(text: list[byte], pos: int) -> int {
 	# The second byte is narrower after E0, ED, F0 and F4: no overlong form, no surrogate,
 	# nothing above U+10FFFF.
 	second := text[pos + 1]
-	if (c == 224 and second < 160) or (c == 237 and second > 159) or (c == 240 and second < 144) or (c == 244 and second > 143) {
+	if (
+		(c == 224 and second < 160)
+		or (c == 237 and second > 159)
+		or (c == 240 and second < 144)
+		or (c == 244 and second > 143)
+	) {
 		return 0 - 1
 	}
 	mut i := 1

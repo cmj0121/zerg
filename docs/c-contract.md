@@ -74,20 +74,22 @@ with `__` or with `_` and a capital.
 | `<errno.h>`     | `errno`                                                                                          |
 | `<float.h>`     | `FLT_RADIX`, `FLT_EVAL_METHOD`, `DBL_MANT_DIG`, `DBL_MAX_EXP`, `DBL_MAX`                         |
 | `<inttypes.h>`  | `PRId64`                                                                                         |
-| `<signal.h>`    | `signal`                                                                                         |
+| `<signal.h>`    | `signal`, `sig_atomic_t`, `SIG_DFL`, `SIG_IGN`, `SIGINT`, `SIGTERM`                              |
 | `<stdbool.h>`   | `bool`, `true`, `false`                                                                          |
 | `<stdint.h>`    | `int64_t`, `uint64_t`, `uint32_t`, `uint8_t` and their limits, `SIZE_MAX`, `INT64_C`, `UINT64_C` |
 | `<stdio.h>`     | `fclose`, `ferror`, `fflush`, `fopen`, `fprintf`, `fread`, `fwrite`                              |
 | `<stdio.h>`     | `rename`, `rewind`, `tmpfile`                                                                    |
-| `<stdlib.h>`    | `exit`, `free`, `getenv`, `malloc`, `realloc`                                                    |
+| `<stdlib.h>`    | `atexit`, `exit`, `free`, `getenv`, `malloc`, `realloc`                                          |
 | `<string.h>`    | `memchr`, `memcmp`, `memcpy`, `memmove`                                                          |
 | `<string.h>`    | `strchr`, `strerror`, `strlen`, `strrchr`                                                        |
 
 | Header of POSIX | What is used                                                  | For                              |
 | --------------- | ------------------------------------------------------------- | -------------------------------- |
-| `<unistd.h>`    | `fork`, `execv`, `_exit`, `dup2`, `STDIN_FILENO`              | to run `cc`                      |
+| `<unistd.h>`    | `fork`, `execv`, `_exit`, `dup2`, `STDIN_FILENO`              | to run `cc` or a program         |
 | `<unistd.h>`    | `STDOUT_FILENO`, `STDERR_FILENO`                              | to hide what `cc` says           |
 | `<sys/wait.h>`  | `waitpid`, `WIFEXITED`, `WEXITSTATUS`                         | its exit code                    |
+| `<sys/wait.h>`  | `WIFSIGNALED`, `WTERMSIG`                                     | the signal that ended a program  |
+| `<signal.h>`    | `sigaction`, `sigemptyset`, `kill`, `SIGHUP`, `SIGQUIT`       | to end after a program           |
 | `<signal.h>`    | `SIGCHLD`                                                     | its exit code                    |
 | `<signal.h>`    | `SIGXFSZ`                                                     | a file that grows too large      |
 | `<stdio.h>`     | `fileno`                                                      | the stdin and output of `cc`     |

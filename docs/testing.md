@@ -22,6 +22,7 @@ Each step is a target of its own, and `make help` leaves it out:
 | `make selfhost` | prove that `zerg` builds itself, byte for byte                                     |
 | `make anywhere` | prove that `zerg` finds its runtime and the standard library from any folder       |
 | `make failures` | prove what `zerg` says when the C compiler fails, and that it hides what `cc` says |
+| `make run`      | prove that `zerg run` does what a build and the program do, and leaves nothing     |
 | `make files`    | prove that `io` reads and writes whole files, and that no `str` is not UTF-8       |
 | `make print`    | prove that `print` writes a value and a list of each type, and loses no text       |
 | `make fmt`      | prove that `zerg fmt` writes [the style](format.md), and changes no behaviour      |
@@ -32,8 +33,8 @@ Each step is a target of its own, and `make help` leaves it out:
 | `make programs` | run the tests written in Zerg, built with the flags of the C contract              |
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
-`make build selfhost anywhere failures files print fmt examples explain contract`, with GCC and Clang on Linux. The CI
-of `zerg-testdata` runs the tests with the same compilers once a week, also on macOS.
+`make build selfhost anywhere failures run files print fmt examples explain contract`, with GCC and Clang on Linux. The
+CI of `zerg-testdata` runs the tests with the same compilers once a week, also on macOS.
 `scripts/with-cc.sh gcc make programs` runs a command with one C compiler as `cc`.
 
 The `design-gate` check fails when a pull request changes the language: `GRAMMAR`, `docs/language.md` or

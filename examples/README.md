@@ -11,7 +11,7 @@ Small programs of Zerg, from easy to more complex. Each one teaches one or two t
 Each `<name>.out` beside a program is exactly what it prints. Run one:
 
 ```sh
-zerg examples/hello.zg -o hello && ./hello
+zerg run examples/hello.zg
 ```
 
 `make examples` runs them all, and checks that each prints its `.out`.

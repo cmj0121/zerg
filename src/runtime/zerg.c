@@ -1484,6 +1484,115 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	return code_of_cc;
 }
 
+// What f_run_c makes and removes: a new folder, and the program in it. Both are NULL before and after.
+static zg_str *run_folder, *run_program;
+
+static void clean_run(void) {
+	if (run_folder) {
+		unlink(run_program->data);
+		rmdir(run_folder->data); // it stays when the program put a file of its own there
+		zg_drop(run_program);
+		zg_drop(run_folder);
+		run_program = run_folder = NULL;
+	}
+}
+
+// The signals that ask a program to end. While another program runs, this one only notes them: it ends after
+// the other one, so that it can clean up.
+static const int ends[] = {SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+static volatile sig_atomic_t ended_by; // the last of them that came, or 0
+static volatile sig_atomic_t running; // the process of the other program, or 0
+
+// A terminal sends SIGINT and SIGQUIT to both programs, but the others may come to this one alone.
+static void pass_on(int number) {
+	if (running > 0 && (number == SIGHUP || number == SIGTERM)) {
+		kill((pid_t)running, number);
+	}
+}
+
+static void note(int number) {
+	int before = errno;
+	ended_by = number;
+	pass_on(number);
+	errno = before;
+}
+
+// on_end has handler take every signal of ends that whoever started this program does not ignore.
+static void on_end(void (*handler)(int)) {
+	struct sigaction new = {0}, old;
+	new.sa_handler = handler;
+	sigemptyset(&new.sa_mask);
+	for (size_t i = 0; i < sizeof ends / sizeof ends[0]; i++) {
+		if (sigaction(ends[i], NULL, &old) == 0 && old.sa_handler != SIG_IGN) {
+			sigaction(ends[i], &new, NULL);
+		}
+	}
+}
+
+// run runs a program until it ends, and gives its exit code as a shell does: 128 and the number of the signal
+// that ended it. The program gets child as its handler of SIGCHLD, and on_end(note) is on.
+static int run(const char *path, char **argv, void (*child)(int)) {
+	pid_t pid = fork();
+	if (pid == 0) {
+		signal(SIGCHLD, child);
+		on_end(SIG_DFL);
+		if (ended_by) { // before the program could take it
+			_exit(128 + ended_by);
+		}
+		execv(path, argv);
+		fprintf(stderr, "runtime error: %s: %s\n", path, strerror(errno));
+		_exit(2);
+	}
+	if (pid < 0) {
+		raise_error("cannot run the program");
+	}
+	running = pid;
+	pass_on(ended_by); // one that came before running was known
+	int status = 0;
+	while (waitpid(pid, &status, 0) < 0) {
+		if (errno != EINTR) {
+			raise_error("cannot wait for the program");
+		}
+	}
+	running = 0;
+	return WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
+}
+
+int64_t f_run_c(zg_str *code, zg_str *runtime, int64_t from) {
+	const char *place = getenv("TMPDIR");
+	place = place && *place ? place : "/tmp";
+	zg_str *folder = zg_join(copy(place, strlen(place)), copy("/zerg-XXXXXX", 12));
+	void (*child)(int) = signal(SIGCHLD, SIG_DFL);
+	on_end(note);
+	if (!mkdtemp((char *)folder->data)) {
+		raise_about(folder, strerror(errno));
+	}
+	run_program = zg_join(zg_keep(folder), copy("/program", 8));
+	run_folder = folder;
+	atexit(clean_run); // also when this program raises
+
+	int64_t code_of_cc = f_cc(code, runtime, zg_keep(run_program));
+	if (ended_by) {
+		exit(128 + ended_by);
+	}
+	if (code_of_cc != 0) {
+		clean_run();
+		on_end(SIG_DFL);
+		signal(SIGCHLD, child);
+		return code_of_cc;
+	}
+	// The arguments never become a str, so the program gets every byte of them.
+	int64_t count = (int64_t)arg_count - 1;
+	from = from < 0 ? 0 : from > count ? count : from;
+	char **argv = malloc((size_t)(count - from + 2) * sizeof *argv);
+	if (!argv) {
+		raise_error("out of memory");
+	}
+	argv[0] = (char *)run_program->data;
+	memcpy(argv + 1, arg_values + 1 + from, (size_t)(count - from + 1) * sizeof *argv);
+	exit(run(argv[0], argv, child));
+}
+
 void f_fail(zg_str *why) {
 	fprintf(stderr, "%s\n", why->data);
 	exit(1);

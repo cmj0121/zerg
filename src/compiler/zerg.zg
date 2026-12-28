@@ -25,7 +25,11 @@ fn main() {
 		if arg(0) == "fmt" {
 			format.files()
 		} else {
-			compile()
+			if arg(0) == "run" {
+				run()
+			} else {
+				compile()
+			}
 		}
 	}
 }
@@ -33,9 +37,27 @@ fn main() {
 fn compile() {
 	out := arg(source.first_arg() + 2)
 	if source.source() == "" or arg(source.first_arg() + 1) != "-o" or out == "" or arg(source.first_arg() + 3) != "" {
-		fail("usage: zerg [build] <file.zg> -o <out>, zerg fmt <file.zg>... or zerg explain <code>")
+		fail("usage: zerg [build] <file.zg> -o <out>, zerg run <file.zg> [<argument>...], zerg fmt <file.zg>... or zerg explain <code>")
 	}
-	code := build(program(), out)
+	check_build(build(program(), out))
+}
+
+# Builds the program for this one run, and ends as it does. Only a build that fails comes back here. All that
+# follows the source is for the program, so zerg never reads it.
+fn run() {
+	if source.source() == "" {
+		fail("usage: zerg run <file.zg> [<argument>...]")
+	}
+	code := program()
+	mut result := run_c(code, "../lib/zerg", 2)
+	if result < 0 {
+		result = run_c(code, "../src/runtime", 2)
+	}
+	check_build(result)
+}
+
+# Refuses the code of a build that failed.
+fn check_build(code: int) {
 	if code < 0 {
 		fail("no runtime: zerg looks for zerg.c and zerg.h in ../lib/zerg and ../src/runtime, from its own folder")
 	}
@@ -90,7 +112,7 @@ fn explain_folder() -> str {
 }
 
 # Builds with the runtime that make install puts in lib/zerg, or else with the one of the
-# repository. cc starts at the folder of zerg, not at the current one, so no path is part of
+# repository, as run does. cc starts at the folder of zerg, not at the current one, so no path is part of
 # zerg, and each build of it is the same.
 fn build(code: str, out: str) -> int {
 	result := cc(code, "../lib/zerg", out)

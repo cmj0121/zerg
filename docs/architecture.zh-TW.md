@@ -208,6 +208,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 ## 呼叫 C 編譯器
 
 兩者都呼叫在 `PATH` 中找到的 `cc`。命令列是 `zerg [build] <file.zg> -o <out>`；`zerg0 -v` 會記錄每個步驟。
+`zerg run <file.zg> [<argument>...]` 只為這一次執行建出程式，並[執行它](#zerg-run)。
 `zerg explain <code>` 不呼叫 `cc`，只從 `../lib/zerg/explain`，再找 `../src/compiler/explain`，印出代碼的[說明](errors.zh-TW.md#代碼)。
 `zerg fmt [--check] <file.zg>...` 不建出任何東西，只[排版](format.zh-TW.md)這些檔案；加上 `--check` 時，
 只列出它會修改的檔案。
@@ -237,6 +238,22 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 `zerg0` 讓 `cc` 直接寫入 `out`，不論那裡原本是什麼：只有 `make build` 會呼叫它。
 
 失敗的建置絕不會留下可執行檔。
+
+### zerg run
+
+`zerg run main.zg a b` 建出 `main.zg`，並以 `a` 與 `b` 為參數執行。結果與先 `zerg main.zg -o main` 再 `./main a b` 相同，
+但沒有 `main` 需要管理：
+
+- 檔名後面的一切都逐位元組交給程式，`-o` 與空的參數也是。`zerg` 不讀取它們。
+- 程式在目前的資料夾執行，使用 `zerg` 的 stdin、stdout 與 stderr。
+- `zerg` 以程式的結束碼結束；程式被 signal 終止時，與 shell 相同，是 128 加上 signal 的編號。
+- 建置失敗時不執行任何東西，訊息與結束碼都和 `zerg build` 相同。
+
+這由 builtin `run_c` 完成。它讓 `cc` 把程式寫到 `TMPDIR`（沒有設定時是 `/tmp`）中的新資料夾，並在程式結束時刪除兩者。
+程式的 `program_folder()` 就是這個資料夾；程式在裡面留下自己的檔案時，資料夾會保留。
+
+Ctrl-C 也會送到程式，由程式決定如何處理。`zerg` 等 `cc` 或程式結束，再刪除自己建立的東西。它會把 `SIGTERM` 與 `SIGHUP`
+轉給程式。只有以 `SIGKILL` 終止 `zerg` 時，資料夾才會留下。
 
 ### C 編譯器失敗時
 

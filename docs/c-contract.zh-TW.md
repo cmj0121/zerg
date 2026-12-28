@@ -75,20 +75,22 @@ SPDX-FileCopyrightText: 2026 cmj
 | `<errno.h>`     | `errno`                                                                                        |
 | `<float.h>`     | `FLT_RADIX`、`FLT_EVAL_METHOD`、`DBL_MANT_DIG`、`DBL_MAX_EXP`、`DBL_MAX`                       |
 | `<inttypes.h>`  | `PRId64`                                                                                       |
-| `<signal.h>`    | `signal`                                                                                       |
+| `<signal.h>`    | `signal`、`sig_atomic_t`、`SIG_DFL`、`SIG_IGN`、`SIGINT`、`SIGTERM`                            |
 | `<stdbool.h>`   | `bool`、`true`、`false`                                                                        |
 | `<stdint.h>`    | `int64_t`、`uint64_t`、`uint32_t`、`uint8_t` 與它們的上下限、`SIZE_MAX`、`INT64_C`、`UINT64_C` |
 | `<stdio.h>`     | `fclose`、`ferror`、`fflush`、`fopen`、`fprintf`、`fread`、`fwrite`                            |
 | `<stdio.h>`     | `rename`、`rewind`、`tmpfile`                                                                  |
-| `<stdlib.h>`    | `exit`、`free`、`getenv`、`malloc`、`realloc`                                                  |
+| `<stdlib.h>`    | `atexit`、`exit`、`free`、`getenv`、`malloc`、`realloc`                                        |
 | `<string.h>`    | `memchr`、`memcmp`、`memcpy`、`memmove`                                                        |
 | `<string.h>`    | `strchr`、`strerror`、`strlen`、`strrchr`                                                      |
 
 | POSIX 的 header | 使用的項目                                                    | 用途                 |
 | --------------- | ------------------------------------------------------------- | -------------------- |
-| `<unistd.h>`    | `fork`、`execv`、`_exit`、`dup2`、`STDIN_FILENO`              | 執行 `cc`            |
+| `<unistd.h>`    | `fork`、`execv`、`_exit`、`dup2`、`STDIN_FILENO`              | 執行 `cc` 或程式     |
 | `<unistd.h>`    | `STDOUT_FILENO`、`STDERR_FILENO`                              | 隱藏 `cc` 的訊息     |
 | `<sys/wait.h>`  | `waitpid`、`WIFEXITED`、`WEXITSTATUS`                         | 它的結束碼           |
+| `<sys/wait.h>`  | `WIFSIGNALED`、`WTERMSIG`                                     | 終止程式的 signal    |
+| `<signal.h>`    | `sigaction`、`sigemptyset`、`kill`、`SIGHUP`、`SIGQUIT`       | 在程式之後才結束     |
 | `<signal.h>`    | `SIGCHLD`                                                     | 它的結束碼           |
 | `<signal.h>`    | `SIGXFSZ`                                                     | 檔案超過大小上限     |
 | `<stdio.h>`     | `fileno`                                                      | `cc` 的 stdin 與輸出 |

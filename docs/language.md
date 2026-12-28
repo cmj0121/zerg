@@ -105,7 +105,10 @@ What raises says why on stderr, and the program exits 2. A program cannot handle
 ## The names
 
 A variable ends with its block, and its name may then be declared again. The value of a declaration comes before the
-name it declares. A type is not a function, so a variable may be named `str`; `str(x)` is then a call of the variable.
+name it declares.
+
+No definition, module, variable or parameter has the name of a builtin or a type, so `str(x)` is always a conversion.
+A field may have one, as in `s.len` or `s.str`: it is only written after a `.`.
 
 A keyword is never a name. `impl` and `spec` are keywords for a syntax that Zerg does not have yet, so a program cannot
 write them.

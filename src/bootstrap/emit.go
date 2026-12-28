@@ -252,6 +252,9 @@ func (e *emitter) expr(x *Expr) (value, typ string) {
 	}
 
 	left, typ := e.expr(x.Args[0])
+	if text == "." { // no type here has a field, so cc refuses this C, and zerg says why
+		return e.step(Int, "%s.v_%s", left, x.Args[1].Token.Text)
+	}
 	if text == "and" || text == "or" {
 		// The right side runs only when the left one does not decide.
 		undecided := left

@@ -44,8 +44,8 @@ type Stmt struct {
 }
 
 // Expr is one expression. Token is its operator, or its only token; for a call it is the
-// name of the function, and for an item of a list its '['. Module is what comes before the '.' of a
-// name, or empty.
+// name of the function, and for an item of a list its '['. For a field of a value it is the '.', and
+// Args has the value and the name of the field. Module is what comes before the '.' of a name, or empty.
 type Expr struct {
 	Call   bool
 	Module string
@@ -249,6 +249,23 @@ func (p *parser) addExpr() *Expr { return p.binary(p.mulExpr, "+", "-") }
 func (p *parser) mulExpr() *Expr { return p.binary(p.primaryExpr, "*", "//", "%") }
 
 func (p *parser) primaryExpr() *Expr {
+	x := p.operand()
+	for p.at("[", ".") {
+		if p.at("[") {
+			x = &Expr{Token: p.next(), Args: []*Expr{x, p.expr()}}
+			p.expect("]")
+			continue
+		}
+		dot, field := p.next(), &Expr{Token: p.expect("NAME")}
+		if p.at("(") {
+			field.Call, field.Args = true, p.callArgs()
+		}
+		x = &Expr{Token: dot, Args: []*Expr{x, field}}
+	}
+	return x
+}
+
+func (p *parser) operand() *Expr {
 	switch {
 	case p.at("INT", "STR", "true", "false"):
 		return &Expr{Token: p.next()}
@@ -271,10 +288,6 @@ func (p *parser) named(name Token) *Expr {
 	}
 	if p.at("(") {
 		x.Call, x.Args = true, p.callArgs()
-	}
-	if p.at("[") {
-		x = &Expr{Token: p.next(), Args: []*Expr{x, p.expr()}}
-		p.expect("]")
 	}
 	return x
 }

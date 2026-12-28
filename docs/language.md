@@ -446,6 +446,33 @@ fn main() {
 - A `struct` may have a list of its own type, as [a `Tree`](#a-type-that-contains-itself) with a `list[Tree]`.
 - `==` and `!=` compare the items of a `list[Point]` as they compare two `Point`, also when the list is a field.
 
+### A part of any value
+
+A `.x` and a `[i]` follow any value, such as the result of a call, and not only a variable:
+
+```zerg
+fn cart() -> Cart {
+    return Cart{owner: "ann", items: [item("tea"), item("rice")]}
+}
+
+fn item(name: str) -> Item {
+    return Item{name: name, count: 1}
+}
+
+fn main() {
+    print cart().owner              # ann
+    print cart().items[1].name      # rice
+    mut c := cart()
+    print (c).owner                 # ann
+    print c.items.pop().name        # rice
+    print f"{cart().items[0].name}"  # tea
+}
+```
+
+- It gives what the value gives with a name of its own first, as `c := cart()` and then `c.owner`.
+- Only a variable changes. So `cart().owner = "bob"` is a syntax error, and `cart().items.pop()` is an error too.
+- Only a `struct` has fields: `1.x` and `"a".x` are errors.
+
 ## enum
 
 An `enum` is a type of its own. A value of it is one of its variants, and holds the values of that variant:

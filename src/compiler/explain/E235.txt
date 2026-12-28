@@ -1,6 +1,7 @@
-E235: a '.' after a value names a field of its struct
+E235: a '.' after any value names a field of its struct
 
-A '.' after a value of a struct comes before one of its fields. Any other type has no fields.
+A '.' after a value of a struct comes before one of its fields. The value may be a variable, the
+result of a call or a value in ( ). Any other type has no fields.
 
 wrong:
 struct P {

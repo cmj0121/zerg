@@ -432,6 +432,33 @@ fn main() {
 - `struct` 可以有自己型別的 list，例如 [`Tree`](#包含自己的型別) 可以有型別是 `list[Tree]` 的欄位。
 - `==` 與 `!=` 比較 `list[Point]` 的項目時，與比較兩個 `Point` 相同；list 是欄位時也一樣。
 
+### 任何值的一部分
+
+`.x` 與 `[i]` 可以接在任何值之後，例如函式呼叫的結果，不只是變數：
+
+```zerg
+fn cart() -> Cart {
+    return Cart{owner: "ann", items: [item("tea"), item("rice")]}
+}
+
+fn item(name: str) -> Item {
+    return Item{name: name, count: 1}
+}
+
+fn main() {
+    print cart().owner              # ann
+    print cart().items[1].name      # rice
+    mut c := cart()
+    print (c).owner                 # ann
+    print c.items.pop().name        # rice
+    print f"{cart().items[0].name}"  # tea
+}
+```
+
+- 結果與先給這個值一個名稱相同，例如先寫 `c := cart()`，再寫 `c.owner`。
+- 只有變數可以修改。所以 `cart().owner = "bob"` 是語法錯誤，`cart().items.pop()` 也是錯誤。
+- 只有 `struct` 有欄位：`1.x` 與 `"a".x` 都是錯誤。
+
 ## enum
 
 `enum` 是程式自己的型別。它的值是其中一種變體（variant），並帶有該變體的值：

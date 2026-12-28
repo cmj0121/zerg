@@ -36,7 +36,8 @@ C. These are in `GRAMMAR`, but not in `zerg0`:
 - `{}` on one line, `not not a`, `/`, `**`, a `-` with one side and the operators on bits
 - a number in hex, a FLOAT, a RUNE and a BYTE
 - an `import` with `as` or `pub`, or of a file in another folder, and a name with two `.`
-- a [`struct`](language.md#struct), its fields and `object{}`, and an [`enum`](language.md#enum)
+- a [`struct`](language.md#struct) and `object{}`, and an [`enum`](language.md#enum); it reads a `.` after any value, but
+  has no type with a field
 - [`print`](language.md#print) of anything but a `str`, [sugar](language.md#the-sugar) and
   [shadowing](language.md#shadowing)
 - [`break` and `continue`](language.md#break-and-continue), a [`list`](language.md#list) but for the few forms

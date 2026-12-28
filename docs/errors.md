@@ -179,7 +179,7 @@ fn main() {
 | `E232` | a value of an `enum` is one of its variants          | `<name> is an enum, not a value`, and others     |
 | `E233` | a value of a struct is written with `{ }`            | `<name> is a struct, not a value`, and one       |
 | `E234` | an `enum` has the variants of its definition         | `<enum> has no variant <name>`                   |
-| `E235` | a `.` after a value names a field of its struct      | `<name> has no field <field>`                    |
+| `E235` | a `.` after any value names a field of its struct    | `<name> has no field <field>`                    |
 | `E236` | each field gets one value                            | `the field <field> already has a value`          |
 | `E237` | the fields come in the order of the definition       | `the field <field> comes before <field>`         |
 | `E238` | a struct is created with every field                 | `the field <field> of <name> has no value`       |

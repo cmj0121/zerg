@@ -6,7 +6,7 @@ an item of it.
 wrong:
 fn main() {
 	mut xs := [[1], [2]]
-	print xs.pop()[0].pop()
+	print xs.pop().pop()
 }
 
 right:

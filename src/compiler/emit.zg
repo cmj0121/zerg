@@ -1286,7 +1286,7 @@ fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 		return parts(src, syntax.read_call_args(src, token.next(src, method), 0), method_step(src, pos, method, functions, variables), functions, variables)
 	}
 	if not scope.is_place(src, pos, variables) {
-		return parts(src, syntax.read_operand(src, pos, 0), operand(src, pos, functions, variables), functions, variables)
+		return parts(src, syntax.operand_end(src, pos), operand(src, pos, functions, variables), functions, variables)
 	}
 	# The fields right after a variable need no copy of all of it.
 	word := token.text(src, pos)

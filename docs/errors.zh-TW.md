@@ -171,7 +171,7 @@ fn main() {
 | `E232` | `enum` 的值是它的一個變體                        | `<name> is an enum, not a value`, and others    |
 | `E233` | struct 的值以 `{ }` 寫出                         | `<name> is a struct, not a value`, and one      |
 | `E234` | `enum` 只有定義中的變體                          | `<enum> has no variant <name>`                  |
-| `E235` | 值之後的 `.` 指向它的 struct 的欄位              | `<name> has no field <field>`                   |
+| `E235` | 任何值之後的 `.` 指向它的 struct 的欄位          | `<name> has no field <field>`                   |
 | `E236` | 每個欄位只給一個值                               | `the field <field> already has a value`         |
 | `E237` | 欄位依定義的順序                                 | `the field <field> comes before <field>`        |
 | `E238` | struct 以所有欄位建立                            | `the field <field> of <name> has no value`      |

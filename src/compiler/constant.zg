@@ -76,6 +76,10 @@ fn use_constants(src: str, start: int, end: int, functions: str, known: str, wai
 			at = name
 		}
 		at = token.next(src, at)
+		# The name of a field is no constant, and no type of one has a field: its type is refused later.
+		for token.text(src, at) == "." {
+			at = syntax.after_dot(src, at)
+		}
 	}
 	return all
 }

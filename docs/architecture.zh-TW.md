@@ -209,6 +209,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 
 兩者都呼叫在 `PATH` 中找到的 `cc`。命令列是 `zerg [build] <file.zg> -o <out>`；`zerg0 -v` 會記錄每個步驟。
 `zerg run <file.zg> [<argument>...]` 只為這一次執行建出程式，並[執行它](#zerg-run)。
+`zerg test [<file.zg>]` 建出並執行[測試](#zerg-test)。
 `zerg explain <code>` 不呼叫 `cc`，只從 `../lib/zerg/explain`，再找 `../src/compiler/explain`，印出代碼的[說明](errors.zh-TW.md#代碼)。
 `zerg fmt [--check] <file.zg>...` 不建出任何東西，只[排版](format.zh-TW.md)這些檔案；加上 `--check` 時，
 只列出它會修改的檔案。
@@ -254,6 +255,29 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 
 Ctrl-C 也會送到程式，由程式決定如何處理。`zerg` 等 `cc` 或程式結束，再刪除自己建立的東西。它會把 `SIGTERM` 與 `SIGHUP`
 轉給程式。只有以 `SIGKILL` 終止 `zerg` 時，資料夾才會留下。
+
+### zerg test
+
+| 指令               | 執行的[測試](language.zh-TW.md#模組的測試)      |
+| ------------------ | ----------------------------------------------- |
+| `zerg test`        | 目前的資料夾與之下所有資料夾中的每個 `_test.zg` |
+| `zerg test a/b.zg` | `a/b_test.zg` 的測試                            |
+
+- 檔案依路徑的位元組排序執行，同一個檔案的測試依原始碼的順序執行，因此在每個系統上都相同。略過以 `.` 開頭的一切，
+  也不進入 symbolic link。
+- `pkg:` 從目前的資料夾算起。`main` 不會執行，import 也不會執行任何測試。
+- 失敗的測試會顯示它印出的所有文字，以及終止它的 signal。通過的測試印出的文字不顯示。
+- 無法 build 的檔案算一個失敗，顯示 `FAIL`、它的路徑與原因。其他檔案仍會執行。
+- 全部通過時 `zerg` 以 0 結束；有失敗，或沒有任何測試時，以 1 結束。
+
+`zerg` 拒絕程式時就會結束，因此每個檔案都需要一個 process：builtin `test_file` 找出這些檔案，並為每一個在新的 process
+繼續執行。該 process 以模組、測試檔案與它們引入的一切建出程式，並與 `zerg run` 相同，以 `run_c` 執行它。
+該程式的 C `main` 為每個測試呼叫 `zg_test`：它在另一個 process 執行測試、印出結果的那一行，並留下一個位元組供 `zerg` 計數。
+測試印出的文字存放在沒有名稱的檔案中，因此不會留下任何東西，按下 Ctrl-C 後也是。
+
+測試檔案的 `src` 以它的模組與一個 `!` 開頭，例如 `a/b!:`。`check` 會先取得 `a/b.zg` 的名稱，每個都帶有
+`3 of a/b.zg` 這樣的行號。import 無法寫出的檔案，例如 `my-app/main.zg`，不是 package 的模組：它的 `src` 以 `?` 與它的路徑開頭，
+例如 `?my-app/main:`，它在 C 中的名稱則與主檔案相同。
 
 ### C 編譯器失敗時
 

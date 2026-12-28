@@ -13,28 +13,29 @@ What `make test` runs, and how the tests written in Zerg work.
 
 Each step is a target of its own, and `make help` leaves it out:
 
-| Command         | What it does                                                                       |
-| --------------- | ---------------------------------------------------------------------------------- |
-| `make lint`     | run the `pre-commit` hooks on all files, and `go vet`                              |
-| `make grammar`  | prove that [`GRAMMAR`](../GRAMMAR) has only one reading                            |
-| `make testdata` | run the tests written in Zerg; skipped without the `testdata` submodule            |
-| `make same`     | prove that `zerg1` and `zerg` do the same, and write the same C                    |
-| `make selfhost` | prove that `zerg` builds itself, byte for byte                                     |
-| `make anywhere` | prove that `zerg` finds its runtime and the standard library from any folder       |
-| `make failures` | prove what `zerg` says when the C compiler fails, and that it hides what `cc` says |
-| `make run`      | prove that `zerg run` does what a build and the program do, and leaves nothing     |
-| `make files`    | prove that `io` reads and writes whole files, and that no `str` is not UTF-8       |
-| `make print`    | prove that `print` writes a value and a list of each type, and loses no text       |
-| `make fmt`      | prove that `zerg fmt` writes [the style](format.md), and changes no behaviour      |
-| `make examples` | run every program in `examples/`, and compare what it prints with its `.out`       |
-| `make explain`  | prove that each code of a refusal is explained, with a wrong and a right program   |
-| `make why`      | prove that `make build` says why when a mistake keeps `zerg1` from ending          |
-| `make contract` | prove that generated C and the runtime keep the [C contract](c-contract.md)        |
-| `make programs` | run the tests written in Zerg, built with the flags of the C contract              |
+| Command          | What it does                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------ |
+| `make lint`      | run the `pre-commit` hooks on all files, and `go vet`                                |
+| `make grammar`   | prove that [`GRAMMAR`](../GRAMMAR) has only one reading                              |
+| `make testdata`  | run the tests written in Zerg; skipped without the `testdata` submodule              |
+| `make same`      | prove that `zerg1` and `zerg` do the same, and write the same C                      |
+| `make selfhost`  | prove that `zerg` builds itself, byte for byte                                       |
+| `make anywhere`  | prove that `zerg` finds its runtime and the standard library from any folder         |
+| `make failures`  | prove what `zerg` says when the C compiler fails, and that it hides what `cc` says   |
+| `make run`       | prove that `zerg run` does what a build and the program do, and leaves nothing       |
+| `make testfiles` | prove which tests `zerg test` runs, what it says of each, and that it leaves nothing |
+| `make files`     | prove that `io` reads and writes whole files, and that no `str` is not UTF-8         |
+| `make print`     | prove that `print` writes a value and a list of each type, and loses no text         |
+| `make fmt`       | prove that `zerg fmt` writes [the style](format.md), and changes no behaviour        |
+| `make examples`  | run every program in `examples/`, and compare what it prints with its `.out`         |
+| `make explain`   | prove that each code of a refusal is explained, with a wrong and a right program     |
+| `make why`       | prove that `make build` says why when a mistake keeps `zerg1` from ending            |
+| `make contract`  | prove that generated C and the runtime keep the [C contract](c-contract.md)          |
+| `make programs`  | run the tests written in Zerg, built with the flags of the C contract                |
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
-`make build selfhost anywhere failures run files print fmt examples explain contract`, with GCC and Clang on Linux. The
-CI of `zerg-testdata` runs the tests with the same compilers once a week, also on macOS.
+`make build selfhost anywhere failures run testfiles files print fmt examples explain contract`, with GCC and Clang on
+Linux. The CI of `zerg-testdata` runs the tests with the same compilers once a week, also on macOS.
 `scripts/with-cc.sh gcc make programs` runs a command with one C compiler as `cc`.
 
 The `design-gate` check fails when a pull request changes the language: `GRAMMAR`, `docs/language.md` or

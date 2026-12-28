@@ -685,6 +685,47 @@ math.zg:7:5: assert failed: add(1, 2) == 4
 - Any other condition, also one with `not`, `and`, `or` or `( )` around a comparison, shows only its source.
 - It takes no message of its own. Every build runs it, and nothing turns it off.
 
+## The tests of a module
+
+A file whose name ends with `_test.zg` holds the tests of the module beside it, and `zerg test` runs them:
+
+```zerg
+# text.zg
+fn first(line: str) -> str {
+    return slice(line, 0, 1)
+}
+
+# text_test.zg
+fn test_first() {
+    assert first("ab") == "a"
+}
+
+fn test_space() {
+    assert first(" ab") == "a"
+}
+```
+
+```text
+$ zerg test
+ok    text_test.zg  test_first
+FAIL  text_test.zg  test_space
+text_test.zg:6:5: assert failed: first(" ab") == "a"
+  left:  " "
+  right: "a"
+
+1 passed, 1 failed
+```
+
+- `text_test.zg` is a part of the module `text`: it uses every name of `text.zg`, also one without `pub`, and no
+  definition of both has the same name. Its imports are its own. Without a `text.zg` beside it, it is an error.
+- A function whose name starts with `test` or `Test` is a test. It takes no parameters and returns nothing. Any other
+  function only helps the tests.
+- A test passes when it ends. It fails when an `assert` is false, when it raises, and when a signal ends it. Each test
+  runs in a process of its own, so the others still run.
+- No file imports a `_test.zg`, and `zerg build` never reads one that it is not given.
+
+[zerg test](architecture.md#zerg-test) tells which files it runs, and in which order.
+
 ## The sugar
 
 Sugar is a shorter way to write what Zerg can already say:
@@ -768,11 +809,15 @@ They are what the source of `zerg` needs and Zerg cannot express:
 | `slice(s: str, from: int, to: int) -> str`      | the bytes from `from` up to, but not including, `to`               |
 | `cc(code: str, runtime: str, out: str) -> int`  | compiles C: the code of `cc`, 127 with no `cc`, -1 with no runtime |
 | `run_c(code: str, runtime: str, i: int) -> int` | compiles C, runs it, and ends as it does                           |
+| `test_file(path: str) -> str`                   | goes on once for each file of tests, in a process of its own       |
 | `fail(why: str)`                                | says why on stderr and exits 1                                     |
 | `internal_error(why: str)`                      | says `internal error:` and why on stderr, and exits 3              |
 
 When the C does not compile, `run_c` runs nothing and gives what `cc` gives. The program gets the arguments
 from the one at `i` on. [zerg run](architecture.md#zerg-run) tells the rest.
+
+`test_file` gives the file at `path`, or each one that [zerg test](architecture.md#zerg-test) finds when `path` is
+empty. The program itself never goes on: it waits, counts the tests, and exits.
 
 ## The standard library
 

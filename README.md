@@ -18,6 +18,7 @@ fn main() {
 ```sh
 zerg run hello.zg          # build it and run it
 zerg hello.zg -o hello     # build the program hello
+zerg test                  # run the tests of every _test.zg
 ```
 
 ## Highlights

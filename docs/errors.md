@@ -26,7 +26,8 @@ this order:
    works out each constant, and then reads each function from its first token to its last.
 
 The main file is the one `zerg` is given. `file` is its path as it was typed; for a module it is the folder of the main
-file, as it was typed, and the path of the module: `src/a/b.zg:3:5` for `zerg src/main.zg`.
+file, as it was typed, and the path of the module: `src/a/b.zg:3:5` for `zerg src/main.zg`. For `zerg test`, it is the
+path from the current folder, and a file of tests goes through 1 to 4 after its module.
 
 ## The line of the source
 
@@ -108,7 +109,7 @@ fn main() {
 ```
 
 - A code is `E` and three digits. `E1xx` is for the tokens and the syntax, `E2xx` for the imports, the names and the
-  declarations, `E3xx` for the types and the constants, and `E4xx` for the flow of a function and for `main`.
+  declarations, `E3xx` for the types and the constants, and `E4xx` for the flow of a function, for `main` and for a test.
 - A code names a rule, not a message: the text of a message may change, and its code stays. Two messages of one rule
   have one code.
 - A code is never used for another rule. A rule that is gone keeps its line in the table below, as `retired`.
@@ -188,6 +189,7 @@ fn main() {
 | `E242` | a case is a constant, not a variable                 | `<name> is a variable; ...`                      |
 | `E243` | a case is a constant or a variant, not a function    | `<name> is a function; a case takes only ...`    |
 | `E244` | a case with a `\|` takes no value out                | `a case with a '\|' takes no value out; ...`     |
+| `E245` | no file imports a file of tests                      | `<file> holds tests, which no file imports`      |
 | `E301` | a value has the type that its place needs            | `expected <type>, found <type>`                  |
 | `E302` | an operator takes only its types                     | `<operator> cannot take <type> and <type>`       |
 | `E303` | an operator on bits takes no `bool`                  | `<operator> cannot take bool; use <keywords>`    |
@@ -220,6 +222,8 @@ fn main() {
 | `E409` | `break` and `continue` are in a loop                 | `<keyword> is outside every loop`                |
 | `E410` | a function without a result returns no value         | `this function returns nothing`                  |
 | `E411` | a function with a result returns a value             | `this return has no value`                       |
+| `E412` | a test takes no parameters                           | `a test takes no parameters`                     |
+| `E413` | a test returns nothing                               | `a test returns nothing`                         |
 
 ## The lexer
 

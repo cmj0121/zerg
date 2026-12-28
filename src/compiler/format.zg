@@ -39,7 +39,7 @@ pub fn files() {
 		if not same_imports(src, ordered) or shape(ordered, source.source_start(src)) != shape(formatted, 0) {
 			internal_error("zerg fmt changed the tokens of " + arg(n) + "; please report this bug, with the source, at https://github.com/cmj0121/zerg/issues")
 		}
-		if not same_text(src, source.source_start(src), formatted) {
+		if io.read_file(arg(n)) != formatted {
 			if check {
 				print arg(n)
 				changed = changed + " " + arg(n)
@@ -56,23 +56,6 @@ pub fn files() {
 
 fn read(n: int) -> str {
 	return source.read("#" + str(n), arg(n))
-}
-
-# Tells whether text is what the source of src has from start on, before the line end zerg adds. In src, a line end
-# inside a ( ) or a [ ] is a '\r'.
-fn same_text(src: str, start: int, text: str) -> bool {
-	if len(src) - 1 - start != len(text) {
-		return false
-	}
-	mut i := 0
-	for i < len(text) {
-		c := byte_at(src, start + i)
-		if c != byte_at(text, i) and not (c == 13 and byte_at(text, i) == 10) {
-			return false
-		}
-		i = i + 1
-	}
-	return true
 }
 
 # The position of the line end at or after pos that no ( ) or [ ] is around, or the end of s.

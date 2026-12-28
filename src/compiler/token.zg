@@ -95,7 +95,7 @@ fn refuse_operator(src: str, pos: int) {
 	mut why := "no name, number or operator of Zerg has this character"
 	mut help := ""
 	if c == 13 {
-		why = "a line of Zerg ends with \\n alone, without a \\r before it"
+		why = "a line ends with \\n or \\r\\n, and a \\r without a \\n after it ends none"
 	}
 	if c == 59 {
 		why = "a statement ends where its line ends, so Zerg has no ';'"

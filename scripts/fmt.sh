@@ -6,8 +6,9 @@
 # not needed, keeps the lines inside brackets, refuses a wrong file without a change, and writes a file only when it
 # changes; that --check changes nothing and lists what is not formatted; and that src/compiler is formatted. Also that
 # the C of a statement on several lines is the one of the same statement on one line, that a real '\r' is refused
-# inside brackets too, and that the formatted compiler and the formatted tests of testdata/run do what they did. It
-# runs from the root of the repository, after make build.
+# inside brackets too, that a file whose lines end with '\r\n' does what the one with '\n' does, and that the formatted
+# compiler and the formatted tests of testdata/run do what they did. It runs from the root of the repository, after
+# make build.
 set -eu
 
 root=$(pwd -P)
@@ -112,15 +113,82 @@ c_of ' ' one.c
 cmp several.c one.c || fail "the C of the lines inside brackets: it is not the C of one line"
 echo "ok    the C of the lines inside brackets"
 
-# A real '\r' is no line end inside brackets either: zerg0 and zerg both refuse it.
-for text in 'x := 1\r' 'print f(1,\r2)' 'x := [1,\r2]'; do
+# A '\r' without a '\n' after it is no line end, inside brackets either: zerg0 and zerg both refuse it.
+for text in 'x := 1\rprint x' 'x := 1\r\r' 'x := 1 # a\rb' 'print f(1,\r2)' 'x := [1,\r2]'; do
 	printf "fn main() {\n\t$text\n}\n" >cr.zg
 	"$root/bin/zerg0" cr.zg -o cr >said 2>&1 && fail "a real \\r: zerg0 takes $text"
 	grep -qF 'zerg0 cannot read "\r"' said || fail "a real \\r: zerg0 says $(cat said)"
 	zerg cr.zg -o cr >said 2>&1 && fail "a real \\r: zerg takes $text"
 	grep -qF '[E101]' said || fail "a real \\r: zerg says $(cat said)"
 done
+printf 'fn main() {}\r' >cr.zg
+code=0
+zerg cr.zg -o cr >said 2>&1 || code=$?
+[ "$code" = 1 ] && [ "$(head -n 1 said)" = "cr.zg:1:13: unexpected character '\\r' [E101]" ] ||
+	fail "a \\r at the end of the file: zerg exits $code, and says $(cat said)"
 echo "ok    a real \\\\r"
+
+# The same files with each line end as '\n' in lf, and as '\r\n' in crlf. No '\r\n' is in the repository, where git may
+# change it.
+mkdir lf crlf
+cp -R "$root/examples" "$root/src" lf/
+for kind in run run-fail compile-fail; do
+	[ ! -d "$root/testdata/$kind" ] || cp -R "$root/testdata/$kind" lf/
+done
+printf 'fn half(n: int) -> int {\n\treturn n // 2  # rounds down\n}\n\nfn main() {}\n' >lf/half.zg
+printf 'fn test_half() {\n\tassert half(\n\t\t4\n\t) == 2\n\tassert half(5) == 3  # wrong\n}\n' >lf/half_test.zg
+cp -R lf/. crlf/
+find crlf -name '*.zg' -exec perl -pi -e 'binmode ARGVOUT; s/\n/\r\n/' {} +
+grep -q "$(printf '\r')" crlf/half.zg || fail "the line end \\r\\n: no file has it"
+
+# built <folder>: what zerg says of every program in the folder, and the C that it gives cc
+built() {
+	(
+		cd "$1"
+		find . -name '*.zg' ! -path './src/*' ! -path './*/*/*' | sort
+		find . -name main.zg | sort
+		echo ./src/compiler/zerg.zg
+	) >"$1.list"
+	while read -r file; do
+		echo "== $file"
+		(cd "$1" && ZERG_TEST_C="$dir/$1.one" PATH="$dir/cc:$PATH" zerg "$file" -o "$dir/none" 2>&1) || true
+		[ ! -f "$1.one" ] || cat "$1.one"
+		rm -f "$1.one"
+	done <"$1.list" >"$1.said"
+}
+built lf &
+built crlf || fail "the line end \\r\\n: a build stops"
+wait
+grep -q 'zg_start' lf.said && grep -q '\[E' lf.said || fail "the line end \\r\\n: nothing is compared"
+cmp lf.said crlf.said || fail "the line end \\r\\n: $(diff lf.said crlf.said | head -n 20)"
+for lines in lf crlf; do
+	(cd "$lines" && zerg test half.zg) >"$lines.said" 2>&1 && fail "the line end \\r\\n: a wrong test passes"
+done
+grep -qF 'half_test.zg:5:2' lf.said || fail "the line end \\r\\n: zerg test says $(cat lf.said)"
+cmp lf.said crlf.said || fail "the line end \\r\\n: zerg test says $(cat crlf.said)"
+echo "ok    the line end \\\\r\\\\n"
+
+# zerg0 gives the same C too. It gives cc a file.
+printf '#!/bin/sh\nfor file; do\n\tcase $file in */main.c) cat "$file" >"$ZERG_TEST_C" ;; esac\ndone\n' >cc/cc
+for lines in lf crlf; do
+	(cd "$lines" && ZERG_TEST_C="$dir/$lines.c" PATH="$dir/cc:$PATH" "$root/bin/zerg0" src/compiler/zerg.zg -o none) ||
+		fail "the line end \\r\\n: zerg0 exits $?"
+done
+[ -s lf.c ] && cmp lf.c crlf.c || fail "the line end \\r\\n: zerg0 gives another C"
+echo "ok    the line end \\\\r\\\\n in zerg0"
+
+# zerg fmt writes only '\n', also when nothing else changes, and when only some lines have a '\r'.
+messy ends.zg
+perl -pi -e 's/\n/\r\n/ if $. % 3' ends.zg
+zerg fmt ends.zg || fail "zerg fmt of \\r\\n: it exits $?"
+cmp ends.zg "$root/scripts/fmt/tidy.zg" || fail "zerg fmt of \\r\\n: a messy file becomes $(cat ends.zg)"
+for name in tidy lines; do
+	perl -pe 's/\n/\r\n/' "$root/scripts/fmt/$name.zg" >ends.zg
+	zerg fmt --check ends.zg >said 2>&1 && fail "zerg fmt of \\r\\n: --check takes $name.zg"
+	zerg fmt ends.zg || fail "zerg fmt of \\r\\n: it exits $?"
+	cmp ends.zg "$root/scripts/fmt/$name.zg" || fail "zerg fmt of \\r\\n: $name.zg becomes $(cat ends.zg)"
+done
+echo "ok    zerg fmt of \\\\r\\\\n"
 
 messy c.zg
 cp c.zg c.old

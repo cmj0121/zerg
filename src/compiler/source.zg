@@ -22,13 +22,28 @@ import "pkg:scan"
 const BRACKETS := 300
 
 # The src of the module name, whose file is at path. Only the notes on the first line with a wrong byte are
-# kept: zerg refuses it, and never reads a later line.
+# kept: zerg refuses it, and never reads a later line. Each "\r\n" becomes a '\n' first, so a file gives one src
+# with either line end.
 pub fn read(name: str, path: str) -> str {
 	mut text := io.read_bytes(path)
-	size := len(text)
+	mut size := 0
+	mut i := 0
+	for i < len(text) {
+		if text[i] != 13 or i + 1 == len(text) or text[i + 1] != 10 {
+			text[size] = text[i]
+			size = size + 1
+		}
+		i = i + 1
+	}
+	# A list never gets shorter in zerg0, so what is left after size only has to be UTF-8.
+	i = size
+	for i < len(text) {
+		text[i] = 10
+		i = i + 1
+	}
 	mut notes := ""
 	mut noting := true
-	mut i := 0
+	i = 0
 	for i < size {
 		if text[i] < 128 {
 			if text[i] == 10 and notes != "" {
@@ -53,12 +68,13 @@ pub fn read(name: str, path: str) -> str {
 	if notes != "" {
 		notes = notes + ":"
 	}
-	return join(name + ":" + str(text) + "\n" + notes, text)
+	return join(name + ":" + slice(str(text), 0, size) + "\n" + notes, text, size)
 }
 
-# src, whose source is text, with each line end inside a ( ) or a [ ] turned into a '\r'. It stops at a bad
-# token, which zerg refuses there or before. open holds each bracket that is open, with its position, as "{4(12".
-fn join(src: str, text: list[byte]) -> str {
+# src, whose source is the first size bytes of text, with each line end inside a ( ) or a [ ] turned into a
+# '\r'. It stops at a bad token, which zerg refuses there or before. open holds each bracket that is open, with
+# its position, as "{4(12".
+fn join(src: str, text: list[byte], size: int) -> str {
 	start := source_start(src)
 	mut joined := text
 	mut open := ""
@@ -66,10 +82,10 @@ fn join(src: str, text: list[byte]) -> str {
 	mut nest := 0
 	mut changed := false
 	mut pos := scan.skip(src, start)
-	for pos < start + len(text) {
+	for pos < start + size {
 		end := scan.end_of(src, pos)
 		if end < 0 or count > BRACKETS {
-			return with_source(src, joined, changed)
+			return with_source(src, joined, size, changed)
 		}
 		c := byte_at(src, pos)
 		if c == 10 {
@@ -89,7 +105,7 @@ fn join(src: str, text: list[byte]) -> str {
 			if c == 41 or c == 93 or c == 125 {
 				last := last_open(open)
 				if last < 0 or not closes(c, byte_at(open, last)) {
-					return unclosed(src, joined, changed, first_unclosed(open, c))
+					return unclosed(src, joined, size, changed, first_unclosed(open, c))
 				}
 				open = slice(open, 0, last)
 				count = count - 1
@@ -100,33 +116,33 @@ fn join(src: str, text: list[byte]) -> str {
 			pos = scan.skip(src, end)
 		}
 	}
-	return unclosed(src, joined, changed, first_unclosed(open, 0))
+	return unclosed(src, joined, size, changed, first_unclosed(open, 0))
 }
 
-# src with joined as its source, when that has changed.
-fn with_source(src: str, joined: list[byte], changed: bool) -> str {
+# src with the first size bytes of joined as its source, when that has changed.
+fn with_source(src: str, joined: list[byte], size: int, changed: bool) -> str {
 	if not changed {
 		return src
 	}
 	start := source_start(src)
-	return slice(src, 0, start) + str(joined) + slice(src, start + len(joined), len(src))
+	return slice(src, 0, start) + slice(str(joined), 0, size) + slice(src, start + size, len(src))
 }
 
 # What join gives when the bracket at pos is never closed, or is -1 for none: every line end after it stays one,
 # and a note after the last one has the bracket.
-fn unclosed(src: str, joined: list[byte], changed: bool, pos: int) -> str {
+fn unclosed(src: str, joined: list[byte], size: int, changed: bool, pos: int) -> str {
 	if pos < 0 {
-		return with_source(src, joined, changed)
+		return with_source(src, joined, size, changed)
 	}
 	mut text := joined
 	mut i := pos - source_start(src)
-	for i < len(text) {
+	for i < size {
 		if text[i] == 13 {
 			text[i] = 10
 		}
 		i = i + 1
 	}
-	return with_source(src, text, changed) + ":open=" + str(pos) + ":"
+	return with_source(src, text, size, changed) + ":open=" + str(pos) + ":"
 }
 
 # Where the last bracket in open is, or -1 without one.

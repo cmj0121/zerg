@@ -34,6 +34,9 @@ Each step is a target of its own, and `make help` leaves it out:
 | `make contract`  | prove that generated C and the runtime keep the [C contract](c-contract.md)          |
 | `make programs`  | run the tests written in Zerg, built with the flags of the C contract                |
 
+`make fmt` also builds the programs of the repository with `\r\n` in place of each `\n`, and proves that `zerg` says the
+same and writes the same C. It makes these files itself, since git may change the line ends of a file.
+
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
 `make build selfhost anywhere failures run testfiles files print fmt vim examples explain contract`, with GCC and Clang
 on Linux. The CI of `zerg-testdata` runs the tests with the same compilers once a week, also on macOS.

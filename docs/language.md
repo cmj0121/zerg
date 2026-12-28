@@ -191,6 +191,7 @@ fn main() {
 }
 ```
 
+- A line ends with `\n` or `\r\n`, and a file may have both. A `\r` anywhere else is an error.
 - An empty line and a comment may be anywhere between two of these lines.
 - Nothing else makes a line go on, so a long expression goes into a `( )`, as that of `same`.
 - There is no `,` after the last argument, parameter, item, type or field.

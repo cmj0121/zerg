@@ -86,7 +86,9 @@ printf '# SPDX-License-Identifier: MIT\n# Copyright (c) 2026 cmj\n\n' >lines.zg
 printf 'fn f( # c\n  a:int,\n\n\n      # b\n   b: int\n\n   )->int{\nreturn (a\n+b)\n}\n' >>lines.zg
 printf 'fn main(){\nxs:=[\n\n1 , (2) # two\n,3 ]\nx := (f(f(1,\n(2)),\n3))\n' >>lines.zg
 printf 'p := P{ # p\n\nx: 1,\nq: Q{\ny:(2)}\n}\nif ( x==\n1 ) {\n\nprint f(\n0,xs[\n0])\n}\n' >>lines.zg
-printf 'match x {\n1 => p = P{\nx: 1, q: Q{y: 2}\n }\n_ => {}\n}\n}\n' >>lines.zg
+printf 'match x {\n1 => p = P{\nx: 1, q: Q{y: 2}\n }\n_ => {}\n}\n' >>lines.zg
+printf 'for q in [ Q {y:1},Q{\ny:(2)\n} ] {\n\n}\nqs := [\nQ{ y: 1 } ,\n\nQ{\ny:2}\n]\n' >>lines.zg
+printf 'print [\nQ{\ny:n } for n in xs\n]\n}\n' >>lines.zg
 zerg fmt lines.zg || fail "the lines inside brackets: zerg fmt exits $?"
 cmp lines.zg "$root/scripts/fmt/lines.zg" || fail "the lines inside brackets: they become $(cat lines.zg)"
 zerg fmt --check lines.zg >said 2>&1 || fail "the lines inside brackets: a second time changes them: $(cat said)"
@@ -100,7 +102,7 @@ c_of() {
 	printf 'struct P {\n\tx: int\n\tys: list[int]\n}\n\nenum E {\n\tA(@int,@int@)\n}\n\n' >c.in
 	printf 'fn f(@a: int,@@b: int@) -> int {\n\treturn (a@+ b)\n}\n\nfn main() {\n' >>c.in
 	printf '\txs := [@1,@f(@2, 3)@]\n\tp := P{@x: xs[@0@]@,@ys: [x for x@in xs@if x > 1]@}\n' >>c.in
-	printf '\te := E.A(1,@2)\n\tprint p\n\tprint e\n}\n' >>c.in
+	printf '\te := E.A(1,@2)\n\tprint [@P{@x: 1, ys: []@}@,@p@]\n\tprint p\n\tprint e\n}\n' >>c.in
 	tr @ "$1" <c.in >c_of.zg
 	ZERG_TEST_C="$dir/$2" PATH="$dir/cc:$PATH" zerg c_of.zg -o c_of >said 2>&1 || true
 	[ -s "$2" ] || fail "the C of the lines inside brackets: zerg says $(cat said)"

@@ -1364,7 +1364,7 @@ fn list_step(src: str, pos: int, functions: str, variables: str) -> str {
 	mut steps := ""
 	mut at := syntax.first_item(src, pos)
 	for token.text(src, at) != "]" {
-		item := expr(src, at, functions, variables)
+		item := given(src, at, functions, variables)
 		if count == 0 {
 			typ = step_type(item)
 		} else {
@@ -1400,7 +1400,7 @@ fn made_list(src: str, pos: int, made: int, functions: str, variables: str) -> s
 	typ := scope.each_of(step_type(held))
 	inside := with_item(src, made, typ, variables)
 	variable := c_variable(inside, token.text(src, token.next(src, made)))
-	item := expr(src, syntax.first_item(src, pos), functions, inside)
+	item := given(src, syntax.first_item(src, pos), functions, inside)
 	mut body := step_code(item) + "zg_append(&t" + str(pos) + ", &" + step_name(item) + ");\n"
 	condition := syntax.list_condition(src, made)
 	if condition >= 0 {

@@ -3,6 +3,9 @@ E103: a number ends before a letter, a digit or _
 A number is digits, perhaps with a '.' or an exponent, or 0x and digits in hex. A letter, a digit or
 a _ right after it is no part of it, and starts no other token.
 
+An exponent is a small e without a '+', and hex starts with a small x: 1e5 and not 1e+5 or 1E5, and
+0xFF and not 0XFF.
+
 wrong:
 fn main() {
 	print 12ab

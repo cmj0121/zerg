@@ -125,7 +125,54 @@ fn refuse_after_number(src: str, pos: int) {
 	if (c == 88 or c == 120) and byte_at(src, pos - 1) == 48 {
 		why = "a number in hex is 0x and at least one digit from 0 to 9, a to f or A to F, as in 0xFF"
 	}
-	source.refuse(src, pos, "E103", "a number cannot be followed by " + quote(src, pos), why, help)
+	mut message := "a number cannot be followed by " + quote(src, pos)
+	right := right_number(src, pos)
+	if right != "" {
+		help = "write " + right
+		message = message + "; " + help
+	}
+	source.refuse(src, pos, "E103", message, why, help)
+}
+
+# The number around the letter at pos as Zerg writes it, for one such as 1e+5, 1E5 or 0XFF; empty when
+# that is no number either.
+fn right_number(src: str, pos: int) -> str {
+	c := byte_at(src, pos)
+	if c != 69 and c != 88 and c != 101 {
+		return ""
+	}
+	mut letter := "e"
+	mut from := pos + 1
+	if c == 88 {
+		letter = "x"
+	}
+	if c != 88 and byte_at(src, from) == 43 {
+		from = from + 1
+	}
+	mut end := from
+	if byte_at(src, end) == 45 {
+		end = end + 1
+	}
+	for bytes.is_word(byte_at(src, end)) {
+		end = end + 1
+	}
+	right := slice(src, number_start(src, pos), pos) + letter + slice(src, from, end)
+	if scan.end_of(right + "\n", 0) != len(right) {
+		return ""
+	}
+	return right
+}
+
+# The start of the number that ends at pos.
+fn number_start(src: str, pos: int) -> int {
+	mut start := pos
+	for start > 0 and (bytes.is_word(byte_at(src, start - 1)) or byte_at(src, start - 1) == 45 or byte_at(src, start - 1) == 46) {
+		start = start - 1
+	}
+	for scan.end_of(src, start) != pos {
+		start = start + 1
+	}
+	return start
 }
 
 # The number that the RUNE or the BYTE word stands for. Each byte after the first of a character

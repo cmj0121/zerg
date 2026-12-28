@@ -532,11 +532,10 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 		return read_condition(src, token.next(src, pos), depth, "NEWLINE")
 	}
 	if k == "return" {
-		after := kind_below(src, token.next(src, pos), depth)
-		if after == "NEWLINE" or after == "EOF" or after == "}" or after == "if" {
-			expected(src, token.next(src, pos), "a value", "a return always gives a value, also before an if, as in return x if c; a function without a result ends only at its '}'", "")
+		mut end := token.next(src, pos)
+		if return_value(src, pos) >= 0 {
+			end = read_value(src, end, depth)
 		}
-		end := read_value(src, token.next(src, pos), depth)
 		if kind(src, end) == "if" {
 			return read_condition(src, token.next(src, end), depth, "NEWLINE")
 		}
@@ -1535,9 +1534,26 @@ pub fn list_for_end(src: str, pos: int) -> int {
 	return read_list_for(src, pos, 0)
 }
 
+# The value of the return at pos, or -1 when it has none. A bad token is one, since read_value refuses it, but
+# after a level too many.
+pub fn return_value(src: str, pos: int) -> int {
+	at := token.next(src, pos)
+	if scan.end_of(src, at) < 0 {
+		return at
+	}
+	k := kind(src, at)
+	if k == "if" or k == "NEWLINE" or k == "EOF" or k == "}" {
+		return 0 - 1
+	}
+	return at
+}
+
 # The condition of the return at pos, or -1 when it has none.
 pub fn return_condition(src: str, pos: int) -> int {
-	end := read_value(src, token.next(src, pos), 0)
+	mut end := token.next(src, pos)
+	if return_value(src, pos) >= 0 {
+		end = read_value(src, end, 0)
+	}
 	if token.text(src, end) == "if" {
 		return token.next(src, end)
 	}

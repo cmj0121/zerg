@@ -1,0 +1,28 @@
+E411: a function with a result returns a value
+
+A function with '->' and a type gives a value, so each return in it has one. A return alone only ends a
+function without a result.
+
+wrong:
+fn sign(n: int) -> int {
+	if n < 0 {
+		return
+	}
+	return 1
+}
+
+fn main() {
+	print sign(2)
+}
+
+right:
+fn sign(n: int) -> int {
+	if n < 0 {
+		return -1
+	}
+	return 1
+}
+
+fn main() {
+	print sign(2)
+}

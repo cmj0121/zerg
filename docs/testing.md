@@ -33,13 +33,14 @@ Each step is a target of its own, and `make help` leaves it out:
 | `make why`       | prove that `make build` says why when a mistake keeps `zerg1` from ending            |
 | `make contract`  | prove that generated C and the runtime keep the [C contract](c-contract.md)          |
 | `make programs`  | run the tests written in Zerg, built with the flags of the C contract                |
+| `make single`    | prove that the one C file of `zerg build -c` builds and does what a build does       |
 
 `make fmt` also builds the programs of the repository with `\r\n` in place of each `\n`, and proves that `zerg` says the
 same and writes the same C. It makes these files itself, since git may change the line ends of a file.
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
-`make build selfhost anywhere failures run testfiles files print fmt vim examples explain contract`, with GCC and Clang
-on Linux. The CI of `zerg-testdata` runs the tests with the same compilers once a week, also on macOS.
+`make build selfhost anywhere failures run testfiles files print fmt vim examples explain contract single`, with GCC and
+Clang on Linux. The CI of `zerg-testdata` runs the tests with the same compilers once a week, also on macOS.
 `scripts/with-cc.sh gcc make programs` runs a command with one C compiler as `cc`.
 
 The `design-gate` check fails when a pull request changes the language: `GRAMMAR`, `docs/language.md` or
@@ -104,6 +105,13 @@ each `examples/*.zg` with `bin/zerg`, runs it, and compares what it prints with 
 writes on stderr or exits with other than 0. A `.zg` without a `.out`, or a `.out` without a `.zg`, fails. At the first
 failure it prints `FAIL  <name>: <why>` and exits with 1. `make examples` runs it, in `make test` and in GitHub CI with
 both compilers. The examples have no cuts, are not run by `-same`, and are not built with the sanitizers.
+
+## The one C file
+
+`make single` runs `scripts/single.sh`, which holds [`zerg build -c`](architecture.md#zerg-build--c) to its rules, builds
+every example from its one C file, and has a `zerg` built that way compile itself. It then runs the tests with
+`scripts/testdata/single`, a compiler that goes through that file, so each test has to give the output and the exit code
+of a normal build.
 
 ## The editors
 

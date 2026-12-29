@@ -8,7 +8,7 @@ STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_le
 # Who runs make works on the compiler, and a test must not miss a warning: zerg shows what cc says.
 export ZERG_DEBUG_CC := 1
 
-.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures run testfiles files print fmt vim examples explain why contract programs build install upgrade help bench $(SUBDIR)
+.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures run testfiles files print fmt vim examples explain why contract programs single build install upgrade help bench $(SUBDIR)
 
 all: $(SUBDIR) 		# set up the git hooks and the commit template
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -18,7 +18,7 @@ clean: $(SUBDIR)	## clean-up environment
 	@find . -name '*.sw[po]' -delete
 	@rm -rf bin
 
-test: lint grammar testdata same selfhost anywhere failures run testfiles files print fmt vim examples explain why contract programs	## run the linters and the tests
+test: lint grammar testdata same selfhost anywhere failures run testfiles files print fmt vim examples explain why contract programs single	## run the linters and the tests
 
 lint:				# run the pre-commit hooks on all files, and go vet
 	pre-commit run --all-files
@@ -95,6 +95,10 @@ contract: build			# prove that generated C and the runtime keep docs/c-contract.
 
 programs: build bin/testdata	# run the tests written in Zerg, built with the flags of docs/c-contract.md
 	PATH="$(CURDIR)/scripts/testdata/contract:$$PATH" bin/testdata bin/zerg testdata
+
+single: build bin/testdata	# prove that the one C file of zerg build -c builds, and does what a build does
+	scripts/single.sh
+	PATH="$(CURDIR)/scripts/testdata/contract:$$PATH" bin/testdata scripts/testdata/single testdata
 
 # The time changes from one machine to the next, so make test leaves it out. BENCH_ZERG is another zerg to measure,
 # and BENCH_SOURCE the repository that it is built from.

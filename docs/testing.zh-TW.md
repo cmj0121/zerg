@@ -35,13 +35,14 @@ SPDX-FileCopyrightText: 2026 cmj
 | `make why`       | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因            |
 | `make contract`  | 證明產生的 C 與 runtime 都遵循 [C 契約](c-contract.zh-TW.md)      |
 | `make programs`  | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試                    |
+| `make single`    | 證明 `zerg build -c` 的一個 C 檔案能建出與一般建置相同的程式      |
 
 `make fmt` 也把 repository 中的程式的每個 `\n` 換成 `\r\n` 再建出，證明 `zerg` 的輸出與產生的 C 都相同。
 這些檔案由它自己寫出，因為 git 可能改變檔案的換行。
 
 `testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
-執行 `make build selfhost anywhere failures run testfiles files print fmt vim examples explain contract`。`zerg-testdata`
-的 CI 每週以相同的 compiler 執行這些測試，也包括 macOS。
+執行 `make build selfhost anywhere failures run testfiles files print fmt vim examples explain contract single`。
+`zerg-testdata` 的 CI 每週以相同的 compiler 執行這些測試，也包括 macOS。
 `scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
 
 當 pull request 改動語言本身，也就是 `GRAMMAR`、`docs/language.md` 或 `editors/vim`，`design-gate` 檢查會失敗。
@@ -101,6 +102,12 @@ SPDX-FileCopyrightText: 2026 cmj
 沒有 `.out` 的 `.zg`，或沒有 `.zg` 的 `.out`，都算失敗。遇到第一個失敗時，它印出 `FAIL  <name>: <why>` 並以 1 結束。
 `make examples` 執行它，包含在 `make test` 中，GitHub CI 也以兩種 compiler 執行它。
 範例沒有切割檢查，`-same` 不執行它們，也不以 sanitizer 建置。
+
+## 單一的 C 檔案
+
+`make single` 執行 `scripts/single.sh`：它檢查 [`zerg build -c`](architecture.zh-TW.md#zerg-build--c) 的規則，
+從單一的 C 檔案建出每個範例，並讓這樣建出的 `zerg` 編譯自己。接著它以 `scripts/testdata/single` 執行測試；
+這個 compiler 經過該檔案建出程式，因此每個測試的輸出與 exit code 都必須與一般建置相同。
 
 ## 編輯器
 

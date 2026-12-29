@@ -149,7 +149,9 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 
 `zerg` 的 C，以及 `zerg0` 為 `zerg.zg` 寫出的 C，都遵循 [C 契約](c-contract.zh-TW.md)。
 
-- 一個程式就是一個 C 檔，並 include `zerg.h`。[每個名稱](c-contract.zh-TW.md#名稱)都列在契約中。函式的名稱只取決於
+- 在 `zerg` 的 C 中，程式的每個檔案都有[自己的 C 檔](#每個檔案各有一個目的檔)；`zerg0` 則把整個程式寫成一個 C 檔。
+  每個 C 檔都 include `zerg.h`。
+- [每個名稱](c-contract.zh-TW.md#名稱)都列在契約中。函式的名稱只取決於
   它的模組：`a/b` 的 `f` 是 `m1a1b_f`，`a/mod.zg` 的是 `m1a_f`，`io` 的是 `std2io_f`，在 `zerg0` 的 C 中則是 `m2io_f`。
   路徑的每一段都不以數字開頭，因此兩個函式不會得到同一個名稱。
 - shadow 其他變數的變數是 `v57_v`，數字是它的名稱的位移：兩者可能同時存在於 C 的一個區塊。
@@ -252,6 +254,19 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 
 失敗的建置絕不會留下可執行檔。
 
+### 每個檔案各有一個目的檔
+
+`zerg main.zg -o main` 把程式的每個 `.zg`（包括標準函式庫的檔案）編譯成各自的目的檔，再與 `zerg.c` 一起 link。
+
+- 每個檔案的 C 以排在它之前的檔案所提供的內容開頭：它們的型別，以及 `pub` 函式的 signature。因此函式內部的變更
+  只會改變自己檔案的 C。
+- 不是 `pub` 的型別也在其中，因為函式可能給出這種型別的值。常數在使用處就是它的值，因此沒有 signature。
+- [測試檔](#zerg-test)的 C 還有其模組中不是 `pub` 的 signature。
+- C 的 `main` 在最後一個檔案中，也就是主檔案或測試檔。
+- builtin `cc` 與 `run_c` 以一個 `str` 接收所有 C 檔，兩個之間以一個零位元組分隔。`cc` 為每個 C 檔執行一次，
+  最後再執行一次來 link。第一個失敗的 `cc` 就是最後執行的一個。
+- 目的檔放在 `out` 旁的資料夾中，建置結束時一併刪除。
+
 ### zerg build -c
 
 `zerg build -c main.zg -o main.c` 寫出一個 C 檔案，不再需要 Zerg 的任何東西。在任何有 C compiler 的機器上，
@@ -259,6 +274,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 
 - 檔案的內容是 `zerg.c`（其中的 `#include` 換成 `zerg.h` 的內容），接著是程式的 C。runtime 在前，
   因為由它告訴系統的 header 需要哪些名稱。
+- 程式的檔案一個接著一個，每個都在它引入的檔案之後。
 - 它遵循 [C 契約](c-contract.zh-TW.md)。
 - `zerg` 不執行 `cc`，因此不需要 `cc`。
 - `out` 以 `.c` 結尾，因此絕不會是 Zerg 的原始碼。已經存在的 `.c` 會被取代。

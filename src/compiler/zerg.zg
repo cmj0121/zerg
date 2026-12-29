@@ -58,7 +58,7 @@ fn compile() {
 	}
 }
 
-# Writes the program of code and its runtime to out as one C file, and runs no C compiler. The runtime comes first,
+# Writes the runtime and the program of code to out as one C file, and runs no C compiler. The runtime comes first,
 # since it tells the headers of the system which names it asks for.
 fn write_c(code: str, out: str) {
 	folder := runtime_folder()
@@ -66,7 +66,7 @@ fn write_c(code: str, out: str) {
 		check_build(0 - 1)
 	}
 	runtime := bytes.replace(io.read_file(folder + "zerg.c"), INCLUDE, io.read_file(folder + "zerg.h"))
-	io.write_file(out, runtime + slice(code, len(INCLUDE), len(code)))
+	io.write_file(out, runtime + "\n" + code)
 }
 
 # The folder of the runtime, or "" without one: the one that build takes.
@@ -201,7 +201,9 @@ fn main_program() -> str {
 }
 
 # The C of the program with these files. It runs the main of the file zerg is given, or the tests of the module
-# whose src starts with tested.
+# whose src starts with tested. Each file has a C file of its own, as cc takes them: with a zero byte between two.
+# It starts with what the files before it give it: their types, and the signatures of their pub functions. For
+# zerg build -c, all of them are one C file, where each comes after what it uses.
 fn program(files: str, tested: str) -> str {
 	mut shared := ""
 	mut calls := ""
@@ -209,8 +211,10 @@ fn program(files: str, tested: str) -> str {
 		calls = "\tf_main();\n"
 	}
 	mut known := scope.BUILTINS
-	mut head := INCLUDE + "\n"
-	mut body := ""
+	mut given := INCLUDE + "\n"
+	# The signatures that only the tests of the module may use.
+	mut private := ""
+	mut code := ""
 	mut at := 0
 	for at < len(files) {
 		src := package.file_at(files, at)
@@ -219,14 +223,19 @@ fn program(files: str, tested: str) -> str {
 			names = shared + known
 		}
 		functions := check.check(src, names)
-		if tested != "" and bytes.has_at(src, 0, tested) {
-			shared = scope.shared(src, functions)
-		}
-		head = head + emit.declarations(src, functions)
+		types := emit.declarations(src, functions)
+		mut public := ""
+		mut others := ""
+		mut body := ""
 		mut pos := syntax.first_definition(src)
 		for pos < len(src) {
 			if syntax.definition(src, pos) == "fn" {
-				head = head + emit.signature(src, pos, functions) + ";\n"
+				signature := emit.signature(src, pos, functions) + ";\n"
+				if syntax.is_pub(src, pos) {
+					public = public + signature
+				} else {
+					others = others + signature
+				}
 				body = body + "\n" + emit.function(src, pos, functions)
 			}
 			if syntax.is_test(src, pos) {
@@ -240,11 +249,26 @@ fn program(files: str, tested: str) -> str {
 			}
 			pos = token.next(src, syntax.read_definition(src, pos))
 		}
+		if not source.is_c() {
+			if at > 0 {
+				code = code + "\0"
+			}
+			code = code + given
+			if source.is_test(src) {
+				code = code + private
+			}
+		}
+		code = code + types + public + others + body + "\n"
+		given = given + types + public
+		if tested != "" and bytes.has_at(src, 0, tested) {
+			shared = scope.shared(src, functions)
+			private = others
+		}
 		known = known + scope.exports(src, functions)
 		at = at + len(package.sized(src))
 	}
 	return (
-		head + body + "\nint main(int argc, char **argv) {\n\tzg_start(argc, argv);\n"
+		code + "int main(int argc, char **argv) {\n\tzg_start(argc, argv);\n"
 		+ calls + "\treturn zg_end();\n}\n"
 	)
 }

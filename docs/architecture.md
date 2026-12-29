@@ -166,9 +166,11 @@ They are one `str`, each between two `:`, with its type after a `=`:
 
 The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract.md).
 
-- A program is one C file, which includes `zerg.h`. The contract tells [each name](c-contract.md#the-names). That of a
-  function depends only on its module: `f` of `a/b` is `m1a1b_f`, of `a/mod.zg` `m1a_f`, and of `io` `std2io_f`, or
-  `m2io_f` in the C of `zerg0`. A part never starts with a digit, so two functions never get one name.
+- In the C of `zerg`, each file of a program is [a C file of its own](#one-object-file-for-each-file). `zerg0` writes
+  the whole program as one. Each C file includes `zerg.h`.
+- The contract tells [each name](c-contract.md#the-names). That of a function depends only on its module: `f` of `a/b`
+  is `m1a1b_f`, of `a/mod.zg` `m1a_f`, and of `io` `std2io_f`, or `m2io_f` in the C of `zerg0`. A part never
+  starts with a digit, so two functions never get one name.
 - A variable that shadows another is `v57_v`, after the offset of its name: both may be alive in one block of C.
 - A constant has no name in C: each use of it is a step with its value.
 - Each step of an expression goes to a C variable of its own, with its type, since C leaves the order of arguments open.
@@ -280,6 +282,21 @@ appears at `out`, or takes the place of the program there, while `cc` runs. It r
 
 A build that fails never leaves an executable.
 
+### One object file for each file
+
+`zerg main.zg -o main` compiles each `.zg` of the program, also one of the standard library, to an object file of its
+own. Then it links them with `zerg.c`.
+
+- The C of a file starts with what the files before it give it: their types, and the signatures of their `pub`
+  functions. So a change inside of a function changes the C of its own file alone.
+- The types that are not `pub` are there too, since a function may give a value of one. A constant is a value where it
+  is used, so it has no signature.
+- The C of [a file of tests](#zerg-test) also has the signatures of its module that are not `pub`.
+- The C `main` is in the last file, which is the main file, or the file of tests.
+- The builtins `cc` and `run_c` take the C files as one `str`, with a zero byte between two. `cc` runs once for each,
+  and once more to link. The first one that fails is the last one that runs.
+- The object files are in a folder beside `out`, which goes when the build ends.
+
 ### zerg build -c
 
 `zerg build -c main.zg -o main.c` writes one C file that needs nothing else of Zerg. On any machine with a C compiler,
@@ -287,6 +304,7 @@ A build that fails never leaves an executable.
 
 - The file holds `zerg.c`, with `zerg.h` in the place of its `#include`, and then the C of the program. The runtime
   comes first, since it tells the headers of the system which names it asks for.
+- The files of the program follow one after another, each after the files that it imports.
 - It keeps the [C contract](c-contract.md).
 - `zerg` runs no `cc`, so it needs none.
 - `out` ends with `.c`, so it is never a source of Zerg. A `.c` that is there already is replaced.

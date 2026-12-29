@@ -174,6 +174,8 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 - list 的每個項目是一步，list 本身再一步，並接手所有的項目。改變項目時，路徑上的每個索引各向 `zg_change` 取得一次位置，再存入新的值。
   `append`、`insert`、`pop` 與 `remove` 是呼叫 runtime，並給它 list 的位置與項目的位置。
 - `list[byte]` 的 `str(x)` 是 `zg_bytes_to_str`。其他 list 的文字是 `zg_list_to_str`，在另一個值裡面的 `list[byte]` 也是。
+- `_ := v` 是 `v` 的那一步，之後立刻釋放它。`_` 只接受值，永遠不會給出值：它是關鍵字，
+  因此[不宣告任何東西](language.zh-TW.md#不需要的值)，也不會出現在已宣告的名稱之中。
 - `print` 是以 `str(x)` 那一步呼叫 `zg_print`。
 - `assert` 的條件為 false 時呼叫 `zg_fail_assert`，訊息由 `zerg` 寫成 literal。條件是比較時，每一邊是多一個
   owner 的一步，因此它的文字可以接進訊息；條件成立時再釋放這些步。

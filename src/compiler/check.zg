@@ -808,6 +808,11 @@ fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 		)
 		return variables
 	}
+	if word == "_" {
+		value := token.next(src, after)
+		dropped := type.value_type(src, value, functions, variables)
+		return variables
+	}
 	name := syntax.declared(src, pos)
 	if name >= 0 {
 		typ := check_declared(src, name, functions, variables)
@@ -869,6 +874,6 @@ fn refuse_unused(src: str, pos: int, shown: str) {
 		src, pos, "E315",
 		"the result of " + shown + " is not used",
 		"a call with a result is a value, and a value alone is no statement: a result is never dropped unseen",
-		"write result := " + shown + "(...)"
+		"write _ := " + shown + "(...) to drop it, or result := " + shown + "(...) to use it"
 	)
 }

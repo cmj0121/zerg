@@ -586,6 +586,11 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 		value := converted(pos, given(src, after, functions, variables), "str")
 		return step_code(value) + "zg_print(" + step_name(value) + ");\n"
 	}
+	if word == "_" {
+		value := typed(given(src, token.next(src, after), functions, variables), "int")
+		name := step_name(value)
+		return step_code(value) + unused(name) + release(name, step_type(value))
+	}
 	if word == "assert" {
 		return assertion(src, pos, functions, variables)
 	}

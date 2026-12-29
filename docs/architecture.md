@@ -200,6 +200,8 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
   and `remove` are a call of the runtime with the place of the list and that of the item.
 - The `str(x)` of a `list[byte]` is `zg_bytes_to_str`. The text of any other list is `zg_list_to_str`, and so is that of
   a `list[byte]` inside of another value.
+- A `_ := v` is the step of `v`, which is released right after it. `_` takes a value and never gives one: it is a keyword,
+  so [it declares nothing](language.md#a-value-that-is-not-needed), and is never among the names declared so far.
 - A `print` is a call of `zg_print` with the step of `str(x)`.
 - An `assert` calls `zg_fail_assert` when its condition is false, with a message that `zerg` writes as a literal. Of
   a comparison, each side is a step with one more owner, so its text can join the message; the steps are released when

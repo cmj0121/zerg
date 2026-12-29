@@ -85,6 +85,9 @@ block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 # with a '.' when it is one of an imported file. A condition and the list of a for are each an 'expr',
 # so a '{' after them always starts a block, and 'if a {}' and 'for x in a {}' have only one reading.
 #
+# A 'drop_stmt' runs its value and drops what it gives. Its '_' is the keyword and no NAME: it declares nothing, so
+# a block may have any number of them, and no 'expr' ever has a '_'.
+#
 # A 'match' runs the first case that its value fits. '_' fits every value, and is a keyword, so no
 # NAME is '_'. A NAME in a case is a constant, and one with a '.' may be a variant too. Only a 'taken' is a
 # new variable: it has a value that the variant holds, and '_' takes none.
@@ -103,8 +106,9 @@ block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 #
 # A 'break' and a 'continue' are only inside a loop, which the compiler checks after the syntax.
 
-stmt        ::= mut_stmt | name_stmt | if_stmt | for_stmt | match_stmt | print_stmt | assert_stmt | return_stmt | 'break' | 'continue'
+stmt        ::= mut_stmt | drop_stmt | name_stmt | if_stmt | for_stmt | match_stmt | print_stmt | assert_stmt | return_stmt | 'break' | 'continue'
 mut_stmt    ::= 'mut' NAME declare
+drop_stmt   ::= '_' ':=' value
 name_stmt   ::= NAME ( declare | change )
 declare     ::= ':=' value | ':' type '=' value
 change      ::= call_args | indexed

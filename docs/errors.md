@@ -314,6 +314,7 @@ with `\n` has one at its end, at the offset of the EOF. A line break inside a `(
 | `'}'`                             | `struct`, `fields`, `value`        | after a field, or the `{` of `object{}`    |
 | `'}'`                             | FSTR                               | after the value in a `{}` of an f-string   |
 | `':='`                            | `constant`                         | after `const` and a name                   |
+| `':='`                            | `drop_stmt`                        | after a `_` that starts a statement        |
 | `':=' or ':'`                     | `mut_stmt`                         | after `mut` and a name                     |
 | `':=', ':', '=', '.', '[' or '('` | `name_stmt`                        | after the name that starts a statement     |
 | `'='`                             | `declare`                          | after the type of a variable               |

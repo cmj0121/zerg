@@ -1,7 +1,7 @@
 E315: a result is never dropped
 
 A call with a result is a value, and a value alone is no statement, so no result is dropped unseen.
-Give it a name, or use it.
+Use it, give it a name, or write _ := one() to drop it.
 
 wrong:
 fn one() -> int {
@@ -19,4 +19,5 @@ fn one() -> int {
 
 fn main() {
 	print one()
+	_ := one()
 }

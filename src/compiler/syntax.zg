@@ -69,6 +69,7 @@ const TAKEN := "a case names each value of its variant, or has a _ for one that 
 const BODY := "after its '=>' a case has one statement, or a block that starts with '{' on the same line; a value alone is no statement, and a case that does nothing has {}"
 const IF := "an if is no part of a value; only a return has one if after its value, as in return x if c, and any other statement goes into the block of an if"
 const TYPED := "a variable with a type is declared as a: int = 1, and always has a value"
+const DROP := "a _ at the start of a statement drops the value after it, as in _ := f(), and is no variable"
 const TYPE := "a list has the type of its items in [ ] after it, as in list[int] or list[list[str]]"
 const LIST := "a list is written with a ',' between its items, as in [1, 2]; [] is an empty one"
 const LIST_FOR := "a list with a for has one value, then one for with a name, an in and a list, and then perhaps one if, as in [x * 2 for x in xs if x > 2]"
@@ -585,11 +586,21 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 	k := kind(src, pos)
 	if k == "mut" {
 		why := "a variable that changes is declared as mut a := 1, and has the type of its value, or as mut a: int = 1"
+		if kind(src, token.next(src, pos)) == "_" {
+			expected(
+				src, token.next(src, pos), describe("NAME"),
+				"_ only drops a value, so there is nothing that a mut lets change",
+				"write _ := ... without mut"
+			)
+		}
 		at := take_name(src, token.next(src, pos), why)
 		if kind(src, at) == ":" {
 			return read_value(src, take_typed(src, at), depth)
 		}
 		return read_value(src, take_declare(src, at, "':=' or ':'", why), depth)
+	}
+	if k == "_" {
+		return read_value(src, take_declare(src, token.next(src, pos), describe(":="), DROP), depth)
 	}
 	if k == "NAME" {
 		at := token.next(src, pos)
@@ -694,7 +705,7 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 			""
 		)
 	}
-	mut why := "a statement starts with a name, mut, if, for, match, print, assert, return, break or continue"
+	mut why := "a statement starts with a name, _, mut, if, for, match, print, assert, return, break or continue"
 	mut help := ""
 	if is_keyword(k) {
 		why = k + " is a keyword, so no variable has it as its name; " + why
@@ -862,8 +873,8 @@ pub fn read_case(src: str, pos: int, depth: int) -> int {
 		refuse_struct(src, at)
 	}
 	if (
-		k != "NAME" and k != "mut" and k != "if" and k != "for" and k != "match" and k != "print" and k != "assert"
-		and k != "return" and k != "break" and k != "continue" and k != "const"
+		k != "NAME" and k != "_" and k != "mut" and k != "if" and k != "for" and k != "match" and k != "print"
+		and k != "assert" and k != "return" and k != "break" and k != "continue" and k != "const"
 	) {
 		expected(src, at, "a statement or '{'", BODY, "")
 	}
@@ -1009,7 +1020,7 @@ fn is_statement_line(src: str, pos: int, after_value: bool) -> bool {
 		return after == ":=" or (after_value and (after == "(" or after == "." or after == "["))
 	}
 	return after != ":" and (
-		k == "mut" or k == "if" or k == "for" or k == "match" or k == "print"
+		k == "_" or k == "mut" or k == "if" or k == "for" or k == "match" or k == "print"
 		or k == "assert" or k == "return" or k == "break" or k == "continue"
 	)
 }
@@ -1324,7 +1335,7 @@ fn refuse_no_value(src: str, pos: int) {
 		why = OBJECT
 	}
 	if k == "_" {
-		why = "_ is a keyword and never a name: it is only a case of a match, as in _ => f()"
+		why = "_ never has a value: it drops one, as in _ := f(), or is a case of a match, as in _ => f()"
 	}
 	if k == "list" {
 		why = "list is a keyword and never a name: it is only a type, as in list[int], and a value of it is written [1, 2]"
@@ -1731,13 +1742,13 @@ pub fn first_stmt(src: str, start: int) -> int {
 	return pos
 }
 
-# The name that the statement at pos declares, or -1.
+# The name that the statement at pos declares, or -1. A '_' declares none.
 pub fn declared(src: str, pos: int) -> int {
 	after := token.next(src, pos)
 	if token.text(src, pos) == "mut" {
 		return after
 	}
-	if token.text(src, after) == ":=" or token.text(src, after) == ":" {
+	if token.text(src, pos) != "_" and (token.text(src, after) == ":=" or token.text(src, after) == ":") {
 		return pos
 	}
 	return 0 - 1

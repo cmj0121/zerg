@@ -4,7 +4,7 @@
 # This file is licensed under CC-BY-SA-4.0; the full text is in LICENSES/CC-BY-SA-4.0.txt.
 # See LICENSE for the license of every other part of Zerg.
 
-# The grammar of Zerg. It holds only what the compiler can build.
+# The grammar of Zerg. It holds only what the compiler can build, and a comment tells what else it checks.
 #
 # Notation
 #
@@ -35,7 +35,7 @@
 # An FSTR is text with values in it. '{{' and '}}' are the characters '{' and '}', and the longest
 # match takes a '{{' as these. Any other '{' starts a value, up to its '}', which is not one in a
 # RUNE or a BYTE. What is between them is read as one 'expr', in the same tokens as everything else.
-# It never holds a STR, an FSTR or a COMMENT.
+# It never holds a STR, an FSTR or a COMMENT. The FSTR below also fits an empty '{}', which the compiler refuses.
 #
 # 'impl' and 'spec' are keywords that no rule has yet: a program cannot use them, and none is a NAME.
 
@@ -126,9 +126,11 @@ fields      ::= '{' NEWLINE? ( NAME ':' value NEWLINE? ( ',' NEWLINE? NAME ':' v
 #
 # From the loosest to the tightest. '**' groups from the right, a comparison does not chain, and
 # every other operator with two sides groups from the left. '**' binds tighter than a '-' or a '~'
-# on its left, so -2 ** 2 is -(2 ** 2), and takes one on its right, as in 2 ** -1. The operators
-# on bits bind tighter than a comparison, so a & 1 == 0 is (a & 1) == 0. An 'index' and a '.' bind
-# tightest, so -xs[0] is -(xs[0]). A '[' starts a list where a value starts, and an 'index' after one.
+# on its left, so -2 ** 2 is -(2 ** 2), and takes one on its right, as in 2.0 ** -1. The operators
+# on bits bind tighter than a comparison, so a & 1 == 0 is (a & 1) == 0. A '<<', a '>>' and a '&' bind
+# as a '*' does, so 1 << 2 + 1 is (1 << 2) + 1, and a '|' and a '^' bind as a '+' does. An 'index' and
+# a '.' bind tightest, so -xs[0] is -(xs[0]). A '[' starts a list where a value starts, and an 'index'
+# after one.
 #
 # Any operand may have an 'index' or a '.' after it, as in f().x, (p).x or f().xs[0].y, but a call
 # only follows a NAME. The compiler checks after the syntax what is before a '.': a module, an enum or a value.

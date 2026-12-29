@@ -46,7 +46,7 @@ syntax match zergConversion "\<\%(int\|uint\|byte\|rune\|float\|str\)\>\ze\s*("
 
 " The variants of an enum, each with the types of its values in ( ).
 syntax region zergVariants start="{" end="}" contained contains=zergHeld,zergComment
-syntax region zergHeld start="(" end=")" contained contains=zergType,zergObject,zergList
+syntax region zergHeld start="(" end=")" contained contains=zergType,zergObject,zergList,zergComment
 
 " ---- Operators ----
 

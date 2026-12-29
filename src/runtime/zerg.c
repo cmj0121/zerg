@@ -8,6 +8,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <float.h>
 #include <inttypes.h>
 #include <signal.h>
@@ -1053,12 +1054,9 @@ zg_str *zg_bytes_to_str(zg_list *bytes) {
 	return s;
 }
 
-// read_all gives the bytes of the whole file at path, which the caller releases, and their number in length.
-static char *read_all(zg_str *path, size_t *length) {
-	FILE *file = fopen(path_of(path), "rb");
-	if (!file) {
-		raise_about(path, strerror(errno));
-	}
+// read_open gives the bytes of an open file up to its end, which the caller releases, and their number in length. It
+// gives NULL when the file cannot be read, and errno tells why.
+static char *read_open(FILE *file, size_t *length) {
 	char *text = NULL;
 	size_t len = 0, size = 0, n;
 	do {
@@ -1073,10 +1071,23 @@ static char *read_all(zg_str *path, size_t *length) {
 		len += n;
 	} while (n > 0);
 	if (ferror(file)) {
+		int why = errno;
+		free(text);
+		errno = why;
+		return NULL;
+	}
+	*length = len;
+	return text;
+}
+
+// read_all gives the bytes of the whole file at path, as read_open does.
+static char *read_all(zg_str *path, size_t *length) {
+	FILE *file = fopen(path_of(path), "rb");
+	char *text = file ? read_open(file, length) : NULL;
+	if (!text) {
 		raise_about(path, strerror(errno));
 	}
 	fclose(file);
-	*length = len;
 	return text;
 }
 
@@ -1141,6 +1152,8 @@ static const char *fill(const char *path, zg_str *s, const struct stat *old) {
 	if (!file) {
 		return strerror(errno);
 	}
+	// A file that grows too large is an error of the write, not a signal that leaves a file behind.
+	void (*handler)(int) = signal(SIGXFSZ, SIG_IGN);
 	bool done = !old || (fchown(fileno(file), old->st_uid, old->st_gid) == 0 && fchmod(fileno(file), old->st_mode & 0777) == 0);
 	done = done && fwrite(s->data, 1, (size_t)s->len, file) == (size_t)s->len;
 	const char *why = done ? NULL : strerror(errno);
@@ -1148,6 +1161,7 @@ static const char *fill(const char *path, zg_str *s, const struct stat *old) {
 	if (fclose(file) != 0 && !why) {
 		why = strerror(errno);
 	}
+	signal(SIGXFSZ, handler);
 	return why;
 }
 
@@ -1169,15 +1183,12 @@ void zg_write_file(zg_str *path, zg_str *s) {
 	zg_str *dir = folder_beside(target, path);
 	zg_str *build = zg_join(zg_keep(dir), copy("/file", 5));
 
-	// A file that grows too large is an error of the write, not a signal that leaves the folder behind.
-	void (*handler)(int) = signal(SIGXFSZ, SIG_IGN);
 	const char *why = fill(build->data, s, exists ? &old : NULL);
 	if (!why && rename(build->data, target->data) != 0) {
 		why = strerror(errno);
 	}
 	unlink(build->data);
 	rmdir(dir->data);
-	signal(SIGXFSZ, handler);
 	if (why) {
 		raise_about(path, why);
 	}
@@ -1422,6 +1433,274 @@ static int64_t run_cc(zg_str *cc, char **argv, FILE *in, FILE *hidden) {
 // The last signal that asked this program to end while another one ran, or 0.
 static volatile sig_atomic_t ended_by;
 
+// The cache of the object files, as docs/architecture.md tells it. All its files hold at most so many bytes.
+enum { CACHE_LIMIT = 256 * 1024 * 1024 };
+
+typedef struct {
+	zg_str *all; // the folder of every project
+	zg_str *folder; // the one of this project
+	zg_str *setup; // the hash of what an object file comes from, but for its C
+	int64_t used; // the bytes of the files below all, or -1 when no file of this build went there
+} zg_cache;
+
+// hash goes on with a hash of FNV-1a, which starts with HASH_START. It finds damage, but no attack.
+#define HASH_START UINT64_C(14695981039346656037)
+static uint64_t hash(uint64_t sum, const void *data, size_t len) {
+	const unsigned char *bytes = data;
+	for (size_t i = 0; i < len; i++) {
+		sum = (sum ^ bytes[i]) * UINT64_C(1099511628211);
+	}
+	return sum;
+}
+
+static zg_str *hex(uint64_t n) {
+	char *data;
+	zg_str *s = make(16, &data);
+	for (int i = 15; i >= 0; i--, n /= 16) {
+		data[i] = "0123456789abcdef"[n % 16];
+	}
+	return s;
+}
+
+// load gives what a file holds, or NULL when it cannot be read.
+static zg_str *load(const char *path) {
+	FILE *file = fopen(path, "rb");
+	size_t len;
+	char *text = file ? read_open(file, &len) : NULL;
+	zg_str *s = text ? copy(text, len) : NULL;
+	free(text);
+	if (file) {
+		fclose(file);
+	}
+	return s;
+}
+
+// add_file goes on with a hash, and tells whether it could read the file.
+static bool add_file(uint64_t *sum, const char *path) {
+	zg_str *s = load(path);
+	if (!s) {
+		return false;
+	}
+	*sum = hash(*sum, &s->len, sizeof s->len);
+	*sum = hash(*sum, s->data, (size_t)s->len);
+	zg_drop(s);
+	return true;
+}
+
+// add_cc goes on with a hash, for the C compiler and its version, and tells whether it could.
+static bool add_cc(uint64_t *sum, zg_str *cc, FILE *none) {
+	struct stat st;
+	FILE *said = tmpfile();
+	if (!said) {
+		return false;
+	}
+	char *argv[] = {"cc", "--version", NULL}, *text = NULL;
+	size_t len = 0;
+	if (stat(cc->data, &st) == 0 && run_cc(cc, argv, none, said) == 0) {
+		rewind(said);
+		text = read_open(said, &len);
+	}
+	fclose(said);
+	if (!text) {
+		return false;
+	}
+	int64_t numbers[] = {(int64_t)st.st_size, (int64_t)st.st_mtime, (int64_t)st.st_ino};
+	*sum = hash(*sum, cc->data, (size_t)cc->len + 1);
+	*sum = hash(*sum, numbers, sizeof numbers);
+	*sum = hash(*sum, text, len);
+	free(text);
+	return true;
+}
+
+// open_cache finds the cache of a project, and tells whether there is one. argv is how cc compiles a file, without
+// the name of the object file.
+static bool open_cache(zg_cache *cache, const char *project, zg_str *cc, zg_str *lib, char **argv, FILE *none) {
+	const char *home = getenv("HOME");
+	char *path = home && home[0] == '/' ? realpath(*project ? project : ".", NULL) : NULL;
+	char *program = path ? program_path() : NULL;
+	zg_str *header = zg_join(zg_keep(lib), copy("/zerg.h", 7));
+	uint64_t sum = HASH_START;
+	bool found = program && add_file(&sum, program) && add_file(&sum, header->data) && add_cc(&sum, cc, none);
+	zg_drop(header);
+	free(program);
+	for (; *argv; argv++) {
+		sum = hash(sum, *argv, strlen(*argv) + 1);
+	}
+	static const char *const names[] = {
+		"CPATH", "C_INCLUDE_PATH", "COMPILER_PATH", "GCC_EXEC_PREFIX", "CCC_OVERRIDE_OPTIONS", "SDKROOT", "DEVELOPER_DIR",
+		"MACOSX_DEPLOYMENT_TARGET",
+	};
+	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+		const char *value = getenv(names[i]);
+		sum = hash(sum, value ? "=" : "-", 1);
+		sum = hash(sum, value ? value : "", value ? strlen(value) + 1 : 0);
+	}
+	if (found) {
+		const char *name = strrchr(path, '/') + 1;
+		zg_str *id = zg_join(copy("-", 1), hex(hash(HASH_START, path, strlen(path))));
+		cache->all = zg_join(copy(home, strlen(home)), copy("/.cache/zerg", 12));
+		cache->folder = zg_join(zg_join(zg_keep(cache->all), copy("/", 1)), zg_join(copy(name, strlen(name)), id));
+		cache->setup = hex(sum);
+		cache->used = -1;
+	}
+	free(path);
+	return found;
+}
+
+typedef struct {
+	zg_str *path;
+	int64_t size;
+	time_t used;
+} zg_kept;
+
+static int older(const void *a, const void *b) {
+	time_t one = ((const zg_kept *)a)->used, two = ((const zg_kept *)b)->used;
+	return (one > two) - (one < two);
+}
+
+// find_kept adds each file in a folder of the cache to the *count ones at files, and gives their new place. In the
+// folder of every project, it does so for each project.
+static zg_kept *find_kept(zg_str *folder, bool projects, zg_kept *files, size_t *count) {
+	DIR *dir = opendir(folder->data);
+	struct dirent *entry;
+	while (dir && (entry = readdir(dir))) {
+		zg_str *path = zg_join(zg_join(zg_keep(folder), copy("/", 1)), copy(entry->d_name, strlen(entry->d_name)));
+		struct stat st;
+		bool there = strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0 && lstat(path->data, &st) == 0;
+		if (there && projects && S_ISDIR(st.st_mode)) {
+			files = find_kept(path, false, files, count);
+		} else if (there && !projects && S_ISREG(st.st_mode)) {
+			// The room doubles when it is full, which it is at 0 and at each power of 2.
+			if ((*count & (*count - 1)) == 0) {
+				files = realloc(files, (*count ? 2 * *count : 1) * sizeof *files);
+				if (!files) {
+					raise_error("out of memory");
+				}
+			}
+			files[(*count)++] = (zg_kept){zg_keep(path), (int64_t)st.st_size, st.st_mtime};
+		}
+		zg_drop(path);
+	}
+	if (dir) {
+		closedir(dir);
+	}
+	return files;
+}
+
+// make_room gives the bytes of the files in the cache. When they are more than limit, the ones that no build used for
+// the longest time go first, until a quarter of the cache is free too.
+static int64_t make_room(zg_cache *cache, int64_t limit) {
+	size_t count = 0;
+	zg_kept *files = find_kept(cache->all, true, NULL, &count);
+	int64_t used = 0;
+	for (size_t i = 0; i < count; i++) {
+		used += files[i].size;
+	}
+	if (used > limit) {
+		qsort(files, count, sizeof *files, older);
+		for (size_t i = 0; i < count && used > limit - CACHE_LIMIT / 4; i++) {
+			if (unlink(files[i].path->data) == 0 || errno == ENOENT) {
+				used -= files[i].size;
+			}
+			*strrchr((char *)files[i].path->data, '/') = 0;
+			rmdir(files[i].path->data); // only an empty one goes
+		}
+	}
+	for (size_t i = 0; i < count; i++) {
+		zg_drop(files[i].path);
+	}
+	free(files);
+	return used;
+}
+
+// file_of gives the path of a file of the entry for some C.
+static zg_str *file_of(zg_cache *cache, const char *code, size_t len, const char *end) {
+	uint64_t sum = hash(hash(HASH_START, cache->setup->data, (size_t)cache->setup->len), code, len);
+	return zg_join(zg_join(zg_keep(cache->folder), copy("/", 1)), zg_join(hex(sum), copy(end, 2)));
+}
+
+// kept_c gives what the .c of an entry holds: the setup, the hash of the object file, and the C.
+static zg_str *kept_c(zg_cache *cache, const char *code, size_t len, zg_str *object) {
+	zg_str *setup = zg_join(copy("// ", 3), zg_join(zg_keep(cache->setup), copy(" ", 1)));
+	zg_str *sum = zg_join(hex(hash(HASH_START, object->data, (size_t)object->len)), copy("\n", 1));
+	return zg_join(zg_join(setup, sum), copy(code, len));
+}
+
+// take writes the object file of some C to out, and tells whether the cache has it.
+static bool take(zg_cache *cache, const char *code, size_t len, zg_str *out) {
+	zg_str *c = file_of(cache, code, len, ".c"), *o = file_of(cache, code, len, ".o");
+	zg_str *kept = load(c->data), *object = load(o->data);
+	bool found = false;
+	if (kept && object) {
+		zg_str *want = kept_c(cache, code, len, object);
+		found = kept->len == want->len && memcmp(kept->data, want->data, (size_t)want->len) == 0;
+		found = found && !fill(out->data, object, NULL);
+		zg_drop(want);
+	}
+	if (found) { // it was used now
+		utimensat(AT_FDCWD, c->data, NULL, 0);
+		utimensat(AT_FDCWD, o->data, NULL, 0);
+	}
+	if (kept) {
+		zg_drop(kept);
+	}
+	if (object) {
+		zg_drop(object);
+	}
+	zg_drop(c);
+	zg_drop(o);
+	return found;
+}
+
+// write_new makes s all that the file at path holds, in one step, and tells whether it could.
+static bool write_new(zg_str *path, zg_str *s) {
+	zg_str *build = zg_join(zg_keep(path), copy("-XXXXXX", 7));
+	int file = mkstemp((char *)build->data);
+	bool done = file >= 0 && close(file) == 0 && !fill(build->data, s, NULL) && rename(build->data, path->data) == 0;
+	if (file >= 0 && !done) {
+		unlink(build->data);
+	}
+	zg_drop(build);
+	return done;
+}
+
+// give puts the object file that cc made from some C into the cache, or changes nothing.
+static void give(zg_cache *cache, const char *code, size_t len, zg_str *made) {
+	zg_str *object = load(made->data);
+	if (!object) {
+		return;
+	}
+	zg_str *kept = kept_c(cache, code, len, object);
+	int64_t size = kept->len + object->len;
+	if (size <= CACHE_LIMIT) {
+		if (cache->used < 0 || cache->used > CACHE_LIMIT - size) {
+			cache->used = make_room(cache, CACHE_LIMIT - size);
+		}
+		zg_str *parent = copy(cache->all->data, (size_t)cache->all->len - 5); // without the /zerg
+		mkdir(parent->data, 0700);
+		mkdir(cache->all->data, 0700);
+		mkdir(cache->folder->data, 0700);
+		zg_str *c = file_of(cache, code, len, ".c"), *o = file_of(cache, code, len, ".o");
+		if (write_new(o, object) && write_new(c, kept)) {
+			cache->used += size;
+		}
+		zg_drop(parent);
+		zg_drop(c);
+		zg_drop(o);
+	}
+	zg_drop(kept);
+	zg_drop(object);
+}
+
+static void close_cache(zg_cache *cache) {
+	if (cache->used >= 0) {
+		make_room(cache, CACHE_LIMIT); // another build may have filled it too
+	}
+	zg_drop(cache->all);
+	zg_drop(cache->folder);
+	zg_drop(cache->setup);
+}
+
 int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	zg_str *lib = find_runtime(runtime);
 	zg_drop(runtime);
@@ -1466,26 +1745,49 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	zg_str *cc = find_in_path("cc", false);
 	int64_t code_of_cc = cc ? 0 : 127;
 	const char *wrong = NULL;
-	// A zero byte follows the last file too, as it does each one before it.
+	// The object file goes at the end.
+	char *compile[] = {"cc", "-std=c17", "-I", (char *)lib->data, "-x", "c", "-c", "-", "-o", NULL, NULL};
 	const char *at = code->data;
+	zg_cache cache = {0};
+	bool cached = false;
+	if (code->len > 0 && !*at) { // the folder of the project comes first
+		const char *project = at + 1;
+		at = project + strlen(project) + 1;
+		// What cc says about a file of the cache would be missed.
+		cached = cc && hidden && open_cache(&cache, project, cc, lib, compile, none);
+		if (ended_by) {
+			code_of_cc = 1;
+		}
+	}
+	// A zero byte follows the last file too, as it does each one before it.
 	while (code_of_cc == 0 && at <= code->data + code->len) {
-		size_t len = strlen(at);
+		const char *text = at;
+		size_t len = strlen(text);
+		at += len + 1;
+		zg_str *object = zg_join(zg_join(zg_keep(parts), copy("/", 1)), zg_join(zg_int_to_str(objects->len), copy(".o", 2)));
+		zg_append(&objects, &object);
+		if (cached && take(&cache, text, len, object)) {
+			continue;
+		}
 		// cc reads the C from a file without a name, so nothing is left behind.
 		FILE *in = tmpfile();
-		if (!in || fwrite(at, 1, len, in) != len || fflush(in) != 0) {
+		if (!in || fwrite(text, 1, len, in) != len || fflush(in) != 0) {
 			wrong = "cannot write the C of the program";
 			break;
 		}
 		rewind(in);
-		zg_str *object = zg_join(zg_join(zg_keep(parts), copy("/", 1)), zg_join(zg_int_to_str(objects->len), copy(".o", 2)));
-		char *argv[] = {"cc", "-std=c17", "-I", (char *)lib->data, "-x", "c", "-c", "-", "-o", (char *)object->data, NULL};
-		code_of_cc = run_cc(cc, argv, in, hidden);
+		compile[sizeof compile / sizeof *compile - 2] = (char *)object->data;
+		code_of_cc = run_cc(cc, compile, in, hidden);
 		fclose(in);
-		zg_append(&objects, &object);
-		at += len + 1;
 		if (ended_by) { // f_run_c ends this program, so no other cc has to run
 			code_of_cc = 1;
 		}
+		if (cached && code_of_cc == 0) {
+			give(&cache, text, len, object);
+		}
+	}
+	if (cached) {
+		close_cache(&cache);
 	}
 	if (code_of_cc == 0 && !wrong) {
 		char *first[] = {"cc", "-std=c17", "-I", (char *)lib->data}, *last[] = {(char *)file->data, "-o", (char *)build->data, NULL};

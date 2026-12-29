@@ -182,7 +182,8 @@ int64_t f_byte_at(zg_str *s, int64_t i);
 zg_str *f_slice(zg_str *s, int64_t from, int64_t to);
 // Compiles C and links it with the runtime in a folder, whose path starts at the folder of the program unless
 // it starts with "/". code may hold several C files, with a zero byte between two: each becomes an object file
-// of its own. Gives the exit code of the first cc that fails, 1 when a signal ends it, 127 without a cc, or -1
+// of its own. When code starts with a zero byte, the folder of the project and one more zero byte come before the
+// first file, and the object files come from the cache when it has them. Gives the exit code of the first cc that fails, 1 when a signal ends it, 127 without a cc, or -1
 // without the runtime. What cc says is shown only when ZERG_DEBUG_CC is set in the environment, and
 // is not empty.
 int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out);

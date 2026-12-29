@@ -247,6 +247,7 @@ module.
 ## The call to the C compiler
 
 Both call `cc`, found in `PATH`. The command line is `zerg [build] <file.zg> -o <out>`, and `zerg0 -v` logs each step.
+`--no-cache` in front of the file, also after `run` and `test`, builds without [the cache](#the-cache).
 `zerg build -c <file.zg> -o <out.c>` calls none: it writes [the whole program as one C file](#zerg-build--c).
 `zerg run <file.zg> [<argument>...]` builds a program for one run, and [runs it](#zerg-run).
 `zerg test [<file.zg>]` builds and runs [the tests](#zerg-test).
@@ -297,6 +298,34 @@ own. Then it links them with `zerg.c`.
   and once more to link. The first one that fails is the last one that runs.
 - The object files are in a folder beside `out`, which goes when the build ends.
 
+### The cache
+
+`zerg` keeps the object file of each `.zg`, so the next build runs `cc` only for the files whose C changed, and to link.
+It still reads and checks every file, so an error is never in the cache. `zerg run` and `zerg test` use it too.
+
+The files are in `~/.cache/zerg/<folder>-<hash of its path>/`, for the folder of the main file, or for the current one of
+`zerg test`. Each entry is two files:
+
+| File       | What it holds                                                                |
+| ---------- | ---------------------------------------------------------------------------- |
+| `<hash>.c` | a line with the hash of the setup and that of the `.o`, and then the whole C |
+| `<hash>.o` | the object file                                                              |
+
+- An entry fits only when the C is the same, byte for byte. The C of a file holds its own code and the signatures of the
+  files before it, so a new signature of a `pub` function compiles these files again.
+- The setup is `zerg` itself, `zerg.h`, the flags, the path, size, time and `--version` of `cc`, and the variables of
+  the environment that change what `cc` writes, such as `CPATH`.
+- An entry that is damaged does not fit, and `cc` writes it again. A file is written under another name first, and
+  a build copies what it uses, so two builds at once never meet.
+- A cache that cannot be read or written changes nothing: `cc` runs, and `zerg` says nothing.
+- All the files below `~/.cache/zerg` hold at most 256 MiB. Before a new file goes over that, the ones that no build used
+  for the longest time go, until a quarter is free. Builds that run at once may go over it until the last one ends.
+- `--no-cache` neither reads nor writes it, and so does a `ZERG_DEBUG_CC` that is not empty, which would miss what `cc`
+  says. `make` sets that, so no check of the repository touches the cache of the user.
+
+The builtins `cc` and `run_c` do it, for a `code` that starts with a zero byte, the folder of the program and one more
+zero byte. Any other `code` never uses the cache, so a program that calls `cc` has none.
+
 ### zerg build -c
 
 `zerg build -c main.zg -o main.c` writes one C file that needs nothing else of Zerg. On any machine with a C compiler,
@@ -316,6 +345,7 @@ own. Then it links them with `zerg.c`.
 and then `./main a b` do, without a `main` to look after:
 
 - All that follows the file is for the program, byte for byte, also `-o` or an empty argument. `zerg` never reads it.
+  So `--no-cache` is an option of `zerg` only in front of the file.
 - The program runs in the current folder, with the stdin, stdout and stderr of `zerg`.
 - `zerg` exits with the exit code of the program, or with 128 and the number of the signal that ended it, as a shell
   does.

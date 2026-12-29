@@ -219,6 +219,7 @@ fn main() {
 | `E411` | 有結果的函式回傳值                               | `this return has no value`                       |
 | `E412` | 測試不接受參數                                   | `a test takes no parameters`                     |
 | `E413` | 測試不回傳                                       | `a test returns nothing`                         |
+| `E414` | 情況的範圍至少有一個值                           | `this range is empty`                            |
 
 ## lexer
 
@@ -319,12 +320,13 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `a case or '}'`                   | `match_stmt`                             | `match` 中其他行的開頭               |
 | `a value of a case`               | `case_value`                             | 情況中的 `\|` 之後                   |
 | `a name or '_'`                   | `taken`                                  | 情況中變體的 `( )` 內                |
-| `an integer`                      | `case_value`                             | 情況中的 `-` 之後                    |
+| `an integer`                      | `bound`                                  | 情況中的 `-` 之後                    |
+| `an integer, a rune or a byte`    | `case_value`                             | 情況中的 `..` 或 `..=` 之後          |
 | `'=>'`                            | `match_case`                             | 情況的值或條件之後                   |
 | `a statement or '{'`              | `match_case`                             | `=>` 之後                            |
 
 `in` 除非緊接在 `for` 與單獨一個名稱之後，否則在條件或述句結束的地方被拒絕。list 裡的第二個 `for` 或 `if`，在應該是
-`]` 的地方被拒絕。
+`]` 的地方被拒絕。範圍不是值，因此其他地方的 `..` 在它之前的值結束的地方被拒絕。
 
 `this '(' has no ')'` 位於 `(`、`[` 或建立 `struct` 的 `{`，時機是外面的括號、所在的區塊或檔案先結束。這種括號之後的換行都是
 NEWLINE，所以 parser 停在它的行尾，或 `fields` 中更後面的一行：檔案結尾，或以述句開頭的一行，也就是 `print` 這類關鍵字，或
@@ -418,6 +420,7 @@ NEWLINE，所以 parser 停在它的行尾，或 `fields` 中更後面的一行�
 | `this is never reached`                   | 該情況     | 它之前有不帶條件的 `_`                         |
 | `<name> is a variable; ...`               | 使用的名稱 | 以變數作為情況的值                             |
 | `this value already has a case`           | 該值       | 它之前的情況或同一個情況已有這個值             |
+| `this range is empty`                     | 第一端     | 情況的範圍裡沒有整數                           |
 | `<keyword> is outside every loop`         | 該關鍵字   | `break` 或 `continue` 外面沒有 `for`           |
 | `<name> can end without a return`         | 函式的名稱 | 它有結果，且有一條路徑沒有 `return`            |
 
@@ -559,7 +562,7 @@ NEWLINE，所以 parser 停在它的行尾，或 `fields` 中更後面的一行�
 
 - 有些位置需要特定的型別：條件（也包括 `assert` 的條件），以及 `and`、`or` 與 `not` 的每一側是 `bool`；引數是其參數的型別；指派是其變數的型別；
   寫出型別的宣告是該型別；`return` 是函式結果的型別；索引是 `int`；list 的項目是它之前的項目的型別。
-- 各運算子接受的型別見[運算子](language.zh-TW.md#運算子)。旁邊是 `bool` 時，位元運算子的訊息會說出 Zerg 的寫法：
+- 各運算子接受的型別見[運算子](language.zh-TW.md#運算子)。`for` 的 `..` 與 `..=` 和運算子一樣被拒絕。旁邊是 `bool` 時，位元運算子的訊息會說出 Zerg 的寫法：
   `&` 是 `'and'`，`|` 是 `'or'`，`~` 是 `'not'`，位移與 `^` 則三者都列出。先檢查有沒有 `bool`，
   再檢查有沒有 `float`（`%` 也是），最後才是兩側的其他問題。
 - 數字在型別確定後立刻檢查，因此 `256 + b` 要讀完 `b` 才檢查。對 `int` 而言，
@@ -586,4 +589,5 @@ NEWLINE，所以 parser 停在它的行尾，或 `fields` 中更後面的一行�
 | `if`、`for`        | 條件，再檢查區塊                                                                      |
 | `assert`           | 條件，再檢查它的型別                                                                  |
 | `for x in xs`      | list、它的型別、名稱，再檢查區塊                                                      |
+| `for i in a..b`    | 兩端、它們是否為同一種整數型別、名稱，再檢查區塊                                      |
 | `match`            | 比對的值，再依序檢查每種情況：能否執行到、它的值、條件與述句，最後檢查是否涵蓋 `enum` |

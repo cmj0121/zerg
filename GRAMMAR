@@ -101,8 +101,9 @@ block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 # So 'change' reads every '.' and every 'index' first, and an 'indexed' has no call right after it. The compiler checks
 # after the syntax what the NAME before a '.' is, a module or a variable.
 #
-# A 'for_stmt' has a condition, or a NAME, an 'in' and a list, as in for x in xs. Both may start with a NAME,
-# so the rule has an 'expr' there, and the compiler refuses an 'in' after any other one than a NAME alone.
+# A 'for_stmt' has a condition, or a NAME, an 'in' and a list or a range, as in for x in xs or for i in 0..n. Both may
+# start with a NAME, so the rule has an 'expr' there, and the compiler refuses an 'in' after any other one than a NAME
+# alone. A range is only there and in a case, and is no 'expr': '..' leaves its end out, and '..=' has it.
 #
 # A 'break' and a 'continue' are only inside a loop, which the compiler checks after the syntax.
 
@@ -114,10 +115,11 @@ declare     ::= ':=' value | ':' type '=' value
 change      ::= call_args | indexed
 indexed     ::= '=' value | '.' NAME change | index indexed
 if_stmt     ::= 'if' expr block ( 'else' block )?
-for_stmt    ::= 'for' expr ( 'in' expr )? block
+for_stmt    ::= 'for' expr ( 'in' expr ( ( '..' | '..=' ) expr )? )? block
 match_stmt  ::= 'match' expr '{' NEWLINE match_case NEWLINE ( match_case NEWLINE )* '}'
 match_case  ::= ( '_' | case_value ( '|' case_value )* ) ( 'if' expr )? '=>' ( stmt | block )
-case_value  ::= '-'? INT | STR | RUNE | BYTE | 'true' | 'false' | NAME ( '.' NAME ( '.' NAME )* takes? )?
+case_value  ::= bound ( ( '..' | '..=' ) bound )? | STR | 'true' | 'false' | NAME ( '.' NAME ( '.' NAME )* takes? )?
+bound       ::= '-'? INT | RUNE | BYTE
 takes       ::= '(' taken ( ',' taken )* ')'
 taken       ::= NAME | '_'
 print_stmt  ::= 'print' value

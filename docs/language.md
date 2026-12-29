@@ -831,12 +831,14 @@ text_test.zg:6:5: assert failed: first(" ab") == "a"
 
 Sugar is a shorter way to write what Zerg can already say:
 
-| Sugar           | The same as         |
-| --------------- | ------------------- |
-| `return x if c` | `if c { return x }` |
-| `return if c`   | `if c { return }`   |
-| `match`         | one `if` in another |
-| `f"a {x}"`      | `"a " + str(x)`     |
+| Sugar            | The same as             |
+| ---------------- | ----------------------- |
+| `return x if c`  | `if c { return x }`     |
+| `return if c`    | `if c { return }`       |
+| `match`          | one `if` in another     |
+| `f"a {x}"`       | `"a " + str(x)`         |
+| `for i in a..b`  | a `for` that counts     |
+| `a..b` in a case | `_ if x >= a and x < b` |
 
 ### return x if c
 
@@ -865,8 +867,8 @@ match c {                               # v := c, and then:
 - A case is one or more values with a `|` between them, or `_` for every value, perhaps with an `if`. After the `=>` is
   one statement or a block.
 - The value has any type but `float`, `object`, a `struct` or a list. A case holds an integer, a string, a rune, a byte,
-  `true`, `false`, or the name of a constant, as `TAB` or `lexer.TAB`. A name never declares a variable. An
-  [`enum`](#match-on-an-enum) has cases of its own.
+  `true`, `false`, [a range](#ab), or the name of a constant, as `TAB` or `lexer.TAB`. A name never declares a variable.
+  An [`enum`](#match-on-an-enum) has cases of its own.
 - A case that never runs is an error: a value that already has a case without an `if`, also when it is written in
   another way, as `10` and `0xA`, and any case after a `_` without an `if`.
 - The cases cover every value with a `_` without an `if`, or with both `true` and `false`, or every variant, without
@@ -886,6 +888,40 @@ An f-string is text that looks like its result, with the values in it:
 - No string, no other f-string and no comment is inside a `{}`: give the text a name first. A rune or a byte is allowed.
   So the end of the token is found without reading an expression.
 - A constant may be an f-string. An `import` and a case of a `match` take none.
+
+### a..b
+
+`a..b` is the integers from `a` up to, but not including, `b`, and `a..=b` has `b` too:
+
+```zerg
+fn size(first: byte) -> int {
+    match first {
+        0..=127 => return 1             # _ if first >= 0 and first <= 127 => return 1
+        194..=223 => return 2
+        _ => return 0
+    }
+}
+
+fn main() {
+    for i in 0..3 {                     # mut next := 0, then for next < 3 {
+        print i                         # 0, 1, 2
+    }
+    for b in b'a'..=b'c' {
+        print b                         # 97, 98, 99
+    }
+}
+```
+
+- A range is only after the `in` of a `for` statement and in a case. It is no value, so no variable holds one.
+- `a` and `b` have the same type, `int`, `uint`, `byte` or `rune`. As beside an operator, a number takes the type of the
+  other one.
+- In a `for`, `a` and then `b` are any expression. Each runs once, before the first turn. `i` never changes, as the `x`
+  of a [`for x in xs`](#for-x-in-xs). When no integer is in the range, the block never runs.
+- `a..=b` may end at the largest value of the type: nothing overflows.
+- In a case, `a` and `b` are written out, as `1`, `-1`, `0xFF`, `'a'` or `b'a'`, and are no constant. A range without an
+  integer is an error. A range may be beside other values, as in `1 | 5..9`.
+- As the condition that it stands for, a range covers no value. So a `match` that has to cover every value still needs a
+  `_`, and a later case may have a value that is in the range.
 
 ### A new sugar
 

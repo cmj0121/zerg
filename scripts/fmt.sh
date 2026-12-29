@@ -29,7 +29,7 @@ messy() {
 	printf '\n\n# SPDX-License-Identifier: MIT   \n# Copyright (c) 2026 cmj\n\n\n# The header.   \n' >"$1"
 	printf 'import "io"\nconst  LIMIT:=9\n# Prints numbers.\nfn main( ) {\n\n\n    mut i:=0 # a counter   \n' >>"$1"
 	printf '    for i<LIMIT{\n        print - i*2\n\n\n        i = i+ 1\n\n    }\n  # before the struct\n' >>"$1"
-	printf '    p := Point{ x:1,y : f( 2 ) }\n    if p.x==1 {\n\n    }\n  xs := [ 1 , -2 ]\n' >>"$1"
+	printf '    p := Point{ x:1,y : f( 2 ) }\n    if p.x==1 {\n\n    }  elif( p.x==2 ){\n  print p\n\n } else{\n}\n  xs := [ 1 , -2 ]\n' >>"$1"
 	printf '    xs[0] = xs [ 1 ] - -1\n    match i {\n    1 | -2 => {}\n    _ if i > 2 => p = Point{x:1, y:2}\n' >>"$1"
 	printf '    3 .. 5|7 ..= 9 => {}\n    }\n    for n in - 1 .. (i+1) {}\n    for n in 0 ..= -i {}\n' >>"$1"
 	printf '    t: list[ int ] = [x*2 for x in xs if x>0]\n    io.write_file( "a", f"{i} {{" )\n}\n' >>"$1"
@@ -75,6 +75,7 @@ parens() {
 }
 parens 'x := ((a + b)) - c' 'x := (a + b) - c'
 parens 'if (a == b) {}' 'if a == b {}'
+parens 'if a {} elif (b == c) {} else {}' 'if a {} elif b == c {} else {}'
 parens 'x := (a + b)' 'x := a + b'
 parens 'f((a), (1))' 'f(a, 1)'
 parens 'x := (a and b) or c' 'x := (a and b) or c'

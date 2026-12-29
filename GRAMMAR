@@ -105,6 +105,8 @@ block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 # start with a NAME, so the rule has an 'expr' there, and the compiler refuses an 'in' after any other one than a NAME
 # alone. A range is only there and in a case, and is no 'expr': '..' leaves its end out, and '..=' has it.
 #
+# An 'elif' and an 'else' follow the '}' of the block before them on its line, since a NEWLINE ends the 'if_stmt'.
+#
 # A 'break' and a 'continue' are only inside a loop, which the compiler checks after the syntax.
 
 stmt        ::= mut_stmt | drop_stmt | name_stmt | if_stmt | for_stmt | match_stmt | print_stmt | assert_stmt | return_stmt | 'break' | 'continue'
@@ -114,7 +116,7 @@ name_stmt   ::= NAME ( declare | change )
 declare     ::= ':=' value | ':' type '=' value
 change      ::= call_args | indexed
 indexed     ::= '=' value | '.' NAME change | index indexed
-if_stmt     ::= 'if' expr block ( 'else' block )?
+if_stmt     ::= 'if' expr block ( 'elif' expr block )* ( 'else' block )?
 for_stmt    ::= 'for' expr ( 'in' expr ( ( '..' | '..=' ) expr )? )? block
 match_stmt  ::= 'match' expr '{' NEWLINE match_case NEWLINE ( match_case NEWLINE )* '}'
 match_case  ::= ( '_' | case_value ( '|' case_value )* ) ( 'if' expr )? '=>' ( stmt | block )

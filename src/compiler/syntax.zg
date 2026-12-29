@@ -60,7 +60,8 @@ const FIELDS := "a struct is created with the name and the value of each field a
 const IMPORT := "an import is written import \"pkg:a/b\", or import \"pkg:a/b\" as c to give the module b another name"
 const CLOSE := "each '(' has its ')', and arguments have a ',' between them"
 const BLOCK := (
-	"a block starts with '{' on the line of its fn, if, for or else, and an if or a for has one condition before it"
+	"a block starts with '{' on the line of its fn, if, elif, else or for, "
+	+ "and an if, an elif or a for has one condition before it"
 )
 const MATCH := "a match starts with match x {, and has at least one case below it, each on a line of its own, as in 1 => f() or _ => f()"
 const CASE := "a case is one or more values with a '|' between them, or _ alone for every value, then perhaps an if with a condition, and a '=>', as in 1 | 2 => f() or _ if n > 9 => f()"
@@ -91,7 +92,7 @@ pub fn is_keyword(word: str) -> bool {
 		or (c == 97 and (word == "and" or word == "as" or word == "assert"))
 		or (c == 98 and word == "break")
 		or (c == 99 and (word == "const" or word == "continue"))
-		or (c == 101 and (word == "else" or word == "enum"))
+		or (c == 101 and (word == "elif" or word == "else" or word == "enum"))
 		or (c == 102 and (word == "false" or word == "fn" or word == "for"))
 		or (c == 105 and (word == "if" or word == "impl" or word == "import" or word == "in"))
 		or (c == 108 and word == "list")
@@ -264,6 +265,9 @@ fn refuse_line(src: str, pos: int) {
 	if k == "else" {
 		why = "an else belongs to an if, and follows the '}' of its block; a for, a match and a return x if c have none"
 	}
+	if k == "elif" {
+		why = "an elif belongs to an if, and follows the '}' of its block; a for, a match and a return x if c have none"
+	}
 	if k == "if" {
 		why = IF
 	}
@@ -283,7 +287,7 @@ fn nest(src: str, pos: int, depth: int) -> int {
 		source.refuse(
 			src, pos, "E114",
 			"nested more than 100 levels deep",
-			"each block, case, ( ), argument, field, item, index, list of a type, not, ** and '-' or '~' with one side is a level; a part can be a variable or a function of its own",
+			"each block, case, elif, ( ), argument, field, item, index, list of a type, not, ** and '-' or '~' with one side is a level; a part can be a variable or a function of its own",
 			""
 		)
 	}
@@ -639,16 +643,8 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 	}
 	if k == "if" or k == "for" {
 		end := read_block(src, read_head(src, pos, depth), depth)
-		if k == "if" and kind(src, end) == "else" {
-			if kind(src, token.next(src, end)) == "if" {
-				expected(
-					src, token.next(src, end),
-					describe("{"),
-					"there is no else if: an else is followed by a block, which can hold another if",
-					"write else {, then the if on the next line, and one more '}' at the end"
-				)
-			}
-			return read_block(src, token.next(src, end), depth)
+		if k == "if" {
+			return read_rest(src, end, depth)
 		}
 		return end
 	}
@@ -723,6 +719,10 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 		why = "an else belongs to an if, and is on the line of the '}' before it"
 		help = "write } else {"
 	}
+	if k == "elif" and not is_change(kind(src, token.next(src, pos))) {
+		why = "an elif belongs to an if, and is on the line of the '}' before it"
+		help = "write } elif, then its condition and a '{'"
+	}
 	if (k == "struct" or k == "enum") and bytes.is_word(byte_at(src, token.next(src, pos))) {
 		why = (
 			"structs and enums are only defined outside every function, and the function around this line has not ended"
@@ -733,6 +733,38 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 	}
 	expected(src, pos, "a statement or '}'", why, help)
 	return pos
+}
+
+# Reads each elif and the else at pos, after the block of an if. An elif is one level deeper than what is before it,
+# as an if in an else is; its condition is refused before the 101st level is.
+fn read_rest(src: str, pos: int, depth: int) -> int {
+	mut at := pos
+	mut inner := depth
+	for kind(src, at) == "elif" {
+		inner = inner + 1
+		at = read_block(src, read_condition(src, token.next(src, at), inner, "{"), inner)
+	}
+	if kind(src, at) != "else" {
+		return at
+	}
+	if kind(src, token.next(src, at)) == "if" {
+		expected(
+			src, token.next(src, at),
+			describe("{"),
+			"there is no else if: one more condition of an if is an elif, and an else has none",
+			"write elif in place of else if"
+		)
+	}
+	at = read_block(src, token.next(src, at), inner)
+	if kind(src, at) == "elif" {
+		expected(
+			src, at,
+			describe("NEWLINE"),
+			"an else is the last block of its if, so no elif follows it",
+			"move the else below the last elif"
+		)
+	}
+	return at
 }
 
 # Reads what is between the if or the for at pos and its block.
@@ -1359,7 +1391,7 @@ fn refuse_no_value(src: str, pos: int) {
 		why = k + " is between two values, and there is none before it"
 	}
 	if k == "{" {
-		why = "a '{' follows the condition of an if or a for, the list of a for, or the value of a match, and there is none before this one"
+		why = "a '{' follows the condition of an if, an elif or a for, the list of a for, or the value of a match, and there is none before this one"
 	}
 	if k == "=>" {
 		why = "the if of a case has a whole condition before the '=>', as in _ if n > 9 => f()"
@@ -1944,7 +1976,8 @@ pub fn case_range(src: str, pos: int) -> int {
 	return 0 - 1
 }
 
-# The block of an if or a for at pos, or the '{' of a match. In a list, it is what follows the list of the for.
+# The block of an if, an elif or a for at pos, or the '{' of a match. In a list, it is what follows the list of the
+# for.
 pub fn block_of(src: str, pos: int) -> int {
 	items := list_of(src, pos)
 	if items >= 0 {

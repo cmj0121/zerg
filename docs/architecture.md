@@ -186,6 +186,8 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
   pointer to a `box_`, which starts with a `zg_box` and has a count of its owners, as a `str` has. Its content never
   changes, so `keep_` only adds an owner. Every cycle of types goes through such an `enum` or through a list, which is a
   pointer already, so a `struct` and any other `enum` are held whole.
+- An `elif` becomes an `else` block with an `if` in it, as the nested form does: the steps of its condition come before
+  that `if`, so they run only when the conditions before it are false. An `else if` of C has no place for them.
 - A `match` becomes a `for (;;)` that runs once, and each case in it an `if` that ends with a `break`. So more cases do
   not make the C deeper. The value is a step before the loop, and its `str` is released before the statements of a case.
 - A `break` and a `continue` become a `goto`, since a `break` of C would only leave the `for (;;)` of a `match`. They

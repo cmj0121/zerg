@@ -337,6 +337,16 @@ with `\n` has one at its end, at the offset of the EOF. A line break inside a `(
 | `'=>'`                            | `match_case`                       | after the values or condition of a case    |
 | `a statement or '{'`              | `match_case`                       | after `=>`                                 |
 
+Each of these has a `why` of its own:
+
+| In the source                          | `<wanted>`            | At                     |
+| -------------------------------------- | --------------------- | ---------------------- |
+| `} else if b {`                        | `'{'`                 | the `if`; write `elif` |
+| `} elif b {` after an `else`           | `the end of the line` | the `elif`             |
+| `} elif b {` after a `for`             | `the end of the line` | the `elif`             |
+| `elif b {` at the start of a line      | `a statement or '}'`  | the `elif`             |
+| `elif := 1`, as the name of a variable | `a statement or '}'`  | the `elif`             |
+
 An `in` is refused where a condition or a statement ends, unless it follows a `for` and one name alone. A second `for`
 or `if` in a list is refused where its `]` has to be. A range is no value, so a `..` in any other place is refused where
 the value before it ends.
@@ -366,7 +376,7 @@ The first two are refused after `pub` too.
   or one in parentheses or in a `{}`), one `not`, one `-` or `~` with one side, or one `**`, whose level holds its
   right side. Each `list` of a type is one too.
 - Each function and each constant starts at 0. A `match` is as deep as an `if`, and the statement after a `=>` counts as
-  one in a block.
+  one in a block. An `elif` is one level deeper than the `if` or the `elif` before it, as an `if` in an `else` is.
 - The 101st level is refused before its first token is read, so this error wins over any other at that token. It is at
   the first token of the expression, or at the `list`, the `not`, the `-`, the `~` or the `**`, and never at a block:
   a condition at the same level comes before it.

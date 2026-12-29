@@ -21,7 +21,7 @@ func TestCheckFindsFaults(t *testing.T) {
 		t.Fatalf("GRAMMAR itself is broken: %v", problems)
 	}
 	for _, fault := range []struct{ name, old, new, want string }{
-		{"else without braces", "expr block ( 'else' block )?", "expr stmt ( 'else' stmt )?", "two readings"},
+		{"else without braces", "expr block ( 'elif' expr block )* ( 'else' block )?", "expr stmt ( 'elif' expr stmt )* ( 'else' stmt )?", "two readings"},
 		{"a condition that creates a struct", "'if' expr block", "'if' value block", "two readings"},
 		{"a list of a for that creates a struct", "( 'in' expr (", "( 'in' value (", "two readings"},
 		{"any expression as a statement", "| 'continue'\n", "| 'continue' | expr\n", "two readings"},

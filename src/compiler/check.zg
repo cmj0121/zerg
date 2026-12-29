@@ -740,8 +740,8 @@ fn place_in_case(src: str, pos: int, value: str, functions: str, typ: str) -> in
 	return at
 }
 
-# Checks the if or the for at pos. A loop may run no time, so only an if whose two blocks
-# return ends every path.
+# Checks the if, the elif or the for at pos. A loop may run no time, so only an if whose two blocks
+# return ends every path. An elif stands for an else with an if in it.
 fn check_branches(src: str, pos: int, functions: str, variables: str) -> bool {
 	start := syntax.block_of(src, pos)
 	first := token.next(src, pos)
@@ -755,12 +755,16 @@ fn check_branches(src: str, pos: int, functions: str, variables: str) -> bool {
 	} else {
 		type.want(
 			src, first, type.expr_type(src, first, functions, variables), "bool",
-			"the condition of an if or a for is a bool"
+			"the condition of an if, an elif or a for is a bool"
 		)
 	}
 	body := check_block(src, start, functions, around)
 	end := syntax.read_block(src, start, 0)
-	if token.text(src, pos) == "if" and token.text(src, end) == "else" {
+	if token.text(src, pos) != "for" and token.text(src, end) == "elif" {
+		other := check_branches(src, end, functions, variables)
+		return body and other
+	}
+	if token.text(src, pos) != "for" and token.text(src, end) == "else" {
 		other := check_block(src, token.next(src, end), functions, variables)
 		return body and other
 	}

@@ -836,6 +836,7 @@ Sugar is a shorter way to write what Zerg can already say:
 | `return x if c`  | `if c { return x }`     |
 | `return if c`    | `if c { return }`       |
 | `match`          | one `if` in another     |
+| `elif b {}`      | `else { if b {} }`      |
 | `f"a {x}"`       | `"a " + str(x)`         |
 | `for i in a..b`  | a `for` that counts     |
 | `a..b` in a case | `_ if x >= a and x < b` |
@@ -846,6 +847,27 @@ Sugar is a shorter way to write what Zerg can already say:
 a path. The `if` belongs to the `return`: it follows no other statement, and has no `else`.
 
 `return if c` is the same in a function without a result: it ends the function only when `c` is true.
+
+### elif
+
+`elif` gives an `if` one more condition, for when those before it are false:
+
+```zerg
+if n < 0 {
+    print "below"
+} elif n == 0 {         # } else { if n == 0 {
+    print "zero"
+} else {
+    print "above"
+}                       # } }
+```
+
+- The conditions run in order, up to the first one that is true. Only its block runs, and no condition after it.
+- An `if` has any number of `elif`, and then at most one `else`. Without an `else`, it may do nothing.
+- The chain ends a path when it has an `else` and each of its blocks ends one, as an `if` with an `else` does.
+- Each `elif` is on the line of the `}` before it, and one [level](errors.md#the-parser) deeper than the `if` or the
+  `elif` before it. So a chain has at most about 100 conditions.
+- There is no `else if`.
 
 ### match
 

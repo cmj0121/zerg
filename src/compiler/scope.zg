@@ -31,30 +31,48 @@
 # ":boxed a/b.Tree:=:" is an enum that contains itself other than through a list, so its C is a pointer.
 #
 # For the messages, each name but a builtin has the line that declares it. A function and a variable
-# have it at the end, as ":f:=int(str,)3:" and ":a:=int mut 3:", and a private name of another file as
+# have it at the end, as ":f:=int(str,)3:" and ":a:=int mut @57 3:", and a private name of another file as
 # ":private a/b.g:=3:". Any other name has one more entry, as ":line C:=3:" and ":line a/b.C:=3:".
-# ":from a/b:=1:" is the line of the import of a/b, ":a:=int param 1:" is a parameter,
-# ":a:=int item 1:" is the x of a for x in xs, ":a:=int made 1:" is that of one in a list, and
-# ":return:=int 1:" has the line of the function. Among the variables, ":for:=" is the innermost loop.
+# ":from a/b:=1:" is the line of the import of a/b, ":a:=int param @9 1:" is a parameter,
+# ":a:=int item @9 1:" is the x of a for x in xs, ":a:=int made @9 1:" is that of one in a list, and
+# ":return:=int @4 1:" has the line of the function. The number after the '@' is the position of the name, and the
+# line of the next variable is counted from there. Among the variables, ":for:=" is the innermost loop.
 
 import "pkg:bytes"
+import "pkg:integer"
 import "pkg:source"
 import "pkg:syntax"
 import "pkg:token"
 
-# The import at pos, among the names.
-pub fn import_entry(src: str, pos: int) -> str {
+# The import at pos, which is on line, among the names.
+pub fn import_entry(src: str, pos: int, line: int) -> str {
 	word := syntax.import_word(src, pos)
 	path := syntax.import_path(src, pos)
 	return (
-		"import " + word + ":=" + path + ":" + line_entry(src, pos, word) + "from " + path + ":="
-		+ str(source.line_of(src, pos)) + ":"
+		"import " + word + ":=" + path + ":" + line_entry(line, word) + "from " + path + ":="
+		+ str(line) + ":"
 	)
 }
 
-# The line of pos as that of word, among the names.
-pub fn line_entry(src: str, pos: int, word: str) -> str {
-	return "line " + word + ":=" + str(source.line_of(src, pos)) + ":"
+# line as that of word, among the names.
+pub fn line_entry(line: int, word: str) -> str {
+	return "line " + word + ":=" + str(line) + ":"
+}
+
+# The position pos of a variable and its line, as its entry ends.
+pub fn at_line(pos: int, line: int) -> str {
+	return " @" + str(pos) + " " + str(line)
+}
+
+# The line of pos, counted from the newest of variables that has its place, which may be after pos.
+fn next_line(src: str, pos: int, variables: str) -> int {
+	at := bytes.after_part(variables, " @")
+	if at < 0 {
+		return source.line_of(src, pos)
+	}
+	from := bytes.up_to(variables, at, " ")
+	line := bytes.up_to(variables, at + len(from) + 1, ":")
+	return source.line_from(src, integer.number(from), integer.number(line), pos)
 }
 
 # The line where word is declared, or "" for a builtin. Only a refusal needs it.
@@ -120,9 +138,13 @@ pub fn place_of(src: str, pos: int, functions: str) -> str {
 pub fn exports(src: str, functions: str) -> str {
 	mut names := ""
 	mut pos := syntax.first_token(src)
+	mut before := pos
+	mut number := source.line_of(src, pos)
 	for syntax.is_import(src, pos) {
+		number = source.line_from(src, before, number, pos)
+		before = pos
 		module := "module " + source.module(src) + "." + syntax.import_word(src, pos) + ":"
-		names = names + line_entry(src, pos, source.module(src) + "." + syntax.import_word(src, pos))
+		names = names + line_entry(number, source.module(src) + "." + syntax.import_word(src, pos))
 		if syntax.is_pub(src, pos) {
 			names = names + module + "=" + syntax.import_path(src, pos) + ":"
 		} else {
@@ -135,11 +157,13 @@ pub fn exports(src: str, functions: str) -> str {
 	for pos < len(src) {
 		word := token.text(src, syntax.name_of(src, pos))
 		mut path := source.module(src) + "." + word
-		line := str(source.line_of(src, pos))
+		number = source.line_from(src, before, number, pos)
+		before = pos
+		line := str(number)
 		mut meaning := ""
 		kind := syntax.definition(src, pos)
 		if kind == "const" {
-			names = names + line_entry(src, pos, path)
+			names = names + line_entry(number, path)
 			path = "const " + path
 			meaning = constant(functions, word)
 		}
@@ -173,9 +197,13 @@ pub fn shared(src: str, functions: str) -> str {
 	of := " of " + source.file_name(src) + ":"
 	mut names := ":"
 	mut pos := syntax.first_definition(src)
+	mut before := pos
+	mut number := source.line_of(src, pos)
 	for pos < len(src) {
 		word := token.text(src, syntax.name_of(src, pos))
-		line := str(source.line_of(src, pos)) + of
+		number = source.line_from(src, before, number, pos)
+		before = pos
+		line := str(number) + of
 		kind := syntax.definition(src, pos)
 		if kind == "fn" {
 			names = names + word + ":=" + value_of(functions, word) + of
@@ -331,7 +359,7 @@ pub fn declare_new(src: str, pos: int, typ: str, functions: str, variables: str)
 			"write " + word + " = ..."
 		)
 	}
-	return declare(variables, word, typ + " " + str(source.line_of(src, pos)))
+	return declare(variables, word, typ + at_line(pos, next_line(src, pos, variables)))
 }
 
 pub fn is_mut(variables: str, word: str) -> bool {

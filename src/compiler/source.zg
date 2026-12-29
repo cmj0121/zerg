@@ -284,17 +284,31 @@ fn line_start(src: str, pos: int) -> int {
 	return line
 }
 
-# The number of the line of pos, from 1.
+# The number of the line of pos, from 1. It is counted from the start of the file, so a declaration of a program
+# that is right takes line_from instead.
 pub fn line_of(src: str, pos: int) -> int {
-	mut line := 1
-	mut i := source_start(src)
-	for i < pos {
+	return line_from(src, source_start(src), 1, pos)
+}
+
+# The number of the line of pos, counted from the place from, which is on line and may be after pos.
+pub fn line_from(src: str, from: int, line: int, pos: int) -> int {
+	if pos < from {
+		return line - line_ends(src, pos, from)
+	}
+	return line + line_ends(src, from, pos)
+}
+
+# How many lines end from start up to stop.
+fn line_ends(src: str, start: int, stop: int) -> int {
+	mut count := 0
+	mut i := start
+	for i < stop {
 		if byte_at(src, i) == 10 or (byte_at(src, i) == 13 and bytes.is_joined(src, i)) {
-			line = line + 1
+			count = count + 1
 		}
 		i = i + 1
 	}
-	return line
+	return count
 }
 
 # The line at start as it is shown, after a space when it is not empty.

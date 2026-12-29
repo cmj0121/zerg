@@ -11,6 +11,7 @@ unset ZERG_DEBUG_CC # as a user runs zerg
 root=$(pwd -P)
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
+export HOME="$dir/home" # for the cache of zerg
 cd "$dir"
 echo 'fn main() {}' >main.zg
 

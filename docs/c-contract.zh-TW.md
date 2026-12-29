@@ -83,7 +83,7 @@ SPDX-FileCopyrightText: 2026 cmj
 | `<stdint.h>`    | `int64_t`、`uint64_t`、`uint32_t`、`uint8_t` 與它們的上下限、`SIZE_MAX`、`INT64_C`、`UINT64_C` |
 | `<stdio.h>`     | `fclose`、`ferror`、`fflush`、`fopen`、`fprintf`、`fread`、`fwrite`                            |
 | `<stdio.h>`     | `rename`、`rewind`、`tmpfile`                                                                  |
-| `<stdlib.h>`    | `atexit`、`exit`、`free`、`getenv`、`malloc`、`realloc`                                        |
+| `<stdlib.h>`    | `atexit`、`exit`、`free`、`getenv`、`malloc`、`qsort`、`realloc`                               |
 | `<string.h>`    | `memchr`、`memcmp`、`memcpy`、`memmove`、`strcmp`                                              |
 | `<string.h>`    | `strchr`、`strerror`、`strlen`、`strrchr`                                                      |
 
@@ -105,6 +105,10 @@ SPDX-FileCopyrightText: 2026 cmj
 | `<sys/stat.h>`  | `S_ISDIR`                                                     | 尋找測試檔案         |
 | `<sys/stat.h>`  | `S_ISLNK`、`fchmod`                                           | 寫入檔案             |
 | `<stdlib.h>`    | `mkdtemp`、`realpath`                                         | 新資料夾、路徑       |
+| `<stdlib.h>`    | `mkstemp`                                                     | 快取的新檔案         |
+| `<unistd.h>`    | `close`                                                       | 快取的新檔案         |
+| `<sys/stat.h>`  | `mkdir`、`utimensat`                                          | 快取的資料夾與時間   |
+| `<fcntl.h>`     | `AT_FDCWD`                                                    | 目前資料夾           |
 | `<sys/types.h>` | `pid_t`                                                       | process 的型別       |
 | `<sys/types.h>` | `ssize_t`                                                     | 連結的長度           |
 | `<errno.h>`     | `EEXIST`、`EINTR`、`ENOENT`、`ENOTSUP`、`EOPNOTSUPP`、`EPERM` | 呼叫失敗的原因       |

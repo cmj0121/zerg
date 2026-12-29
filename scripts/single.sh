@@ -12,6 +12,7 @@ root=$(pwd -P)
 zerg=$root/bin/zerg
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
+export HOME="$dir/home" # for the cache of zerg
 cd "$dir"
 mkdir empty work
 

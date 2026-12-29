@@ -82,7 +82,7 @@ with `__` or with `_` and a capital.
 | `<stdint.h>`    | `int64_t`, `uint64_t`, `uint32_t`, `uint8_t` and their limits, `SIZE_MAX`, `INT64_C`, `UINT64_C` |
 | `<stdio.h>`     | `fclose`, `ferror`, `fflush`, `fopen`, `fprintf`, `fread`, `fwrite`                              |
 | `<stdio.h>`     | `rename`, `rewind`, `tmpfile`                                                                    |
-| `<stdlib.h>`    | `atexit`, `exit`, `free`, `getenv`, `malloc`, `realloc`                                          |
+| `<stdlib.h>`    | `atexit`, `exit`, `free`, `getenv`, `malloc`, `qsort`, `realloc`                                 |
 | `<string.h>`    | `memchr`, `memcmp`, `memcpy`, `memmove`, `strcmp`                                                |
 | `<string.h>`    | `strchr`, `strerror`, `strlen`, `strrchr`                                                        |
 
@@ -104,6 +104,10 @@ with `__` or with `_` and a capital.
 | `<sys/stat.h>`  | `S_ISDIR`                                                     | to find the files of tests       |
 | `<sys/stat.h>`  | `S_ISLNK`, `fchmod`                                           | to write a file                  |
 | `<stdlib.h>`    | `mkdtemp`, `realpath`                                         | a new folder, a path             |
+| `<stdlib.h>`    | `mkstemp`                                                     | a new file of the cache          |
+| `<unistd.h>`    | `close`                                                       | a new file of the cache          |
+| `<sys/stat.h>`  | `mkdir`, `utimensat`                                          | the folders and times of it      |
+| `<fcntl.h>`     | `AT_FDCWD`                                                    | the current folder               |
 | `<sys/types.h>` | `pid_t`                                                       | the type of a process            |
 | `<sys/types.h>` | `ssize_t`                                                     | the size of a link               |
 | `<errno.h>`     | `EEXIST`, `EINTR`, `ENOENT`, `ENOTSUP`, `EOPNOTSUPP`, `EPERM` | why a call failed                |

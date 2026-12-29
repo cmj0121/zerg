@@ -11,6 +11,7 @@ unset ZERG_DEBUG_CC # as a user runs zerg
 zerg=$(pwd -P)/bin/zerg
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
+export HOME="$dir/home" # for the cache of zerg
 cd "$dir"
 mkdir bin tmp work
 path=$PATH

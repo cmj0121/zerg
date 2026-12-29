@@ -5,10 +5,11 @@ PREFIX ?= $(HOME)/.local
 # block of them, and on macOS a fork whose child needs the next block dies there, before it runs cc.
 STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_leaks=0:malloc_context_size=4
 
-# Who runs make works on the compiler, and a test must not miss a warning: zerg shows what cc says.
+# Who runs make works on the compiler, and a test must not miss a warning: zerg shows what cc says,
+# and never uses the cache of the user.
 export ZERG_DEBUG_CC := 1
 
-.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures objects run testfiles files print fmt vim examples explain why contract programs single build install upgrade help bench $(SUBDIR)
+.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain why contract programs single build install upgrade help bench $(SUBDIR)
 
 all: $(SUBDIR) 		# set up the git hooks and the commit template
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -18,7 +19,7 @@ clean: $(SUBDIR)	## clean-up environment
 	@find . -name '*.sw[po]' -delete
 	@rm -rf bin
 
-test: lint grammar testdata same selfhost anywhere failures objects run testfiles files print fmt vim examples explain why contract programs single	## run the linters and the tests
+test: lint grammar testdata same selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain why contract programs single	## run the linters and the tests
 
 lint:				# run the pre-commit hooks on all files, and go vet
 	pre-commit run --all-files
@@ -51,7 +52,7 @@ bin/zerg-strict: build bin/testdata
 
 selfhost: build			# prove that zerg builds itself into the same binary
 	@mkdir -p bin/self
-	bin/zerg src/compiler/zerg.zg -o bin/self/zerg
+	bin/zerg --no-cache src/compiler/zerg.zg -o bin/self/zerg
 	cmp bin/zerg bin/self/zerg
 
 anywhere: build			# prove that zerg finds its runtime from any folder
@@ -62,6 +63,9 @@ failures: build			# prove what zerg says when the C compiler fails, and that it 
 
 objects: build			# prove that each file of a program becomes an object file of its own
 	scripts/objects.sh
+
+cache: build			# prove that a build takes from the cache only what is the same, and that the cache changes no result
+	scripts/cache.sh
 
 run: build			# prove that zerg run does what a build and the program do, and leaves nothing behind
 	scripts/run.sh

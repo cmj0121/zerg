@@ -13,6 +13,7 @@ real=$(command -v cc)
 export real
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
+export HOME="$dir/home" # for the cache of zerg
 cd "$dir"
 mkdir bin empty work
 PATH="$dir/bin:$PATH"

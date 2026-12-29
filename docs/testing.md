@@ -23,6 +23,7 @@ Each step is a target of its own, and `make help` leaves it out:
 | `make anywhere`  | prove that `zerg` finds its runtime and the standard library from any folder         |
 | `make failures`  | prove what `zerg` says when the C compiler fails, and that it hides what `cc` says   |
 | `make objects`   | prove that each file of a program becomes an object file of its own                  |
+| `make cache`     | prove that a build takes from the cache only what is the same, with the same result  |
 | `make run`       | prove that `zerg run` does what a build and the program do, and leaves nothing       |
 | `make testfiles` | prove which tests `zerg test` runs, what it says of each, and that it leaves nothing |
 | `make files`     | prove that `io` reads and writes whole files, and that no `str` is not UTF-8         |
@@ -40,7 +41,7 @@ Each step is a target of its own, and `make help` leaves it out:
 same and writes the same C. It makes these files itself, since git may change the line ends of a file.
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
-`make build selfhost anywhere failures objects run testfiles files print fmt vim examples explain contract single`,
+`make build selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain contract single`,
 with GCC and Clang on Linux. The CI of `zerg-testdata` runs the tests with the same compilers once a week, also on
 macOS. `scripts/with-cc.sh gcc make programs` runs a command with one C compiler as `cc`.
 

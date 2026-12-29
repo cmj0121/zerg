@@ -31,7 +31,7 @@ jobs:
       - name: the editors of make vim
         run: sudo apt-get update && sudo apt-get install -y vim neovim
       - name: gcc
-        run: scripts/with-cc.sh gcc make build selfhost anywhere failures objects run testfiles files print fmt vim examples explain contract single
+        run: scripts/with-cc.sh gcc make build selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain contract single
       - name: clang
         if: ${{ !cancelled() }} # both compilers report, also when the first one fails
-        run: scripts/with-cc.sh clang make build selfhost anywhere failures objects run testfiles files print fmt vim examples explain contract single
+        run: scripts/with-cc.sh clang make build selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain contract single

@@ -7,6 +7,7 @@
 # from; without them, bin/zerg and the folder it runs from.
 set -eu
 unset ZERG_DEBUG_CC # as a user runs zerg
+unset HOME # so that zerg finds no cache
 
 zerg=${1:-bin/zerg}
 case $zerg in

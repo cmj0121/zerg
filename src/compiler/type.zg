@@ -295,6 +295,9 @@ fn takes(word: str) -> str {
 	if syntax.is_shift(word) {
 		return word + " moves the bits of an integer (int, uint, byte or rune) by an int"
 	}
+	if syntax.is_range(word) {
+		return word + " goes from one integer to another of the same type: int, uint, byte or rune"
+	}
 	if word == "~" {
 		return "~ turns every bit of an integer: int, uint, byte or rune"
 	}
@@ -553,10 +556,21 @@ fn refuse_items(src: str, pos: int, typ: str, rule: str) {
 	source.refuse(src, pos, "E310", scope.type_name(src, typ) + " has no items; only a list does", why, "")
 }
 
-# Checks the list and the name of the for at pos, and returns around with the name. mark tells what the
-# name is, as in scope.zg.
-pub fn declare_item(src: str, pos: int, mark: str, functions: str, variables: str, around: str) -> str {
+# Checks the list or the range of the for at pos, and returns the type of its name. mark is that of declare_item.
+fn each_type(src: str, pos: int, mark: str, functions: str, variables: str) -> str {
 	items := syntax.list_of(src, pos)
+	op := syntax.range_of(src, pos)
+	if op >= 0 {
+		left := expr_type(src, items, functions, variables)
+		last := token.next(src, op)
+		right := expr_type(src, last, functions, variables)
+		end := syntax.read_expr(src, last, 0)
+		found := same(src, items, op, left, right, end, INTEGERS)
+		if is_open(found) {
+			check_alone(src, items, end, found)
+		}
+		return settled_alone(found)
+	}
 	typ := matched_type(src, items, functions, variables)
 	if not scope.is_list(typ) and typ != "str" {
 		mut rule := "for x in xs runs its block once for each item of a list, or each rune of a str"
@@ -570,6 +584,13 @@ pub fn declare_item(src: str, pos: int, mark: str, functions: str, variables: st
 			""
 		)
 	}
+	return scope.each_of(typ)
+}
+
+# Checks the for at pos up to its name, and returns around with the name. mark tells what the name is, as in
+# scope.zg.
+pub fn declare_item(src: str, pos: int, mark: str, functions: str, variables: str, around: str) -> str {
+	typ := each_type(src, pos, mark, functions, variables)
 	name := token.next(src, pos)
 	word := token.text(src, name)
 	if scope.is_mut(variables, word) {
@@ -583,7 +604,7 @@ pub fn declare_item(src: str, pos: int, mark: str, functions: str, variables: st
 			""
 		)
 	}
-	return scope.declare_new(src, name, scope.each_of(typ) + mark, functions, around)
+	return scope.declare_new(src, name, typ + mark, functions, around)
 }
 
 # Checks the list at pos, and returns its type: every item has the type of those before it. In one with a
@@ -1246,7 +1267,7 @@ pub fn check_case(src: str, pos: int, wanted: str, functions: str, variables: st
 		found = unary_type(src, pos, functions, variables)
 	}
 	if is_open(found) {
-		found = settle(src, pos, syntax.read_case_value(src, pos), found, wanted)
+		found = settle(src, pos, syntax.read_bound(src, pos), found, wanted)
 	}
 	if found == wanted and scope.is_defined(wanted) {
 		check_held(

@@ -205,6 +205,10 @@ func TestTokens(t *testing.T) {
 	if want := []span{{0, 3}, {3, 4}, {4, 8}, {8, 9}, {9, 15}, {15, 17}, {17, 18}, {18, 19}, {19, 20}, {20, 21}, {21, 22}, {22, 23}}; err != nil || !slices.Equal(spans, want) {
 		t.Errorf("tokens = %v, %v; want %v", spans, err, want)
 	}
+	spans, err = tokens("0..=n.x..1.5")
+	if want := []span{{0, 1}, {1, 4}, {4, 5}, {5, 6}, {6, 7}, {7, 9}, {9, 12}}; err != nil || !slices.Equal(spans, want) {
+		t.Errorf("tokens = %v, %v; want %v", spans, err, want)
+	}
 	spans, err = tokens(`b 'a'b'\''`)
 	if want := []span{{0, 1}, {2, 5}, {5, 10}}; err != nil || !slices.Equal(spans, want) {
 		t.Errorf("tokens = %v, %v, want %v", spans, err, want)

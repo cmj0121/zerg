@@ -50,7 +50,7 @@ syntax region zergHeld start="(" end=")" contained contains=zergType,zergObject,
 
 " ---- Operators ----
 
-syntax match zergOperator "[-+*/%<>=&|^~]\|//\|=>\|[=!<>:]="
+syntax match zergOperator "[-+*/%<>=&|^~]\|//\|=>\|[=!<>:]=\|\.\.=\?"
 syntax match zergColon ":=\@!" skipwhite nextgroup=zergType
 syntax match zergArrow "->" skipwhite nextgroup=zergList,zergResult
 

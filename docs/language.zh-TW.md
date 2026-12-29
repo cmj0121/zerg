@@ -800,12 +800,14 @@ text_test.zg:6:5: assert failed: first(" ab") == "a"
 
 Sugar 是 Zerg 既有寫法的簡短形式：
 
-| Sugar           | 等同於              |
-| --------------- | ------------------- |
-| `return x if c` | `if c { return x }` |
-| `return if c`   | `if c { return }`   |
-| `match`         | 一層包一層的 `if`   |
-| `f"a {x}"`      | `"a " + str(x)`     |
+| Sugar           | 等同於                  |
+| --------------- | ----------------------- |
+| `return x if c` | `if c { return x }`     |
+| `return if c`   | `if c { return }`       |
+| `match`         | 一層包一層的 `if`       |
+| `f"a {x}"`      | `"a " + str(x)`         |
+| `for i in a..b` | 計數的 `for`            |
+| 情況中的 `a..b` | `_ if x >= a and x < b` |
 
 ### return x if c
 
@@ -832,8 +834,8 @@ match c {                               # v := c，然後：
 
 - 比對的值只求一次。只執行第一個符合的情況；都不符合時什麼都不做。
 - 一種情況是一個或多個以 `|` 分開的值，或代表所有值的 `_`，之後可以有 `if`。`=>` 之後是一個述句或一個區塊。
-- 比對的值可以是 `float`、`object`、`struct` 與 list 以外的任何型別。情況可以是整數、字串、rune、byte、`true`、`false`，或常數的名稱，
-  如 `TAB` 或 `lexer.TAB`。名稱永遠不會宣告變數。[`enum`](#比對-enum) 有自己的情況寫法。
+- 比對的值可以是 `float`、`object`、`struct` 與 list 以外的任何型別。情況可以是整數、字串、rune、byte、`true`、`false`、[範圍](#ab)，
+  或常數的名稱，如 `TAB` 或 `lexer.TAB`。名稱永遠不會宣告變數。[`enum`](#比對-enum) 有自己的情況寫法。
 - 永遠不會執行的情況是錯誤：已有不帶 `if` 的情況的值，寫法不同也一樣，例如 `10` 與 `0xA`；以及不帶 `if` 的 `_`
   之後的任何情況。
 - 有不帶 `if` 的 `_`，或 `true` 與 `false`、或每種變體都有不帶 `if` 的情況時，才涵蓋所有的值。
@@ -853,6 +855,38 @@ f-string 是帶有值的文字，寫出來就像它的結果：
 - `{}` 裡不能有字串、另一個 f-string 或註解：請先把文字存成變數。rune 與 byte 可以使用。
   因此不必讀取運算式就能找到 token 的結尾。
 - 常數可以是 f-string。`import` 與 `match` 的情況不接受 f-string。
+
+### a..b
+
+`a..b` 是從 `a` 到 `b` 的整數，不含 `b`；`a..=b` 則包含 `b`：
+
+```zerg
+fn size(first: byte) -> int {
+    match first {
+        0..=127 => return 1             # _ if first >= 0 and first <= 127 => return 1
+        194..=223 => return 2
+        _ => return 0
+    }
+}
+
+fn main() {
+    for i in 0..3 {                     # mut next := 0，然後 for next < 3 {
+        print i                         # 0, 1, 2
+    }
+    for b in b'a'..=b'c' {
+        print b                         # 97, 98, 99
+    }
+}
+```
+
+- 範圍只能寫在 `for` 述句的 `in` 之後，以及 `match` 的情況中。它不是值，因此不能存成變數。
+- `a` 與 `b` 的型別相同，是 `int`、`uint`、`byte` 或 `rune`。和運算子的兩側一樣，數字會採用另一端的型別。
+- 在 `for` 中，`a` 與 `b` 是任何運算式，第一輪之前依序各求一次。`i` 永遠不會改變，和 [`for x in xs`](#for-x-in-xs)
+  的 `x` 一樣。範圍裡沒有整數時，區塊不會執行。
+- `a..=b` 可以到該型別的最大值，不會 overflow。
+- 在情況中，`a` 與 `b` 必須直接寫出，如 `1`、`-1`、`0xFF`、`'a'` 或 `b'a'`，不能是常數。沒有整數的範圍是錯誤。
+  範圍可以和其他值並列，如 `1 | 5..9`。
+- 範圍和它所代表的條件一樣，不算涵蓋任何值。因此必須涵蓋所有值的 `match` 仍要寫 `_`，之後的情況也可以有範圍中的值。
 
 ### 新的 sugar
 

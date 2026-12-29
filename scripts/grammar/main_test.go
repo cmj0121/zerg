@@ -23,7 +23,7 @@ func TestCheckFindsFaults(t *testing.T) {
 	for _, fault := range []struct{ name, old, new, want string }{
 		{"else without braces", "expr block ( 'else' block )?", "expr stmt ( 'else' stmt )?", "two readings"},
 		{"a condition that creates a struct", "'if' expr block", "'if' value block", "two readings"},
-		{"a list of a for that creates a struct", "( 'in' expr )?", "( 'in' value )?", "two readings"},
+		{"a list of a for that creates a struct", "( 'in' expr (", "( 'in' value (", "two readings"},
 		{"any expression as a statement", "| 'continue'\n", "| 'continue' | expr\n", "two readings"},
 		{"a sum that groups both ways", "mul_expr ( ( '+' | '-' | '|' | '^' ) mul_expr )*", "mul_expr | add_expr '+' add_expr", "two readings"},
 		{"a block after a name in an expression", "| NAME call_args? |", "| NAME call_args? | NAME block |", "two readings"},

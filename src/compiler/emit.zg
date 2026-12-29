@@ -549,6 +549,9 @@ fn block(src: str, start: int, functions: str, around: str, live: str, own: str,
 fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 	word := token.text(src, pos)
 	after := token.next(src, pos)
+	if word == "for" and syntax.range_of(src, pos) >= 0 {
+		return counted(src, pos, functions, variables, live)
+	}
 	if word == "for" and syntax.list_of(src, pos) >= 0 {
 		return each(src, pos, functions, variables, live)
 	}
@@ -721,6 +724,34 @@ fn each(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 	variable := c_variable(inside, token.text(src, token.next(src, pos)))
 	body := block(src, syntax.block_of(src, pos), functions, inside, dropped + live, release(variable, typ), "")
 	return turns(pos, held, variable, body)
+}
+
+# The C of the for at pos over a range. t<pos> is the next integer, and with a '..=' c<pos> tells whether there is
+# one, so that nothing is counted beyond the largest value of the type.
+fn counted(src: str, pos: int, functions: str, variables: str, live: str) -> str {
+	op := syntax.range_of(src, pos)
+	first := expr(src, syntax.list_of(src, pos), functions, variables)
+	second := expr(src, token.next(src, op), functions, variables)
+	typ := compared_type(first, second)
+	from := typed(first, typ)
+	to := typed(second, typ)
+	inside := with_item(src, pos, typ, scope.declare(variables, "for", str(pos) + " " + live))
+	variable := c_variable(inside, token.text(src, token.next(src, pos)))
+	body := block(src, syntax.block_of(src, pos), functions, inside, live, "", "")
+	next := "t" + str(pos)
+	more := "c" + str(pos)
+	mut start := step_code(from) + step_code(to) + c_type(typ) + next + " = " + step_name(from) + ";\n"
+	mut ended := next + " >= " + step_name(to)
+	mut count := next + "++;\n"
+	if token.text(src, op) == "..=" {
+		start = start + "bool " + more + " = " + next + " <= " + step_name(to) + ";\n"
+		ended = "!" + more
+		count = more + " = " + next + " < " + step_name(to) + ";\nif (" + more + ") {\n" + count + "}\n"
+	}
+	return (
+		start + label(body, "n" + str(pos)) + "for (;;) {\nif (" + ended + ") {\nbreak;\n}\n" + c_type(typ) + variable
+		+ " = " + next + ";\n" + unused(variable) + count + body + label(body, "b" + str(pos))
+	)
 }
 
 # variables with the name of the for at pos, of the type typ.
@@ -919,7 +950,7 @@ fn case_step(src: str, pos: int, name: str, typ: str, guard: str, functions: str
 	return left
 }
 
-# The step that compares the C variable name with the value at pos of a case. The value has a step at
+# The step that compares the C variable name with the value or the range at pos of a case. The value has a step at
 # pos too, so this one is c<pos>. The variable keeps its str for the next case. Of an enum only the variant
 # is compared.
 fn equal_step(src: str, pos: int, name: str, typ: str, functions: str, variables: str) -> str {
@@ -931,6 +962,18 @@ fn equal_step(src: str, pos: int, name: str, typ: str, functions: str, variables
 		)
 	}
 	value := typed(unary_expr(src, pos, functions, variables), typ)
+	op := syntax.case_range(src, pos)
+	if op >= 0 {
+		last := typed(unary_expr(src, token.next(src, op), functions, variables), typ)
+		mut compare := " < "
+		if token.text(src, op) == "..=" {
+			compare = " <= "
+		}
+		return (
+			"bool:c" + str(pos) + ":" + step_code(value) + step_code(last) + "bool c" + str(pos) + " = " + name
+			+ " >= " + step_name(value) + " && " + name + compare + step_name(last) + ";\n"
+		)
+	}
 	equal := compared("==", typ, kept(name, typ), step_name(value))
 	return "bool:c" + str(pos) + ":" + step_code(value) + "bool c" + str(pos) + " = " + equal + ";\n"
 }

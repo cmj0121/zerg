@@ -21,7 +21,10 @@ fn main() {
 	match i {
 		1 | -2 => {}
 		_ if i > 2 => p = Point{x: 1, y: 2}
+		3..5 | 7..=9 => {}
 	}
+	for n in -1..(i + 1) {}
+	for n in 0..=-i {}
 	t: list[int] = [x * 2 for x in xs if x > 0]
 	io.write_file("a", f"{i} {{")
 }

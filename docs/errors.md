@@ -226,6 +226,7 @@ fn main() {
 | `E411` | a function with a result returns a value             | `this return has no value`                       |
 | `E412` | a test takes no parameters                           | `a test takes no parameters`                     |
 | `E413` | a test returns nothing                               | `a test returns nothing`                         |
+| `E414` | a range of a case holds a value                      | `this range is empty`                            |
 
 ## The lexer
 
@@ -331,12 +332,14 @@ with `\n` has one at its end, at the offset of the EOF. A line break inside a `(
 | `a case or '}'`                   | `match_stmt`                       | the start of any other line of a `match`   |
 | `a value of a case`               | `case_value`                       | after a `\|` in a case                     |
 | `a name or '_'`                   | `taken`                            | in the `( )` of a variant in a case        |
-| `an integer`                      | `case_value`                       | after the `-` in a case                    |
+| `an integer`                      | `bound`                            | after the `-` in a case                    |
+| `an integer, a rune or a byte`    | `case_value`                       | after the `..` or the `..=` in a case      |
 | `'=>'`                            | `match_case`                       | after the values or condition of a case    |
 | `a statement or '{'`              | `match_case`                       | after `=>`                                 |
 
 An `in` is refused where a condition or a statement ends, unless it follows a `for` and one name alone. A second `for`
-or `if` in a list is refused where its `]` has to be.
+or `if` in a list is refused where its `]` has to be. A range is no value, so a `..` in any other place is refused where
+the value before it ends.
 
 `this '(' has no ')'` is at a `(`, a `[` or the `{` that creates a `struct`, when the bracket around it, its block or the
 file ends first. The line breaks after such a bracket are NEWLINEs, so the parser stops where its line ends, or at a
@@ -436,6 +439,7 @@ Then each function is checked in the order of its source, its parameters first:
 | `this is never reached`                   | the case            | a `_` without a condition is before it          |
 | `<name> is a variable; ...`               | the used name       | a variable as the value of a case               |
 | `this value already has a case`           | the value           | a case before it, or this one, has the value    |
+| `this range is empty`                     | the first bound     | no integer is in the range of a case            |
 | `<keyword> is outside every loop`         | the keyword         | a `break` or a `continue` without a `for`       |
 | `<name> can end without a return`         | the function's name | it has a result, and a path without a `return`  |
 
@@ -582,7 +586,8 @@ as `a/b.P`, or a list of one of them, as `list[int]`. It is `list[]` for an empt
 - A place needs a type: a condition, also that of an `assert`, and each side of `and`, `or` and `not`, a `bool`; an
   argument that of its parameter; an assignment that of its variable; a declaration with a type that type; a `return`
   that of the result; an index an `int`; an item of a list the type of those before it.
-- [The operators](language.md#the-operators) tell what each one takes. Beside a `bool`, the message for an operator on
+- [The operators](language.md#the-operators) tell what each one takes. The `..` and the `..=` of a `for` are refused as
+  an operator is. Beside a `bool`, the message for an operator on
   bits names what Zerg writes instead: `'and'` for `&`, `'or'` for `|`, `'not'` for `~`, and all three for a shift or a
   `^`. A `bool` is looked for before anything else is wrong with the two sides, and then, also for `%`, a `float`.
 - A number is checked as soon as its type is known, so in `256 + b` that is after `b` is read. For an `int`, a `-` right
@@ -611,6 +616,8 @@ The order of the checks in one statement:
 | an `if`, a `for`      | the condition, then the block                                                              |
 | an `assert`           | the condition, then its type                                                               |
 | a `for x in xs`       | the list, its type, the name, then the block                                               |
+| a `for i in a..b`     | both bounds, that they have one integer type, the name, then the block                     |
 | a `match`             | its value, then each case as below; then that an `enum` is covered                         |
 
-A case is checked in the order: that it can be reached, its values, its condition, its statements.
+A case is checked in the order: that it can be reached, its values, its condition, its statements. Of a range, each
+bound is checked as a value, and then that the range is not empty.

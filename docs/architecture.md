@@ -195,6 +195,8 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
   nothing is copied. The list is released after the loop, and before a `return` inside it.
 - A `for c in s` keeps the `str` as a step the same way. `zg_next_rune` reads the character at a byte offset and moves
   the offset after it, so the loop takes a time in proportion to the length of `s`.
+- A `for i in a..b` keeps both bounds as steps before the loop, and counts in a variable of C that no name of the
+  program is. With `..=`, a second one tells whether a turn is left, so nothing is counted beyond the largest value.
 - A list comprehension is the same loop as a step of an expression. It appends to a new list, whose step comes before
   the loop. The checks read the list after `in` before the item, which needs the type of the name.
 - Each item of a list is a step, and the list one more, which takes all of them over. A change of an item asks

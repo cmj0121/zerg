@@ -1100,6 +1100,9 @@ fn given(src: str, pos: int, functions: str, variables: str) -> str {
 }
 
 fn expr(src: str, pos: int, functions: str, variables: str) -> str {
+	if syntax.is_alone(src, pos) {
+		return unary_expr(src, pos, functions, variables)
+	}
 	mut left := and_expr(src, pos, functions, variables)
 	mut op := syntax.read_and(src, pos, 0)
 	for token.text(src, op) == "or" {

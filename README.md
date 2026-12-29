@@ -16,10 +16,14 @@ fn main() {
 ```
 
 ```sh
-zerg run hello.zg          # build it and run it
-zerg hello.zg -o hello     # build the program hello
-zerg test                  # run the tests of every _test.zg
+zerg run hello.zg                    # build it and run it
+zerg hello.zg -o hello               # build the program hello
+zerg build -c hello.zg -o hello.c    # write it as one C file, without a C compiler
+zerg test                            # run the tests of every _test.zg
 ```
+
+`hello.c` holds the whole program, and needs nothing else of Zerg. On any machine with a C compiler,
+`cc -std=c17 hello.c -o hello` builds it.
 
 ## Highlights
 

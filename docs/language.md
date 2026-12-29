@@ -128,6 +128,25 @@ fn main() {
 - Nothing is converted: `v` has the type `T`, and a number in it becomes a `T`, as anywhere else.
 - Everything else is as with `:=`. There is always a value, and only a `mut` variable changes.
 
+### A value that is not needed
+
+`_ := v` runs `v` and drops what it gives. A call whose result is not used is an error, so this is how a program says
+that it does not need the result:
+
+```zerg
+fn main() {
+    mut xs := [1, 2, 3]
+    _ := xs.pop()           # only the change of xs matters
+    _ := str(xs)            # again, and of another type
+}
+```
+
+- `_` takes a value and never gives one. It is a keyword and no variable, so using it as a value is an error, and so is
+  a function, a parameter or any other name `_`. A name that only starts with it, as `_x`, is one like any other.
+- It has no `mut`, no type and no `=`: there is nothing to change. `v` has a value, so a call without a result is an
+  error.
+- The value is released at once, and not at the end of the block.
+
 ### Shadowing
 
 A name in scope may be declared again when it never changes. The new variable shadows the old one:

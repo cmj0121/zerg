@@ -94,6 +94,9 @@ pub fn settled(typ: str, wanted: str) -> str {
 }
 
 pub fn expr_type(src: str, pos: int, functions: str, variables: str) -> str {
+	if syntax.is_alone(src, pos) {
+		return unary_type(src, pos, functions, variables)
+	}
 	typ := and_type(src, pos, functions, variables)
 	mut op := syntax.read_and(src, pos, 0)
 	if token.text(src, op) == "or" {

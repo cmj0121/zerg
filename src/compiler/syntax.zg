@@ -25,26 +25,29 @@ pub fn kind(src: str, pos: int) -> str {
 	if c == 34 {
 		return "STR"
 	}
-	if bytes.is_digit(c) and scan.is_float(src, pos) {
-		return "FLOAT"
-	}
-	if bytes.is_digit(c) {
-		return "INT"
-	}
 	if c == 39 {
 		return "RUNE"
 	}
-	if scan.is_char(src, pos) {
+	if not bytes.is_word(c) {
+		return slice(src, pos, end)
+	}
+	if bytes.is_digit(c) {
+		if scan.is_float(src, pos) {
+			return "FLOAT"
+		}
+		return "INT"
+	}
+	if c == 98 and scan.is_char(src, pos) {
 		return "BYTE"
 	}
-	if scan.is_fstr(src, pos) {
+	if c == 102 and scan.is_fstr(src, pos) {
 		return "FSTR"
 	}
 	word := slice(src, pos, end)
-	if bytes.is_word(c) and not is_keyword(word) {
-		return "NAME"
+	if is_keyword(word) {
+		return word
 	}
-	return word
+	return "NAME"
 }
 
 # The most levels around a rule.
@@ -74,14 +77,29 @@ const ITEM := "a statement that starts with an item of a list changes it, as in 
 const IN := "in is a keyword and never a name: it is only in a for, between one name and a list, as in for x in xs"
 const COMPARE := "a comparison has two sides, and is no side of another one; the word and joins two of them"
 
-# No rule of GRAMMAR has some of them: impl and spec are kept for a later syntax.
+# No rule of GRAMMAR has some of them: impl and spec are kept for a later syntax. The first byte of word leaves
+# few to compare it with.
 pub fn is_keyword(word: str) -> bool {
+	if word == "" {
+		return false
+	}
+	c := byte_at(word, 0)
 	return (
-		word == "_" or word == "and" or word == "as" or word == "assert" or word == "break" or word == "const"
-		or word == "continue" or word == "else" or word == "enum" or word == "false" or word == "fn" or word == "for"
-		or word == "if" or word == "impl" or word == "import" or word == "in" or word == "list" or word == "match"
-		or word == "mut" or word == "not" or word == "object" or word == "or" or word == "print" or word == "pub"
-		or word == "return" or word == "spec" or word == "struct" or word == "true"
+		(c == 95 and word == "_")
+		or (c == 97 and (word == "and" or word == "as" or word == "assert"))
+		or (c == 98 and word == "break")
+		or (c == 99 and (word == "const" or word == "continue"))
+		or (c == 101 and (word == "else" or word == "enum"))
+		or (c == 102 and (word == "false" or word == "fn" or word == "for"))
+		or (c == 105 and (word == "if" or word == "impl" or word == "import" or word == "in"))
+		or (c == 108 and word == "list")
+		or (c == 109 and (word == "match" or word == "mut"))
+		or (c == 110 and word == "not")
+		or (c == 111 and (word == "object" or word == "or"))
+		or (c == 112 and (word == "print" or word == "pub"))
+		or (c == 114 and word == "return")
+		or (c == 115 and (word == "spec" or word == "struct"))
+		or (c == 116 and word == "true")
 	)
 }
 
@@ -1067,9 +1085,13 @@ pub fn read_expr(src: str, pos: int, depth: int) -> int {
 	return read_or(src, pos, nest(src, pos, depth))
 }
 
+# read_primary reads the kind of the token after its value, and so refuses a bad one. Each level of operators around
+# it looks at the first byte of that token, and reads its kind only when it may be one of its own. There is always
+# such a byte, since a line end comes after every value.
+
 fn read_or(src: str, pos: int, depth: int) -> int {
 	mut at := read_and(src, pos, depth)
-	for kind(src, at) == "or" {
+	for byte_at(src, at) == 111 and kind(src, at) == "or" {
 		at = read_and(src, token.next(src, at), depth)
 	}
 	return at
@@ -1077,14 +1099,14 @@ fn read_or(src: str, pos: int, depth: int) -> int {
 
 pub fn read_and(src: str, pos: int, depth: int) -> int {
 	mut at := read_not(src, pos, depth)
-	for kind(src, at) == "and" {
+	for byte_at(src, at) == 97 and kind(src, at) == "and" {
 		at = read_not(src, token.next(src, at), depth)
 	}
 	return at
 }
 
 pub fn read_not(src: str, pos: int, depth: int) -> int {
-	if kind(src, pos) == "not" {
+	if byte_at(src, pos) == 110 and kind(src, pos) == "not" {
 		inner := nest(src, pos, depth)
 		return read_not(src, token.next(src, pos), inner)
 	}
@@ -1093,7 +1115,8 @@ pub fn read_not(src: str, pos: int, depth: int) -> int {
 
 fn read_compare(src: str, pos: int, depth: int) -> int {
 	at := read_add(src, pos, depth)
-	if is_compare(kind(src, at)) {
+	c := byte_at(src, at)
+	if (c == 33 or (c >= 60 and c <= 62)) and is_compare(kind(src, at)) {
 		return read_add(src, token.next(src, at), depth)
 	}
 	return at
@@ -1101,22 +1124,31 @@ fn read_compare(src: str, pos: int, depth: int) -> int {
 
 pub fn read_add(src: str, pos: int, depth: int) -> int {
 	mut at := read_mul(src, pos, depth)
-	for is_term(kind(src, at)) {
+	for starts_term(byte_at(src, at)) and is_term(kind(src, at)) {
 		at = read_mul(src, token.next(src, at), depth)
 	}
 	return at
 }
 
+fn starts_term(c: int) -> bool {
+	return c == 43 or c == 45 or c == 94 or c == 124
+}
+
 pub fn read_mul(src: str, pos: int, depth: int) -> int {
 	mut at := read_unary(src, pos, depth)
-	for is_factor(kind(src, at)) {
+	for starts_factor(byte_at(src, at)) and is_factor(kind(src, at)) {
 		at = read_unary(src, token.next(src, at), depth)
 	}
 	return at
 }
 
+fn starts_factor(c: int) -> bool {
+	return c == 37 or c == 38 or c == 42 or c == 47 or c == 60 or c == 62
+}
+
 pub fn read_unary(src: str, pos: int, depth: int) -> int {
-	if is_unary(kind(src, pos)) {
+	c := byte_at(src, pos)
+	if (c == 45 or c == 126) and is_unary(kind(src, pos)) {
 		inner := nest(src, pos, depth)
 		return read_unary(src, token.next(src, pos), inner)
 	}
@@ -1125,7 +1157,7 @@ pub fn read_unary(src: str, pos: int, depth: int) -> int {
 
 fn read_power(src: str, pos: int, depth: int) -> int {
 	at := read_primary(src, pos, depth)
-	if kind(src, at) == "**" {
+	if byte_at(src, at) == 42 and kind(src, at) == "**" {
 		inner := nest(src, at, depth)
 		return read_unary(src, token.next(src, at), inner)
 	}
@@ -1134,14 +1166,22 @@ fn read_power(src: str, pos: int, depth: int) -> int {
 
 pub fn read_primary(src: str, pos: int, depth: int) -> int {
 	mut at := read_operand(src, pos, depth)
-	for kind(src, at) == "[" or kind(src, at) == "." {
-		if kind(src, at) == "[" {
+	mut k := kind(src, at)
+	for k == "[" or k == "." {
+		if k == "[" {
 			at = read_index(src, at, depth)
 		} else {
 			at = read_called(src, take_dotted(src, at), depth)
 		}
+		k = kind(src, at)
 	}
 	return at
+}
+
+# Tells whether the expression at pos is one value without an operator beside it, so that no level of operators has
+# to look for its own.
+pub fn is_alone(src: str, pos: int) -> bool {
+	return kind(src, pos) != "not" and not is_operator(kind(src, read_unary(src, pos, 0)))
 }
 
 # The index at pos.

@@ -239,6 +239,7 @@ module.
 ## The call to the C compiler
 
 Both call `cc`, found in `PATH`. The command line is `zerg [build] <file.zg> -o <out>`, and `zerg0 -v` logs each step.
+`zerg build -c <file.zg> -o <out.c>` calls none: it writes [the whole program as one C file](#zerg-build--c).
 `zerg run <file.zg> [<argument>...]` builds a program for one run, and [runs it](#zerg-run).
 `zerg test [<file.zg>]` builds and runs [the tests](#zerg-test).
 `zerg explain <code>` calls none: it prints the [explanation](errors.md#the-codes) of a code, from `../lib/zerg/explain`,
@@ -272,6 +273,18 @@ appears at `out`, or takes the place of the program there, while `cc` runs. It r
 `zerg0` has `cc` write to `out`, whatever is there: only `make build` calls it.
 
 A build that fails never leaves an executable.
+
+### zerg build -c
+
+`zerg build -c main.zg -o main.c` writes one C file that needs nothing else of Zerg. On any machine with a C compiler,
+`cc -std=c17 main.c -o main` then builds the program that `zerg main.zg -o main` builds.
+
+- The file holds `zerg.c`, with `zerg.h` in the place of its `#include`, and then the C of the program. The runtime
+  comes first, since it tells the headers of the system which names it asks for.
+- It keeps the [C contract](c-contract.md).
+- `zerg` runs no `cc`, so it needs none.
+- `out` ends with `.c`, so it is never a source of Zerg. A `.c` that is there already is replaced.
+- A refusal has the message and the exit code of `zerg build`. It writes nothing, and leaves `out` as it was.
 
 ### zerg run
 

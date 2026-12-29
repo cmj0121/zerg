@@ -213,6 +213,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 ## 呼叫 C 編譯器
 
 兩者都呼叫在 `PATH` 中找到的 `cc`。命令列是 `zerg [build] <file.zg> -o <out>`；`zerg0 -v` 會記錄每個步驟。
+`zerg build -c <file.zg> -o <out.c>` 不呼叫 `cc`，只把[整個程式寫成一個 C 檔案](#zerg-build--c)。
 `zerg run <file.zg> [<argument>...]` 只為這一次執行建出程式，並[執行它](#zerg-run)。
 `zerg test [<file.zg>]` 建出並執行[測試](#zerg-test)。
 `zerg explain <code>` 不呼叫 `cc`，只從 `../lib/zerg/explain`，再找 `../src/compiler/explain`，印出代碼的[說明](errors.zh-TW.md#代碼)。
@@ -244,6 +245,18 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 `zerg0` 讓 `cc` 直接寫入 `out`，不論那裡原本是什麼：只有 `make build` 會呼叫它。
 
 失敗的建置絕不會留下可執行檔。
+
+### zerg build -c
+
+`zerg build -c main.zg -o main.c` 寫出一個 C 檔案，不再需要 Zerg 的任何東西。在任何有 C compiler 的機器上，
+`cc -std=c17 main.c -o main` 都能建出與 `zerg main.zg -o main` 相同的程式。
+
+- 檔案的內容是 `zerg.c`（其中的 `#include` 換成 `zerg.h` 的內容），接著是程式的 C。runtime 在前，
+  因為由它告訴系統的 header 需要哪些名稱。
+- 它遵循 [C 契約](c-contract.zh-TW.md)。
+- `zerg` 不執行 `cc`，因此不需要 `cc`。
+- `out` 以 `.c` 結尾，因此絕不會是 Zerg 的原始碼。已經存在的 `.c` 會被取代。
+- 程式被拒絕時，訊息與結束碼都和 `zerg build` 相同。它不寫出任何東西，並讓 `out` 保持原樣。
 
 ### zerg run
 

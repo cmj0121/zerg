@@ -25,7 +25,7 @@ can build them. `make contract`, a part of `make test`, checks it with the `cc` 
 | C                                              | Covered                                                  |
 | ---------------------------------------------- | -------------------------------------------------------- |
 | The runtime, `src/runtime`                     | yes, every rule                                          |
-| What `zerg` writes for a program it accepts    | yes, every rule                                          |
+| What `zerg` writes for a program it accepts    | yes, every rule, also with the runtime in one file       |
 | What `zerg0` writes for `src/compiler/zerg.zg` | yes, every rule: each compiler builds `zerg` from this C |
 | What `zerg0` writes for any other program      | no: `zerg0` is only there to build `zerg`                |
 | The C that a program gives to the builtin `cc` | no: it is the program's own                              |
@@ -63,6 +63,9 @@ One warning is about the program and not its C: Clang warns about a function tha
 The prefix is always there, so the function `printf` of a program is `f_printf`, and its variable `while` is
 `v_while`. No name starts with `_`. `zerg0` also writes `#line`, so an error of the C compiler names the file and
 the line of `src/compiler`. Generated C includes only `zerg.h`, which includes only `<stdbool.h>` and `<stdint.h>`.
+
+[`zerg build -c`](architecture.md#zerg-build--c) puts the runtime and the program into one file. The headers of the
+runtime and its `static` names are then in the C of the program too, and none of them has a form of this table.
 
 ## What the runtime may use
 
@@ -158,4 +161,6 @@ What C leaves open is never left to it:
 `make programs` also builds the tests with these flags, runs them, and holds the output and the exit code of each to one
 record, so every compiler gives the same. CI runs both with GCC and Clang, on Linux and macOS.
 
-Neither can see rule 5: that is for the review of a change.
+`make single` builds them again, each from the one file of `zerg build -c`, under the same flags.
+
+None of them can see rule 5: that is for the review of a change.

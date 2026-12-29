@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# A compiler for bin/testdata, called as build <file.zg> -o <out>: bin/zerg writes the program as one C file, and
+# cc builds that file alone. It runs from the root of the repository.
+set -eu
+
+code=0
+bin/zerg build -c "$2" -o "$4.c" || code=$?
+if [ "$code" != 0 ]; then
+	[ ! -e "$4.c" ] || echo "zerg refuses the program, and still writes $4.c" >&2
+	exit "$code"
+fi
+exec cc -std=c17 "$4.c" -o "$4"

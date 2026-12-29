@@ -196,8 +196,16 @@ pub fn open_bracket(src: str) -> int {
 	return digits(bytes.up_to(notes, at, ":"))
 }
 
+# Tells whether zerg writes the program as one C file, and builds nothing.
+pub fn is_c() -> bool {
+	return arg(0) == "build" and arg(1) == "-c"
+}
+
 # The place of the source on the command line. The word build may be left out.
 pub fn first_arg() -> int {
+	if is_c() {
+		return 2
+	}
 	if arg(0) == "build" or arg(0) == "run" {
 		return 1
 	}

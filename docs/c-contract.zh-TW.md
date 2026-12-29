@@ -27,7 +27,7 @@ SPDX-FileCopyrightText: 2026 cmj
 | C                                          | 是否涵蓋                                              |
 | ------------------------------------------ | ----------------------------------------------------- |
 | runtime，即 `src/runtime`                  | 是，所有規則                                          |
-| `zerg` 為它接受的程式寫出的 C              | 是，所有規則                                          |
+| `zerg` 為它接受的程式寫出的 C              | 是，所有規則，與 runtime 合成一個檔案時也是           |
 | `zerg0` 為 `src/compiler/zerg.zg` 寫出的 C | 是，所有規則：每個 C 編譯器都從這份 C 開始建出 `zerg` |
 | `zerg0` 為其他程式寫出的 C                 | 否：`zerg0` 的存在只為了建出 `zerg`                   |
 | 程式交給 builtin `cc` 的 C                 | 否：那是程式自己的 C                                  |
@@ -65,6 +65,9 @@ SPDX-FileCopyrightText: 2026 cmj
 前綴一定存在，所以程式的函式 `printf` 是 `f_printf`，變數 `while` 是 `v_while`。沒有名稱以 `_` 開頭。
 `zerg0` 還會寫出 `#line`，讓 C 編譯器的錯誤指向 `src/compiler` 的那個檔案與那一行。
 產生的 C 只 include `zerg.h`，而 `zerg.h` 只 include `<stdbool.h>` 與 `<stdint.h>`。
+
+[`zerg build -c`](architecture.zh-TW.md#zerg-build--c) 把 runtime 與程式放進同一個檔案。runtime 的 header 與 `static`
+名稱因此也在程式的 C 中，但沒有一個符合這張表的形式。
 
 ## runtime 可以使用的東西
 
@@ -152,4 +155,6 @@ C 沒有規定的事，絕不交給 C 決定：
 `make programs` 也以這些 flags 建出測試並執行，再把每個測試的輸出與 exit code 對照同一份紀錄，因此每個 compiler
 的結果都相同。CI 在 Linux 與 macOS 上以 GCC 與 Clang 執行這兩者。
 
-兩者都看不出規則 5：那要靠變更的 review。
+`make single` 再以相同的 flags 建出這些測試，每個都來自 `zerg build -c` 寫出的一個檔案。
+
+它們都看不出規則 5：那要靠變更的 review。

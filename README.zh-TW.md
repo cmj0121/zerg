@@ -15,10 +15,14 @@ fn main() {
 ```
 
 ```sh
-zerg run hello.zg          # build it and run it
-zerg hello.zg -o hello     # build the program hello
-zerg test                  # run the tests of every _test.zg
+zerg run hello.zg                    # build it and run it
+zerg hello.zg -o hello               # build the program hello
+zerg build -c hello.zg -o hello.c    # write it as one C file, without a C compiler
+zerg test                            # run the tests of every _test.zg
 ```
+
+`hello.c` 是完整的程式，不再需要 Zerg 的任何東西。在任何有 C 編譯器的機器上，
+`cc -std=c17 hello.c -o hello` 就能建出它。
 
 ## 特色
 

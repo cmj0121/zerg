@@ -182,10 +182,19 @@ pub fn is_float(src: str, pos: int) -> bool {
 # program has two '&' or two '|' in a row, so they are no operators, and the message tells what to use.
 fn operator_size(src: str, pos: int, c: int) -> int {
 	# No longer operator starts with one of these.
-	if c == 40 or c == 41 or c == 44 or c == 46 or c == 91 or c == 93 or c == 123 or c == 125 {
+	if c == 40 or c == 41 or c == 44 or c == 91 or c == 93 or c == 123 or c == 125 {
 		return 1
 	}
 	after := byte_at(src, pos + 1)
+	if c == 46 {
+		if after != 46 {
+			return 1
+		}
+		if byte_at(src, pos + 2) == 61 {
+			return 3
+		}
+		return 2
+	}
 	if (
 		(after == 61 and (c == 58 or c == 61 or c == 33 or c == 60 or c == 62))
 		or ((c == 45 or c == 61) and after == 62)

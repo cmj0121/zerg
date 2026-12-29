@@ -76,6 +76,7 @@ const LIST_FOR := "a list with a for has one value, then one for with a name, an
 const INDEX := "an index is one value in [ ] after a list, as in xs[0]"
 const ITEM := "a statement that starts with an item of a list changes it, as in xs[0] = 1, or calls a function of it when it is a list too, as in xs[0].append(1); a field of the item is used the same way, as in ps[0].x = 1"
 const IN := "in is a keyword and never a name: it is only in a for, between one name and a list, as in for x in xs"
+const RANGE := "a range, as in 0..n or 0..=n, is no value: it is only after the in of a for statement, or in a case with an integer, a rune or a byte written out on each side"
 const COMPARE := "a comparison has two sides, and is no side of another one; the word and joins two of them"
 
 # No rule of GRAMMAR has some of them: impl and spec are kept for a later syntax. The first byte of word leaves
@@ -118,6 +119,10 @@ pub fn is_factor(word: str) -> bool {
 
 pub fn is_shift(word: str) -> bool {
 	return word == "<<" or word == ">>"
+}
+
+pub fn is_range(word: str) -> bool {
+	return word == ".." or word == "..="
 }
 
 fn is_unary(word: str) -> bool {
@@ -168,7 +173,11 @@ fn expected(src: str, pos: int, wanted: str, why: str, help: str) {
 	if k == "EOF" {
 		at = len(src) - 1
 	}
-	source.refuse(src, at, "E113", "expected " + wanted + ", found " + found, why, help)
+	mut rule := why
+	if is_range(k) {
+		rule = RANGE
+	}
+	source.refuse(src, at, "E113", "expected " + wanted + ", found " + found, rule, help)
 }
 
 # Refuses the bracket at pos, which is never closed.
@@ -735,6 +744,15 @@ fn read_head(src: str, pos: int, depth: int) -> int {
 			items := token.next(src, at)
 			end := read_expr(src, items, depth)
 			refuse_fields(src, items, end)
+			if is_range(kind(src, end)) {
+				bound := token.next(src, end)
+				if kind_below(src, bound, depth) == "{" {
+					expected(src, bound, "a value", "a range has an integer on both sides, as in for i in 0..n", "")
+				}
+				last := read_expr(src, bound, depth)
+				refuse_fields(src, bound, last)
+				return last
+			}
 			return end
 		}
 	}
@@ -855,7 +873,7 @@ fn is_case(k: str) -> bool {
 
 # Tells whether a token of the kind k is a value that a case can have.
 fn is_literal(k: str) -> bool {
-	return k == "INT" or k == "STR" or k == "RUNE" or k == "BYTE" or k == "true" or k == "false"
+	return is_bound(k) or k == "STR" or k == "true" or k == "false"
 }
 
 # The statement of a case is as deep as one in a block, also when no block is around it.
@@ -911,11 +929,12 @@ fn read_pattern(src: str, pos: int) -> int {
 
 pub fn read_case_value(src: str, pos: int) -> int {
 	k := kind(src, pos)
-	if k == "-" {
-		return take(
-			src, token.next(src, pos), "INT",
-			"a '-' in a case is only before an integer, as in -1 => f(); the name of a constant has none before it, and no case has a float"
-		)
+	if k == "-" or is_bound(k) {
+		at := read_bound(src, pos)
+		if is_range(kind(src, at)) {
+			return read_bound(src, token.next(src, at))
+		}
+		return at
 	}
 	if k == "NAME" {
 		at := read_dotted(src, token.next(src, pos))
@@ -935,6 +954,26 @@ pub fn read_case_value(src: str, pos: int) -> int {
 		expected(src, pos, "a value of a case", why, "")
 	}
 	return token.next(src, pos)
+}
+
+# An integer that is written out, alone in a case or at an end of a range there.
+pub fn read_bound(src: str, pos: int) -> int {
+	k := kind(src, pos)
+	if k == "-" {
+		return take(
+			src, token.next(src, pos), "INT",
+			"a '-' in a case is only before an integer, as in -1 => f(); the name of a constant has none before it, and no case has a float"
+		)
+	}
+	if not is_bound(k) {
+		expected(src, pos, "an integer, a rune or a byte", RANGE, "")
+	}
+	return token.next(src, pos)
+}
+
+# Tells whether a token of the kind k can be an end of a range in a case.
+fn is_bound(k: str) -> bool {
+	return k == "INT" or k == "RUNE" or k == "BYTE"
 }
 
 # The names that a case gives the values of its variant, from the '(' at pos.
@@ -1882,11 +1921,38 @@ pub fn list_of(src: str, pos: int) -> int {
 	return 0 - 1
 }
 
+# The '..' or the '..=' of the for at pos, or -1 when it has none.
+pub fn range_of(src: str, pos: int) -> int {
+	items := list_of(src, pos)
+	if items >= 0 {
+		end := read_expr(src, items, 0)
+		if is_range(token.text(src, end)) {
+			return end
+		}
+	}
+	return 0 - 1
+}
+
+# The '..' or the '..=' of the value at pos of a case, or -1 when it is no range.
+pub fn case_range(src: str, pos: int) -> int {
+	if token.text(src, pos) == "-" or is_bound(kind(src, pos)) {
+		end := read_bound(src, pos)
+		if is_range(token.text(src, end)) {
+			return end
+		}
+	}
+	return 0 - 1
+}
+
 # The block of an if or a for at pos, or the '{' of a match. In a list, it is what follows the list of the for.
 pub fn block_of(src: str, pos: int) -> int {
 	items := list_of(src, pos)
 	if items >= 0 {
-		return read_expr(src, items, 0)
+		end := read_expr(src, items, 0)
+		if is_range(token.text(src, end)) {
+			return read_expr(src, token.next(src, end), 0)
+		}
+		return end
 	}
 	return read_expr(src, token.next(src, pos), 0)
 }

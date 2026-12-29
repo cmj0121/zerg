@@ -1,0 +1,22 @@
+E414: a range of a case holds a value
+
+In a case, a..b is every integer from a up to, but not including, b, and a..=b has b too. A range without an
+integer fits no value, so its case would never run.
+
+wrong:
+fn main() {
+	n := 5
+	match n {
+		9..=1 => print "a digit"
+		_ => print "other"
+	}
+}
+
+right:
+fn main() {
+	n := 5
+	match n {
+		1..=9 => print "a digit"
+		_ => print "other"
+	}
+}

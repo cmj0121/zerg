@@ -31,7 +31,8 @@ messy() {
 	printf '    for i<LIMIT{\n        print - i*2\n\n\n        i = i+ 1\n\n    }\n  # before the struct\n' >>"$1"
 	printf '    p := Point{ x:1,y : f( 2 ) }\n    if p.x==1 {\n\n    }\n  xs := [ 1 , -2 ]\n' >>"$1"
 	printf '    xs[0] = xs [ 1 ] - -1\n    match i {\n    1 | -2 => {}\n    _ if i > 2 => p = Point{x:1, y:2}\n' >>"$1"
-	printf '    }\n    t: list[ int ] = [x*2 for x in xs if x>0]\n    io.write_file( "a", f"{i} {{" )\n}\n' >>"$1"
+	printf '    3 .. 5|7 ..= 9 => {}\n    }\n    for n in - 1 .. (i+1) {}\n    for n in 0 ..= -i {}\n' >>"$1"
+	printf '    t: list[ int ] = [x*2 for x in xs if x>0]\n    io.write_file( "a", f"{i} {{" )\n}\n' >>"$1"
 	printf 'fn f(a:int)->int{\n    return ~a\n} # done\nstruct Point {\n    x: int\n\n    y: int\n}\n\n\n\n' >>"$1"
 }
 

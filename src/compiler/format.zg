@@ -733,6 +733,9 @@ fn space(prev: str, word: str, tight: bool, closes: bool) -> bool {
 	if prev == "" or tight or closes or prev == "(" or prev == "[" or prev == "." {
 		return false
 	}
+	if syntax.is_range(prev) or syntax.is_range(word) {
+		return false
+	}
 	if word == ")" or word == "]" or word == "," or word == ":" or word == "." {
 		return false
 	}

@@ -9,6 +9,7 @@
 
 import "pkg:bytes"
 import "pkg:constant"
+import "pkg:integer"
 import "pkg:package"
 import "pkg:scope"
 import "pkg:source"
@@ -651,7 +652,11 @@ fn check_values(src: str, start: int, pos: int, typ: str, seen: str, functions: 
 			refuse_taken(src, at)
 		}
 		value := constant.case_value(src, at, functions, typ)
-		if scope.has(values, value) {
+		op := syntax.case_range(src, at)
+		if op >= 0 {
+			check_range(src, at, op, value, typ, functions, variables)
+		}
+		if op < 0 and scope.has(values, value) {
 			source.refuse(
 				src, at, "E408",
 				"this value already has a case",
@@ -662,7 +667,9 @@ fn check_values(src: str, start: int, pos: int, typ: str, seen: str, functions: 
 				""
 			)
 		}
-		values = values + value + ":"
+		if op < 0 {
+			values = values + value + ":"
+		}
 		at = syntax.read_case_value(src, at)
 		more = token.text(src, at) == "|"
 		if more {
@@ -670,6 +677,22 @@ fn check_values(src: str, start: int, pos: int, typ: str, seen: str, functions: 
 		}
 	}
 	return values
+}
+
+# Checks the end of the range at pos of a case, whose operator is at op, and that a value is in it. first is the
+# value that it starts with. A range counts for no value, as the condition that it stands for.
+fn check_range(src: str, pos: int, op: int, first: str, typ: str, functions: str, variables: str) {
+	end := token.next(src, op)
+	type.check_case(src, end, typ, functions, variables)
+	size := integer.sum(constant.case_value(src, end, functions, typ), integer.negated(first))
+	if integer.is_minus(size) or (size == "0" and token.text(src, op) == "..") {
+		source.refuse(
+			src, pos, "E414",
+			"this range is empty",
+			"a..b in a case is every integer from a up to, but not including, b, and a..=b has b too, so this one fits no value",
+			""
+		)
+	}
 }
 
 # Refuses the first name in the ( ) of the variant at pos, which has another value of the case beside it.
@@ -707,7 +730,7 @@ fn same_value(src: str, start: int, pos: int, value: str, functions: str, typ: s
 # The place of the value in the case at pos, or -1.
 fn place_in_case(src: str, pos: int, value: str, functions: str, typ: str) -> int {
 	mut at := pos
-	for constant.case_value(src, at, functions, typ) != value {
+	for syntax.case_range(src, at) >= 0 or constant.case_value(src, at, functions, typ) != value {
 		at = syntax.read_case_value(src, at)
 		if token.text(src, at) != "|" {
 			return 0 - 1

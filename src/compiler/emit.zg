@@ -543,9 +543,9 @@ fn block(src: str, start: int, functions: str, around: str, live: str, own: str,
 	return code + mine + leave + "}\n"
 }
 
-# A statement that declares nothing. C may take a loop with a condition for one that ends, so a
-# loop has none, and leaves with a break. Inside a loop, "for" among the names has its place and what releases the
-# variables around it. A break and a continue are a goto, since the C of a match is a loop too.
+# A statement that declares nothing, or an elif, which is the if in an else. C may take a loop with a condition for
+# one that ends, so a loop has none, and leaves with a break. Inside a loop, "for" among the names has its place and
+# what releases the variables around it. A break and a continue are a goto, since the C of a match is a loop too.
 fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 	word := token.text(src, pos)
 	after := token.next(src, pos)
@@ -571,12 +571,15 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 		}
 		return slice(live, 0, len(live) - around) + "goto " + name + ";\n"
 	}
-	if word == "if" {
+	if word == "if" or word == "elif" {
 		start := syntax.block_of(src, pos)
 		value := expr(src, after, functions, variables)
 		body := block(src, start, functions, variables, live, "", "")
 		code := step_code(value) + "if (" + step_name(value) + ") {\n" + body
 		end := syntax.read_block(src, start, 0)
+		if token.text(src, end) == "elif" {
+			return code + "else {\n" + stmt(src, end, functions, variables, live) + "}\n"
+		}
 		if token.text(src, end) == "else" {
 			return code + "else {\n" + block(src, token.next(src, end), functions, variables, live, "", "")
 		}

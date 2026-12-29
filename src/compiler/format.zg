@@ -713,8 +713,9 @@ fn is_value(word: str) -> bool {
 # Tells whether a whole expression may start right after the token prev.
 fn starts_expr(prev: str) -> bool {
 	return (
-		prev == ":=" or prev == "=" or prev == "if" or prev == "for" or prev == "in" or prev == "match"
-		or prev == "return" or prev == "print" or prev == "(" or prev == "," or prev == "[" or prev == ":"
+		prev == ":=" or prev == "=" or prev == "if" or prev == "elif" or prev == "for" or prev == "in"
+		or prev == "match" or prev == "return" or prev == "print" or prev == "(" or prev == "," or prev == "["
+		or prev == ":"
 	)
 }
 

@@ -15,7 +15,9 @@ fn main() {
 	}
 	# before the struct
 	p := Point{x: 1, y: f(2)}
-	if p.x == 1 {}
+	if p.x == 1 {} elif p.x == 2 {
+		print p
+	} else {}
 	xs := [1, -2]
 	xs[0] = xs[1] - -1
 	match i {

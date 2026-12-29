@@ -94,9 +94,13 @@ pub fn file_at(files: str, pos: int) -> str {
 fn check_imports(src: str, loading: str) {
 	mut names := ":"
 	mut pos := syntax.first_token(src)
+	mut before := pos
+	mut line := source.line_of(src, pos)
 	for syntax.is_import(src, pos) {
 		check_import(src, pos, names, loading)
-		names = names + scope.import_entry(src, pos)
+		line = source.line_from(src, before, line, pos)
+		before = pos
+		names = names + scope.import_entry(src, pos, line)
 		pos = token.next(src, syntax.read_import(src, pos))
 	}
 }

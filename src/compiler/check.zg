@@ -26,11 +26,16 @@ pub fn check(src: str, known: str) -> str {
 		functions = functions + scope.RUNTIME
 	}
 	mut pos := syntax.first_token(src)
+	# before is the last place whose line is known, and line is that line.
+	mut before := pos
+	mut line := source.line_of(src, pos)
 	for syntax.is_import(src, pos) {
 		if source.is_test(src) {
 			check_new(src, syntax.import_name(src, pos), syntax.import_word(src, pos), functions)
 		}
-		functions = functions + scope.import_entry(src, pos)
+		line = source.line_from(src, before, line, pos)
+		before = pos
+		functions = functions + scope.import_entry(src, pos, line)
 		pos = token.next(src, syntax.read_import(src, pos))
 	}
 	functions = functions + type_names(src)
@@ -38,23 +43,25 @@ pub fn check(src: str, known: str) -> str {
 		name := syntax.name_of(src, pos)
 		kind := syntax.definition(src, pos)
 		check_new(src, name, token.text(src, name), functions)
+		line = source.line_from(src, before, line, name)
+		before = name
 		if kind == "const" {
 			functions = (
 				functions + "at " + token.text(src, name) + ":=" + str(name) + ":"
-				+ scope.line_entry(src, name, token.text(src, name))
+				+ scope.line_entry(line, token.text(src, name))
 			)
 		}
 		if kind == "struct" {
 			functions = (
 				functions + "struct " + scope.named_type(src, name, functions) + ":="
-				+ check_fields(src, pos, functions) + ":"
+				+ check_fields(src, pos, line, functions) + ":"
 			)
 		}
 		if kind == "enum" {
-			functions = functions + check_variants(src, pos, functions)
+			functions = functions + check_variants(src, pos, line, functions)
 		}
 		if kind == "fn" {
-			functions = check_signature(src, pos, functions)
+			functions = check_signature(src, pos, line, functions)
 		}
 		pos = token.next(src, syntax.read_definition(src, pos))
 	}
@@ -77,7 +84,9 @@ pub fn check(src: str, known: str) -> str {
 	pos = syntax.first_definition(src)
 	for pos < len(src) {
 		if syntax.definition(src, pos) == "fn" {
-			check_function(src, pos, functions)
+			line = source.line_from(src, before, line, syntax.name_of(src, pos))
+			before = syntax.name_of(src, pos)
+			check_function(src, pos, line, functions)
 		}
 		pos = token.next(src, syntax.read_definition(src, pos))
 	}
@@ -94,12 +103,16 @@ fn is_type(src: str, pos: int) -> bool {
 fn type_names(src: str) -> str {
 	mut names := ""
 	mut pos := syntax.first_definition(src)
+	mut before := pos
+	mut line := source.line_of(src, pos)
 	for pos < len(src) {
 		if is_type(src, pos) {
 			name := syntax.name_of(src, pos)
+			line = source.line_from(src, before, line, name)
+			before = name
 			names = (
 				names + "type " + source.module(src) + "." + token.text(src, name) + ":="
-				+ str(source.line_of(src, name)) + ":"
+				+ str(line) + ":"
 			)
 		}
 		pos = token.next(src, syntax.read_definition(src, pos))
@@ -107,10 +120,12 @@ fn type_names(src: str) -> str {
 	return names
 }
 
-# Checks the fields of the struct at pos, and returns them as scope.zg has them.
-fn check_fields(src: str, pos: int, functions: str) -> str {
+# Checks the fields of the struct at pos, whose name is on line, and returns them as scope.zg has them.
+fn check_fields(src: str, pos: int, line: int, functions: str) -> str {
 	mut fields := ""
 	mut at := syntax.first_field(src, pos)
+	mut before := syntax.name_of(src, pos)
+	mut number := line
 	for token.text(src, at) != "}" {
 		name := syntax.field_name(src, at)
 		word := token.text(src, name)
@@ -128,7 +143,9 @@ fn check_fields(src: str, pos: int, functions: str) -> str {
 		}
 		typ := syntax.type_after(src, name)
 		scope.check_type(src, typ, functions)
-		fields = fields + word + " " + scope.named_type(src, typ, functions) + " " + str(source.line_of(src, at))
+		number = source.line_from(src, before, number, at)
+		before = at
+		fields = fields + word + " " + scope.named_type(src, typ, functions) + " " + str(number)
 		if name != at {
 			fields = fields + " pub"
 		}
@@ -147,12 +164,14 @@ fn field_at(src: str, pos: int, word: str) -> int {
 	return at
 }
 
-# Checks the variants of the enum at pos, and returns it with them as scope.zg has them.
-fn check_variants(src: str, pos: int, functions: str) -> str {
+# Checks the variants of the enum at pos, whose name is on line, and returns it with them as scope.zg has them.
+fn check_variants(src: str, pos: int, line: int, functions: str) -> str {
 	typ := scope.named_type(src, syntax.name_of(src, pos), functions)
 	mut names := ":"
 	mut variants := ""
 	mut at := syntax.first_field(src, pos)
+	mut before := syntax.name_of(src, pos)
+	mut number := line
 	for token.text(src, at) != "}" {
 		word := token.text(src, at)
 		if scope.has(names, typ + "." + word) {
@@ -174,7 +193,9 @@ fn check_variants(src: str, pos: int, functions: str) -> str {
 			types = types + scope.named_type(src, place, functions) + ","
 			place = syntax.next_type(src, place)
 		}
-		names = names + typ + "." + word + ":=" + typ + "(" + types + ")" + str(source.line_of(src, at)) + ":"
+		number = source.line_from(src, before, number, at)
+		before = at
+		names = names + typ + "." + word + ":=" + typ + "(" + types + ")" + str(number) + ":"
 		variants = variants + word + ","
 		at = token.next(src, end)
 	}
@@ -351,8 +372,8 @@ fn check_new(src: str, pos: int, word: str, functions: str) {
 	}
 }
 
-# Returns functions with the one at pos.
-fn check_signature(src: str, pos: int, functions: str) -> str {
+# Returns functions with the one at pos, whose name is on line.
+fn check_signature(src: str, pos: int, line: int, functions: str) -> str {
 	name := syntax.name_of(src, pos)
 	word := token.text(src, name)
 	first := token.next(src, syntax.params(src, pos))
@@ -412,14 +433,15 @@ fn check_signature(src: str, pos: int, functions: str) -> str {
 			"write fn " + word + "(), or give a function that is no test another name"
 		)
 	}
-	return functions + word + ":=" + returned + "(" + types + ")" + str(source.line_of(src, name)) + ":"
+	return functions + word + ":=" + returned + "(" + types + ")" + str(line) + ":"
 }
 
-fn check_function(src: str, pos: int, functions: str) {
+# Checks the function at pos, whose name is on line.
+fn check_function(src: str, pos: int, line: int, functions: str) {
 	end := syntax.params_end(src, pos)
 	name := syntax.name_of(src, pos)
 	result := scope.type_of(functions, token.text(src, name))
-	mut variables := ":return:=" + result + " " + str(source.line_of(src, name)) + ":"
+	mut variables := ":return:=" + result + scope.at_line(name, line) + ":"
 	mut at := token.next(src, syntax.params(src, pos))
 	for at < end {
 		word := token.text(src, at)

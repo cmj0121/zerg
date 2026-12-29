@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -125,30 +124,41 @@ func accepted(root string) ([]string, error) {
 }
 
 // keeper takes the place of cc for a compiler of Zerg: it keeps the C, from a file as zerg0 gives
-// it or from stdin as zerg does, and builds nothing.
+// it or from stdin as zerg does, once for each file of the program, and builds nothing.
 const keeper = `#!/bin/sh
 for arg; do
 	case $arg in
-	*/main.c) exec cp "$arg" "$CONTRACT_OUT" ;;
+	*/main.c) exec cp "$arg" "$CONTRACT_OUT.main.c" ;;
+	*/*.o) object=$(basename "$arg" .o) ;;
 	esac
 done
-exec cat >"$CONTRACT_OUT"
+case " $* " in
+*" -c "*) exec cat >"$CONTRACT_OUT.$object.c" ;;
+esac
 `
 
 // checkProgram checks the C that a compiler writes for a source; out starts the names of the
 // files it makes.
 func checkProgram(cc, dir, zerg, source, out string) error {
 	cmd := exec.Command(zerg, source, "-o", out+".program")
-	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "CONTRACT_OUT="+out+".c")
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "CONTRACT_OUT="+out)
 	said, _ := cmd.CombinedOutput() // it always fails, since the cc of dir builds nothing
-	c, err := os.ReadFile(out + ".c")
-	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("the compiler writes no C; it says %q", said)
-	}
+	files, err := filepath.Glob(out + ".*.c")
 	if err != nil {
 		return err
 	}
-	return errors.Join(compile(cc, out+".c", out+".o"), checkNames(string(c)))
+	if len(files) == 0 {
+		return fmt.Errorf("the compiler writes no C; it says %q", said)
+	}
+	var problems []error
+	for _, file := range files {
+		c, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		problems = append(problems, compile(cc, file, out+".o"), checkNames(string(c)))
+	}
+	return errors.Join(problems...)
 }
 
 func checkRuntime(cc, dir string) error {
@@ -199,7 +209,7 @@ var (
 )
 
 // keywords are the words of C and its types in generated C.
-var keywords = strings.Fields("bool break char const double else false for goto if int int64_t return sizeof static struct true typedef uint8_t uint32_t uint64_t union void")
+var keywords = strings.Fields("bool break char const double else extern false for goto if int int64_t return sizeof static struct true typedef uint8_t uint32_t uint64_t union void")
 
 // checkNames refuses a name in generated C that could meet one of C or of its library.
 func checkNames(c string) error {

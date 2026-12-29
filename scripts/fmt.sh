@@ -97,7 +97,13 @@ echo "ok    the lines inside brackets"
 
 # A statement on several lines and the same one on one line give the same C: each @ is a line end or a space.
 mkdir cc
-printf '#!/bin/sh\ncat >"$ZERG_TEST_C"\nexit 1\n' >cc/cc
+cat >cc/cc <<'END'
+#!/bin/sh
+case " $* " in
+*" -c "*) exec cat >>"$ZERG_TEST_C" ;; # one call for each file of the program
+esac
+exit 1
+END
 chmod +x cc/cc
 c_of() {
 	printf 'struct P {\n\tx: int\n\tys: list[int]\n}\n\nenum E {\n\tA(@int,@int@)\n}\n\n' >c.in

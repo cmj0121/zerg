@@ -16,6 +16,7 @@ import (
 
 // keepC stands in for cc: it keeps the C that a compiler writes to it, and hands everything to
 // the cc in the rest of PATH, so a compiler needs no option to show its C.
+// zerg calls cc once for each file of a program.
 const keepC = `#!/bin/sh
 PATH=${PATH#*:}
 tee -a "$ZERG_TEST_C" | cc "$@"

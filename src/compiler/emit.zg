@@ -190,18 +190,17 @@ fn type_functions(typ: str, keeps: str, drops: str, texts: str, sames: str) -> s
 	)
 }
 
-# The C that tells the runtime how to hold items of the type with the C name.
+# The C that declares what tells the runtime how to hold items of the type with the C name.
 fn type_items(name: str) -> str {
 	taken := "_" + name + "(const void *v_item);\n"
 	return (
 		"void item_keep" + taken + "void item_drop" + taken + "bool item_same_" + name
-		+ "(const void *v_item, const void *v_other);\nzg_str *item_text" + taken + "const zg_items items_" + name
-		+ " = {sizeof(type_" + name + "), item_keep_" + name + ", item_drop_" + name + ", item_same_" + name
-		+ ", item_text_" + name + "};\n"
+		+ "(const void *v_item, const void *v_other);\nzg_str *item_text" + taken + "extern const zg_items items_" + name
+		+ ";\n"
 	)
 }
 
-# The C of the functions that type_items names.
+# The C of what type_items declares.
 fn item_functions(name: str) -> str {
 	taken := "_" + name + "(const void *v_item) {\n"
 	item := "_" + name + "(*(const type_" + name + " *)v_item)"
@@ -210,7 +209,8 @@ fn item_functions(name: str) -> str {
 		"void item_keep" + taken + "keep" + item + ";\n}\nvoid item_drop" + taken + "drop" + item
 		+ ";\n}\nbool item_same_" + name + "(const void *v_item, const void *v_other) {\nreturn same_" + name + "(keep"
 		+ item + ", keep" + other + ");\n}\nzg_str *item_text" + taken + "return text_" + name + "(keep" + item
-		+ ");\n}\n"
+		+ ");\n}\nconst zg_items items_" + name + " = {sizeof(type_" + name + "), item_keep_" + name + ", item_drop_"
+		+ name + ", item_same_" + name + ", item_text_" + name + "};\n"
 	)
 }
 

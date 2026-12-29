@@ -116,6 +116,8 @@ error comes only from the recognizer. The C generator refuses nothing.
   type too. The C generator leaves a gap where the C depends on the type, and `typed` fills it.
 - `expr_type` works a type out from the source and keeps nothing. The C generator does not ask it: each step it writes
   carries its type, so no expression is typed twice.
+- A token is lexed again each time it is read, so the lexer and the `read_` functions look at its first byte first. An
+  expression that is one value without an operator goes past every level of operators, which would each read it again.
 - Integers are worked out as decimal digits, since `zerg.zg` has only `int`, which cannot hold every `uint`.
 
 ### The names declared so far
@@ -234,7 +236,7 @@ module.
 - A new function of this kind goes into `zerg.c`, `zerg.h`, `RUNTIME` and the names that `scripts/contract` knows, and
   into the builtins of `zerg0` when it is in a module that `zerg.zg` imports, such as `io`.
 - `src/compiler` searches a `str` only with `strings.find`, through `bytes.after_part`, `bytes.replace` and
-  `bytes.up_to`. The names are one `str`, so this search is most of the time that `zerg` takes.
+  `bytes.up_to`. The names are one `str`, so this search and the lexer are most of the time that `zerg` takes.
 - A new type goes into `TYPES` in `scope.zg`; `make print` fails for one that it has no value of.
 
 ## The call to the C compiler

@@ -106,6 +106,8 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
   由 `typed` 填入。
 - `expr_type` 從原始碼求出型別，不保存任何東西。C 產生器不詢問它：產生器寫出的每一步都帶著型別，
   因此沒有運算式會求兩次型別。
+- token 每次被讀到時都重新做 lex，因此 lexer 與 `read_` 函式先看它的第一個位元組。只有一個值、沒有運算子的運算式
+  會略過每一層運算子，否則每一層都會再讀它一次。
 - 整數以十進位數字計算，因為 `zerg.zg` 只有 `int`，放不下每個 `uint`。
 
 ### 已宣告的名稱
@@ -208,7 +210,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 - 新增這種函式時，要加入 `zerg.c`、`zerg.h`、`RUNTIME` 與 `scripts/contract` 認得的名稱；
   它所在的模組由 `zerg.zg` 引入時（例如 `io`），也要加入 `zerg0` 的 builtin。
 - `src/compiler` 只用 `strings.find` 搜尋 `str`，透過 `bytes.after_part`、`bytes.replace` 與 `bytes.up_to`。
-  所有名稱是同一個 `str`，因此這個搜尋占了 `zerg` 大部分的時間。
+  所有名稱是同一個 `str`，因此這個搜尋與 lexer 占了 `zerg` 大部分的時間。
 - 新的型別要加入 `scope.zg` 的 `TYPES`；`make print` 遇到它沒有準備值的型別就會失敗。
 
 ## 呼叫 C 編譯器

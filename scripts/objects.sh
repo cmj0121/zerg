@@ -13,6 +13,7 @@ real=$(command -v cc)
 export real
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
+export HOME="$dir/none" # so that the cache of zerg is not that of the user
 cd "$dir"
 mkdir bin work
 
@@ -110,7 +111,7 @@ PATH="$dir/bin:$PATH"
 # kept <folder>: builds the program, with its C in the folder
 kept() {
 	mkdir "$1"
-	KEPT=$dir/$1 "$zerg" work/main.zg -o work/main || fail "$1: zerg exits $?"
+	KEPT=$dir/$1 "$zerg" --no-cache work/main.zg -o work/main || fail "$1: zerg exits $?"
 	work/main | cmp want - || fail "$1: the program prints something else"
 	rm work/main
 }
@@ -140,12 +141,12 @@ clean "a change inside of a function changes the C of its file alone"
 
 # The tests know what is not pub in their module.
 mkdir test
-(cd work && KEPT=$dir/test "$zerg" test main.zg) >said 2>&1 || fail "zerg test: it exits $?, and says: $(cat said)"
+(cd work && KEPT=$dir/test "$zerg" test --no-cache main.zg) >said 2>&1 || fail "zerg test: it exits $?, and says: $(cat said)"
 [ -e test/4.c ] || fail "zerg test: the file of tests has no object file"
 clean "zerg test"
 
 mkdir named
-KEPT=$dir/named "$zerg" work/main.zg -o work/0.o || fail "a program with the name of an object file: zerg exits $?"
+KEPT=$dir/named "$zerg" --no-cache work/main.zg -o work/0.o || fail "a program with the name of an object file: zerg exits $?"
 work/0.o | cmp want - || fail "a program with the name of an object file: it prints something else"
 clean "a program with the name of an object file" 0.o
 rm work/0.o
@@ -162,7 +163,7 @@ exec "$real" "$@"
 END
 mkdir failed
 code=0
-KEPT=$dir/failed "$zerg" work/main.zg -o work/main >said 2>&1 || code=$?
+KEPT=$dir/failed "$zerg" --no-cache work/main.zg -o work/main >said 2>&1 || code=$?
 [ "$code" = 3 ] || fail "cc fails at the third file: zerg exits $code, and says: $(cat said)"
 [ "$(cat failed/ran)" = "$(printf '0.o\n1.o\n2.o')" ] || fail "cc fails at the third file: cc makes $(cat failed/ran)"
 clean "cc fails at the third file"

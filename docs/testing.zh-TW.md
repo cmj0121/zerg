@@ -25,6 +25,7 @@ SPDX-FileCopyrightText: 2026 cmj
 | `make anywhere`  | 證明 `zerg` 在任何資料夾都找得到 runtime 與標準函式庫             |
 | `make failures`  | 證明 C compiler 失敗時 `zerg` 的回報，以及它隱藏 `cc` 的訊息      |
 | `make objects`   | 證明程式的每個檔案都成為各自的目的檔                              |
+| `make cache`     | 證明建置只從快取取用沒有改變的檔案，而且結果相同                  |
 | `make run`       | 證明 `zerg run` 與先建置再執行的結果相同，而且不留下任何檔案      |
 | `make testfiles` | 證明 `zerg test` 執行哪些測試、如何回報每一個，而且不留下任何檔案 |
 | `make files`     | 證明 `io` 讀寫整個檔案，而且 `str` 一定是 UTF-8                   |
@@ -42,7 +43,7 @@ SPDX-FileCopyrightText: 2026 cmj
 這些檔案由它自己寫出，因為 git 可能改變檔案的換行。
 
 `testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
-執行 `make build selfhost anywhere failures objects run testfiles files print fmt vim examples explain contract single`。
+執行 `make build selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain contract single`。
 `zerg-testdata` 的 CI 每週以相同的 compiler 執行這些測試，也包括 macOS。
 `scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
 

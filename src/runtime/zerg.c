@@ -1397,6 +1397,31 @@ static zg_str *find_runtime(zg_str *runtime) {
 	return dir;
 }
 
+// run_cc runs one cc until it ends, and gives its exit code, or 1 when a signal ends it, or -1 when it cannot run.
+// It reads in, and what it says goes to hidden, unless that is NULL.
+static int64_t run_cc(zg_str *cc, char **argv, FILE *in, FILE *hidden) {
+	pid_t pid = fork();
+	if (pid == 0) {
+		dup2(fileno(in), STDIN_FILENO);
+		if (hidden) {
+			dup2(fileno(hidden), STDOUT_FILENO);
+			dup2(fileno(hidden), STDERR_FILENO);
+		}
+		execv(cc->data, argv);
+		_exit(127);
+	}
+	int status = 0;
+	while (pid > 0 && waitpid(pid, &status, 0) < 0) {
+		if (errno != EINTR) {
+			pid = -1;
+		}
+	}
+	return pid < 0 ? -1 : WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}
+
+// The last signal that asked this program to end while another one ran, or 0.
+static volatile sig_atomic_t ended_by;
+
 int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	zg_str *lib = find_runtime(runtime);
 	zg_drop(runtime);
@@ -1417,71 +1442,93 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	}
 	zg_str *file = zg_join(zg_keep(lib), copy("/zerg.c", 7));
 
-	// cc reads the C from a file without a name, so nothing is left behind.
-	FILE *in = tmpfile();
-	if (!in || fwrite(code->data, 1, (size_t)code->len, in) != (size_t)code->len || fflush(in) != 0) {
-		raise_error("cannot write the C of the program");
-	}
-	rewind(in);
 	// What cc says is about C that the user never wrote, so only those who work on a compiler see it.
 	const char *debug = getenv("ZERG_DEBUG_CC");
-	FILE *hidden = NULL;
-	if (!debug || !*debug) {
-		hidden = fopen("/dev/null", "w");
-		if (!hidden) {
-			raise_error("cannot open /dev/null");
-		}
+	FILE *none = fopen("/dev/null", "r+");
+	if (!none) {
+		raise_error("cannot open /dev/null");
 	}
+	FILE *hidden = debug && *debug ? NULL : none;
 	// The program is built in a folder beside out, under the same name, since the linker may
 	// write the name into it. It takes the place of out only when cc succeeds, so a build that
-	// fails changes nothing. cc takes a name that starts with "@" for a list of arguments.
+	// fails changes nothing. cc takes a name that starts with "@" for a list of arguments. The object
+	// files have a folder of their own, since the program may have the name of any of them.
 	zg_str *target = out->data[0] == '/' ? zg_keep(out) : zg_join(copy("./", 2), zg_keep(out));
 	const char *slash = strrchr(target->data, '/');
 	zg_str *dir = folder_beside(target, out);
 	zg_str *build = zg_join(zg_keep(dir), copy(slash, strlen(slash)));
+	zg_str *parts = folder_beside(target, out);
+	zg_list *objects = zg_list_of(&zg_str_items, 0, NULL);
 
 	// Whoever starts the program may ignore SIGCHLD, and then no exit code arrives.
 	signal(SIGCHLD, SIG_DFL);
 	// Without a cc the code is 127, as a shell gives.
 	zg_str *cc = find_in_path("cc", false);
-	pid_t pid = cc ? fork() : 0;
-	if (cc && pid == 0) {
-		dup2(fileno(in), STDIN_FILENO);
-		if (hidden) {
-			dup2(fileno(hidden), STDOUT_FILENO);
-			dup2(fileno(hidden), STDERR_FILENO);
+	int64_t code_of_cc = cc ? 0 : 127;
+	const char *wrong = NULL;
+	// A zero byte follows the last file too, as it does each one before it.
+	const char *at = code->data;
+	while (code_of_cc == 0 && at <= code->data + code->len) {
+		size_t len = strlen(at);
+		// cc reads the C from a file without a name, so nothing is left behind.
+		FILE *in = tmpfile();
+		if (!in || fwrite(at, 1, len, in) != len || fflush(in) != 0) {
+			wrong = "cannot write the C of the program";
+			break;
 		}
-		char *argv[] = {"cc", "-std=c17", "-I", (char *)lib->data, "-x", "c", "-", "-x", "none", (char *)file->data, "-o", (char *)build->data, NULL};
-		execv(cc->data, argv);
-		_exit(127);
-	}
-	int status = 0;
-	while (pid > 0 && waitpid(pid, &status, 0) < 0) {
-		if (errno != EINTR) {
-			pid = -1;
+		rewind(in);
+		zg_str *object = zg_join(zg_join(zg_keep(parts), copy("/", 1)), zg_join(zg_int_to_str(objects->len), copy(".o", 2)));
+		char *argv[] = {"cc", "-std=c17", "-I", (char *)lib->data, "-x", "c", "-c", "-", "-o", (char *)object->data, NULL};
+		code_of_cc = run_cc(cc, argv, in, hidden);
+		fclose(in);
+		zg_append(&objects, &object);
+		at += len + 1;
+		if (ended_by) { // f_run_c ends this program, so no other cc has to run
+			code_of_cc = 1;
 		}
 	}
-	int64_t code_of_cc = !cc ? 127 : pid < 0 ? -1 : WIFEXITED(status) ? WEXITSTATUS(status) : 1;
-	const char *why = code_of_cc == 0 ? put(build->data, target->data, exists ? &old : NULL) : NULL;
+	if (code_of_cc == 0 && !wrong) {
+		char *first[] = {"cc", "-std=c17", "-I", (char *)lib->data}, *last[] = {(char *)file->data, "-o", (char *)build->data, NULL};
+		char **argv = malloc(sizeof first + (size_t)objects->len * sizeof *argv + sizeof last);
+		if (argv) {
+			char **next = argv + sizeof first / sizeof *first;
+			memcpy(argv, first, sizeof first);
+			for (int64_t i = 0; i < objects->len; i++) {
+				*next++ = (char *)(*(zg_str **)zg_item(objects, i))->data;
+			}
+			memcpy(next, last, sizeof last);
+			code_of_cc = run_cc(cc, argv, none, hidden);
+			free(argv);
+		} else {
+			wrong = "out of memory";
+		}
+	}
+	if (code_of_cc < 0) {
+		wrong = "cannot run cc";
+	}
+	const char *why = code_of_cc == 0 && !wrong ? put(build->data, target->data, exists ? &old : NULL) : NULL;
+	for (int64_t i = 0; i < objects->len; i++) {
+		unlink((*(zg_str **)zg_item(objects, i))->data);
+	}
 	unlink(build->data);
+	rmdir(parts->data);
 	rmdir(dir->data);
 	if (why) {
 		raise_about(out, why);
 	}
-	if (pid < 0) {
-		raise_error("cannot run cc");
+	if (wrong) {
+		raise_error(wrong);
 	}
 
-	fclose(in);
-	if (hidden) {
-		fclose(hidden);
-	}
+	fclose(none);
 	if (cc) {
 		zg_drop(cc);
 	}
+	zg_drop_list(objects);
 	zg_drop(file);
 	zg_drop(build);
 	zg_drop(dir);
+	zg_drop(parts);
 	zg_drop(target);
 	zg_drop(code);
 	zg_drop(lib);
@@ -1505,7 +1552,6 @@ static void clean_run(void) {
 // The signals that ask a program to end. While another program runs, this one only notes them: it ends after
 // the other one, so that it can clean up.
 static const int ends[] = {SIGHUP, SIGINT, SIGQUIT, SIGTERM};
-static volatile sig_atomic_t ended_by; // the last of them that came, or 0
 static volatile sig_atomic_t running; // the process of the other program, or 0
 
 // A terminal sends SIGINT and SIGQUIT to both programs, but the others may come to this one alone.

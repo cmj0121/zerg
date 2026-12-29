@@ -154,7 +154,8 @@ They are one `str`, each between two `:`, with its type after a `=`:
   name of a function, a constant, a struct, an enum or a module. A call that is right finds the entry of its function
   once, and reads its parameters and its result from there; so does the C generator.
 - Each name but a builtin also has the line that declares it, for the `why` of a refusal, such as the 3 in
-  `a:=int mut 3`.
+  `a:=int mut @57 3`. A variable has the place of its name before it, here 57: the line of the next one is counted from
+  there, and that of a definition from the one before it, so no line is counted from the start of the file.
 - A value of a constant is an integer in decimal, a `float` as the source has it, `true` or `false`, or the text of a
   `str` in C, where a `:` is always an escape.
 

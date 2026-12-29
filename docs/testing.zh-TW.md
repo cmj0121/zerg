@@ -35,6 +35,7 @@ SPDX-FileCopyrightText: 2026 cmj
 | `make examples`  | 執行 `examples/` 中的每個程式，並與它的 `.out` 比對輸出           |
 | `make explain`   | 證明每個拒絕的代碼都有說明，並附上錯誤與正確的程式                |
 | `make why`       | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因            |
+| `make limits`    | 證明[時間限制](#時間限制)只停下太慢或卡住的指令                   |
 | `make contract`  | 證明產生的 C 與 runtime 都遵循 [C 契約](c-contract.zh-TW.md)      |
 | `make programs`  | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試                    |
 | `make single`    | 證明 `zerg build -c` 的一個 C 檔案能建出與一般建置相同的程式      |
@@ -43,12 +44,28 @@ SPDX-FileCopyrightText: 2026 cmj
 這些檔案由它自己寫出，因為 git 可能改變檔案的換行。
 
 `testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
-執行 `make build selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain contract single`。
+執行 `make build selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain`
+與 `make limits contract single`。
 `zerg-testdata` 的 CI 每週以相同的 compiler 執行這些測試，也包括 macOS。
 `scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
 
 當 pull request 改動語言本身，也就是 `GRAMMAR`、`docs/language.md` 或 `editors/vim`，`design-gate` 檢查會失敗。
 由人讀過改動並加上 label `design-approved` 後，檢查才會通過。新的 commit 會再拿掉這個 label。
+
+## 時間限制
+
+`make test` 中的這些指令有兩種限制，超過任何一種就算失敗：
+
+| 指令                                  | CPU time | Real time |
+| ------------------------------------- | -------- | --------- |
+| `bin/testdata` 執行的 compiler 或程式 | 30 秒    | 300 秒    |
+| `make build` 中建出 `zerg` 的 `zerg1` | 60 秒    | 300 秒    |
+
+- CPU time 是 user time 加 system time，用來找出太慢的指令。機器忙碌時，它的改變比 real time 小得多。
+  `bin/testdata` 會加上該指令啟動的行程所花的時間，例如 `cc`；在 `make build` 中，每個行程各自有這個限制。
+- Real time 的限制很寬鬆，只用來停下卡住而不用 CPU 的指令。
+
+超過時，`bin/testdata` 回報 `<name> takes longer than <limit>`，`make build` 則執行 `scripts/why.sh`。
 
 ## 測試
 

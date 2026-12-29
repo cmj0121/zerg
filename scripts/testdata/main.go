@@ -46,8 +46,14 @@ const (
 	exitRaised  = 2 // of a program that raises a runtime exception
 )
 
-// limit is how long one compiler or program may take.
-const limit = 30 * time.Second
+// limits is how much time a command may take.
+type limits struct {
+	cpu  time.Duration // of it and the processes that it starts, in whole seconds
+	real time.Duration // for one that hangs, and uses no CPU time
+}
+
+// allowed is what one compiler or program may take. The real time is generous, since a busy machine makes it longer.
+var allowed = limits{cpu: 30 * time.Second, real: 300 * time.Second}
 
 func main() {
 	args := os.Args[1:]
@@ -284,16 +290,29 @@ func execute(name string, args ...string) (result, error) {
 
 // executeWith is execute with more variables in the environment.
 func executeWith(env []string, name string, args ...string) (result, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	return allowed.execute(env, name, args...)
+}
+
+// limited is a shell that runs a command, whose processes each end after so many seconds of CPU time.
+const limited = `ulimit -S -t "$0" && exec "$@"`
+
+func (l limits) execute(env []string, name string, args ...string) (result, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), l.real)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, name, args...)
+	// The shell stops a process that never ends. It does so a second late, so the time below is over the limit then.
+	seconds := strconv.Itoa(int(l.cpu/time.Second) + 1)
+	cmd := exec.CommandContext(ctx, "/bin/sh", append([]string{"-c", limited, seconds, name}, args...)...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.Env = append(os.Environ(), env...)
 	cmd.WaitDelay = time.Second
 	err := cmd.Run()
+	// The time of a process has that of each child that it waited for, such as cc.
+	if state := cmd.ProcessState; state != nil && state.UserTime()+state.SystemTime() > l.cpu {
+		return result{}, fmt.Errorf("%s takes longer than %s", filepath.Base(name), l.cpu)
+	}
 	if ctx.Err() != nil {
-		return result{}, fmt.Errorf("%s takes longer than %s", filepath.Base(name), limit)
+		return result{}, fmt.Errorf("%s takes longer than %s", filepath.Base(name), l.real)
 	}
 	var exit *exec.ExitError
 	if err != nil && (!errors.As(err, &exit) || !exit.Exited()) {

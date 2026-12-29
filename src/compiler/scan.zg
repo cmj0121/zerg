@@ -22,6 +22,10 @@ pub const FSTR_BAD := 0 - 11
 # Skips spaces, comments and the line ends inside a ( ) or a [ ], and stops at a comment that is not UTF-8:
 # it is a bad token.
 pub fn skip(src: str, from: int) -> int {
+	# Nothing above a '#' is skipped, and most tokens start with such a byte.
+	if from < len(src) and byte_at(src, from) > 35 {
+		return from
+	}
 	mut pos := from
 	mut more := true
 	for (
@@ -67,14 +71,18 @@ pub fn is_hex(src: str, pos: int) -> bool {
 }
 
 # The position after the token at pos, or one of the reasons above when it is bad. Empty lines
-# belong to the line end before them.
+# belong to the line end before them. A token is read many times, so its first byte alone tells what to
+# look for.
 pub fn end_of(src: str, pos: int) -> int {
 	if pos == len(src) {
 		return pos
 	}
-	mut end := pos
 	c := byte_at(src, pos)
+	if bytes.is_word(c) {
+		return word_end(src, pos, c)
+	}
 	if c == 10 {
+		mut end := pos
 		for end < len(src) and byte_at(src, end) == 10 {
 			end = skip(src, end + 1)
 		}
@@ -86,45 +94,55 @@ pub fn end_of(src: str, pos: int) -> int {
 	if c == 35 {
 		return COMMENT_NOT_UTF8
 	}
+	if c == 39 {
+		return char_end(src, pos)
+	}
+	size := operator_size(src, pos, c)
+	if size == 0 {
+		return NO_TOKEN
+	}
+	return pos + size
+}
+
+# What end_of gives for the token at pos that starts with c, a letter, a digit or '_'.
+fn word_end(src: str, pos: int, c: int) -> int {
 	# Only a number ends right before a letter, a digit or '_'.
-	if bytes.is_word(c) and pos > 0 and bytes.is_word(byte_at(src, pos - 1)) {
+	if pos > 0 and bytes.is_word(byte_at(src, pos - 1)) {
 		return AFTER_NUMBER
 	}
-	if is_fstr(src, pos) {
-		end = fstr_end(src, pos)
+	if bytes.is_digit(c) {
+		return number_end(src, pos, c)
+	}
+	if c == 102 and is_fstr(src, pos) {
+		end := fstr_end(src, pos)
 		if end < 0 {
 			return FSTR_BAD
 		}
 		return end
 	}
-	if is_char(src, pos) {
+	if c == 98 and is_char(src, pos) {
 		return char_end(src, pos)
 	}
-	if is_hex(src, pos) {
-		end = end + 2
-		for bytes.is_hex_digit(byte_at(src, end)) {
-			end = end + 1
-		}
-		return end
-	}
-	if bytes.is_digit(c) {
+	mut end := pos + 1
+	for bytes.is_word(byte_at(src, end)) {
 		end = end + 1
-		if c != 48 {
-			end = digits_end(src, end)
-		}
-		return fraction_end(src, end)
 	}
-	if bytes.is_word(c) {
-		for bytes.is_word(byte_at(src, end)) {
-			end = end + 1
-		}
-		return end
+	return end
+}
+
+# The position after the number at pos that starts with the digit c.
+fn number_end(src: str, pos: int, c: int) -> int {
+	if c != 48 {
+		return fraction_end(src, digits_end(src, pos + 1))
 	}
-	size := operator_size(src, pos)
-	if size == 0 {
-		return NO_TOKEN
+	if not is_hex(src, pos) {
+		return fraction_end(src, pos + 1)
 	}
-	return pos + size
+	mut end := pos + 2
+	for bytes.is_hex_digit(byte_at(src, end)) {
+		end = end + 1
+	}
+	return end
 }
 
 # The position after the digits at pos, of which there may be none.
@@ -160,10 +178,13 @@ pub fn is_float(src: str, pos: int) -> bool {
 	return not is_hex(src, pos) and end_of(src, pos) != digits_end(src, pos)
 }
 
-# The size of the operator at pos, the longest one first, or 0 when there is none. No program has
-# two '&' or two '|' in a row, so they are no operators, and the message tells what to use.
-fn operator_size(src: str, pos: int) -> int {
-	c := byte_at(src, pos)
+# The size of the operator at pos that starts with c, the longest one first, or 0 when there is none. No
+# program has two '&' or two '|' in a row, so they are no operators, and the message tells what to use.
+fn operator_size(src: str, pos: int, c: int) -> int {
+	# No longer operator starts with one of these.
+	if c == 40 or c == 41 or c == 44 or c == 46 or c == 91 or c == 93 or c == 123 or c == 125 {
+		return 1
+	}
 	after := byte_at(src, pos + 1)
 	if (
 		(after == 61 and (c == 58 or c == 61 or c == 33 or c == 60 or c == 62))
@@ -176,9 +197,8 @@ fn operator_size(src: str, pos: int) -> int {
 		return 0
 	}
 	if (
-		c == 38 or c == 124 or c == 94 or c == 126 or c == 40 or c == 41 or c == 91 or c == 93 or c == 123 or c == 125
-		or c == 44 or c == 58 or c == 61 or c == 60 or c == 62 or c == 43 or c == 45 or c == 42 or c == 47 or c == 37
-		or c == 46
+		c == 38 or c == 124 or c == 94 or c == 126 or c == 58 or c == 61 or c == 60 or c == 62 or c == 43 or c == 45
+		or c == 42 or c == 47 or c == 37
 	) {
 		return 1
 	}

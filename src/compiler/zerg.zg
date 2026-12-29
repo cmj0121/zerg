@@ -19,6 +19,9 @@ import "pkg:source"
 import "pkg:syntax"
 import "pkg:token"
 
+# How the C of a program, and zerg.c, include the runtime.
+const INCLUDE := "#include \"zerg.h\"\n"
+
 fn main() {
 	if arg(0) == "explain" {
 		explain(arg(1))
@@ -41,12 +44,41 @@ fn main() {
 
 fn compile() {
 	out := arg(source.first_arg() + 2)
-	if source.source() == "" or arg(source.first_arg() + 1) != "-o" or out == "" or arg(source.first_arg() + 3) != "" {
+	mut wrong := source.source() == "" or arg(source.first_arg() + 1) != "-o" or out == ""
+	wrong = wrong or arg(source.first_arg() + 3) != "" or (source.is_c() and not bytes.has_at(out, len(out) - 2, ".c"))
+	if wrong {
 		fail(
-			"usage: zerg [build] <file.zg> -o <out>, zerg run <file.zg> [<argument>...], zerg test [<file.zg>], zerg fmt <file.zg>... or zerg explain <code>"
+			"usage: zerg [build] <file.zg> -o <out>, zerg build -c <file.zg> -o <out.c>, zerg run <file.zg> [<argument>...], zerg test [<file.zg>], zerg fmt <file.zg>... or zerg explain <code>"
 		)
 	}
-	check_build(build(main_program(), out))
+	if source.is_c() {
+		write_c(main_program(), out)
+	} else {
+		check_build(build(main_program(), out))
+	}
+}
+
+# Writes the program of code and its runtime to out as one C file, and runs no C compiler. The runtime comes first,
+# since it tells the headers of the system which names it asks for.
+fn write_c(code: str, out: str) {
+	folder := runtime_folder()
+	if folder == "" {
+		check_build(0 - 1)
+	}
+	runtime := bytes.replace(io.read_file(folder + "zerg.c"), INCLUDE, io.read_file(folder + "zerg.h"))
+	io.write_file(out, runtime + slice(code, len(INCLUDE), len(code)))
+}
+
+# The folder of the runtime, or "" without one: the one that build takes.
+fn runtime_folder() -> str {
+	home := program_folder()
+	if home != "" and file_exists(home + "../lib/zerg", "zerg.c") and file_exists(home + "../lib/zerg", "zerg.h") {
+		return home + "../lib/zerg/"
+	}
+	if home != "" and file_exists(home + "../src/runtime", "zerg.c") and file_exists(home + "../src/runtime", "zerg.h") {
+		return home + "../src/runtime/"
+	}
+	return ""
 }
 
 # Builds the program for this one run, and ends as it does. Only a build that fails comes back here. All that
@@ -177,7 +209,7 @@ fn program(files: str, tested: str) -> str {
 		calls = "\tf_main();\n"
 	}
 	mut known := scope.BUILTINS
-	mut head := "#include \"zerg.h\"\n\n"
+	mut head := INCLUDE + "\n"
 	mut body := ""
 	mut at := 0
 	for at < len(files) {

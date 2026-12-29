@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // compiler stands in for a compiler of Zerg: its programs are shell scripts. It refuses a
@@ -411,6 +412,32 @@ func TestRecord(t *testing.T) {
 		"without \"main\" at 1:1 => 1:1: expected a function [E101]\n"
 	if got, err := os.ReadFile(filepath.Join(root, "cuts/a.txt")); err != nil || string(got) != want {
 		t.Errorf("the record is %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestLimits(t *testing.T) {
+	const loop = "perl -e '1 while 1'"
+	for _, test := range []struct {
+		name   string
+		limits limits
+		script string
+		says   string // "" for a command that is not stopped
+	}{
+		{"too much CPU time", limits{time.Second, time.Minute}, "exec " + loop, "sh takes longer than 1s"},
+		{"too much CPU time of a child", limits{time.Second, time.Minute}, loop + "; exit 0", "sh takes longer than 1s"},
+		{"a hang without CPU time", limits{time.Minute, time.Second}, "exec sleep 60", "sh takes longer than 1s"},
+		{"only a long real time", limits{time.Second, time.Minute}, "sleep 2; exit 3", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := test.limits.execute(nil, "sh", "-c", test.script)
+			switch {
+			case test.says == "" && (err != nil || got.code != 3):
+				t.Errorf("it gives %+v and %v, not the exit code 3", got, err)
+			case test.says != "" && (err == nil || err.Error() != test.says):
+				t.Errorf("it gives %+v and %v, not %q", got, err, test.says)
+			}
+		})
 	}
 }
 

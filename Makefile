@@ -9,7 +9,7 @@ STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_le
 # and never uses the cache of the user.
 export ZERG_DEBUG_CC := 1
 
-.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain why contract programs single build install upgrade help bench $(SUBDIR)
+.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain why limits contract programs single build install upgrade help bench $(SUBDIR)
 
 all: $(SUBDIR) 		# set up the git hooks and the commit template
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -19,7 +19,7 @@ clean: $(SUBDIR)	## clean-up environment
 	@find . -name '*.sw[po]' -delete
 	@rm -rf bin
 
-test: lint grammar testdata same selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain why contract programs single	## run the linters and the tests
+test: lint grammar testdata same selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain why limits contract programs single	## run the linters and the tests
 
 lint:				# run the pre-commit hooks on all files, and go vet
 	pre-commit run --all-files
@@ -94,6 +94,10 @@ explain: build			# prove that each code of a refusal is explained, by a program 
 why:				# prove that make build ends, and says why, when a mistake keeps zerg1 from ending
 	scripts/why_test.sh
 
+limits:				# prove that a time limit ends what is too slow or hangs, and not what a busy machine slows down
+	scripts/limited_test.sh
+	go -C scripts/testdata test -run Limits .
+
 # The cache of go does not watch the scripts that this test runs, so it is off.
 contract: build			# prove that generated C and the runtime keep docs/c-contract.md
 	go -C scripts/contract test -count=1 ./...
@@ -112,11 +116,12 @@ single: build bin/testdata	# prove that the one C file of zerg build -c builds, 
 bench: $(if $(BENCH_ZERG),,build)	# time how long zerg takes to build itself and large programs
 	scripts/bench.sh "$(or $(BENCH_ZERG),bin/zerg)" "$(BENCH_SOURCE)"
 
-# A mistake in src/compiler is in zerg1 too, and may keep it from ending: it gets a minute.
+# A mistake in src/compiler is in zerg1 too, and may keep it from ending: it gets a minute of
+# CPU time, and 5 minutes of real time.
 build:				## build zerg0, then zerg1 from zerg0, then zerg from zerg1
 	go -C src/bootstrap build -o ../../bin/zerg0 .
 	bin/zerg0 src/compiler/zerg.zg -o bin/zerg1 || scripts/why.sh
-	perl -e 'alarm 60; exec @ARGV' bin/zerg1 src/compiler/zerg.zg -o bin/zerg || scripts/why.sh
+	scripts/limited.sh 60 300 bin/zerg1 src/compiler/zerg.zg -o bin/zerg || scripts/why.sh
 
 install: build			## install zerg below PREFIX (~/.local), and the package for Vim and Neovim
 	scripts/install.sh "$(PREFIX)"

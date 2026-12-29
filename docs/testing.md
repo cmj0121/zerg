@@ -33,6 +33,7 @@ Each step is a target of its own, and `make help` leaves it out:
 | `make examples`  | run every program in `examples/`, and compare what it prints with its `.out`         |
 | `make explain`   | prove that each code of a refusal is explained, with a wrong and a right program     |
 | `make why`       | prove that `make build` says why when a mistake keeps `zerg1` from ending            |
+| `make limits`    | prove that [a time limit](#the-time-limits) stops only what is too slow or hangs     |
 | `make contract`  | prove that generated C and the runtime keep the [C contract](c-contract.md)          |
 | `make programs`  | run the tests written in Zerg, built with the flags of the C contract                |
 | `make single`    | prove that the one C file of `zerg build -c` builds and does what a build does       |
@@ -40,14 +41,30 @@ Each step is a target of its own, and `make help` leaves it out:
 `make fmt` also builds the programs of the repository with `\r\n` in place of each `\n`, and proves that `zerg` says the
 same and writes the same C. It makes these files itself, since git may change the line ends of a file.
 
-The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar` and
-`make build selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain contract single`,
-with GCC and Clang on Linux. The CI of `zerg-testdata` runs the tests with the same compilers once a week, also on
+The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar`, and with GCC and Clang on Linux
+`make build selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain` and
+`make limits contract single`. The CI of `zerg-testdata` runs the tests with the same compilers once a week, also on
 macOS. `scripts/with-cc.sh gcc make programs` runs a command with one C compiler as `cc`.
 
 The `design-gate` check fails when a pull request changes the language: `GRAMMAR`, `docs/language.md` or
 `editors/vim`. A person reads the change and adds the label `design-approved`, and the check passes. A new commit takes
 the label away again.
+
+## The time limits
+
+These commands of `make test` have two limits, and fail when they go over one of them:
+
+| Command                                          | CPU time   | Real time   |
+| ------------------------------------------------ | ---------- | ----------- |
+| a compiler or a program that `bin/testdata` runs | 30 seconds | 300 seconds |
+| `zerg1`, when `make build` builds `zerg` with it | 60 seconds | 300 seconds |
+
+- The CPU time is the user time and the system time. It finds what is too slow, also on a busy machine, which changes
+  it much less than the real time. `bin/testdata` adds the time of the processes that the command starts, such as `cc`;
+  in `make build` each process has the limit for itself.
+- The real time is generous. It only stops a command that hangs and uses no CPU time.
+
+`bin/testdata` then says `<name> takes longer than <limit>`, and `make build` runs `scripts/why.sh`.
 
 ## The tests
 

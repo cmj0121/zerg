@@ -16,7 +16,7 @@ syntax keyword zergKeyword fn skipwhite nextgroup=zergFunction
 syntax keyword zergKeyword struct skipwhite nextgroup=zergStruct
 syntax keyword zergKeyword enum skipwhite nextgroup=zergEnum
 syntax keyword zergObject object
-syntax keyword zergConditional if else match _
+syntax keyword zergConditional if elif else match _
 syntax keyword zergRepeat for in break continue
 syntax keyword zergStatement print assert return
 syntax keyword zergList list skipwhite nextgroup=zergItems

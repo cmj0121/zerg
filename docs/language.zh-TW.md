@@ -805,6 +805,7 @@ Sugar 是 Zerg 既有寫法的簡短形式：
 | `return x if c` | `if c { return x }`     |
 | `return if c`   | `if c { return }`       |
 | `match`         | 一層包一層的 `if`       |
+| `elif b {}`     | `else { if b {} }`      |
 | `f"a {x}"`      | `"a " + str(x)`         |
 | `for i in a..b` | 計數的 `for`            |
 | 情況中的 `a..b` | `_ if x >= a and x < b` |
@@ -815,6 +816,27 @@ Sugar 是 Zerg 既有寫法的簡短形式：
 這個 `if` 屬於 `return`：不能接在其他述句之後，也沒有 `else`。
 
 在沒有結果的函式中，`return if c` 也一樣：只在 `c` 成立時結束函式。
+
+### elif
+
+`elif` 為 `if` 再加一個條件，在前面的條件都不成立時使用：
+
+```zerg
+if n < 0 {
+    print "below"
+} elif n == 0 {         # } else { if n == 0 {
+    print "zero"
+} else {
+    print "above"
+}                       # } }
+```
+
+- 條件依序求值，直到第一個成立的為止。只執行它的區塊，之後的條件都不會求值。
+- 一個 `if` 可以有任意個 `elif`，最後至多一個 `else`。沒有 `else` 時，可能什麼都不做。
+- 有 `else` 而且每個區塊都結束路徑時，整串才結束一條路徑，與有 `else` 的 `if` 相同。
+- 每個 `elif` 與它前面的 `}` 在同一行，並比前一個 `if` 或 `elif` 深一[層](errors.zh-TW.md#parser)，因此一串最多約
+  100 個條件。
+- 沒有 `else if`。
 
 ### match
 

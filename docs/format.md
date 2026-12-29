@@ -67,6 +67,7 @@ The `{` of a block has a space before it. A `{` is a block when it follows the `
 
 - A line keeps its tokens: `zerg fmt` never splits a line, and joins none. Only a block with nothing in it becomes `{}`
   on the line that opens it.
+- An `elif` and an `else` are on the line of the `}` before them, as in `} elif b {`: the syntax has them nowhere else.
 - Inside the `( )`, the `[ ]` or the `{ }` of a `struct` that [goes on over more lines](language.md#the-lines), each line
   is one tab deeper than the line of the bracket around it, also when that line opens more than one. A line that starts
   with the closing bracket is as deep as the line that opens it. Empty lines are kept there as in a block.
@@ -111,8 +112,8 @@ A `( )` that groups is removed when it is not needed:
 
 - A `( )` goes when it is right around another `( )`, around one name or value, or around a whole expression.
 - An expression is whole when no operator is right before or after its `( )`. Before it there is a `:=`, a `=`, an
-  `if`, a `for`, an `in`, a `match`, a `return`, a `print`, a `(`, a `,`, a `[` or a `:`, and after it the end of the
-  line, a `{`, a `,`, a `)`, a `]`, a `}`, an `if`, a `=>` or a `for`.
+  `if`, an `elif`, a `for`, an `in`, a `match`, a `return`, a `print`, a `(`, a `,`, a `[` or a `:`, and after it the
+  end of the line, a `{`, a `,`, a `)`, a `]`, a `}`, an `if`, a `=>` or a `for`.
 - A `( )` with a line end in it stays, since the expression goes on over that line only inside of it.
 - Any other `( )` stays, also when the meaning would not change without it, since it groups a part to read.
 - The `( )` of a call is never removed: a `(` right after a name is a call.

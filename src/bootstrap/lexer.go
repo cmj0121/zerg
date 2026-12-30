@@ -26,7 +26,7 @@ type Error struct {
 func (e *Error) Error() string { return fmt.Sprintf("%d: zerg0 cannot read %q", e.Line, e.Text) }
 
 var keywords = map[string]bool{
-	"and": true, "const": true, "else": true, "false": true, "fn": true, "for": true, "if": true,
+	"and": true, "const": true, "elif": true, "else": true, "false": true, "fn": true, "for": true, "if": true,
 	"import": true, "mut": true, "not": true, "or": true, "print": true, "pub": true, "return": true, "true": true,
 }
 

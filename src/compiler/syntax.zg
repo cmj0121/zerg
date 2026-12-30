@@ -2049,3 +2049,101 @@ pub fn block_of(src: str, pos: int) -> int {
 	}
 	return read_expr(src, token.next(src, pos), 0)
 }
+
+# ---- Levels ----
+#
+# How deep what read_program accepts would be when it is written in another way.
+
+# Tells whether the match at pos, whose cases have only conditions, is within the levels as an if, where each case but
+# the first and a last _ is an elif, and so one level deeper than the case before it.
+pub fn fits_as_if(src: str, pos: int) -> bool {
+	mut start := first_definition(src)
+	mut end := read_definition(src, start)
+	for end < pos {
+		start = token.next(src, end)
+		end = read_definition(src, start)
+	}
+	return deepest(src, signature_end(src, start), end, 0, first_case(src, pos)) <= LEVELS
+}
+
+# The deepest level from pos up to end, where a statement at pos is on the level depth, as read_stmt counts it. The
+# cases from the one at cases on count as those of an if. It may count one level more than there is, never less.
+fn deepest(src: str, pos: int, end: int, depth: int, cases: int) -> int {
+	mut most := depth
+	mut around := depth
+	mut level := depth
+	mut signs := 0
+	mut in_match := false
+	mut ended := false
+	mut at := pos
+	for at < end {
+		k := kind(src, at)
+		mut next := token.next(src, at)
+		mut inner := level + signs + 1
+		mut last := inner
+		if opens(k) {
+			close := close_of(src, at)
+			if k == "{" {
+				inner = level + 1
+				if in_match {
+					inner = level
+				}
+				in_match = false
+			}
+			last = deepest(src, next, close, inner, cases)
+			next = close
+		}
+		if k == "FSTR" {
+			mut brace := first_brace(src, at)
+			for byte_at(src, brace) == 123 {
+				value := deepest(src, embedded(src, brace), close_brace(src, brace), inner, cases)
+				if value > last {
+					last = value
+				}
+				brace = next_brace(src, brace)
+			}
+		}
+		if last > most {
+			most = last
+		}
+		if k == "NEWLINE" {
+			if at > pos and token.next(src, pos) == cases and next < end and case_condition(src, next) >= 0 {
+				around = around + 1
+			}
+			level = around
+		}
+		if k == "elif" or (k == "=>" and kind(src, next) != "{") {
+			level = level + 1
+		}
+		if k == "not" or k == "**" or (is_unary(k) and not ended) {
+			signs = signs + 1
+		} elif k == "NEWLINE" or k == "=>" or k == "elif" or k == "," or k == "and" or k == "or" {
+			signs = 0
+		}
+		if k == "match" {
+			in_match = true
+		}
+		ended = ends_value(token.text(src, at))
+		at = next
+	}
+	return most
+}
+
+# The bracket that closes the one at pos.
+fn close_of(src: str, pos: int) -> int {
+	mut open := 1
+	mut at := token.next(src, pos)
+	for open > 0 {
+		k := kind(src, at)
+		if opens(k) {
+			open = open + 1
+		}
+		if closes(k) {
+			open = open - 1
+		}
+		if open > 0 {
+			at = token.next(src, at)
+		}
+	}
+	return at
+}

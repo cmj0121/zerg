@@ -19,6 +19,7 @@ zerg run hello.zg                    # build it and run it
 zerg hello.zg -o hello               # build the program hello
 zerg build -c hello.zg -o hello.c    # write it as one C file, without a C compiler
 zerg test                            # run the tests of every _test.zg
+zerg lint hello.zg                   # warn about code that has a more standard form
 ```
 
 `hello.c` 是完整的程式，不再需要 Zerg 的任何東西。在任何有 C 編譯器的機器上，
@@ -46,7 +47,20 @@ demo.zg:3:5: count is not mut [E220]
   help: declare it as mut count := ...
 ```
 
-`zerg explain E220` 說明這條規則，並附上違反它與遵守它的程式。
+## 代碼
+
+`zerg build` 以 `E` 代碼拒絕錯誤的程式。`zerg lint` 以 `L` 代碼警告正確、但有更標準寫法的程式。
+第一個數字指出它屬於哪一類：
+
+| 代碼           | `E`：錯誤                 | `L`：警告                    |
+| -------------- | ------------------------- | ---------------------------- |
+| `E1xx`、`L1xx` | token 與語法              | 有更短的標準寫法，例如 sugar |
+| `E2xx`、`L2xx` | import、名稱與宣告        | 多餘或不精確的宣告           |
+| `E3xx`、`L3xx` | 型別與常數                | 型別容易誤解的運算           |
+| `E4xx`、`L4xx` | 函式的流程、`main` 與測試 | 分支與流程的寫法             |
+
+`zerg explain E220` 說明該代碼的規則，並附上違反它與遵守它的程式。
+[docs/errors.zh-TW.md](docs/errors.zh-TW.md) 與 [docs/lint.zh-TW.md](docs/lint.zh-TW.md) 列出所有代碼。
 
 ## 開始使用
 

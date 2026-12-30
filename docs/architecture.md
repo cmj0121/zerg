@@ -39,8 +39,8 @@ C. These are in `GRAMMAR`, but not in `zerg0`:
 - a [`struct`](language.md#struct) and `object{}`, and an [`enum`](language.md#enum); it reads a `.` after any value, but
   has no type with a field
 - [`print`](language.md#print) of anything but a `str`, [`assert`](language.md#assert),
-  [sugar](language.md#the-sugar), [shadowing](language.md#shadowing) and
-  [a declaration with a type](language.md#the-type-of-a-variable)
+  [sugar](language.md#the-sugar) but for [`elif`](language.md#elif), [shadowing](language.md#shadowing)
+  and [a declaration with a type](language.md#the-type-of-a-variable)
 - [`break` and `continue`](language.md#break-and-continue), a [`list`](language.md#list) but for the few forms
   of a `list[byte]` that read a source, [`for x in xs`](language.md#for-x-in-xs), and a
   [list comprehension](language.md#a-list-comprehension)

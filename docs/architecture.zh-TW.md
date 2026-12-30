@@ -39,7 +39,8 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 - [`struct`](language.zh-TW.md#struct) 與 `object{}`，以及 [`enum`](language.zh-TW.md#enum)；
   它讀得懂任何值之後的 `.`，但沒有任何型別有欄位
 - `str` 以外的 [`print`](language.zh-TW.md#print)、[`assert`](language.zh-TW.md#assert)、
-  [sugar](language.zh-TW.md#sugar)、[shadow](language.zh-TW.md#shadow)，以及[寫出型別的宣告](language.zh-TW.md#變數的型別)
+  [sugar](language.zh-TW.md#sugar)（[`elif`](language.zh-TW.md#elif) 除外）、[shadow](language.zh-TW.md#shadow)，
+  以及[寫出型別的宣告](language.zh-TW.md#變數的型別)
 - [`break` 與 `continue`](language.zh-TW.md#break-與-continue)、[`list`](language.zh-TW.md#list)（讀取原始碼所需的幾種
   `list[byte]` 寫法除外）、[`for x in xs`](language.zh-TW.md#for-x-in-xs)，以及
   [list comprehension](language.zh-TW.md#list-comprehension)

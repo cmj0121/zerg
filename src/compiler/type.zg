@@ -417,13 +417,11 @@ fn primary_type(src: str, pos: int, functions: str, variables: str) -> str {
 			)
 		}
 		at = syntax.read_call_args(src, token.next(src, method), 0)
+	} elif scope.is_place(src, pos, variables) {
+		typ = scope.type_of(variables, token.text(src, pos))
 	} else {
-		if scope.is_place(src, pos, variables) {
-			typ = scope.type_of(variables, token.text(src, pos))
-		} else {
-			typ = operand_type(src, pos, functions, variables)
-			at = syntax.operand_end(src, pos)
-		}
+		typ = operand_type(src, pos, functions, variables)
+		at = syntax.operand_end(src, pos)
 	}
 	typ = part_type(src, pos, at, typ, functions, variables)
 	end := syntax.parts_end(src, at)
@@ -982,16 +980,14 @@ pub fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
 			if is_open(found) {
 				check_alone(src, at, syntax.read_add(src, at, 0), found)
 			}
-		} else {
-			if found != typ {
-				mut rule := (
-					declared(src, pos, functions) + ", and argument " + str(count) + " is " + scope.type_name(src, typ)
-				)
-				if word == "len" {
-					rule = rule + " or a list"
-				}
-				want(src, at, found, typ, rule)
+		} elif found != typ {
+			mut rule := (
+				declared(src, pos, functions) + ", and argument " + str(count) + " is " + scope.type_name(src, typ)
+			)
+			if word == "len" {
+				rule = rule + " or a list"
 			}
+			want(src, at, found, typ, rule)
 		}
 		i = i + len(typ) + 1
 		at = token.next(src, syntax.read_value(src, at, 0))
@@ -1359,12 +1355,10 @@ fn same(src: str, pos: int, op: int, left: str, right: str, end: int, types: str
 		if one != other and scope.has(types, one) and scope.has(types, other) {
 			if scope.is_integer(one) and scope.is_integer(other) {
 				why = why + "; Zerg never converts by itself; " + one + "(...) and " + other + "(...) convert a value"
+			} elif other == "bool" or other == "str" or (other == "float" and one != "str") {
+				why = why + "; " + converts(one, other)
 			} else {
-				if other == "bool" or other == "str" or (other == "float" and one != "str") {
-					why = why + "; " + converts(one, other)
-				} else {
-					why = why + "; " + converts(other, one)
-				}
+				why = why + "; " + converts(other, one)
 			}
 		}
 		source.refuse(

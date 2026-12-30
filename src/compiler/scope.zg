@@ -147,10 +147,8 @@ pub fn exports(src: str, functions: str) -> str {
 		names = names + line_entry(number, source.module(src) + "." + syntax.import_word(src, pos))
 		if syntax.is_pub(src, pos) {
 			names = names + module + "=" + syntax.import_path(src, pos) + ":"
-		} else {
-			if source.is_mod(src) {
-				names = names + "private " + module
-			}
+		} elif source.is_mod(src) {
+			names = names + "private " + module
 		}
 		pos = token.next(src, syntax.read_import(src, pos))
 	}
@@ -612,15 +610,13 @@ pub fn check_type(src: str, start: int, functions: str) {
 pub fn check_struct(src: str, pos: int, functions: str, variables: str) {
 	if syntax.called_name(src, pos) != pos and not has(variables, token.text(src, pos)) {
 		check_type(src, pos, functions)
-	} else {
-		if syntax.called_name(src, pos) != pos or not has(functions, "type " + defined_at(src, pos, functions)) {
-			source.refuse(
-				src, pos, "E231",
-				syntax.shown(src, pos) + " is not a struct",
-				"only a struct is created with { }, and no struct of this file has the name",
-				""
-			)
-		}
+	} elif syntax.called_name(src, pos) != pos or not has(functions, "type " + defined_at(src, pos, functions)) {
+		source.refuse(
+			src, pos, "E231",
+			syntax.shown(src, pos) + " is not a struct",
+			"only a struct is created with { }, and no struct of this file has the name",
+			""
+		)
 	}
 	typ := defined_at(src, pos, functions)
 	if is_enum(functions, typ) {
@@ -731,22 +727,20 @@ pub fn check_name(src: str, pos: int, called: bool, functions: str, variables: s
 				""
 			)
 		}
-	} else {
-		if has(functions, word) {
-			if not called {
-				source.refuse(
-					src, pos, "E222",
-					word + " is a function, not a value",
-					(
-						word + place(functions, "", word)
-						+ ", and a function can only be called: no variable holds one, and none changes"
-					),
-					""
-				)
-			}
-		} else {
-			check_other(src, pos, called, functions)
+	} elif has(functions, word) {
+		if not called {
+			source.refuse(
+				src, pos, "E222",
+				word + " is a function, not a value",
+				(
+					word + place(functions, "", word)
+					+ ", and a function can only be called: no variable holds one, and none changes"
+				),
+				""
+			)
 		}
+	} else {
+		check_other(src, pos, called, functions)
 	}
 }
 

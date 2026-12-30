@@ -25,20 +25,14 @@ const INCLUDE := "#include \"zerg.h\"\n"
 fn main() {
 	if arg(0) == "explain" {
 		explain(arg(1))
+	} elif arg(0) == "fmt" {
+		format.files()
+	} elif arg(0) == "run" {
+		run()
+	} elif arg(0) == "test" {
+		test()
 	} else {
-		if arg(0) == "fmt" {
-			format.files()
-		} else {
-			if arg(0) == "run" {
-				run()
-			} else {
-				if arg(0) == "test" {
-					test()
-				} else {
-					compile()
-				}
-			}
-		}
+		compile()
 	}
 }
 

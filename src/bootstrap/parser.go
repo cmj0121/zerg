@@ -164,6 +164,20 @@ func (p *parser) block() []*Stmt {
 	return body
 }
 
+// branch reads an if, or an elif: that is an else with one if in it.
+func (p *parser) branch(s *Stmt) {
+	p.next()
+	s.Value = p.expr()
+	s.Body = p.block()
+	if p.at("elif") {
+		nested := &Stmt{Kind: "if", Line: p.tokens[0].Line}
+		p.branch(nested)
+		s.Else = []*Stmt{nested}
+	} else if p.take("else") {
+		s.Else = p.block()
+	}
+}
+
 func (p *parser) stmt() *Stmt {
 	s := &Stmt{Kind: p.tokens[0].Kind, Line: p.tokens[0].Line}
 	switch s.Kind {
@@ -189,12 +203,7 @@ func (p *parser) stmt() *Stmt {
 			s.Value = p.named(s.Name)
 		}
 	case "if":
-		p.next()
-		s.Value = p.expr()
-		s.Body = p.block()
-		if p.take("else") {
-			s.Else = p.block()
-		}
+		p.branch(s)
 	case "for":
 		p.next()
 		s.Value = p.expr()

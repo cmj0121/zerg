@@ -4,10 +4,11 @@
 # The names declared so far, and what each one means.
 #
 # They are one str, each with its type after a '=': ":f:=int(str,)" is fn f(a: str) -> int, and
-# ":a:=str" is a variable; ":a:=str mut" is one that may change. ":return:=int:" among the
-# variables is the result of the function they are in: no variable has the name of a keyword. No
-# name holds a ':' or a '='. A block gets the names around it as a value, so its own names end with
-# it. The newest variable comes first, so a name means the last one declared with it.
+# ":g:=(str mut,)" is fn g(a: &mut str); ":a:=str" is a variable, and ":a:=str mut" one that may change, as a
+# &mut parameter does. ":return:=int:" among the variables is the result of the function they are in: no
+# variable has the name of a keyword. No name holds a ':' or a '='. A block gets the names around it as a
+# value, so its own names end with it. The newest variable comes first, so a name means the last one
+# declared with it.
 #
 # Among the functions, ":import b:=a/b:" is the module b of this file, whose path is a/b,
 # ":a/b.f:=int(str,)" is a function that a/b.zg makes public, and ":private a/b.g" is one it
@@ -275,7 +276,7 @@ pub fn type_at(names: str, pos: int) -> str {
 	return slice(names, pos, end)
 }
 
-# The types of the parameters of a function, as "str,int,)".
+# The types of the parameters of a function, as "str,int,)". One with a &mut is as "str mut,".
 pub fn param_types(functions: str, word: str) -> str {
 	return params_at(functions, meaning_at(functions, word))
 }
@@ -284,6 +285,16 @@ pub fn param_types(functions: str, word: str) -> str {
 pub fn params_at(functions: str, at: int) -> str {
 	from := at + len(type_at(functions, at)) + 1
 	return bytes.up_to(functions, from, ")") + ")"
+}
+
+# Tells whether the parameter whose type starts at at of types has a &mut.
+pub fn is_mut_type(types: str, at: int) -> bool {
+	return byte_at(types, at + len(type_at(types, at))) == 32
+}
+
+# Where the type of the parameter after the one at at of types starts, or the ')'.
+pub fn after_type(types: str, at: int) -> int {
+	return at + len(bytes.up_to(types, at, ",")) + 1
 }
 
 # variables with one more, before all the others: meaning starts with its type.
@@ -948,8 +959,10 @@ fn check_exported(src: str, pos: int, called: bool, functions: str) {
 pub fn check_mut(src: str, pos: int, variables: str) {
 	word := token.text(src, pos)
 	if not is_mut(variables, word) {
+		mut rule := "only a variable declared with mut can change"
 		mut help := "declare it as mut " + word + " := ..."
 		if is_param(variables, word) {
+			rule = "a parameter can change only with a &mut before its type"
 			help = "start the function with mut " + word + " := " + word
 		}
 		if is_taken(variables, word) {
@@ -964,10 +977,7 @@ pub fn check_mut(src: str, pos: int, variables: str) {
 		source.refuse(
 			src, pos, "E220",
 			word + " is not mut",
-			(
-				"only a variable declared with mut can change, and line " + line_of(variables, word) + " declares "
-				+ word + " without it"
-			),
+			rule + ", and line " + line_of(variables, word) + " declares " + word + " without it",
 			help
 		)
 	}

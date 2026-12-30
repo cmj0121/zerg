@@ -1,0 +1,25 @@
+E322: a &mut parameter takes only a variable
+
+A function changes the variable that its &mut parameter gets, so the argument is the name of a
+variable. A number, a constant, a field, an item or any other expression has no variable of its own
+to change. Give the value a name with mut first.
+
+wrong:
+fn add_one(n: &mut int) {
+	n = n + 1
+}
+
+fn main() {
+	add_one(1)
+}
+
+right:
+fn add_one(n: &mut int) {
+	n = n + 1
+}
+
+fn main() {
+	mut n := 1
+	add_one(n)
+	print n
+}

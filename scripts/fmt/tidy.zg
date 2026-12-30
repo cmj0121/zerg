@@ -35,6 +35,8 @@ fn f(a: int) -> int {
 	return ~a
 }  # done
 
+fn g(a: &mut int, b: &mut str) {}
+
 struct Point {
 	x: int
 

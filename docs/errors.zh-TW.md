@@ -206,6 +206,8 @@ fn main() {
 | `E319` | 常數不形成循環                                   | `the constants form a cycle: ...`                |
 | `E320` | 常數不以 `float` 計算                            | `a constant cannot compute with float; ...`      |
 | `E321` | 常數不引發 exception                             | `int overflow`, `division by zero`, and others   |
+| `E322` | `&mut` 參數只接受變數                            | `a &mut parameter takes only a variable`         |
+| `E323` | 一次呼叫只把一個變數給一個 `&mut` 參數           | `<name> is already given to a &mut ...`          |
 | `E401` | 程式有 `main`                                    | `the program has no main`                        |
 | `E402` | `main` 不是 `pub`                                | `main cannot be pub`                             |
 | `E403` | `main` 不接受參數                                | `main takes no parameters`                       |
@@ -288,6 +290,7 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `a name`                          | `primary_expr`、`operand`                | `.` 之後                             |
 | `a name`                          | `function`、`constant`、`struct`、`enum` | 定義的名稱                           |
 | `a name`                          | `param`、`type`                          | `,` 之後的參數、型別                 |
+| `'mut'`                           | `param`                                  | 參數的 `&` 之後                      |
 | `a name`                          | `field`、`fields`                        | 欄位                                 |
 | `a name`                          | `list_for`                               | list 裡的 `for` 之後                 |
 | `'in'`                            | `list_for`                               | 該名稱之後                           |
@@ -334,6 +337,8 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `for` 之後的 `} elif b {`  | `the end of the line` | 該 `elif`              |
 | 一行開頭的 `elif b {`      | `a statement or '}'`  | 該 `elif`              |
 | 當成變數名稱的 `elif := 1` | `a statement or '}'`  | 該 `elif`              |
+| 參數以外的型別之前的 `&`   | `a name`              | 該 `&`                 |
+| `f(&mut n)`                | `a value`             | 該 `&`                 |
 
 `in` 除非緊接在 `for` 與單獨一個名稱之後，否則在條件或述句結束的地方被拒絕。list 裡的第二個 `for` 或 `if`，在應該是
 `]` 的地方被拒絕。範圍不是值，因此其他地方的 `..` 在它之前的值結束的地方被拒絕。
@@ -418,7 +423,7 @@ NEWLINE，所以 parser 停在它的行尾，或 `fields` 中更後面的一行�
 | `<name> is already an enum`               | 宣告的名稱 | 該檔案的某個 `enum` 已有這個名稱               |
 | `<name> is already a module`              | 宣告的名稱 | 該檔案的某個 import 已有這個名稱               |
 | `<name> is already declared`              | 宣告的名稱 | 在它之前的參數已有這個名稱                     |
-| `<name> is already a mut variable; ...`   | 宣告的名稱 | scope 內的某個 `mut` 變數已有這個名稱          |
+| `<name> is already a mut variable; ...`   | 宣告的名稱 | scope 內的 `mut` 變數或 `&mut` 參數已有它      |
 | `<name> is not a type`                    | 該型別     | 變數的型別不是任何一種型別                     |
 | `<name> is not declared`                  | 使用的名稱 | 沒有任何函式、常數或變數有這個名稱             |
 | `<name> is a function, not a value`       | 使用的名稱 | 函式之後沒有 `(`，或是指派給函式               |
@@ -426,7 +431,7 @@ NEWLINE，所以 parser 停在它的行尾，或 `fields` 中更後面的一行�
 | `<name> is not a function`                | 使用的名稱 | 變數或常數之後有 `(`                           |
 | `<name> is a constant, and never changes` | 使用的名稱 | 指派給常數                                     |
 | `<name> is a variant, and never changes`  | 該變體     | 指派給它                                       |
-| `<name> is not mut`                       | 使用的名稱 | 它、它的項目或它的 list 會改變，但它不是 `mut` |
+| `<name> is not mut`                       | 使用的名稱 | 它、它的部分或它的 list 會改變，但它不是 `mut` |
 | `this is never reached`                   | 該述句     | 它之前的述句結束了每條路徑                     |
 | `this is never reached`                   | 該情況     | 它之前有不帶條件的 `_`                         |
 | `<name> is a variable; ...`               | 使用的名稱 | 以變數作為情況的值                             |
@@ -570,6 +575,8 @@ NEWLINE，所以 parser 停在它的行尾，或 `fields` 中更後面的一行�
 | `<type> has no function <name>`                        | 函式的名稱  | 位於變數或它的一部分之後                     |
 | `<name> changes only the list of a variable`           | 函式的名稱  | 位於其他值的項目之後                         |
 | `the result of <name> is not used`                     | 函式的名稱  | 有結果的呼叫單獨成為述句                     |
+| `a &mut parameter takes only a variable`               | 該引數      | 它不是單獨一個變數的名稱                     |
+| `<name> is already given to a &mut ...`                | 該引數      | 它之前的引數是同一個變數                     |
 
 - 有些位置需要特定的型別：條件（也包括 `assert` 的條件），以及 `and`、`or` 與 `not` 的每一側是 `bool`；引數是其參數的型別；指派是其變數的型別；
   寫出型別的宣告是該型別；`return` 是函式結果的型別；索引是 `int`；list 的項目是它之前的項目的型別。
@@ -588,6 +595,7 @@ NEWLINE，所以 parser 停在它的行尾，或 `fields` 中更後面的一行�
 | `and`、`or`        | 每一側，檢查完才讀取下一側                                                            |
 | 其他運算子         | 讀完兩側之後，檢查兩側                                                                |
 | 呼叫               | 名稱、引數的數量，再由左到右檢查每個引數                                              |
+| `&mut` 參數的引數  | 是否為變數、該變數是否為 `mut`、是否已給了另一個 `&mut` 參數，再檢查型別              |
 | 呼叫 list 的函式   | 變數、每個索引、該 list 是否有這個函式、變數是否為 `mut`，之後與呼叫相同              |
 | 轉型               | 引數的數量、引數，再檢查引數的型別                                                    |
 | 單獨成為述句的呼叫 | 整個呼叫，再檢查它沒有結果                                                            |

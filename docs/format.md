@@ -56,6 +56,7 @@ Between two tokens of a line there is one space, but none:
 - after `(`, `[` and `.`, and before `)`, `]`, `,`, `:` and `.`;
 - around the `..` and the `..=` of a range, as in `0..n`;
 - after a `-` or a `~` with one side: one that follows no name, value, `)`, `]` or `}`;
+- between the `&` and the `mut` of a parameter, as in `x: &mut int`;
 - before a `(` after a name, which is a call, and before a `[` after a name, a value, `)`, `]` or `list`;
 - around the `{` and the `}` of a struct that is created, as in `Point{x: 1}`, and inside `{}`.
 

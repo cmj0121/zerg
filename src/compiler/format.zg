@@ -732,7 +732,7 @@ fn space(prev: str, word: str, tight: bool, closes: bool) -> bool {
 	if word == ")" or word == "]" or word == "," or word == ":" or word == "." {
 		return false
 	}
-	if word == "}" and prev == "{" {
+	if (word == "}" and prev == "{") or (word == "mut" and prev == "&") {
 		return false
 	}
 	if word == "(" and is_name(prev) {

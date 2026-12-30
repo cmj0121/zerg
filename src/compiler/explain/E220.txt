@@ -1,7 +1,8 @@
 E220: only a variable declared with mut changes
 
 A variable that is declared with := never changes, nor does an item or a field of it. Declare it
-with mut to change it.
+with mut to change it. A parameter changes only with a &mut before its type, and so does the variable
+of the caller, which is a mut one too. Without it, mut x := x starts a copy that changes.
 
 wrong:
 fn main() {

@@ -42,6 +42,8 @@ syntax match zergType "\<\%(int\|uint\|byte\|rune\|float\|bool\|str\)\>" contain
 syntax match zergResult "\<\h\w*\>\%(\.\h\w*\)*" contained contains=zergObject
 " The type of the items of a list follows its '[', and is perhaps a list too.
 syntax match zergItems "\[" contained skipwhite nextgroup=zergList,zergResult
+" A parameter may have a &mut before its type.
+syntax match zergReference "&\s*mut\>" contained skipwhite nextgroup=zergType
 syntax match zergConversion "\<\%(int\|uint\|byte\|rune\|float\|str\)\>\ze\s*("
 
 " The variants of an enum, each with the types of its values in ( ).
@@ -51,7 +53,7 @@ syntax region zergHeld start="(" end=")" contained contains=zergType,zergObject,
 " ---- Operators ----
 
 syntax match zergOperator "[-+*/%<>=&|^~]\|//\|=>\|[=!<>:]=\|\.\.=\?"
-syntax match zergColon ":=\@!" skipwhite nextgroup=zergType
+syntax match zergColon ":=\@!" skipwhite nextgroup=zergReference,zergType
 syntax match zergArrow "->" skipwhite nextgroup=zergList,zergResult
 
 " ---- Literals ----
@@ -94,6 +96,7 @@ highlight default link zergFunction Function
 highlight default link zergCall Function
 highlight default link zergBuiltin Special
 highlight default link zergType Type
+highlight default link zergReference Keyword
 highlight default link zergList Type
 highlight default link zergResult Type
 highlight default link zergStruct Type

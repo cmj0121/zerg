@@ -154,7 +154,7 @@ A name in scope may be declared again when it never changes. The new variable sh
 | The name in scope                           | May be shadowed                                           |
 | ------------------------------------------- | --------------------------------------------------------- |
 | a variable without `mut`, or a parameter    | yes, in the same block and in a block inside              |
-| a `mut` variable                            | no, not in a block inside either                          |
+| a `mut` variable, or a `&mut` parameter     | no, not in a block inside either                          |
 | any other name: a function, a `struct`, ... | no, wherever the file defines it, also after the variable |
 
 ```zerg
@@ -285,7 +285,8 @@ fn main() {
 - A value is created with the name and the value of every field, in the order of the definition, on one line or
   [on several](#the-lines).
 - Only a field of a `mut` variable can change, also one further inside, as in `line.from.x = 1`.
-- An assignment, an argument and a `return` copy the value: a change of one never shows in the other.
+- An assignment, an argument and a `return` copy the value: a change of one never shows in the other. Only
+  [a `&mut` parameter](#a-mut-parameter) is no copy.
 - `Point(...)` is kept for a function that creates a `Point`, which Zerg does not have yet.
 - No operator but [`==` and `!=`](#the-comparison-of-two-structs) takes a `struct`, a `match` takes none, and no
   constant is one.
@@ -398,7 +399,8 @@ fn main() {
   `list index out of range`.
 - Only an item of a `mut` variable can change, also one further inside. The indexes run first, then the value, and then
   the item changes.
-- An assignment, an argument and a `return` copy the list: a change of one never shows in the other.
+- An assignment, an argument and a `return` copy the list: a change of one never shows in the other. Only
+  [a `&mut` parameter](#a-mut-parameter) is no copy.
 - `==` and `!=` compare the lengths, and then each item. No other operator takes a list, a `match` takes none, and no
   constant is one.
 
@@ -693,6 +695,38 @@ fn main() {
 - `pub import` also makes the module public, under its own name, so it takes no `as`. It may name every module that
   `mod.zg` can import, also one outside the folder.
 - The modules and the definitions of `mod.zg` share their names, as in any file.
+
+## A &mut parameter
+
+A function changes a variable of its caller through a parameter with a `&mut` before its type:
+
+```zerg
+fn add_one(x: &mut int) {
+    x = x + 1
+}
+
+fn add_two(x: &mut int) {
+    add_one(x)
+    add_one(x)
+}
+
+fn main() {
+    mut n := 1
+    add_two(n)
+    print n             # 3
+}
+```
+
+- The `&mut` belongs to the parameter and not to the type: `x` is an `int`. A parameter of every type may have one, and
+  nothing else has: no variable, result, field or item.
+- The argument is the name of a `mut` variable, and the call does not mark it. A field or an item, as in `add_one(p.x)`,
+  is an error.
+- In the function, `x` follows the rules of a `mut` variable. It is assigned to, its fields and items change, `append`
+  and the others change it, another `&mut` parameter takes it, and no new variable shadows it.
+- `y := x` is a copy, as always, so a change of `y` never shows in the caller.
+- Every argument runs before the function gets the variable. So for `f(x: &mut int, y: int)`, the `y` of `f(n, n)` is a
+  copy of `n` from before the call. In `n + g(n)`, the `n` on the left is read before `g` changes it.
+- One call does not give the same variable to two `&mut` parameters.
 
 ## return
 

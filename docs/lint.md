@@ -86,6 +86,7 @@ A code is `L` and three digits. The first digit means what it does in [a code of
 | `L203` | something changes each `mut` variable       | `<name> never changes`                           |
 | `L301` | a `/` has no integer on both of its sides   | `/ of two integers gives a float`                |
 | `L401` | a chain that compares one name is a `match` | `each condition compares <name> with a constant` |
+| `L402` | a `match` has a case with a value           | `no case of this match has a value`              |
 
 ### L201
 
@@ -221,3 +222,41 @@ demo.zg:3:5: each condition compares kind with a constant [L401]
 - Every comment stays. One inside a condition goes above its case.
 - A chain with both `true` and `false`, no `else`, and a `return`, a `break` or a `continue` at the end of each path
   gives no warning: as a `match` it covers every value, so what follows it would be an error, `E406`.
+
+### L402
+
+A `match` whose cases are all `_ if`, perhaps with a last `_`, is an `if`. The warning is about the `match`, and its
+`help` is the whole [`if`](language.md#elif):
+
+```text
+demo.zg:3:5: no case of this match has a value [L402]
+  |
+3 |     match n {
+  |     ^^^^^
+  why: each case has only a condition, and if and elif are for conditions
+  help: write it as
+    if n < 0 {
+        print "below"
+    } elif n < 10 {
+        print "small"
+    } else {
+        print "large"
+    }
+```
+
+| The `match`                                                           | Warning                                   |
+| --------------------------------------------------------------------- | ----------------------------------------- |
+| each case is a `_ if`, also with a last `_`                           | yes                                       |
+| its conditions are those of [an `L401`](#l401), as in `_ if n == 1`   | yes, with a `match` that has these values |
+| its value calls a function or may stop the program, as `f()`, `xs[i]` | yes, with `_ := f()` above the `if`       |
+| it has only a `_`                                                     | no                                        |
+| a case has a value                                                    | no                                        |
+| its value is an `enum`                                                | no                                        |
+
+- A last `_` becomes the `else`. Without one there is no `else`.
+- Every comment stays. One above a case goes into its block, and one above the first case goes above the `if`.
+- When the `match` is the only statement of a case, and a `_ := f()` or a comment goes above the `if`, the `help` has a
+  block around them.
+- A variable that only the value of the `match` read has [an `L201`](#l201) once the value is gone.
+- Each `elif` is [one level](errors.md#the-parser) deeper. A `match` whose `if` would have more than 100 levels gives no
+  warning.

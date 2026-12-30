@@ -178,6 +178,50 @@ func (p *parser) branch(s *Stmt) {
 	}
 }
 
+// cases reads the cases of a match on the name value, up to its '}': the first is an if, and its else has the others.
+func (p *parser) cases(s *Stmt, value Token) {
+	s.Kind = "if"
+	s.Value = p.fits(value)
+	s.Body = p.caseBody()
+	if p.take("}") {
+		return
+	}
+	if p.at("NAME") && p.tokens[0].Text == "_" {
+		p.next()
+		s.Else = p.caseBody()
+		p.expect("}")
+		return
+	}
+	nested := &Stmt{Line: p.tokens[0].Line}
+	p.cases(nested, value)
+	s.Else = []*Stmt{nested}
+}
+
+// fits reads the values of a case as the condition that value is one of them.
+func (p *parser) fits(value Token) *Expr {
+	equal := func() *Expr {
+		return &Expr{Token: Token{"==", "==", value.Line}, Args: []*Expr{{Token: value}, p.operand()}}
+	}
+	left := equal()
+	for p.at("|") {
+		line := p.next().Line
+		left = &Expr{Token: Token{"or", "or", line}, Args: []*Expr{left, equal()}}
+	}
+	return left
+}
+
+func (p *parser) caseBody() []*Stmt {
+	var body []*Stmt
+	p.expect("=>")
+	if p.at("{") {
+		body = p.block()
+	} else {
+		body = append(body, p.stmt())
+	}
+	p.expect("NEWLINE")
+	return body
+}
+
 func (p *parser) stmt() *Stmt {
 	s := &Stmt{Kind: p.tokens[0].Kind, Line: p.tokens[0].Line}
 	switch s.Kind {
@@ -204,6 +248,12 @@ func (p *parser) stmt() *Stmt {
 		}
 	case "if":
 		p.branch(s)
+	case "match":
+		p.next()
+		value := p.expect("NAME")
+		p.expect("{")
+		p.expect("NEWLINE")
+		p.cases(s, value)
 	case "for":
 		p.next()
 		s.Value = p.expr()

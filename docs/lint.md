@@ -14,7 +14,8 @@ be. `zerg build` shows no warning.
 zerg lint main.zg
 ```
 
-It reads `main.zg` and every file that it imports with `pkg:`, but warns about nothing in the standard library.
+It reads `main.zg` and every file that it imports with `pkg:`, but warns about nothing in the standard library. It reads
+[the tests](language.md#the-tests-of-a-module) beside each of them too, only to find [what they call](#l202).
 
 ```text
 demo.zg:4:15: / of two integers gives a float [L301]
@@ -29,7 +30,7 @@ demo.zg:4:15: / of two integers gives a float [L301]
 ## What zerg lint does
 
 1. It checks the whole program first. An error is shown as `zerg build` shows it, with the same exit code and no
-   warning.
+   warning. Then it checks each `_test.zg` beside a file, and shows an error in one as `zerg test` does.
 2. It finds every warning of every file, and never stops at the first one. A file comes after all that it imports, and
    the warnings of a file are in the order of the source.
 3. It writes them to stderr, each in the form of [a refusal](errors.md#the-contract-of-every-refusal). The last line is
@@ -64,10 +65,11 @@ A code is `L` and three digits. The first digit means what it does in [a code of
 - Of a code without a rule, `zerg explain` says `no warning has the code <code>; the codes are in docs/lint.md`, and
   exits 1.
 
-| Code   | Rule                                      | Message                           |
-| ------ | ----------------------------------------- | --------------------------------- |
-| `L201` | something reads each variable             | `<name> is never read`            |
-| `L301` | a `/` has no integer on both of its sides | `/ of two integers gives a float` |
+| Code   | Rule                                        | Message                           |
+| ------ | ------------------------------------------- | --------------------------------- |
+| `L201` | something reads each variable               | `<name> is never read`            |
+| `L202` | something calls each function without `pub` | `<name> is never called`          |
+| `L301` | a `/` has no integer on both of its sides   | `/ of two integers gives a float` |
 
 ### L201
 
@@ -101,6 +103,33 @@ Remove each change of the variable too. One that calls a function becomes `_ := 
 
 - Each variable counts alone, also when it [shadows](language.md#shadowing) one with the same name.
 - A parameter gives no warning, and neither does the `x` of a `for x in xs`, also in a list: a `for` always names it.
+
+### L202
+
+A function without `pub` that nothing calls is code that never runs. The warning is about its name:
+
+```text
+demo.zg:5:4: old_total is never called [L202]
+  |
+5 | fn old_total(n: int) -> int {
+  |    ^^^^^^^^^
+  why: old_total has no pub, and nothing in demo.zg or demo_test.zg calls it
+  help: delete old_total
+```
+
+Delete the whole function.
+
+| The function                                                      | Warning                        |
+| ----------------------------------------------------------------- | ------------------------------ |
+| another function of its file calls it, also above its declaration | no                             |
+| only the `_test.zg` beside its file calls it                      | no                             |
+| only the function itself calls it                                 | yes                            |
+| nothing calls it                                                  | yes                            |
+| it is `pub`                                                       | no: another program may use it |
+| it is `main`                                                      | no                             |
+
+- A `_test.zg` only tells what is called, and gives no warning of its own.
+- A function that only an unused one calls gives a warning once that one is deleted.
 
 ### L301
 

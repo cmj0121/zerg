@@ -15,7 +15,8 @@ SPDX-FileCopyrightText: 2026 cmj
 zerg lint main.zg
 ```
 
-它讀取 `main.zg` 與它以 `pkg:` import 的每個檔案，但不警告標準函式庫中的任何程式碼。
+它讀取 `main.zg` 與它以 `pkg:` import 的每個檔案，但不警告標準函式庫中的任何程式碼。它也讀取每個檔案旁邊的
+[測試](language.zh-TW.md#模組的測試)，只用來找出[測試呼叫了哪些函式](#l202)。
 
 ```text
 demo.zg:4:15: / of two integers gives a float [L301]
@@ -29,7 +30,8 @@ demo.zg:4:15: / of two integers gives a float [L301]
 
 ## zerg lint 做什麼
 
-1. 它先檢查整個程式。有錯誤時，顯示的訊息與 exit code 都和 `zerg build` 相同，而且沒有警告。
+1. 它先檢查整個程式。有錯誤時，顯示的訊息與 exit code 都和 `zerg build` 相同，而且沒有警告。接著它檢查每個檔案旁邊的
+   `_test.zg`，其中的錯誤顯示得與 `zerg test` 相同。
 2. 它找出每個檔案的每則警告，不會在第一則停下。一個檔案排在它 import 的所有檔案之後，同一個檔案的警告依原始碼的順序。
 3. 它把警告寫到 stderr，每則的格式都與[拒絕](errors.zh-TW.md#所有拒絕的約定)相同。最後一行是總結：幾則警告、在幾個檔案，
    以及每個代碼各有幾則，例如 `3 warnings in 2 files: L201 2, L301 1`。
@@ -60,10 +62,11 @@ demo.zg:4:15: / of two integers gives a float [L301]
   而對第二個沒有任何輸出。
 - 代碼沒有規則時，`zerg explain` 印出 `no warning has the code <code>; the codes are in docs/lint.md`，並以 1 結束。
 
-| 代碼   | 規則                     | 訊息                              |
-| ------ | ------------------------ | --------------------------------- |
-| `L201` | 每個變數都有程式碼讀取它 | `<name> is never read`            |
-| `L301` | `/` 的兩邊不都是整數     | `/ of two integers gives a float` |
+| 代碼   | 規則                                  | 訊息                              |
+| ------ | ------------------------------------- | --------------------------------- |
+| `L201` | 每個變數都有程式碼讀取它              | `<name> is never read`            |
+| `L202` | 每個沒有 `pub` 的函式都有程式碼呼叫它 | `<name> is never called`          |
+| `L301` | `/` 的兩邊不都是整數                  | `/ of two integers gives a float` |
 
 ### L201
 
@@ -96,6 +99,33 @@ demo.zg:2:5: count is never read [L201]
 
 - 每個變數分開計算，[shadow](language.zh-TW.md#shadow) 同名的變數時也一樣。
 - 參數沒有警告，`for x in xs` 的 `x` 也沒有，在 list 裡也一樣：`for` 一定要為它命名。
+
+### L202
+
+沒有 `pub`、也沒有任何程式碼呼叫的函式，永遠不會執行。警告指向它的名稱：
+
+```text
+demo.zg:5:4: old_total is never called [L202]
+  |
+5 | fn old_total(n: int) -> int {
+  |    ^^^^^^^^^
+  why: old_total has no pub, and nothing in demo.zg or demo_test.zg calls it
+  help: delete old_total
+```
+
+請刪除整個函式。
+
+| 函式                                               | 有警告嗎                 |
+| -------------------------------------------------- | ------------------------ |
+| 同一個檔案的其他函式呼叫它，寫在它的宣告之前也一樣 | 沒有                     |
+| 只有檔案旁邊的 `_test.zg` 呼叫它                   | 沒有                     |
+| 只有它自己呼叫自己                                 | 有                       |
+| 沒有任何程式碼呼叫它                               | 有                       |
+| 它是 `pub`                                         | 沒有：其他程式可能會用它 |
+| 它是 `main`                                        | 沒有                     |
+
+- `_test.zg` 只用來判斷函式有沒有被呼叫，本身不會有警告。
+- 只有一個沒用到的函式呼叫它時，刪除那個函式之後才會有警告。
 
 ### L301
 

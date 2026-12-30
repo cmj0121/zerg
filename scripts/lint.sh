@@ -4,8 +4,8 @@
 
 # Proves what docs/lint.md says of zerg lint: it shows every warning of every file of the program and then a summary,
 # in the order of the files and of the source, and exits with 1; it says nothing about a program without one; it
-# refuses a wrong program as zerg build does; and zerg build shows no warning. scripts/explain.sh proves the program
-# of each code. It runs from the root of the repository, after make build.
+# refuses a wrong program as zerg build does, and a wrong file of tests as zerg test does; and zerg build shows no
+# warning. scripts/explain.sh proves the program of each code. It runs from the root of the repository, after make build.
 set -eu
 
 root=$(pwd -P)
@@ -192,6 +192,173 @@ silent "the help of L201" read.zg
 cmp out want || fail "the help of L201: it prints $(cat out)"
 echo "ok    the help of L201"
 
+# Each row of the table of L202, and a function that only an unused one calls. The _test.zg beside the file calls two
+# functions, and its own warnings are not shown.
+mkdir -p called/a
+cat >called/demo.zg <<'END_ZG'
+import "pkg:a/b"
+
+const LIMIT := 3
+
+fn old_total(n: int) -> int {
+	return below(n)
+}
+
+fn below(n: int) -> int {
+	return n
+}
+
+fn main() {
+	print f"{in_text(1)}"
+	xs := [in_list(x) for x in [1, 2] if in_condition(x)]
+	print xs
+	if b.shown() == LIMIT {
+		print late(2)
+	}
+}
+
+fn late(n: int) -> int {
+	return n
+}
+
+fn in_text(n: int) -> int {
+	return n
+}
+
+fn in_list(n: int) -> int {
+	return n
+}
+
+fn in_condition(n: int) -> bool {
+	return n > 1
+}
+
+fn again(n: int) -> int {
+	return 0 if n == 0
+	return again(n - 1)
+}
+
+fn tested() -> int {
+	return 1
+}
+
+pub fn public() -> int {
+	return 2
+}
+END_ZG
+cat >called/demo_test.zg <<'END_ZG'
+import "pkg:only_tests"
+
+fn test_tested() {
+	unread := 1 / 2
+	assert helper() == only_tests.one()
+}
+
+fn helper() -> int {
+	return tested()
+}
+
+fn unused() {
+}
+END_ZG
+cat >called/only_tests.zg <<'END_ZG'
+pub fn one() -> int {
+	return 1
+}
+
+fn not_of_the_program() {
+}
+END_ZG
+cat >called/a/b.zg <<'END_ZG'
+pub fn shown() -> int {
+	return 3
+}
+
+fn lost() {
+}
+
+fn tested() {
+}
+
+fn main() {
+}
+END_ZG
+cat >called/a/b_test.zg <<'END_ZG'
+fn test_tested() {
+	tested()
+}
+END_ZG
+cat >want <<'END_SAID'
+called/a/b.zg:5:4: lost is never called [L202]
+  |
+5 | fn lost() {
+  |    ^^^^
+  why: lost has no pub, and nothing in a/b.zg or a/b_test.zg calls it
+  help: delete lost
+called/demo.zg:5:4: old_total is never called [L202]
+  |
+5 | fn old_total(n: int) -> int {
+  |    ^^^^^^^^^
+  why: old_total has no pub, and nothing in demo.zg or demo_test.zg calls it
+  help: delete old_total
+called/demo.zg:38:4: again is never called [L202]
+   |
+38 | fn again(n: int) -> int {
+   |    ^^^^^
+  why: again has no pub, and only again itself calls it
+  help: delete again
+3 warnings in 2 files: L202 3
+END_SAID
+lint 1 called/demo.zg
+cmp said want || fail "L202: zerg lint says $(cat said)"
+echo "ok    every row of L202"
+
+# Without their file of tests, the functions that only it calls have a warning too, which names no such file.
+mkdir alone alone/a
+cp called/demo.zg alone/
+cp called/a/b.zg alone/a/
+lint 1 alone/demo.zg
+sed -n 's/^\(.*\): .*\[L202\]$/\1/p' said >places
+printf 'alone/a/b.zg:5:4\nalone/a/b.zg:8:4\nalone/demo.zg:5:4\nalone/demo.zg:38:4\nalone/demo.zg:43:4\n' >want
+cmp places want || fail "L202 without tests: the places are $(cat places)"
+grep -qx '  why: tested has no pub, and nothing in demo.zg calls it' said || fail "L202 without tests: zerg lint says $(cat said)"
+echo "ok    L202 without tests"
+
+# drop <function> <file>: does what the help of L202 says
+drop() {
+	sed "/^fn $1(/,/^}/d" "$2" >dropped
+	mv dropped "$2"
+}
+"$root/bin/zerg" run --no-cache called/demo.zg >want
+drop old_total called/demo.zg
+drop again called/demo.zg
+drop lost called/a/b.zg
+lint 1 called/demo.zg
+[ "$(sed -n '1p; $p' said)" = "called/demo.zg:6:4: below is never called [L202]
+1 warning in 1 file: L202 1" ] || fail "the help of L202: zerg lint says $(cat said)"
+drop below called/demo.zg
+silent "the help of L202" called/demo.zg
+"$root/bin/zerg" run --no-cache called/demo.zg >out
+cmp out want || fail "the help of L202: it prints $(cat out)"
+echo "ok    the help of L202"
+
+# wrong_tests <name> <text>: zerg lint refuses the file of tests with this text as zerg test does, with no warning
+wrong_tests() {
+	printf 'fn main() {\n\tprint 1 / 2\n}\n\nfn lost() {\n}\n' >tests.zg
+	printf '%b' "$2" >tests_test.zg
+	! "$root/bin/zerg" test tests.zg >said 2>&1 || fail "$1: zerg test takes it"
+	sed '1d; /^$/,$d' said >want
+	[ -s want ] || fail "$1: zerg test says $(cat said)"
+	lint 1 tests.zg
+	cmp said want || fail "$1: zerg lint says $(cat said)"
+}
+wrong_tests "a wrong type in the tests" 'fn test() {\n\tx: int = "a"\n}\n'
+wrong_tests "a syntax error in the tests" 'fn test() {\n\tprint (\n}\n'
+wrong_tests "a name of the module in the tests" 'fn lost() {\n}\n'
+wrong_tests "a wrong import in the tests" 'import "pkg:gone"\n'
+printf 'fn main() {\n\tx: int = "a"\n}\n' >tests.zg
+echo "ok    wrong tests"
+
 # same <name> <file>: zerg lint refuses the program as zerg build does
 same() {
 	code=0
@@ -209,6 +376,7 @@ same "a syntax error" syntax.zg
 same "no main" nomain.zg
 same "an error after a file with a warning" app/wrong.zg
 same "no file" missing.zg
+same "an error before those of the tests" tests.zg
 echo "ok    a wrong program"
 
 # usage <argument>...: zerg lint takes one file, and no option

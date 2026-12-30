@@ -33,7 +33,7 @@ silent() {
 	[ ! -s said ] || fail "$1: zerg lint says $(cat said)"
 }
 
-cp scripts/lint/places.zg scripts/lint/reads.zg "$dir/"
+cp scripts/lint/*.zg "$dir/"
 cd "$dir"
 
 # Two warnings, one with a side on several lines.
@@ -79,6 +79,8 @@ every() {
 }
 every places.zg L301
 every reads.zg L201
+printf 'pub fn set(n: &mut int, m: int) {\n\tn = m\n}\n\npub fn look(n: int) {\n\tprint n\n}\n' >setter.zg
+every changes.zg L203
 
 # A file comes after what it imports. The one without a warning does not count, nor does the standard library.
 mkdir -p app/a
@@ -191,6 +193,37 @@ silent "the help of L201" read.zg
 "$root/bin/zerg" run --no-cache read.zg >out
 cmp out want || fail "the help of L201: it prints $(cat out)"
 echo "ok    the help of L201"
+
+# What L203 says of each form of a declaration. Without each mut that it names, the program has no warning, and prints
+# the same.
+lint 1 changes.zg
+sed -n '/^  help: /p' said | head -n 3 >helps
+printf '  help: write %s\n' 'a := 1' 'b: int = 2' 'c := Point{x: show(3), items: []}' >want
+cmp helps want || fail "the help of L203: it is $(cat helps)"
+sed -n 's/^changes\.zg:\([0-9]*\):.*\[L203\]$/\1s|mut ||/p' said >without
+sed -f without changes.zg >exact.zg
+silent "the help of L203" exact.zg
+"$root/bin/zerg" run --no-cache changes.zg >want
+"$root/bin/zerg" run --no-cache exact.zg >out
+cmp out want || fail "the help of L203: it prints $(cat out)"
+cat >limit.zg <<'END_ZG'
+fn main() {
+	mut limit := 10
+	print limit
+}
+END_ZG
+cat >want <<'END_SAID'
+limit.zg:2:6: limit never changes [L203]
+  |
+2 | 	mut limit := 10
+  | 	    ^^^^^
+  why: limit is declared with mut, and nothing changes it after line 2
+  help: write limit := 10
+1 warning in 1 file: L203 1
+END_SAID
+lint 1 limit.zg
+cmp said want || fail "L203: zerg lint says $(cat said)"
+echo "ok    the help of L203"
 
 # Each row of the table of L202, and a function that only an unused one calls. The _test.zg beside the file calls two
 # functions, and its own warnings are not shown.
@@ -420,7 +453,7 @@ refused() {
 mkdir work
 built 0 whole.zg
 cp work/out old
-for file in demo.zg places.zg reads.zg app/main.zg slash.zg unread.zg alone/demo.zg; do
+for file in demo.zg places.zg reads.zg changes.zg app/main.zg slash.zg unread.zg alone/demo.zg; do
 	lint 1 "$file"
 	cp said want
 	refused "a warning" 1 "$file"

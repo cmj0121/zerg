@@ -184,7 +184,23 @@ fn taken(s: Shape) {
 	}
 }
 
+# A call reads the variable that it gives to a &mut parameter, whole or in part, and no parameter has a warning.
+fn set(n: &mut int) {  # 0
+	n = 1
+}
+
+fn given() {
+	mut n := 0  # 0
+	set(n)
+	mut p := Point{x: 1, items: [1]}  # 0
+	set(p.x)
+	mut xs := [1]  # 0
+	i := 0  # 0
+	set(xs[i])
+}
+
 fn main() {
+	given()
 	unused(1, "")
 	print returned()
 	read()

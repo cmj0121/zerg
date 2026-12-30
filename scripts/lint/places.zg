@@ -107,7 +107,17 @@ fn blocks(n: int, x: float) {
 	}
 }
 
+fn halve(n: &mut int, x: &mut float) {
+	x = n / 2  # 1
+	x = x / 2
+	n = n // 2
+}
+
 fn main() {
+	mut whole := 5
+	mut part := 1.0
+	halve(whole, part)
+	print whole / 2 + part  # 1
 	places(3, 1.5)
 	blocks(5, 2.0)
 	print ratio(1, 2)

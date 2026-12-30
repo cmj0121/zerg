@@ -5,6 +5,10 @@
 #
 # Each function returns the warnings that it finds, in the order of the source. They are one str: each has its
 # code, then its text, and then a zero byte, which no text has. A rule gives its own through report alone.
+#
+# Among the warnings of a function are notes about its variables, which end with a zero byte too: "declared 12",
+# "mut 12" or "taken 12" where the one whose name is at 12 is declared, without a mut, with it or by a case, and
+# "read 12" where a value reads it. unread turns them into warnings, once it has all of the function.
 
 import "pkg:bytes"
 import "pkg:check"
@@ -45,6 +49,11 @@ pub fn program(files: str) -> str {
 # One warning about the place pos of src. The rest is as in source.refuse.
 fn report(src: str, pos: int, code: str, message: str, why: str, help: str) -> str {
 	return code + source.describe(src, pos, code, message, why, help) + "\0"
+}
+
+# A note about the variable whose name is declared at the position place.
+fn note(what: str, place: str) -> str {
+	return what + " " + place + "\0"
 }
 
 # The text of each warning in found, on lines of its own.
@@ -124,11 +133,99 @@ fn definitions(src: str, functions: str) -> str {
 		}
 		if syntax.definition(src, pos) == "fn" {
 			variables := check.parameters(src, pos, source.line_of(src, name), functions)
-			found = found + block(src, syntax.signature_end(src, pos), functions, variables)
+			found = found + unread(src, block(src, syntax.signature_end(src, pos), functions, variables), functions)
 		}
 		pos = token.next(src, end)
 	}
 	return found
+}
+
+# The warnings in found, of a whole function, with an L201 in place of the note of each variable that nothing reads.
+fn unread(src: str, found: str, functions: str) -> str {
+	notes := "\0" + found
+	mut all := ""
+	mut at := 0
+	for at < len(found) {
+		entry := bytes.up_to(found, at, "\0")
+		what := bytes.up_to(entry, 0, " ")
+		if what == "declared" or what == "mut" or what == "taken" {
+			place := slice(entry, len(what) + 1, len(entry))
+			if bytes.after_part(notes, "\0" + note("read", place)) < 0 {
+				all = all + report_unread(src, integer.number(place), what, functions)
+			}
+		} elif what != "read" {
+			all = all + entry + "\0"
+		}
+		at = at + len(entry) + 1
+	}
+	return all
+}
+
+# L201: nothing reads the variable whose name is at pos. what is the word of its note.
+fn report_unread(src: str, pos: int, what: str, functions: str) -> str {
+	word := token.text(src, pos)
+	mut help := "write _ in place of " + word
+	if what != "taken" {
+		help = "remove this declaration"
+		value := syntax.declared_value(src, pos)
+		end := syntax.read_value(src, value, 0)
+		if has_call(src, value, end, functions) {
+			help = (
+				"write _ := " + syntax.on_one_line(src, value, end) + " to run " + run(src, value, end, functions)
+				+ " and drop its result"
+			)
+		}
+	}
+	if what == "mut" {
+		help = help + "; also remove each change of " + word
+	}
+	return report(
+		src, pos, "L201",
+		word + " is never read",
+		"nothing reads " + word + " after line " + str(source.line_of(src, pos)) + " declares it",
+		help
+	)
+}
+
+# What the value from pos up to end runs: the name of its function when it is only a call.
+fn run(src: str, pos: int, end: int, functions: str) -> str {
+	if syntax.kind(src, pos) == "NAME" and syntax.is_call(src, pos) and syntax.operand_end(src, pos) == end {
+		if not is_variant(src, pos, functions) {
+			return syntax.shown(src, pos)
+		}
+	}
+	return "it"
+}
+
+# Tells whether a value from pos up to end calls a function. A variant with its values looks like a call, and is none.
+fn has_call(src: str, pos: int, end: int, functions: str) -> bool {
+	mut at := pos
+	for at < end {
+		k := syntax.kind(src, at)
+		if k == "FSTR" {
+			mut brace := syntax.first_brace(src, at)
+			for byte_at(src, brace) == 123 {
+				if has_call(src, syntax.embedded(src, brace), syntax.close_brace(src, brace), functions) {
+					return true
+				}
+				brace = syntax.next_brace(src, brace)
+			}
+		}
+		if k == "NAME" {
+			if is_variant(src, at, functions) {
+				at = syntax.called_name(src, at)
+			} elif token.text(src, token.next(src, at)) == "(" {
+				return true
+			}
+		}
+		at = token.next(src, at)
+	}
+	return false
+}
+
+# Tells whether the name used at pos is a variant, and not a function or a field of a variable.
+fn is_variant(src: str, pos: int, functions: str) -> bool {
+	return scope.is_variant(src, pos, functions) and scope.has(functions, scope.known_as(src, pos, functions))
 }
 
 # The warnings of the block at start, or of the only statement of a case; around holds the variables of the blocks
@@ -146,7 +243,18 @@ fn block(src: str, start: int, functions: str, around: str) -> str {
 		} elif word == "match" {
 			found = found + cases(src, pos, functions, variables)
 		} else {
-			found = found + values(src, first_value(src, pos), end, functions, variables)
+			name := syntax.declared(src, pos)
+			if name >= 0 and word == "mut" {
+				found = found + note("mut", str(name))
+			} elif name >= 0 {
+				found = found + note("declared", str(name))
+			}
+			if name < 0 and syntax.kind(src, pos) == "NAME" and scope.is_place(src, pos, variables) {
+				# A change of a variable reads what is in its indexes and after them, but not the variable.
+				found = found + tokens(src, token.next(src, pos), end, false, functions, variables)
+			} else {
+				found = found + values(src, first_value(src, pos), end, functions, variables)
+			}
 			variables = check.check_stmt(src, pos, functions, variables)
 		}
 		pos = token.next(src, end)
@@ -206,6 +314,7 @@ fn cases(src: str, pos: int, functions: str, variables: str) -> str {
 		mut inner := variables
 		if is_enum and token.text(src, at) != "_" {
 			inner = check.take_values(src, at, functions, variables)
+			found = found + taken(src, at)
 		}
 		condition := syntax.case_condition(src, at)
 		if condition >= 0 {
@@ -213,6 +322,19 @@ fn cases(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 		found = found + block(src, syntax.case_body(src, at), functions, inner)
 		at = token.next(src, syntax.read_case(src, at, 0))
+	}
+	return found
+}
+
+# The notes of the names that the case at pos takes out of its variant.
+fn taken(src: str, pos: int) -> str {
+	mut found := ""
+	mut at := token.next(src, syntax.called_name(src, pos))
+	for at < syntax.read_case_value(src, pos) {
+		if syntax.kind(src, at) == "NAME" {
+			found = found + note("taken", str(at))
+		}
+		at = token.next(src, at)
 	}
 	return found
 }
@@ -228,6 +350,7 @@ fn tokens(src: str, pos: int, end: int, first: bool, functions: str, variables: 
 	mut found := ""
 	mut starts := first
 	mut ended := false
+	mut dotted := false
 	mut at := pos
 	for at < end {
 		word := token.text(src, at)
@@ -246,6 +369,13 @@ fn tokens(src: str, pos: int, end: int, first: bool, functions: str, variables: 
 			if syntax.kind(src, at) == "FSTR" {
 				found = found + embedded(src, at, functions, variables)
 			}
+			# After a '.' is a field or a function, and before a ':' the field of a struct that is created.
+			if syntax.kind(src, at) == "NAME" and not dotted and token.text(src, next) != ":" {
+				if scope.has(variables, word) {
+					found = found + note("read", scope.declared_at(variables, word))
+				}
+			}
+			dotted = word == "."
 			if word == "[" and syntax.list_for(src, at) >= 0 {
 				found = found + made_list(src, at, functions, variables)
 				next = token.next(src, syntax.list_for_end(src, syntax.list_for(src, at)))

@@ -66,7 +66,41 @@ A code is `L` and three digits. The first digit means what it does in [a code of
 
 | Code   | Rule                                      | Message                           |
 | ------ | ----------------------------------------- | --------------------------------- |
+| `L201` | something reads each variable             | `<name> is never read`            |
 | `L301` | a `/` has no integer on both of its sides | `/ of two integers gives a float` |
+
+### L201
+
+A variable that nothing reads is code that does nothing, or a wrong name. The warning is about the name in its
+declaration:
+
+```text
+demo.zg:2:5: count is never read [L201]
+  |
+2 |     count := load()
+  |     ^^^^^
+  why: nothing reads count after line 2 declares it
+  help: write _ := load() to run load and drop its result
+```
+
+| The variable                        | Write                                                |
+| ----------------------------------- | ---------------------------------------------------- |
+| its value calls a function          | [`_ := f()`](language.md#a-value-that-is-not-needed) |
+| its value calls none                | nothing: remove the declaration                      |
+| a `match` takes it out of an `enum` | `_` in its place, as in `Shape.Rect(w, _)`           |
+
+Remove each change of the variable too. One that calls a function becomes `_ := f()`.
+
+| Code                                                                      | Reads `x` or `xs`            |
+| ------------------------------------------------------------------------- | ---------------------------- |
+| `x` in an expression, a condition, an `f"{x}"`, an `assert` or a `return` | yes                          |
+| `f(x)`, an argument of a function                                         | yes                          |
+| `x = x + 1`                                                               | yes, on the right of the `=` |
+| `x = 1`, `x.y = 1` or `xs[0] = 1`                                         | no                           |
+| `xs.append(1)` as a statement                                             | no                           |
+
+- Each variable counts alone, also when it [shadows](language.md#shadowing) one with the same name.
+- A parameter gives no warning, and neither does the `x` of a `for x in xs`, also in a list: a `for` always names it.
 
 ### L301
 

@@ -60,9 +60,42 @@ demo.zg:4:15: / of two integers gives a float [L301]
   而對第二個沒有任何輸出。
 - 代碼沒有規則時，`zerg explain` 印出 `no warning has the code <code>; the codes are in docs/lint.md`，並以 1 結束。
 
-| 代碼   | 規則                 | 訊息                              |
-| ------ | -------------------- | --------------------------------- |
-| `L301` | `/` 的兩邊不都是整數 | `/ of two integers gives a float` |
+| 代碼   | 規則                     | 訊息                              |
+| ------ | ------------------------ | --------------------------------- |
+| `L201` | 每個變數都有程式碼讀取它 | `<name> is never read`            |
+| `L301` | `/` 的兩邊不都是整數     | `/ of two integers gives a float` |
+
+### L201
+
+沒有任何程式碼讀取的變數，不是多餘的程式碼，就是寫錯了名稱。警告指向宣告中的名稱：
+
+```text
+demo.zg:2:5: count is never read [L201]
+  |
+2 |     count := load()
+  |     ^^^^^
+  why: nothing reads count after line 2 declares it
+  help: write _ := load() to run load and drop its result
+```
+
+| 變數                         | 寫法                                       |
+| ---------------------------- | ------------------------------------------ |
+| 它的值呼叫了函式             | [`_ := f()`](language.zh-TW.md#不需要的值) |
+| 它的值沒有呼叫函式           | 不寫：刪除宣告                             |
+| `match` 從 `enum` 取出的變數 | 改用 `_`，例如 `Shape.Rect(w, _)`          |
+
+之後對這個變數的每次修改也要刪除；修改時有呼叫函式的，改成 `_ := f()`。
+
+| 程式碼                                                 | 讀取了 `x` 或 `xs` 嗎 |
+| ------------------------------------------------------ | --------------------- |
+| `x` 出現在運算式、條件、`f"{x}"`、`assert` 或 `return` | 是                    |
+| `f(x)`，當成函式的引數                                 | 是                    |
+| `x = x + 1`                                            | 是，在 `=` 的右邊     |
+| `x = 1`、`x.y = 1` 或 `xs[0] = 1`                      | 否                    |
+| 單獨一行的 `xs.append(1)`                              | 否                    |
+
+- 每個變數分開計算，[shadow](language.zh-TW.md#shadow) 同名的變數時也一樣。
+- 參數沒有警告，`for x in xs` 的 `x` 也沒有，在 list 裡也一樣：`for` 一定要為它命名。
 
 ### L301
 

@@ -1019,7 +1019,7 @@ fn changed_type(src: str, pos: int, at: int, count: int, changed: str, functions
 		not scope.is_place(src, at, variables)
 		or syntax.read_value(src, at, 0) != syntax.parts_end(src, token.next(src, at))
 	) {
-		dropped := given_type(src, at, functions, variables)
+		_ := given_type(src, at, functions, variables)
 		source.refuse(
 			src, at, "E322",
 			"a &mut parameter takes only a variable, or a field or an item of one",

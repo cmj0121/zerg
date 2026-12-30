@@ -1,8 +1,8 @@
-E322: a &mut parameter takes only a variable
+E322: a &mut parameter takes a variable or a part of one
 
-A function changes the variable that its &mut parameter gets, so the argument is the name of a
-variable. A number, a constant, a field, an item or any other expression has no variable of its own
-to change. Give the value a name with mut first.
+A function changes what its &mut parameter gets, so the argument is what may stand on the left of
+an =: a variable, or a field or an item of one, as in add_one(p.x) and add_one(xs[0]). A number, a
+constant or any other expression has nothing to change. Give the value a name with mut first.
 
 wrong:
 fn add_one(n: &mut int) {

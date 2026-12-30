@@ -597,9 +597,11 @@ as `a/b.P`, or a list of one of them, as `list[int]`. It is `list[]` for an empt
 | `<type> has no function <name>`                        | the function's name | after a variable, or a part of it    |
 | `<name> changes only the list of a variable`           | the function's name | after an item of any other value     |
 | `the result of <name> is not used`                     | the function's name | a call with a result, as a statement |
-| `a &mut parameter takes only a variable`               | the argument        | it is no name of a variable alone    |
-| `<name> is already given to a &mut ...`                | the argument        | an argument before it is the same    |
+| `a &mut parameter takes only a variable, ...`          | the argument        | no variable, or field or item of one |
+| `<name> is already given to a &mut ...`                | the argument        | one before it has the same variable  |
 
+- Two parts of one variable are the same variable for a `&mut` parameter, so `swap(p.x, p.y)` is refused, as
+  `swap(n, n)` is.
 - A place needs a type: a condition, also that of an `assert`, and each side of `and`, `or` and `not`, a `bool`; an
   argument that of its parameter; an assignment that of its variable; a declaration with a type that type; a `return`
   that of the result; an index an `int`; an item of a list the type of those before it.
@@ -621,7 +623,7 @@ The order of the checks in one statement:
 | `and`, `or`           | each side, before the next one is read                                                     |
 | any other operator    | both sides, after both are read                                                            |
 | a call                | its name, the number of its arguments, then each argument from left to right               |
-| a `&mut` argument     | that it is a variable, that this is `mut`, that no other one has it, then its type         |
+| a `&mut` argument     | that it is a variable, or a field or an item of one, then as below                         |
 | a list's function     | the variable, each index, that the list has it, that the variable is `mut`, then as a call |
 | a conversion          | the number of its arguments, the argument, then its type                                   |
 | a call as a statement | the whole call, then that it has no result                                                 |
@@ -636,6 +638,10 @@ The order of the checks in one statement:
 | a `for x in xs`       | the list, its type, the name, then the block                                               |
 | a `for i in a..b`     | both bounds, that they have one integer type, the name, then the block                     |
 | a `match`             | its value, then each case as below; then that an `enum` is covered                         |
+
+A `&mut` argument that is a variable, or a field or an item of one, is checked in the order: that the variable is `mut`,
+that no `&mut` argument before it has the same variable, each field and index, its type. Any other argument is checked
+as an expression, and then refused.
 
 A case is checked in the order: that it can be reached, its values, its condition, its statements. Of a range, each
 bound is checked as a value, and then that the range is not empty.

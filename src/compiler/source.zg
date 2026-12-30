@@ -358,12 +358,10 @@ fn mark(src: str, start: int, pos: int, end: int) -> str {
 	for i < end {
 		if byte_at(src, i) == 9 and i != pos {
 			below = below + "\t"
+		} elif i < pos {
+			below = below + " "
 		} else {
-			if i < pos {
-				below = below + " "
-			} else {
-				below = below + "^"
-			}
+			below = below + "^"
 		}
 		i = bytes.character_end(src, i)
 	}

@@ -421,10 +421,8 @@ fn format(src: str) -> str {
 					}
 					out = out + held
 					held = ""
-				} else {
-					if wants_blank(out, pending, depth, fn_end, is_fn, open, first == "}") {
-						out = out + "\n"
-					}
+				} elif wants_blank(out, pending, depth, fn_end, is_fn, open, first == "}") {
+					out = out + "\n"
 				}
 				out = out + tabs(level)
 			}
@@ -579,14 +577,10 @@ fn code(line: str, indent: str) -> str {
 					out = out + "\n"
 				}
 				out = out + "\n" + here
-			} else {
-				if is_comment {
-					out = out + "  "
-				} else {
-					if space(prev, word, unary or opened, closes) and not (word == "{" and not is_block) {
-						out = out + " "
-					}
-				}
+			} elif is_comment {
+				out = out + "  "
+			} elif space(prev, word, unary or opened, closes) and not (word == "{" and not is_block) {
+				out = out + " "
 			}
 			out = out + word
 			tight = syntax.opens(word) or (is_comment and tight and breaks == 0)
@@ -596,10 +590,8 @@ fn code(line: str, indent: str) -> str {
 			}
 			if is_block {
 				open = open + "B" + here
-			} else {
-				if syntax.opens(word) {
-					open = open + word + here
-				}
+			} elif syntax.opens(word) {
+				open = open + word + here
 			}
 			if not is_comment {
 				if starts {

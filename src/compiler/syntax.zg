@@ -535,10 +535,8 @@ fn read_function(src: str, pos: int) -> int {
 	at = take(src, at, ")", SIGNATURE)
 	if kind(src, at) == "->" {
 		at = read_type(src, token.next(src, at), SIGNATURE, 0)
-	} else {
-		if kind(src, at) == "NAME" {
-			expected(src, at, describe("{"), SIGNATURE, "write -> " + token.text(src, at))
-		}
+	} elif kind(src, at) == "NAME" {
+		expected(src, at, describe("{"), SIGNATURE, "write -> " + token.text(src, at))
 	}
 	return read_block(src, at, 0)
 }

@@ -83,6 +83,8 @@ every places.zg L301
 every reads.zg L201
 printf 'pub fn set(n: &mut int, m: int) {\n\tn = m\n}\n\npub fn look(n: int) {\n\tprint n\n}\n' >setter.zg
 every changes.zg L203
+printf 'pub const MOST := 7\n\npub fn most() -> int {\n\treturn MOST\n}\n' >limits.zg
+every chains.zg L401
 
 # A file comes after what it imports. The one without a warning does not count, nor does the standard library.
 mkdir -p app/a
@@ -226,6 +228,131 @@ END_SAID
 lint 1 limit.zg
 cmp said want || fail "L203: zerg lint says $(cat said)"
 echo "ok    the help of L203"
+
+# do_match <file>: puts the match that the first L401 in said prints in place of its chain in the file, whose lines
+# are indented as zerg fmt does it
+do_match() {
+	awk '
+		NR == FNR {
+			if (!at && /\[L401\]$/) { split($0, part, ":"); at = part[2]; from = part[3] }
+			else if (at && !match_text && $0 == "  help: write it as") on = 1
+			else if (on && /^[^\t]/) on = 0
+			else if (on) match_text = match_text $0 "\n"
+			next
+		}
+		FNR == at {
+			match($0, /^\t*/)
+			close_line = substr($0, 1, RLENGTH) "}"
+			sub(/^\t*/, "", match_text)
+			printf "%s%s", substr($0, 1, from - 1), match_text
+			in_chain = 1
+			next
+		}
+		in_chain {
+			if (index($0, close_line) == 1 && $0 !~ /^\t*} (elif|else)/) in_chain = 0
+			next
+		}
+		{ print }
+	' said "$1" >matched.new
+	mv matched.new "$1"
+}
+
+# ran <file>: what the program prints, what it says and its exit code
+ran() {
+	code=0
+	"$root/bin/zerg" run --no-cache "$1" 2>&1 || code=$?
+	echo "exit $code"
+}
+
+# all_matches <file>: does what each L401 of the file says. The program then has no warning, is formatted, has the
+# comments that it had, and does the same.
+all_matches() {
+	ran "$1" >want
+	grep -o '#[ a-z0-9].*' "$1" | sort >comments
+	lint 1 "$1"
+	left=$(grep -c '\[L401\]$' said)
+	while [ "$left" -gt 0 ]; do
+		lint 1 "$1"
+		do_match "$1"
+		left=$((left - 1))
+	done
+	silent "the help of L401" "$1"
+	"$root/bin/zerg" fmt --check "$1" >out 2>&1 || fail "the help of L401: $1 is not formatted: $(cat "$1")"
+	grep -o '#[ a-z0-9].*' "$1" | sort >out
+	cmp out comments || fail "the help of L401: the comments of $1 are $(cat out)"
+	ran "$1" >out
+	cmp out want || fail "the help of L401: $1 prints $(cat out)"
+}
+
+# The whole warning of L401, with the constants of an or, an else and comments in each place that keeps one.
+cat >chain.zg <<'END_ZG'
+fn main() {
+	show("add")
+	show("s")
+	show("mul")
+}
+
+fn show(kind: str) {
+	if kind == "add" {
+		print 1 + 2  # a sum
+	} elif (
+		kind == "sub"  # the long name
+		or kind == "s"
+	) {
+		print 1 - 2
+	} else {
+		# any other
+		print "unknown"
+	}  # the end
+}
+END_ZG
+cat >want <<'END_SAID'
+chain.zg:8:2: each condition compares kind with a constant [L401]
+  |
+8 | 	if kind == "add" {
+  | 	^^
+  why: match tells apart the cases of one value, and this chain only does that
+  help: write it as
+	match kind {
+		"add" => print 1 + 2  # a sum
+		# the long name
+		"sub" | "s" => print 1 - 2
+		_ => {
+			# any other
+			print "unknown"
+		}
+	}  # the end
+1 warning in 1 file: L401 1
+END_SAID
+lint 1 chain.zg
+cmp said want || fail "L401: zerg lint says $(cat said)"
+cp chain.zg matched.zg
+all_matches matched.zg
+cp chains.zg matched.zg
+all_matches matched.zg
+grep -qx 'exit 1' want || fail "the help of L401: chains.zg does not fail: $(cat want)"
+
+# A source that is not formatted keeps its own indent, also none, and a ( ) around a condition makes no difference.
+printf 'fn main() {\n    x := 2\n    if ((x == 1) or # one \n        x == - 2) {\n    } elif (x == 2) {\n        print "a"  \n    }\n' >indent.zg
+printf 'if x == 3 {} elif x == 2 {\nprint (1 +\n2)\n}\n}\n' >>indent.zg
+cat >want <<'END_SAID'
+    match x {
+        # one
+        1 | - 2 => {}
+        2 => print "a"
+    }
+match x {
+	3 => {}
+	2 => {
+	print (1 +
+	2)
+	}
+}
+END_SAID
+lint 1 indent.zg
+sed -n '/^ *match/,/^ *}$/p' said >out
+cmp out want || fail "L401 without the style: zerg lint says $(cat said)"
+echo "ok    the help of L401"
 
 # Each row of the table of L202, and a function that only an unused one calls. The _test.zg beside the file calls two
 # functions, and its own warnings are not shown.
@@ -455,7 +582,7 @@ refused() {
 mkdir work
 built 0 whole.zg
 cp work/out old
-for file in demo.zg places.zg reads.zg changes.zg app/main.zg slash.zg unread.zg alone/demo.zg; do
+for file in demo.zg places.zg reads.zg changes.zg chains.zg app/main.zg slash.zg unread.zg alone/demo.zg; do
 	lint 1 "$file"
 	cp said want
 	refused "a warning" 1 "$file"

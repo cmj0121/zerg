@@ -45,13 +45,18 @@ fn compile() {
 	wrong = wrong or arg(source.first_arg() + 3) != "" or (source.is_c() and not bytes.has_at(out, len(out) - 2, ".c"))
 	if wrong {
 		fail(
-			"usage: zerg [build] [--no-cache] <file.zg> -o <out>, zerg build -c <file.zg> -o <out.c>, zerg run [--no-cache] <file.zg> [<argument>...], zerg test [--no-cache] [<file.zg>], zerg fmt <file.zg>..., zerg lint <file.zg> or zerg explain <code>"
+			"usage: zerg [build] [--lint] [--no-cache] <file.zg> -o <out>, zerg build -c <file.zg> -o <out.c>, zerg run [--no-cache] <file.zg> [<argument>...], zerg test [--no-cache] [<file.zg>], zerg fmt <file.zg>..., zerg lint <file.zg> or zerg explain <code>"
 		)
 	}
 	if source.is_c() {
 		write_c(main_program(), out)
 	} else {
-		check_build(build(with_cache(main_program()), out))
+		files := main_files()
+		code := program(files, "")
+		if source.is_linted() {
+			refuse_warnings(files)
+		}
+		check_build(build(with_cache(code), out))
 	}
 }
 
@@ -92,7 +97,12 @@ fn warn() {
 	if source.source() == "" or bytes.has_at(arg(1), 0, "-") or arg(2) != "" {
 		fail("usage: zerg lint <file.zg>")
 	}
-	found := lint.program(main_files())
+	refuse_warnings(main_files())
+}
+
+# Shows every warning about the program with these files, and ends zerg when there is one.
+fn refuse_warnings(files: str) {
+	found := lint.program(files)
 	if found != "" {
 		fail(found)
 	}

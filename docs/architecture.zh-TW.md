@@ -228,6 +228,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 
 兩者都呼叫在 `PATH` 中找到的 `cc`。命令列是 `zerg [build] <file.zg> -o <out>`；`zerg0 -v` 會記錄每個步驟。
 檔案之前的 `--no-cache`（也可放在 `run` 與 `test` 之後）讓建置不使用[快取](#快取)。
+`zerg build --lint <file.zg> -o <out>` 只建出[沒有警告](lint.zh-TW.md#zerg-build---lint)的程式。
 `zerg build -c <file.zg> -o <out.c>` 不呼叫 `cc`，只把[整個程式寫成一個 C 檔案](#zerg-build--c)。
 `zerg run <file.zg> [<argument>...]` 只為這一次執行建出程式，並[執行它](#zerg-run)。
 `zerg test [<file.zg>]` 建出並執行[測試](#zerg-test)。

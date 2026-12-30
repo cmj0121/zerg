@@ -201,17 +201,27 @@ pub fn is_c() -> bool {
 	return arg(0) == "build" and arg(1) == "-c"
 }
 
+# Tells whether zerg builds only a program without a warning.
+pub fn is_linted() -> bool {
+	return arg(0) == "--lint" or (arg(0) == "build" and arg(1) == "--lint")
+}
+
 # Tells whether zerg builds without the cache.
 pub fn is_uncached() -> bool {
 	return arg(after_word()) == "--no-cache"
 }
 
-# The place on the command line after the word that tells what to do. The word build may be left out.
+# The place on the command line after the word that tells what to do, and the --lint after it. The word build may be
+# left out.
 fn after_word() -> int {
+	mut at := 0
 	if arg(0) == "build" or arg(0) == "run" or arg(0) == "test" or arg(0) == "lint" {
-		return 1
+		at = 1
 	}
-	return 0
+	if is_linted() {
+		at = at + 1
+	}
+	return at
 }
 
 # The place of the source on the command line.

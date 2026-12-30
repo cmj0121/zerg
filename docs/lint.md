@@ -8,7 +8,7 @@ SPDX-FileCopyrightText: 2026 cmj
 English | [繁體中文](lint.zh-TW.md)
 
 `zerg lint` warns about code that is right for `zerg build` but easy to read in a wrong way, or longer than it has to
-be. `zerg build` shows no warning.
+be. `zerg build` shows no warning, unless it gets [`--lint`](#zerg-build---lint).
 
 ```sh
 zerg lint main.zg
@@ -45,6 +45,20 @@ demo.zg:4:15: / of two integers gives a float [L301]
 
 Nothing turns a warning off: there is no file of settings, no option and no comment for it. Write the code in the way
 that the `help` tells.
+
+## zerg build --lint
+
+`zerg build --lint main.zg -o main` builds the program only when `zerg lint main.zg` has nothing to say:
+
+| The program    | What `zerg build --lint` does                                                      |
+| -------------- | ---------------------------------------------------------------------------------- |
+| has no warning | it builds the same program as without `--lint`, and exits 0                        |
+| has a warning  | it says what `zerg lint` says, exits 1, builds nothing and leaves `main` as it was |
+| has an error   | it shows the error as without `--lint`, with the same exit code and no warning     |
+
+- It reads the tests beside each file as `zerg lint` does, and refuses an error in one. `zerg build` alone never does.
+- It looks for the warnings also when [the cache](architecture.md#the-cache) has the whole program.
+- `--lint` comes before `--no-cache`. `zerg build -c`, `zerg run` and `zerg test` do not take it.
 
 ## The codes
 

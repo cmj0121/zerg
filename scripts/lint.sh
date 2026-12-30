@@ -4,8 +4,8 @@
 
 # Proves what docs/lint.md says of zerg lint: it shows every warning of every file of the program and then a summary,
 # in the order of the files and of the source, and exits with 1; it says nothing about a program without one; it
-# refuses a wrong program as zerg build does, and a wrong file of tests as zerg test does; and zerg build shows no
-# warning. scripts/explain.sh proves the program of each code. It runs from the root of the repository, after make build.
+# refuses a wrong program as zerg build does, and a wrong file of tests as zerg test does; zerg build shows no
+# warning; and zerg build --lint says the same as zerg lint, and builds only a program without one. scripts/explain.sh proves the program of each code. It runs from the root of the repository, after make build.
 set -eu
 
 root=$(pwd -P)
@@ -392,3 +392,107 @@ usage --no-cache demo.zg
 usage --no-cache
 usage demo.zg -o demo
 echo "ok    the usage"
+
+# built <exit code> <argument>...: runs zerg build with the arguments and -o work/out, which writes only to stderr, into said
+built() {
+	want=$1
+	shift
+	code=0
+	"$root/bin/zerg" build "$@" -o work/out >out 2>said || code=$?
+	[ "$code" = "$want" ] || fail "zerg build $*: it exits $code, and says $(cat said)"
+	[ ! -s out ] || fail "zerg build $*: it prints $(cat out)"
+}
+
+# refused <name> <exit code> <file>: zerg build --lint says what is in the file want. It makes no program, and leaves
+# the one that is there as it was.
+refused() {
+	rm -rf work
+	mkdir work
+	built "$2" --lint "$3"
+	cmp said want || fail "$1: zerg build --lint $3 says $(cat said)"
+	[ -z "$(ls -A work)" ] || fail "$1: zerg build --lint $3 leaves $(ls -A work)"
+	cp old work/out
+	built "$2" --lint "$3"
+	cmp said want || fail "$1: zerg build --lint $3 says $(cat said) when there is a program"
+	[ "$(ls -A work)" = out ] || fail "$1: zerg build --lint $3 leaves $(ls -A work)"
+	cmp work/out old || fail "$1: zerg build --lint $3 changes the program"
+}
+mkdir work
+built 0 whole.zg
+cp work/out old
+for file in demo.zg places.zg reads.zg app/main.zg slash.zg unread.zg alone/demo.zg; do
+	lint 1 "$file"
+	cp said want
+	refused "a warning" 1 "$file"
+done
+echo "ok    zerg build --lint with a warning"
+
+printf 'fn main() {\n\tprint 1 / 2\n}\n' >beside.zg
+printf 'fn test() {\n\tx: int = "a"\n}\n' >beside_test.zg
+for file in type.zg syntax.zg nomain.zg app/wrong.zg missing.zg tests.zg; do
+	code=0
+	"$root/bin/zerg" build "$file" -o none >want 2>&1 || code=$?
+	refused "a wrong program" "$code" "$file"
+done
+lint 1 beside.zg
+cp said want
+grep -q '^beside_test.zg:2:' want || fail "a wrong file of tests: zerg lint says $(cat want)"
+refused "a wrong file of tests" 1 beside.zg
+built 0 beside.zg
+[ ! -s said ] || fail "a wrong file of tests: zerg build says $(cat said)"
+echo "ok    zerg build --lint with an error"
+
+# A cc that notes each file that it compiles tells what the cache has. The cache is one of this test alone.
+real=$(command -v cc)
+export real TEST="$dir"
+mkdir bin home
+cat >bin/cc <<'END_CC'
+#!/bin/sh
+case " $* " in
+*" --version "*) ;;
+*" -c "*) echo file >>"$TEST/ran" ;;
+esac
+exec "$real" "$@"
+END_CC
+chmod +x bin/cc
+# cached <exit code> <argument>...: as built, but with the cache, and with the number of files that cc compiles in ran
+cached() {
+	: >ran
+	(
+		export HOME="$dir/home" ZERG_DEBUG_CC="" PATH="$dir/bin:$PATH"
+		built "$@"
+	) || exit 1
+}
+rm -rf work
+mkdir work
+cached 0 app/main.zg
+[ -s ran ] || fail "the cache: cc compiles no file of a new program"
+cached 0 app/main.zg
+[ ! -s ran ] || fail "the cache: cc compiles a file again"
+cp work/out old
+lint 1 app/main.zg
+cp said want
+cached 1 --lint app/main.zg
+cmp said want || fail "the cache: zerg build --lint says $(cat said)"
+cmp work/out old || fail "the cache: zerg build --lint changes the program"
+
+# Without a warning, the program is the same as without --lint, also with the other option and without the word build.
+cached 0 float.zg
+cp work/out old
+for options in "--lint" "--lint --no-cache"; do
+	rm work/out
+	# shellcheck disable=SC2086 # each option is a word
+	cached 0 $options float.zg
+	[ ! -s said ] || fail "no warning: zerg build $options says $(cat said)"
+	cmp work/out old || fail "no warning: zerg build $options makes another program"
+	[ "$options" != --lint ] || [ ! -s ran ] || fail "no warning: zerg build --lint does not use the cache"
+done
+[ -s ran ] || fail "no warning: zerg build --lint --no-cache uses the cache"
+rm work/out
+"$root/bin/zerg" --lint float.zg -o work/out >said 2>&1 || fail "zerg --lint: it exits $?, and says $(cat said)"
+cmp work/out old || fail "zerg --lint: it makes another program"
+echo "ok    zerg build --lint and the cache"
+
+built 1 --lint
+grep -qF 'usage: zerg [build] [--lint] [--no-cache] <file.zg> -o <out>, ' said || fail "zerg build --lint: it says $(cat said)"
+echo "ok    the usage of zerg build --lint"

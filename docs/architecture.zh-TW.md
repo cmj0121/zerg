@@ -38,8 +38,9 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
 - 帶有 `as` 或 `pub`、或引入其他資料夾檔案的 `import`，以及有兩個 `.` 的名稱
 - [`struct`](language.zh-TW.md#struct) 與 `object{}`，以及 [`enum`](language.zh-TW.md#enum)；
   它讀得懂任何值之後的 `.`，但沒有任何型別有欄位
+- 比對的不是一個名稱的 [`match`](language.zh-TW.md#match)，以及帶有 `if` 或範圍的情況
 - `str` 以外的 [`print`](language.zh-TW.md#print)、[`assert`](language.zh-TW.md#assert)、
-  [sugar](language.zh-TW.md#sugar)（[`elif`](language.zh-TW.md#elif) 除外）、[shadow](language.zh-TW.md#shadow)，
+  [sugar](language.zh-TW.md#sugar)（[`elif`](language.zh-TW.md#elif) 與 `match` 除外）、[shadow](language.zh-TW.md#shadow)，
   以及[寫出型別的宣告](language.zh-TW.md#變數的型別)
 - [`break` 與 `continue`](language.zh-TW.md#break-與-continue)、[`list`](language.zh-TW.md#list)（讀取原始碼所需的幾種
   `list[byte]` 寫法除外）、[`&mut` 參數](language.zh-TW.md#mut-參數)、[`for x in xs`](language.zh-TW.md#for-x-in-xs)，以及

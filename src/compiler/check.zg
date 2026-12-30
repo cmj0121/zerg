@@ -494,7 +494,7 @@ fn check_function(src: str, pos: int, line: int, functions: str) {
 
 # Tells whether every path through the block at start, or through the only statement of a case, ends
 # in a return, or inside a loop in a break or a continue; around holds the variables of the blocks around it.
-fn check_block(src: str, start: int, functions: str, around: str) -> bool {
+pub fn check_block(src: str, start: int, functions: str, around: str) -> bool {
 	mut variables := around
 	mut done := false
 	mut before := start

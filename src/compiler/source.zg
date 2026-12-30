@@ -296,7 +296,7 @@ pub fn file_name(src: str) -> str {
 }
 
 # Where the line of pos starts.
-fn line_start(src: str, pos: int) -> int {
+pub fn line_start(src: str, pos: int) -> int {
 	mut line := source_start(src)
 	mut i := line
 	for i < pos {

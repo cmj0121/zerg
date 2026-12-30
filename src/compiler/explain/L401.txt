@@ -1,0 +1,35 @@
+L401: a chain that compares one name is a match
+
+An if with an elif whose conditions only compare one name with constants tells apart the cases of one
+value, as a match does. Write each constant as a case, those of an or with a | between them, and the else
+as _. A chain with any other condition stays, and so does one about a float or an enum.
+
+wrong:
+fn main() {
+	print size("small")
+	print size("big")
+}
+
+fn size(word: str) -> int {
+	if word == "small" or word == "s" {
+		return 1
+	} elif word == "big" {
+		return 9
+	} else {
+		return 5
+	}
+}
+
+right:
+fn main() {
+	print size("small")
+	print size("big")
+}
+
+fn size(word: str) -> int {
+	match word {
+		"small" | "s" => return 1
+		"big" => return 9
+		_ => return 5
+	}
+}

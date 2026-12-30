@@ -17,8 +17,10 @@
 
 import "pkg:bytes"
 import "pkg:check"
+import "pkg:constant"
 import "pkg:integer"
 import "pkg:package"
+import "pkg:scan"
 import "pkg:scope"
 import "pkg:source"
 import "pkg:syntax"
@@ -349,25 +351,28 @@ fn block(src: str, start: int, functions: str, around: str) -> str {
 	for more {
 		word := token.text(src, pos)
 		end := syntax.read_stmt(src, pos, 0)
-		if word == "if" or word == "for" {
-			found = found + branches(src, pos, functions, variables)
-		} elif word == "match" {
-			found = found + cases(src, pos, functions, variables)
-		} else {
-			name := syntax.declared(src, pos)
-			if name >= 0 and word == "mut" {
-				found = found + note("mut", str(name))
-			} elif name >= 0 {
-				found = found + note("declared", str(name))
+		match word {
+			"if" | "for" => {
+				found = found + check_chain(src, pos, functions, variables)
+				found = found + branches(src, pos, functions, variables)
 			}
-			if name < 0 and syntax.kind(src, pos) == "NAME" and scope.is_place(src, pos, variables) {
-				# A change of a variable reads what is in its indexes and after them, but not the variable.
-				found = found + changed(src, pos, variables)
-				found = found + tokens(src, token.next(src, pos), end, false, functions, variables)
-			} else {
-				found = found + values(src, first_value(src, pos), end, functions, variables)
+			"match" => found = found + cases(src, pos, functions, variables)
+			_ => {
+				name := syntax.declared(src, pos)
+				if name >= 0 and word == "mut" {
+					found = found + note("mut", str(name))
+				} elif name >= 0 {
+					found = found + note("declared", str(name))
+				}
+				if name < 0 and syntax.kind(src, pos) == "NAME" and scope.is_place(src, pos, variables) {
+					# A change of a variable reads what is in its indexes and after them, but not the variable.
+					found = found + changed(src, pos, variables)
+					found = found + tokens(src, token.next(src, pos), end, false, functions, variables)
+				} else {
+					found = found + values(src, first_value(src, pos), end, functions, variables)
+				}
+				variables = check.check_stmt(src, pos, functions, variables)
 			}
-			variables = check.check_stmt(src, pos, functions, variables)
 		}
 		pos = token.next(src, end)
 		more = token.text(src, start) == "{" and token.text(src, pos) != "}"
@@ -621,4 +626,236 @@ fn alone(src: str, pos: int, end: int) -> str {
 		return alone(src, inner, syntax.read_expr(src, inner, 0))
 	}
 	return syntax.on_one_line(src, pos, end)
+}
+
+# L401: the if at pos has an elif, and each of its conditions only compares one variable or constant with constants,
+# each another one. No match takes a float, a list or a struct, and one on an enum has its own cases.
+fn check_chain(src: str, pos: int, functions: str, variables: str) -> str {
+	mut name := token.next(src, pos)
+	for token.text(src, name) == "(" {
+		name = token.next(src, name)
+	}
+	word := token.text(src, name)
+	if token.text(src, pos) != "if" or syntax.kind(src, name) != "NAME" or token.text(src, token.next(src, name)) != "==" {
+		return ""
+	}
+	typ := type.unary_type(src, name, functions, variables)
+	if typ == "float" or scope.is_list(typ) or scope.is_composed(typ) {
+		return ""
+	}
+	mut seen := ":"
+	mut count := 0
+	mut done := true
+	mut at := pos
+	mut more := true
+	for more {
+		start := syntax.block_of(src, at)
+		if compared_end(src, token.next(src, at), word, functions, variables) != start {
+			return ""
+		}
+		for at != start {
+			if token.text(src, at) == "==" {
+				value := constant.case_value(src, token.next(src, at), functions, typ)
+				if scope.has(seen, value) {
+					return ""
+				}
+				seen = seen + value + ":"
+			}
+			at = token.next(src, at)
+		}
+		done = done and check.check_block(src, start, functions, variables)
+		count = count + 1
+		at = syntax.read_block(src, start, 0)
+		more = token.text(src, at) == "elif"
+	}
+	# A match that covers every value ends every path here, and a statement after it is then refused.
+	ends := done and token.text(src, at) != "else" and constant.covers(functions, typ, seen)
+	if count == 1 or ends {
+		return ""
+	}
+	return report(
+		src, pos, "L401",
+		"each condition compares " + word + " with a constant",
+		"match tells apart the cases of one value, and this chain only does that",
+		"write it as\n" + as_match(src, pos, word)
+	)
+}
+
+# The token after the comparisons at pos of the name word with constants, with an or between them, or -1 when there
+# is anything else.
+fn compared_end(src: str, pos: int, word: str, functions: str, variables: str) -> int {
+	mut at := pos
+	mut more := true
+	for more {
+		if token.text(src, at) == "(" {
+			at = compared_end(src, token.next(src, at), word, functions, variables)
+			if at < 0 or token.text(src, at) != ")" {
+				return 0 - 1
+			}
+			at = token.next(src, at)
+		} else {
+			op := token.next(src, at)
+			if token.text(src, at) != word or token.text(src, op) != "==" {
+				return 0 - 1
+			}
+			at = constant_end(src, token.next(src, op), functions, variables)
+			if at < 0 {
+				return 0 - 1
+			}
+		}
+		more = token.text(src, at) == "or"
+		if more {
+			at = token.next(src, at)
+		}
+	}
+	return at
+}
+
+# The token after the constant at pos, as a case takes it, or -1 when there is none.
+fn constant_end(src: str, pos: int, functions: str, variables: str) -> int {
+	k := syntax.kind(src, pos)
+	if k == "NAME" {
+		if scope.has(variables, token.text(src, pos)) {
+			return 0 - 1
+		}
+		if scope.meaning_at(functions, "const " + scope.known_as(src, pos, functions)) < 0 {
+			return 0 - 1
+		}
+		return token.next(src, syntax.called_name(src, pos))
+	}
+	if k == "-" and syntax.is_signed(src, pos) {
+		return token.next(src, token.next(src, pos))
+	}
+	if k == "INT" or k == "RUNE" or k == "BYTE" or k == "STR" or k == "true" or k == "false" {
+		return token.next(src, pos)
+	}
+	return 0 - 1
+}
+
+# The if at pos, which check_chain warns about, as a match of the name word, with each of its comments. It is indented
+# as the source is.
+fn as_match(src: str, pos: int, word: str) -> str {
+	line := source.line_start(src, pos)
+	mut end := line
+	for byte_at(src, end) == 32 or byte_at(src, end) == 9 {
+		end = end + 1
+	}
+	indent := slice(src, line, end)
+	mut deeper := "\t"
+	if indent != "" and byte_at(indent, 0) == 32 {
+		deeper = "    "
+	}
+	mut text := indent + "match " + word + " {\n"
+	mut close := pos
+	mut at := pos
+	for token.text(src, at) != "\n" {
+		mut fits := "_"
+		mut start := token.next(src, at)
+		if token.text(src, at) != "else" {
+			start = syntax.block_of(src, at)
+			fits = case_values(src, at, start)
+			text = text + comments(src, at, start, indent + deeper)
+		}
+		close = block_close(src, start)
+		text = text + indent + deeper + fits + " => " + case_block(src, start, close, deeper) + "\n"
+		at = token.next(src, close)
+	}
+	return text + indent + "}" + trimmed(src, close + 1, at)
+}
+
+# The constants of the condition from pos up to end, as a case has them.
+fn case_values(src: str, pos: int, end: int) -> str {
+	mut fits := ""
+	mut at := pos
+	for at != end {
+		if token.text(src, at) == "==" {
+			if fits != "" {
+				fits = fits + " | "
+			}
+			first := token.next(src, at)
+			fits = fits + syntax.on_one_line(src, first, syntax.read_case_value(src, first))
+		}
+		at = token.next(src, at)
+	}
+	return fits
+}
+
+# The comments between the tokens from pos up to end, each on a line of its own after indent.
+fn comments(src: str, pos: int, end: int, indent: str) -> str {
+	mut lines := ""
+	mut at := pos
+	for at != end {
+		next := token.next(src, at)
+		mut from := token.token_end(src, at)
+		for from < next {
+			if byte_at(src, from) == 35 {
+				stop := scan.comment_end(src, from)
+				lines = lines + indent + trimmed(src, from, stop) + "\n"
+				from = stop
+			} else {
+				from = from + 1
+			}
+		}
+		at = next
+	}
+	return lines
+}
+
+# Where the '}' of the block at start is.
+fn block_close(src: str, start: int) -> int {
+	mut pos := syntax.first_stmt(src, start)
+	for token.text(src, pos) != "}" {
+		pos = token.next(src, syntax.read_stmt(src, pos, 0))
+	}
+	return pos
+}
+
+# What a case has after its =>, for the block from start up to its '}' at close: the only statement of a block that
+# has it on one line, and else the block, each line of it with deeper before it.
+fn case_block(src: str, start: int, close: int, deeper: str) -> str {
+	first := syntax.first_stmt(src, start)
+	if first != close {
+		end := syntax.read_stmt(src, first, 0)
+		bare := not has_comment(src, start + 1, first) and not has_comment(src, end, close)
+		if bare and token.next(src, end) == close and not syntax.ends_line(src, first, end) {
+			return trimmed(src, first, end)
+		}
+	} elif not has_comment(src, start + 1, close) {
+		return "{}"
+	}
+	mut text := ""
+	mut from := start
+	mut at := start
+	for at < close {
+		if bytes.is_line_end(src, at) {
+			text = text + trimmed(src, from, at) + "\n"
+			from = at + 1
+			if not bytes.is_line_end(src, from) {
+				text = text + deeper
+			}
+		}
+		at = at + 1
+	}
+	return text + source.visible(src, from, close + 1)
+}
+
+# Tells whether a comment is in src from pos up to end, where no token but line ends is.
+fn has_comment(src: str, pos: int, end: int) -> bool {
+	mut at := pos
+	for at < end {
+		if byte_at(src, at) == 35 {
+			return true
+		}
+		at = at + 1
+	}
+	return false
+}
+
+# The source from pos up to end as it is shown, without the spaces at its end.
+fn trimmed(src: str, pos: int, end: int) -> str {
+	mut stop := end
+	for stop > pos and (byte_at(src, stop - 1) == 32 or byte_at(src, stop - 1) == 9) {
+		stop = stop - 1
+	}
+	return source.visible(src, pos, stop)
 }

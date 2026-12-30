@@ -913,7 +913,7 @@ pub fn on_one_line(src: str, pos: int, end: int) -> str {
 }
 
 # Tells whether a line ends in src between from and to.
-fn ends_line(src: str, from: int, to: int) -> bool {
+pub fn ends_line(src: str, from: int, to: int) -> bool {
 	mut at := from
 	for at < to {
 		if bytes.is_line_end(src, at) {

@@ -349,9 +349,11 @@ pub fn signature(src: str, pos: int, functions: str) -> str {
 	mut params := ""
 	mut at := token.next(src, syntax.params(src, pos))
 	for at < end {
-		params = (
-			params + c_type(scope.named_type(src, syntax.type_after(src, at), functions)) + "v_" + token.text(src, at)
-		)
+		params = params + c_type(scope.named_type(src, syntax.param_type(src, at), functions))
+		if syntax.is_mut_param(src, at) {
+			params = params + "*"
+		}
+		params = params + "v_" + token.text(src, at)
 		at = syntax.next_param(src, at)
 		if at < end {
 			params = params + ", "
@@ -447,6 +449,8 @@ fn c_type(typ: str) -> str {
 	return "zg_str *"
 }
 
+# The C of the function at pos. It releases its parameters, but not one with a &mut: that is a pointer to the variable
+# of the caller, which still owns the value.
 pub fn function(src: str, pos: int, functions: str) -> str {
 	end := syntax.params_end(src, pos)
 	mut code := signature(src, pos, functions) + " {\n"
@@ -455,10 +459,14 @@ pub fn function(src: str, pos: int, functions: str) -> str {
 	mut at := token.next(src, syntax.params(src, pos))
 	for at < end {
 		word := token.text(src, at)
-		typ := scope.named_type(src, syntax.type_after(src, at), functions)
+		typ := scope.named_type(src, syntax.param_type(src, at), functions)
 		code = code + unused("v_" + word)
-		variables = scope.declare(variables, word, typ)
-		own = release("v_" + word, typ) + own
+		if syntax.is_mut_param(src, at) {
+			variables = scope.declare(variables, word, typ + " mut")
+		} else {
+			variables = scope.declare(variables, word, typ)
+			own = release("v_" + word, typ) + own
+		}
 		at = syntax.next_param(src, at)
 	}
 	return code + block(src, syntax.signature_end(src, pos), functions, variables, "", own, "")
@@ -473,11 +481,15 @@ fn meaning(src: str, pos: int, typ: str, variables: str) -> str {
 }
 
 # The C name of a variable: v_a, or v57_a for the one at 57 that shadows another a. Both may be alive,
-# and C has no two of one name in a block.
+# and C has no two of one name in a block. (*v_a) is the variable that a &mut parameter points to, which shadows none.
 fn c_variable(variables: str, word: str) -> str {
 	at := bytes.after_part(variables, ":" + word + ":=") + len(scope.type_of(variables, word))
 	if byte_at(variables, at) == 32 {
-		return "v" + scope.type_at(variables, at + 1) + "_" + word
+		mark := scope.type_at(variables, at + 1)
+		if mark == "mut" {
+			return "(*v_" + word + ")"
+		}
+		return "v" + mark + "_" + word
 	}
 	return "v_" + word
 }
@@ -1656,7 +1668,8 @@ fn below(word: str) -> str {
 	return "-INT64_C(" + integer.size_of(integer.sum(word, "1")) + ") - 1"
 }
 
-# The step of the call at pos, or of the variant there, which may have no '('.
+# The step of the call at pos, or of the variant there, which may have no '('. A &mut parameter gets the place of its
+# variable, and every other argument has a step before the call: so none of them shows a change that the call makes.
 fn call(src: str, pos: int, functions: str, variables: str) -> str {
 	if scope.is_type(token.text(src, pos)) {
 		return conversion(src, pos, functions, variables)
@@ -1671,11 +1684,15 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 	mut at := token.next(src, token.next(src, syntax.called_name(src, pos)))
 	for byte_at(types, i) != 41 {
 		typ := scope.type_at(types, i)
-		i = i + len(typ) + 1
-		value := typed(given(src, at, functions, variables), typ)
-		found = step_type(value)
-		code = code + step_code(value)
-		args = args + step_name(value)
+		if scope.is_mut_type(types, i) {
+			args = args + "&" + c_variable(variables, token.text(src, at))
+		} else {
+			value := typed(given(src, at, functions, variables), typ)
+			found = step_type(value)
+			code = code + step_code(value)
+			args = args + step_name(value)
+		}
+		i = scope.after_type(types, i)
 		at = syntax.read_value(src, at, 0)
 		if token.text(src, at) == "," {
 			args = args + ", "

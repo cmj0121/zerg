@@ -33,7 +33,7 @@ messy() {
 	printf '    xs[0] = xs [ 1 ] - -1\n    match i {\n    1 | -2 => {}\n    _ if i > 2 => p = Point{x:1, y:2}\n' >>"$1"
 	printf '    3 .. 5|7 ..= 9 => {}\n    }\n    for n in - 1 .. (i+1) {}\n    for n in 0 ..= -i {}\n' >>"$1"
 	printf '    t: list[ int ] = [x*2 for x in xs if x>0]\n    io.write_file( "a", f"{i} {{" )\n}\n' >>"$1"
-	printf 'fn f(a:int)->int{\n    return ~a\n} # done\nstruct Point {\n    x: int\n\n    y: int\n}\n\n\n\n' >>"$1"
+	printf 'fn f(a:int)->int{\n    return ~a\n} # done\nfn g(a:& mut int,b :&mut  str){}\nstruct Point {\n    x: int\n\n    y: int\n}\n\n\n\n' >>"$1"
 }
 
 cd "$dir"
@@ -109,9 +109,9 @@ END
 chmod +x cc/cc
 c_of() {
 	printf 'struct P {\n\tx: int\n\tys: list[int]\n}\n\nenum E {\n\tA(@int,@int@)\n}\n\n' >c.in
-	printf 'fn f(@a: int,@@b: int@) -> int {\n\treturn (a@+ b)\n}\n\nfn main() {\n' >>c.in
+	printf 'fn f(@a: int,@@b: int@) -> int {\n\treturn (a@+ b)\n}\n\nfn g(@n: &@mut@int@) {\n\tn = f(n, 1)\n}\n\nfn main() {\n' >>c.in
 	printf '\txs := [@1,@f(@2, 3)@]\n\tp := P{@x: xs[@0@]@,@ys: [x for x@in xs@if x > 1]@}\n' >>c.in
-	printf '\te := E.A(1,@2)\n\tprint [@P{@x: 1, ys: []@}@,@p@]\n\tprint p\n\tprint e\n}\n' >>c.in
+	printf '\te := E.A(1,@2)\n\tmut n := 1\n\tg(@n@)\n\tprint [@P{@x: 1, ys: []@}@,@p@]\n\tprint p\n\tprint e\n}\n' >>c.in
 	tr @ "$1" <c.in >c_of.zg
 	ZERG_TEST_C="$dir/$2" PATH="$dir/cc:$PATH" zerg c_of.zg -o c_of >said 2>&1 || true
 	[ -s "$2" ] || fail "the C of the lines inside brackets: zerg says $(cat said)"

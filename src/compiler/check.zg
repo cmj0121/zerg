@@ -382,9 +382,13 @@ fn check_signature(src: str, pos: int, line: int, functions: str) -> str {
 	mut types := ""
 	mut at := first
 	for at < end {
-		typ := syntax.type_after(src, at)
+		typ := syntax.param_type(src, at)
 		scope.check_type(src, typ, functions)
-		types = types + scope.named_type(src, typ, functions) + ","
+		types = types + scope.named_type(src, typ, functions)
+		if syntax.is_mut_param(src, at) {
+			types = types + " mut"
+		}
+		types = types + ","
 		at = syntax.next_param(src, at)
 	}
 	arrow := token.next(src, end)
@@ -457,8 +461,12 @@ fn check_function(src: str, pos: int, line: int, functions: str) {
 				""
 			)
 		}
+		mut mark := " param"
+		if syntax.is_mut_param(src, at) {
+			mark = " mut"
+		}
 		variables = scope.declare_new(
-			src, at, scope.named_type(src, syntax.type_after(src, at), functions) + " param", functions, variables
+			src, at, scope.named_type(src, syntax.param_type(src, at), functions) + mark, functions, variables
 		)
 		at = syntax.next_param(src, at)
 	}

@@ -971,28 +971,62 @@ pub fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
 	}
 	mut at := token.next(src, token.next(src, syntax.called_name(src, pos)))
 	mut count := 0
+	mut changed := ":"
 	mut i := 0
 	for byte_at(types, i) != 41 {
 		count = count + 1
 		typ := scope.type_at(types, i)
+		if scope.is_mut_type(types, i) {
+			check_changed(src, pos, at, count, changed, functions, variables)
+			changed = changed + token.text(src, at) + ":"
+		}
 		found := fitted(src, at, given_type(src, at, functions, variables), typ)
 		if word == "len" and scope.is_list(found) {
 			if is_open(found) {
 				check_alone(src, at, syntax.read_add(src, at, 0), found)
 			}
 		} elif found != typ {
-			mut rule := (
-				declared(src, pos, functions) + ", and argument " + str(count) + " is " + scope.type_name(src, typ)
-			)
+			mut shown := scope.type_name(src, typ)
+			if scope.is_mut_type(types, i) {
+				shown = "&mut " + shown
+			}
+			mut rule := declared(src, pos, functions) + ", and argument " + str(count) + " is " + shown
 			if word == "len" {
 				rule = rule + " or a list"
 			}
 			want(src, at, found, typ, rule)
 		}
-		i = i + len(typ) + 1
+		i = scope.after_type(types, i)
 		at = token.next(src, syntax.read_value(src, at, 0))
 	}
 	return scope.type_at(functions, entry)
+}
+
+# Refuses the argument at at of the call at pos, the one with the number count, unless a &mut parameter can take it:
+# a mut variable that is not in changed, as ":a:b:", which has those that the call gives such a parameter before it.
+fn check_changed(src: str, pos: int, at: int, count: int, changed: str, functions: str, variables: str) {
+	word := token.text(src, at)
+	if not scope.has(variables, word) or syntax.read_value(src, at, 0) != token.next(src, at) {
+		dropped := given_type(src, at, functions, variables)
+		source.refuse(
+			src, at, "E322",
+			"a &mut parameter takes only a variable",
+			(
+				declared(src, pos, functions) + ", and changes argument " + str(count)
+				+ ", so that is the name of a mut variable, and no number, constant, field, item or other expression"
+			),
+			""
+		)
+	}
+	scope.check_mut(src, at, variables)
+	if scope.has(changed, word) {
+		source.refuse(
+			src, at, "E323",
+			word + " is already given to a &mut parameter of this call",
+			declared(src, pos, functions) + ", and each of its &mut parameters changes a variable of its own",
+			""
+		)
+	}
 }
 
 # The number of types, as scope.param_types gives them.
@@ -1056,8 +1090,11 @@ fn declared(src: str, pos: int, functions: str) -> str {
 		if names != "" {
 			names = names + ", "
 		}
+		if scope.is_mut_type(types, i) {
+			names = names + "&mut "
+		}
 		names = names + scope.type_name(src, typ)
-		i = i + len(typ) + 1
+		i = scope.after_type(types, i)
 	}
 	if names == "" and scope.is_variant(src, pos, functions) {
 		return syntax.shown(src, pos) + scope.place_of(src, pos, functions)

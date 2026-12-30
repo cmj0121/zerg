@@ -33,7 +33,7 @@ silent() {
 	[ ! -s said ] || fail "$1: zerg lint says $(cat said)"
 }
 
-cp scripts/lint/places.zg "$dir/"
+cp scripts/lint/places.zg scripts/lint/reads.zg "$dir/"
 cd "$dir"
 
 # Two warnings, one with a side on several lines.
@@ -66,15 +66,19 @@ lint 1 demo.zg
 cmp said want || fail "two warnings: zerg lint says $(cat said)"
 echo "ok    two warnings"
 
-# The number that ends a line of places.zg tells how many warnings it has.
-awk 'match($0, /# [0-9]+$/) { for (i = substr($0, RSTART + 2); i > 0; i--) print NR }' places.zg >want
-[ -s want ] || fail "every place: no line of places.zg has a warning"
-lint 1 places.zg
-grep '\[L301\]$' said | cut -d: -f2 >lines
-cmp lines want || fail "every place: the lines are not those of places.zg: $(diff want lines)"
-[ "$(tail -n 1 said)" = "$(wc -l <want | tr -d ' ') warnings in 1 file: L301 $(wc -l <want | tr -d ' ')" ] ||
-	fail "every place: the last line is $(tail -n 1 said)"
-echo "ok    every place"
+# every <file> <code>: the number that ends a line of the file tells how many warnings it has, all with the code
+every() {
+	awk 'match($0, /# [0-9]+$/) { for (i = substr($0, RSTART + 2); i > 0; i--) print NR }' "$1" >want
+	[ -s want ] || fail "every place: no line of $1 has a warning"
+	lint 1 "$1"
+	grep "\\[$2\\]\$" said | cut -d: -f2 >lines
+	cmp lines want || fail "every place: the lines are not those of $1: $(diff want lines)"
+	count=$(wc -l <want | tr -d ' ')
+	[ "$(tail -n 1 said)" = "$count warnings in 1 file: $2 $count" ] || fail "every place: the last line is $(tail -n 1 said)"
+	echo "ok    every place of $2"
+}
+every places.zg L301
+every reads.zg L201
 
 # A file comes after what it imports. The one without a warning does not count, nor does the standard library.
 mkdir -p app/a
@@ -105,6 +109,88 @@ cmp out want || fail "the help for a float: it prints $(cat out)"
 sed 's|a / b|a // b|; s|-> float|-> int|' slash.zg >whole.zg
 silent "the help for an integer" whole.zg
 echo "ok    the help"
+
+# Each help of L201 for a variable that nothing reads, two codes in the order of the source, and their summary.
+cat >unread.zg <<'END_ZG'
+enum Shape {
+	Empty
+	Rect(int, int)
+}
+
+struct Point {
+	x: int
+	s: Shape
+}
+
+fn main() {
+	count := load(1)
+	mut half := 1 / 2
+	half = 2.0
+	p := Point{ # a comment
+		x: load(2),
+		s: Shape.Empty
+	}
+	mut text := f"{load(3)}"
+	s := Shape.Rect(1, 2)
+	match s {
+		Shape.Rect(w, h) => print w
+		Shape.Empty => print 1 / 4
+	}
+	t := Shape.Rect(1, 2)
+	mut xs := [1, 2]
+	last := xs.pop()
+	print xs
+}
+
+fn load(n: int) -> int {
+	print n
+	return n
+}
+END_ZG
+cat >want <<'END_SAID'
+unread.zg:12:2: count is never read [L201]
+  help: write _ := load(1) to run load and drop its result
+unread.zg:13:6: half is never read [L201]
+  help: remove this declaration; also remove each change of half
+unread.zg:13:16: / of two integers gives a float [L301]
+  help: write 1 // 2 for an int, or float(1) / float(2) for a float
+unread.zg:15:2: p is never read [L201]
+  help: write _ := Point{x: load(2), s: Shape.Empty} to run it and drop its result
+unread.zg:19:6: text is never read [L201]
+  help: write _ := f"{load(3)}" to run it and drop its result; also remove each change of text
+unread.zg:22:17: h is never read [L201]
+  help: write _ in place of h
+unread.zg:23:26: / of two integers gives a float [L301]
+  help: write 1 // 4 for an int, or float(1) / float(4) for a float
+unread.zg:25:2: t is never read [L201]
+  help: remove this declaration
+unread.zg:27:2: last is never read [L201]
+  help: write _ := xs.pop() to run xs.pop and drop its result
+9 warnings in 1 file: L201 7, L301 2
+END_SAID
+lint 1 unread.zg
+sed -n '/^unread\.zg/p; /^  help: /p; $p' said >helps
+cmp helps want || fail "two codes: zerg lint says $(cat said)"
+cat >want <<'END_SAID'
+unread.zg:12:2: count is never read [L201]
+   |
+12 | 	count := load(1)
+   | 	^^^^^
+  why: nothing reads count after line 12 declares it
+  help: write _ := load(1) to run load and drop its result
+END_SAID
+head -n 6 said >first
+cmp first want || fail "L201: zerg lint says $(cat first)"
+echo "ok    two codes"
+
+# What the help of L201 says leaves no warning, and keeps the output: each function still runs.
+"$root/bin/zerg" run --no-cache unread.zg >want
+sed 's/^	count :=/	_ :=/; /half/d; s/^	p := Point{.*/	_ := Point{/; s/mut text :=/_ :=/; s/(w, h)/(w, _)/; /^	t :=/d; s/last :=/_ :=/
+	s|1 / 4|float(1) / float(4)|' unread.zg >read.zg
+silent "the help of L201" read.zg
+"$root/bin/zerg" run --no-cache read.zg >out
+cmp out want || fail "the help of L201: it prints $(cat out)"
+echo "ok    the help of L201"
 
 # same <name> <file>: zerg lint refuses the program as zerg build does
 same() {

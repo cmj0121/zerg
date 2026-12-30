@@ -1,0 +1,196 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# What reads a variable, and what does not. The number that ends a line tells how many variables that it declares
+# are never read.
+
+import "strings"
+
+struct Point {
+	x: int
+	items: list[int]
+}
+
+enum Shape {
+	Empty
+	Rect(int, int)
+}
+
+fn show(n: int) -> int {
+	print n
+	return n
+}
+
+fn unused(n: int, s: str) {  # 0
+	print "unused"
+}
+
+fn returned() -> int {
+	a := 1  # 0
+	b := true  # 0
+	return a if b
+	return 0
+}
+
+fn read() {
+	a := 1  # 0
+	b := 2  # 0
+	c := true  # 0
+	d := "d"  # 0
+	e := 3  # 0
+	f := 4  # 0
+	print a + 1
+	print f"{{b}} {b}"
+	if not c {
+		print 1
+	} elif d == "e" {
+		print 2
+	}
+	assert e == 3
+	_ := show(f)
+	i := 0  # 0
+	at := 1  # 0
+	from := 0  # 0
+	to := 2  # 0
+	xs := [1, 2, 3]  # 0
+	print xs[i]
+	for x in xs {  # 0
+		print "x"
+	}
+	for x in from..to {  # 0
+		print "x"
+	}
+	print [1 for x in xs]  # 0
+	print [y for y in xs if y > at]
+	p := Point{x: 1, items: [1]}  # 0
+	print p.x
+	q := -2 ** 2  # 0
+	print 1 * -q ** 2 // 3
+	ys := [1]  # 0
+	print ys == ys
+	g := 1  # 0
+	r := Point{  # 0
+		x: g,
+		items: []
+	}
+	print r
+}
+
+fn changed(n: int) {
+	mut a := 1  # 1
+	a = 2
+	mut p := Point{x: 1, items: [1]}  # 1
+	p.x = 1
+	p.items[0] = 2
+	p.items.append(3)
+	mut xs := [1]  # 1
+	xs[0] = 1
+	xs.append(1)
+	xs.insert(0, 2)
+	mut b := 1  # 0
+	b = b + 1
+	i := 0  # 0
+	v := 3  # 0
+	mut ys := [1]  # 1
+	ys[i] = v
+	w := 4  # 0
+	ys.append(w)
+	mut zs := [1]  # 0
+	last := zs.pop()  # 1
+	x := 1  # 1
+	mut q := Point{x: x_of(n), items: []}  # 1
+	q.x = 1
+	mut never: int = 1  # 1
+	only := n  # 1
+	s := "s"  # 1
+	print f"{{s}} s"
+}
+
+fn x_of(n: int) -> int {
+	return n
+}
+
+fn blocks(n: int) {
+	mut last := 0  # 0
+	mut count := 0  # 1
+	for i in 0..n {
+		if last > i {
+			print "less"
+		}
+		last = i
+		count = i
+		inner := i  # 1
+		if n > 1 {
+			for j in 0..n {
+				deep := j  # 0
+				match deep {
+					0 => {
+						lost := deep  # 1
+					}
+					_ if last > 0 => print last
+					_ => {}
+				}
+			}
+		} else {
+			other := n  # 1
+		}
+	}
+	mut more := true  # 0
+	for more {
+		more = false
+	}
+}
+
+fn shadowed(n: int) {
+	a := 1  # 1
+	a := 2  # 0
+	print a
+	b := 1  # 0
+	b := b + 1  # 1
+	c := 1  # 0
+	if n > 0 {
+		c := 2  # 1
+	}
+	print c
+	d := 1  # 1
+	if n > 0 {
+		d := 2  # 0
+		print d
+	}
+	x := 1  # 1
+	for x in [1, 2] {
+		print x
+	}
+	y := 1  # 1
+	print [y for y in [1, 2]]
+	n := 3  # 1
+	k := 1  # 0
+	print [1 for k in [k, k]]
+}
+
+fn taken(s: Shape) {
+	w := 1  # 1
+	match s {
+		Shape.Rect(w, h) if w > 9 => print 1  # 1
+		Shape.Rect(w, h) if w > 8 => print h  # 0
+		Shape.Rect(a, b) => print "a, b"  # 2
+		Shape.Empty => print "empty"
+	}
+	match s {
+		Shape.Rect(_, h) => {  # 0
+			h := h + 1  # 1
+		}
+		_ => {}
+	}
+}
+
+fn main() {
+	unused(1, "")
+	print returned()
+	read()
+	changed(1)
+	blocks(2)
+	shadowed(1)
+	taken(Shape.Rect(1, 2))
+	found := strings.find("ab", "b", 0)  # 1
+}

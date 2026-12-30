@@ -213,6 +213,8 @@ fn main() {
 | `E319` | the constants form no cycle                          | `the constants form a cycle: ...`                |
 | `E320` | a constant computes with no `float`                  | `a constant cannot compute with float; ...`      |
 | `E321` | a constant raises no exception                       | `int overflow`, `division by zero`, and others   |
+| `E322` | a `&mut` parameter takes only a variable             | `a &mut parameter takes only a variable`         |
+| `E323` | a call gives a variable to one `&mut` parameter      | `<name> is already given to a &mut ...`          |
 | `E401` | a program has a `main`                               | `the program has no main`                        |
 | `E402` | `main` is not `pub`                                  | `main cannot be pub`                             |
 | `E403` | `main` takes no parameters                           | `main takes no parameters`                       |
@@ -301,6 +303,7 @@ with `\n` has one at its end, at the offset of the EOF. A line break inside a `(
 | `a name`                          | `function`, `constant`             | the name of a definition                   |
 | `a name`                          | `struct`, `enum`                   | the name of a definition                   |
 | `a name`                          | `param`, `type`                    | a parameter, a type, also of a variant     |
+| `'mut'`                           | `param`                            | after the `&` of a parameter               |
 | `a name`                          | `field`, `fields`                  | a field                                    |
 | `a name`                          | `list_for`                         | after the `for` inside a list              |
 | `'in'`                            | `list_for`                         | after that name                            |
@@ -346,6 +349,8 @@ Each of these has a `why` of its own:
 | `} elif b {` after a `for`             | `the end of the line` | the `elif`             |
 | `elif b {` at the start of a line      | `a statement or '}'`  | the `elif`             |
 | `elif := 1`, as the name of a variable | `a statement or '}'`  | the `elif`             |
+| a `&` before a type of no parameter    | `a name`              | the `&`                |
+| `f(&mut n)`                            | `a value`             | the `&`                |
 
 An `in` is refused where a condition or a statement ends, unless it follows a `for` and one name alone. A second `for`
 or `if` in a list is refused where its `]` has to be. A range is no value, so a `..` in any other place is refused where
@@ -436,7 +441,7 @@ Then each function is checked in the order of its source, its parameters first:
 | `<name> is already an enum`               | the declared name   | an `enum` of the file has the name              |
 | `<name> is already a module`              | the declared name   | an import of the file has the name              |
 | `<name> is already declared`              | the declared name   | a parameter before it has the name              |
-| `<name> is already a mut variable; ...`   | the declared name   | a `mut` variable that is in scope has the name  |
+| `<name> is already a mut variable; ...`   | the declared name   | a `mut` variable or a `&mut` parameter has it   |
 | `<name> is not a type`                    | the type            | the type of a variable is not one of the types  |
 | `<name> is not declared`                  | the used name       | no function, constant or variable has the name  |
 | `<name> is a function, not a value`       | the used name       | a function without `(` after it, or assigned to |
@@ -444,7 +449,7 @@ Then each function is checked in the order of its source, its parameters first:
 | `<name> is not a function`                | the used name       | a variable or a constant with `(` after it      |
 | `<name> is a constant, and never changes` | the used name       | assigned to                                     |
 | `<name> is a variant, and never changes`  | the variant         | assigned to                                     |
-| `<name> is not mut`                       | the used name       | it, an item or its list would change, no `mut`  |
+| `<name> is not mut`                       | the used name       | it, a part of it or its list would change       |
 | `this is never reached`                   | the statement       | the statement before it ends every path         |
 | `this is never reached`                   | the case            | a `_` without a condition is before it          |
 | `<name> is a variable; ...`               | the used name       | a variable as the value of a case               |
@@ -592,6 +597,8 @@ as `a/b.P`, or a list of one of them, as `list[int]`. It is `list[]` for an empt
 | `<type> has no function <name>`                        | the function's name | after a variable, or a part of it    |
 | `<name> changes only the list of a variable`           | the function's name | after an item of any other value     |
 | `the result of <name> is not used`                     | the function's name | a call with a result, as a statement |
+| `a &mut parameter takes only a variable`               | the argument        | it is no name of a variable alone    |
+| `<name> is already given to a &mut ...`                | the argument        | an argument before it is the same    |
 
 - A place needs a type: a condition, also that of an `assert`, and each side of `and`, `or` and `not`, a `bool`; an
   argument that of its parameter; an assignment that of its variable; a declaration with a type that type; a `return`
@@ -614,6 +621,7 @@ The order of the checks in one statement:
 | `and`, `or`           | each side, before the next one is read                                                     |
 | any other operator    | both sides, after both are read                                                            |
 | a call                | its name, the number of its arguments, then each argument from left to right               |
+| a `&mut` argument     | that it is a variable, that this is `mut`, that no other one has it, then its type         |
 | a list's function     | the variable, each index, that the list has it, that the variable is `mut`, then as a call |
 | a conversion          | the number of its arguments, the argument, then its type                                   |
 | a call as a statement | the whole call, then that it has no result                                                 |

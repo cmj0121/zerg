@@ -42,8 +42,8 @@ C. These are in `GRAMMAR`, but not in `zerg0`:
   [sugar](language.md#the-sugar) but for [`elif`](language.md#elif), [shadowing](language.md#shadowing)
   and [a declaration with a type](language.md#the-type-of-a-variable)
 - [`break` and `continue`](language.md#break-and-continue), a [`list`](language.md#list) but for the few forms
-  of a `list[byte]` that read a source, [`for x in xs`](language.md#for-x-in-xs), and a
-  [list comprehension](language.md#a-list-comprehension)
+  of a `list[byte]` that read a source, [a `&mut` parameter](language.md#a-mut-parameter),
+  [`for x in xs`](language.md#for-x-in-xs), and a [list comprehension](language.md#a-list-comprehension)
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it.
@@ -128,7 +128,8 @@ They are one `str`, each between two `:`, with its type after a `=`:
 | Entry                           | What it is                                                                     |
 | ------------------------------- | ------------------------------------------------------------------------------ |
 | `f:=int(str,)`                  | `fn f(a: str) -> int`                                                          |
-| `a:=str`, `a:=str mut`          | a variable, and one that may change                                            |
+| `g:=(str mut,)`                 | `fn g(a: &mut str)`                                                            |
+| `a:=str`, `a:=str mut`          | a variable, and one that may change, as a `&mut` parameter does                |
 | `return:=int`                   | among the variables, the result of the function they are in                    |
 | `for:=57 <C>`                   | among the variables, the loop at 57, and the C that releases what is around it |
 | `import b:=a/b`                 | the module `b` of this file                                                    |
@@ -172,6 +173,9 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
   is `m1a1b_f`, of `a/mod.zg` `m1a_f`, and of `io` `std2io_f`, or `m2io_f` in the C of `zerg0`. A part never
   starts with a digit, so two functions never get one name.
 - A variable that shadows another is `v57_v`, after the offset of its name: both may be alive in one block of C.
+- A [`&mut` parameter](language.md#a-mut-parameter) is a pointer to the variable of the caller, `*v_a`, and each use of
+  it is `(*v_a)`. The call takes the address after the steps of every argument. The function does not release it, since
+  the caller owns the value; an assignment releases the old value, as that of a variable does.
 - A constant has no name in C: each use of it is a step with its value.
 - Each step of an expression goes to a C variable of its own, with its type, since C leaves the order of arguments open.
   In `zerg` it is named after the offset of its token, so no counter is needed.

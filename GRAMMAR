@@ -55,6 +55,8 @@ COMMENT ::= '#' [^\n\r]*
 # Every 'import' comes before the first function, constant, struct or enum. 'head' reads both, since only
 # the token after a 'pub' tells an import from a definition. A 'pub_import' is only for a file mod.zg.
 # A name with a '.' is one of an imported file, a field of a variable, or a variant of an enum.
+#
+# The &mut of a 'param' is no part of its type, and nothing else has one. A call does not mark its argument.
 
 program     ::= NEWLINE? head EOF
 head        ::= ( import_stmt NEWLINE head | 'pub' ( pub_import NEWLINE head | body ) | body )?
@@ -69,7 +71,7 @@ enum        ::= 'enum' NAME '{' NEWLINE variant NEWLINE ( variant NEWLINE )* '}'
 variant     ::= NAME ( '(' type ( ',' type )* ')' )?
 function    ::= 'fn' NAME '(' params? ')' ( '->' type )? block
 params      ::= param ( ',' param )*
-param       ::= NAME ':' type
+param       ::= NAME ':' ( '&' 'mut' )? type
 type        ::= NAME ( '.' NAME )* | 'object' | 'list' '[' type ']'
 block       ::= '{' ( NEWLINE ( stmt NEWLINE )* )? '}'
 

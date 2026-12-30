@@ -42,7 +42,7 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
   [sugar](language.zh-TW.md#sugar)（[`elif`](language.zh-TW.md#elif) 除外）、[shadow](language.zh-TW.md#shadow)，
   以及[寫出型別的宣告](language.zh-TW.md#變數的型別)
 - [`break` 與 `continue`](language.zh-TW.md#break-與-continue)、[`list`](language.zh-TW.md#list)（讀取原始碼所需的幾種
-  `list[byte]` 寫法除外）、[`for x in xs`](language.zh-TW.md#for-x-in-xs)，以及
+  `list[byte]` 寫法除外）、[`&mut` 參數](language.zh-TW.md#mut-參數)、[`for x in xs`](language.zh-TW.md#for-x-in-xs)，以及
   [list comprehension](language.zh-TW.md#list-comprehension)
 
 `zerg0` 不做任何檢查，因此錯誤的程式它也會建置：所有錯誤都由 `zerg` 找出。它只在 C 取決於型別時才求出型別。
@@ -119,7 +119,8 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | 項目                            | 意義                                                              |
 | ------------------------------- | ----------------------------------------------------------------- |
 | `f:=int(str,)`                  | `fn f(a: str) -> int`                                             |
-| `a:=str`、`a:=str mut`          | 變數，以及可以改變的變數                                          |
+| `g:=(str mut,)`                 | `fn g(a: &mut str)`                                               |
+| `a:=str`、`a:=str mut`          | 變數，以及可以改變的變數，`&mut` 參數也是                         |
 | `return:=int`                   | 在變數之中，是所在函式的結果                                      |
 | `for:=57 <C>`                   | 在變數之中，是位於 57 的迴圈，以及釋放迴圈外變數的 C              |
 | `import b:=a/b`                 | 這個檔案的模組 `b`                                                |
@@ -156,6 +157,8 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
   它的模組：`a/b` 的 `f` 是 `m1a1b_f`，`a/mod.zg` 的是 `m1a_f`，`io` 的是 `std2io_f`，在 `zerg0` 的 C 中則是 `m2io_f`。
   路徑的每一段都不以數字開頭，因此兩個函式不會得到同一個名稱。
 - shadow 其他變數的變數是 `v57_v`，數字是它的名稱的位移：兩者可能同時存在於 C 的一個區塊。
+- [`&mut` 參數](language.zh-TW.md#mut-參數)是指向呼叫者變數的指標 `*v_a`，每次使用都是 `(*v_a)`。所有引數的步驟都完成後，
+  呼叫才取得位址。值屬於呼叫者，因此函式不釋放它；指派則會釋放舊的值，與變數相同。
 - 常數在 C 中沒有名稱：每個使用處都是帶著它的值的一步。
 - 運算式的每一步都放進自己的 C 變數，並帶有型別，因為 C 不規定引數的求值順序。在 `zerg` 中，變數以 token 的位移命名，
   因此不需要計數器。

@@ -174,8 +174,9 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
   starts with a digit, so two functions never get one name.
 - A variable that shadows another is `v57_v`, after the offset of its name: both may be alive in one block of C.
 - A [`&mut` parameter](language.md#a-mut-parameter) is a pointer to the variable of the caller, `*v_a`, and each use of
-  it is `(*v_a)`. The call takes the address after the steps of every argument. The function does not release it, since
-  the caller owns the value; an assignment releases the old value, as that of a variable does.
+  it is `(*v_a)`. The call takes the address after the steps of every argument: that of a field or an item is found as
+  for an assignment, in a list with only one owner. The function does not release it, since the caller owns the value;
+  an assignment releases the old value, as that of a variable does.
 - A constant has no name in C: each use of it is a step with its value.
 - Each step of an expression goes to a C variable of its own, with its type, since C leaves the order of arguments open.
   In `zerg` it is named after the offset of its token, so no counter is needed.

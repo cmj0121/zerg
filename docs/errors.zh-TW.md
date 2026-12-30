@@ -206,7 +206,7 @@ fn main() {
 | `E319` | 常數不形成循環                                   | `the constants form a cycle: ...`                |
 | `E320` | 常數不以 `float` 計算                            | `a constant cannot compute with float; ...`      |
 | `E321` | 常數不引發 exception                             | `int overflow`, `division by zero`, and others   |
-| `E322` | `&mut` 參數只接受變數                            | `a &mut parameter takes only a variable`         |
+| `E322` | `&mut` 參數只接受變數，或它的欄位或項目          | `a &mut parameter takes only a variable ...`     |
 | `E323` | 一次呼叫只把一個變數給一個 `&mut` 參數           | `<name> is already given to a &mut ...`          |
 | `E401` | 程式有 `main`                                    | `the program has no main`                        |
 | `E402` | `main` 不是 `pub`                                | `main cannot be pub`                             |

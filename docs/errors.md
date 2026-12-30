@@ -213,7 +213,7 @@ fn main() {
 | `E319` | the constants form no cycle                          | `the constants form a cycle: ...`                |
 | `E320` | a constant computes with no `float`                  | `a constant cannot compute with float; ...`      |
 | `E321` | a constant raises no exception                       | `int overflow`, `division by zero`, and others   |
-| `E322` | a `&mut` parameter takes only a variable             | `a &mut parameter takes only a variable`         |
+| `E322` | a `&mut` parameter takes a variable or a part of one | `a &mut parameter takes only a variable ...`     |
 | `E323` | a call gives a variable to one `&mut` parameter      | `<name> is already given to a &mut ...`          |
 | `E401` | a program has a `main`                               | `the program has no main`                        |
 | `E402` | `main` is not `pub`                                  | `main cannot be pub`                             |

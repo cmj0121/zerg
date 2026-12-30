@@ -175,28 +175,34 @@ pub fn add_type(src: str, pos: int, functions: str, variables: str) -> str {
 }
 
 fn mul_type(src: str, pos: int, functions: str, variables: str) -> str {
+	return factors_type(src, pos, len(src), functions, variables)
+}
+
+# The type of the expression at pos up to its operator at end, which is as strong as a '*', or of all such
+# operators and their sides when end is after them.
+pub fn factors_type(src: str, pos: int, end: int, functions: str, variables: str) -> str {
 	mut typ := unary_type(src, pos, functions, variables)
 	mut op := syntax.read_unary(src, pos, 0)
-	for syntax.is_factor(token.text(src, op)) {
+	for op < end and syntax.is_factor(token.text(src, op)) {
 		at := token.next(src, op)
 		right := unary_type(src, at, functions, variables)
-		end := syntax.read_unary(src, at, 0)
+		last := syntax.read_unary(src, at, 0)
 		if syntax.is_shift(token.text(src, op)) {
 			check_shift(src, op, typ, right)
 			typ = only_whole(src, pos, op, typ)
 		} else {
-			typ = same(src, pos, op, typ, right, end, NUMBERS)
+			typ = same(src, pos, op, typ, right, last, NUMBERS)
 		}
 		if token.text(src, op) == "/" {
 			if is_open(typ) {
-				check_numbers(src, pos, end, "int")
+				check_numbers(src, pos, last, "int")
 			}
 			typ = "float"
 		}
 		if token.text(src, op) == "//" and typ == "float" {
 			typ = "int"
 		}
-		op = end
+		op = last
 	}
 	return typ
 }

@@ -623,47 +623,13 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 	return step_code(call(src, pos, functions, variables))
 }
 
-# The source from the token at pos up to the one at end as a message shows it: without a comment, and on one line.
-fn on_one_line(src: str, pos: int, end: int) -> str {
-	mut shown := ""
-	mut at := pos
-	for at != end {
-		after := token.token_end(src, at)
-		next := token.next(src, at)
-		shown = shown + source.visible(src, at, after)
-		if next != end {
-			if ends_line(src, after, next) {
-				if not syntax.opens(token.text(src, at)) and not syntax.closes(token.text(src, next)) {
-					shown = shown + " "
-				}
-			} else {
-				shown = shown + source.visible(src, after, next)
-			}
-		}
-		at = next
-	}
-	return shown
-}
-
-# Tells whether a line ends in src between from and to.
-fn ends_line(src: str, from: int, to: int) -> bool {
-	mut at := from
-	for at < to {
-		if bytes.is_line_end(src, at) {
-			return true
-		}
-		at = at + 1
-	}
-	return false
-}
-
 # The C of the assert at pos. Its message is l<pos>, which tells where it is and what its condition is. Of a
 # comparison it shows both sides too: each runs once, and keeps one more owner for the text of the message, which
 # it releases when the condition holds. l<pos + 1> is the text between them, inside the word assert.
 fn assertion(src: str, pos: int, functions: str, variables: str) -> str {
 	at := token.next(src, pos)
 	end := syntax.read_expr(src, at, 0)
-	said := source.place(src, pos) + ": assert failed: " + on_one_line(src, at, end)
+	said := source.place(src, pos) + ": assert failed: " + syntax.on_one_line(src, at, end)
 	where := constant.c_text(bytes.replace(bytes.replace(said, "\\", "\\\\"), "\"", "\\\""))
 	op := comparison(src, at, end)
 	if op < 0 {

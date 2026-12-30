@@ -879,6 +879,40 @@ pub fn ends_value(word: str) -> bool {
 	return c == 34 or c == 39 or word == ")" or word == "]" or word == "}"
 }
 
+# The source from the token at pos up to the one at end as a message shows it: without a comment, and on one line.
+pub fn on_one_line(src: str, pos: int, end: int) -> str {
+	mut line := ""
+	mut at := pos
+	for at != end {
+		after := token.token_end(src, at)
+		next := token.next(src, at)
+		line = line + source.visible(src, at, after)
+		if next != end {
+			if ends_line(src, after, next) {
+				if not opens(token.text(src, at)) and not closes(token.text(src, next)) {
+					line = line + " "
+				}
+			} else {
+				line = line + source.visible(src, after, next)
+			}
+		}
+		at = next
+	}
+	return line
+}
+
+# Tells whether a line ends in src between from and to.
+fn ends_line(src: str, from: int, to: int) -> bool {
+	mut at := from
+	for at < to {
+		if bytes.is_line_end(src, at) {
+			return true
+		}
+		at = at + 1
+	}
+	return false
+}
+
 # Tells whether the token word opens a bracket.
 pub fn opens(word: str) -> bool {
 	return word == "(" or word == "[" or word == "{"

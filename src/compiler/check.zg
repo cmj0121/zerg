@@ -437,8 +437,8 @@ fn check_signature(src: str, pos: int, line: int, functions: str) -> str {
 	return functions + word + ":=" + returned + "(" + types + ")" + str(line) + ":"
 }
 
-# Checks the function at pos, whose name is on line.
-fn check_function(src: str, pos: int, line: int, functions: str) {
+# Checks the parameters of the function at pos, whose name is on line, and returns the variables that it starts with.
+pub fn parameters(src: str, pos: int, line: int, functions: str) -> str {
 	end := syntax.params_end(src, pos)
 	name := syntax.name_of(src, pos)
 	result := scope.type_of(functions, token.text(src, name))
@@ -462,6 +462,14 @@ fn check_function(src: str, pos: int, line: int, functions: str) {
 		)
 		at = syntax.next_param(src, at)
 	}
+	return variables
+}
+
+# Checks the function at pos, whose name is on line.
+fn check_function(src: str, pos: int, line: int, functions: str) {
+	name := syntax.name_of(src, pos)
+	result := scope.type_of(functions, token.text(src, name))
+	variables := parameters(src, pos, line, functions)
 	done := check_block(src, syntax.signature_end(src, pos), functions, variables)
 	if not done and result != "" {
 		source.refuse(
@@ -601,7 +609,7 @@ fn check_match(src: str, pos: int, functions: str, variables: str) -> bool {
 }
 
 # Returns variables with those that the case at pos takes out of its variant.
-fn take_values(src: str, pos: int, functions: str, variables: str) -> str {
+pub fn take_values(src: str, pos: int, functions: str, variables: str) -> str {
 	types := scope.param_types(functions, scope.known_as(src, pos, functions))
 	mut all := variables
 	mut names := ":"
@@ -789,7 +797,7 @@ fn check_declared(src: str, pos: int, functions: str, variables: str) -> str {
 
 # Checks a statement without a block, and returns variables with the one it declares. A value
 # comes before the name it declares.
-fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
+pub fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 	word := token.text(src, pos)
 	after := token.next(src, pos)
 	if syntax.is_jump(src, pos) {

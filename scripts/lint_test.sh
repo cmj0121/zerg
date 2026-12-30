@@ -85,6 +85,7 @@ printf 'pub fn set(n: &mut int, m: int) {\n\tn = m\n}\n\npub fn look(n: int) {\n
 every changes.zg L203
 printf 'pub const MOST := 7\n\npub fn most() -> int {\n\treturn MOST\n}\n' >limits.zg
 every chains.zg L401
+every cases.zg L402
 
 # A file comes after what it imports. The one without a warning does not count, nor does the standard library.
 mkdir -p app/a
@@ -229,32 +230,32 @@ lint 1 limit.zg
 cmp said want || fail "L203: zerg lint says $(cat said)"
 echo "ok    the help of L203"
 
-# do_match <file>: puts the match that the first L401 in said prints in place of its chain in the file, whose lines
-# are indented as zerg fmt does it
-do_match() {
-	awk '
+# rewrite <code> <file>: puts what the first warning in said with the code prints in place of the if or the match that
+# it is about in the file, whose lines are indented as zerg fmt does it
+rewrite() {
+	awk -v code="[$1]" '
 		NR == FNR {
-			if (!at && /\[L401\]$/) { split($0, part, ":"); at = part[2]; from = part[3] }
-			else if (at && !match_text && $0 == "  help: write it as") on = 1
+			if (!at && $NF == code) { split($0, part, ":"); at = part[2]; from = part[3] }
+			else if (at && !text && $0 == "  help: write it as") on = 1
 			else if (on && /^[^\t]/) on = 0
-			else if (on) match_text = match_text $0 "\n"
+			else if (on) text = text $0 "\n"
 			next
 		}
 		FNR == at {
 			match($0, /^\t*/)
 			close_line = substr($0, 1, RLENGTH) "}"
-			sub(/^\t*/, "", match_text)
-			printf "%s%s", substr($0, 1, from - 1), match_text
-			in_chain = 1
+			sub(/^\t*/, "", text)
+			printf "%s%s", substr($0, 1, from - 1), text
+			inside = 1
 			next
 		}
-		in_chain {
-			if (index($0, close_line) == 1 && $0 !~ /^\t*} (elif|else)/) in_chain = 0
+		inside {
+			if (index($0, close_line) == 1 && $0 !~ /^\t*} (elif|else)/) inside = 0
 			next
 		}
 		{ print }
-	' said "$1" >matched.new
-	mv matched.new "$1"
+	' said "$2" >written.new
+	mv written.new "$2"
 }
 
 # ran <file>: what the program prints, what it says and its exit code
@@ -264,24 +265,24 @@ ran() {
 	echo "exit $code"
 }
 
-# all_matches <file>: does what each L401 of the file says. The program then has no warning, is formatted, has the
-# comments that it had, and does the same.
-all_matches() {
-	ran "$1" >want
-	grep -o '#[ a-z0-9].*' "$1" | sort >comments
-	lint 1 "$1"
-	left=$(grep -c '\[L401\]$' said)
+# all_done <code> <file>: does what each warning of the file with the code says. The program then has no warning, is
+# formatted, has the comments that it had, and does the same.
+all_done() {
+	ran "$2" >want
+	grep -o '#[ a-z0-9].*' "$2" | sort >comments
+	lint 1 "$2"
+	left=$(grep -c "\\[$1\\]\$" said)
 	while [ "$left" -gt 0 ]; do
-		lint 1 "$1"
-		do_match "$1"
+		lint 1 "$2"
+		rewrite "$1" "$2"
 		left=$((left - 1))
 	done
-	silent "the help of L401" "$1"
-	"$root/bin/zerg" fmt --check "$1" >out 2>&1 || fail "the help of L401: $1 is not formatted: $(cat "$1")"
-	grep -o '#[ a-z0-9].*' "$1" | sort >out
-	cmp out comments || fail "the help of L401: the comments of $1 are $(cat out)"
-	ran "$1" >out
-	cmp out want || fail "the help of L401: $1 prints $(cat out)"
+	silent "the help of $1" "$2"
+	"$root/bin/zerg" fmt --check "$2" >out 2>&1 || fail "the help of $1: $2 is not formatted: $(cat "$2")"
+	grep -o '#[ a-z0-9].*' "$2" | sort >out
+	cmp out comments || fail "the help of $1: the comments of $2 are $(cat out)"
+	ran "$2" >out
+	cmp out want || fail "the help of $1: $2 prints $(cat out)"
 }
 
 # The whole warning of L401, with the constants of an or, an else and comments in each place that keeps one.
@@ -327,9 +328,9 @@ END_SAID
 lint 1 chain.zg
 cmp said want || fail "L401: zerg lint says $(cat said)"
 cp chain.zg matched.zg
-all_matches matched.zg
+all_done L401 matched.zg
 cp chains.zg matched.zg
-all_matches matched.zg
+all_done L401 matched.zg
 grep -qx 'exit 1' want || fail "the help of L401: chains.zg does not fail: $(cat want)"
 
 # A source that is not formatted keeps its own indent, also none, and a ( ) around a condition makes no difference.
@@ -353,6 +354,107 @@ lint 1 indent.zg
 sed -n '/^ *match/,/^ *}$/p' said >out
 cmp out want || fail "L401 without the style: zerg lint says $(cat said)"
 echo "ok    the help of L401"
+
+# The whole warning of L402, with a value that has to run, a last case and comments in each place that keeps one.
+cat >case.zg <<'END_ZG'
+fn main() {
+	show(12)
+	show(0 - 1)
+}
+
+fn show(n: int) {
+	match str(n) {  # a text
+		# no more
+		_ if n < 0 => print "below"
+		# a digit
+		_ if n < 10 => {
+			print "small"
+		}  # the end of it
+		_ => {}
+	}
+	match n {
+		_ if n == 1 => print "one"
+		_ if n == 12 or n == 13 => print "a dozen"  # or so
+	}
+}
+END_ZG
+cat >want <<'END_SAID'
+case.zg:7:2: no case of this match has a value [L402]
+  |
+7 | 	match str(n) {  # a text
+  | 	^^^^^
+  why: each case has only a condition, and if and elif are for conditions
+  help: write it as
+	_ := str(n)
+	# a text
+	# no more
+	if n < 0 {
+		print "below"
+	} elif n < 10 {
+		# a digit
+		print "small"
+		# the end of it
+	} else {}
+case.zg:16:2: no case of this match has a value [L402]
+   |
+16 | 	match n {
+   | 	^^^^^
+  why: each condition compares n with a constant, and a case can have the constant itself
+  help: write it as
+	match n {
+		1 => print "one"
+		12 | 13 => print "a dozen"  # or so
+	}
+2 warnings in 1 file: L402 2
+END_SAID
+lint 1 case.zg
+cmp said want || fail "L402: zerg lint says $(cat said)"
+cp case.zg written.zg
+all_done L402 written.zg
+cp cases.zg written.zg
+all_done L402 written.zg
+grep -qx 'exit 2' want || fail "the help of L402: cases.zg does not fail: $(cat want)"
+
+# A source that is not formatted keeps its own indent, also none.
+printf 'fn main() {\n    x := 2\n    match (x) { # one \n        _ if (x > 1) => { # two\n            print "a"  \n        }\n' >indent.zg
+printf '        _ => print "b" # three\n    }\nmatch x {\n_ if x > 2 => {\nprint (1 +\n2)\n}\n}\n}\n' >>indent.zg
+cat >want <<'END_SAID'
+    # one
+    if (x > 1) { # two
+        print "a"
+    } else {
+        print "b" # three
+    }
+if x > 2 {
+print (1 +
+2)
+}
+END_SAID
+lint 1 indent.zg
+awk '/^  help: /{ on = 1; next } /^indent\.zg:|^[0-9]+ warnings/{ on = 0 } on' said >out
+cmp out want || fail "L402 without the style: zerg lint says $(cat said)"
+
+# An elif is one level, so a match with more cases than an if can have branches has no warning.
+# many <cases>: a program with a match that has them
+many() {
+	awk -v n="$1" 'BEGIN {
+		print "fn main() {\n\tn := 90\n\tmatch n {"
+		for (i = 1; i <= n; i++) printf "\t\t_ if n == %d + 1 => print %d\n", i, i
+		print "\t}\n}"
+	}'
+}
+many 98 >levels.zg
+all_done L402 levels.zg
+many 99 >levels.zg
+silent "an if with too many levels" levels.zg
+
+# A variable that only the value of the match reads has an L201 once the value is gone.
+printf 'fn main() {\n\tn := 1\n\tm := 2\n\tmatch n {\n\t\t_ if m > 1 => print m\n\t}\n}\n' >unused.zg
+lint 1 unused.zg
+rewrite L402 unused.zg
+lint 1 unused.zg
+[ "$(tail -n 1 said)" = "1 warning in 1 file: L201 1" ] || fail "L402 and L201: zerg lint says $(cat said)"
+echo "ok    the help of L402"
 
 # Each row of the table of L202, and a function that only an unused one calls. The _test.zg beside the file calls two
 # functions, and its own warnings are not shown.
@@ -582,7 +684,7 @@ refused() {
 mkdir work
 built 0 whole.zg
 cp work/out old
-for file in demo.zg places.zg reads.zg changes.zg chains.zg app/main.zg slash.zg unread.zg alone/demo.zg; do
+for file in demo.zg places.zg reads.zg changes.zg chains.zg cases.zg app/main.zg slash.zg unread.zg alone/demo.zg; do
 	lint 1 "$file"
 	cp said want
 	refused "a warning" 1 "$file"

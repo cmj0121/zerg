@@ -81,6 +81,7 @@ demo.zg:4:15: / of two integers gives a float [L301]
 | ------ | ------------------------------------- | --------------------------------- |
 | `L201` | 每個變數都有程式碼讀取它              | `<name> is never read`            |
 | `L202` | 每個沒有 `pub` 的函式都有程式碼呼叫它 | `<name> is never called`          |
+| `L203` | 每個 `mut` 變數都有程式碼改變它       | `<name> never changes`            |
 | `L301` | `/` 的兩邊不都是整數                  | `/ of two integers gives a float` |
 
 ### L201
@@ -141,6 +142,34 @@ demo.zg:5:4: old_total is never called [L202]
 
 - `_test.zg` 只用來判斷函式有沒有被呼叫，本身不會有警告。
 - 只有一個沒用到的函式呼叫它時，刪除那個函式之後才會有警告。
+
+### L203
+
+`mut` 表示變數會改變，所以從未改變的變數不寫 `mut`。警告指向宣告中的名稱：
+
+```text
+demo.zg:2:9: limit never changes [L203]
+  |
+2 |     mut limit := 10
+  |         ^^^^^
+  why: limit is declared with mut, and nothing changes it after line 2
+  help: write limit := 10
+```
+
+只拿掉 `mut`，其他部分不變：`mut x: int = 1` 改成 `x: int = 1`。
+
+| 程式碼                                                               | 改變了變數嗎                |
+| -------------------------------------------------------------------- | --------------------------- |
+| `x = 1`                                                              | 是                          |
+| `p.x = 1`、`xs[0] = 1` 或 `line.from.x = 1`                          | 是，`p`、`xs` 與 `line`     |
+| `xs.append(1)`，以及 `insert`、`pop` 與 `remove`，或 `c.items.pop()` | 是，`xs` 與 `c`             |
+| `add_one(x)` 或 `add_one(p.x)`，傳給 `&mut` 參數                     | 是，不論 `add_one` 做了什麼 |
+| `f(x)`，傳給其他參數                                                 | 否，函式收到的是複本        |
+| `y := x`，之後改變 `y`                                               | 否                          |
+
+- 有一處改變就夠了，在任何區塊裡都算，永遠不會執行的那一行也算。
+- 沒有任何程式碼讀取的變數，只有 [`L201`](#l201)。
+- [`&mut` 參數](language.zh-TW.md#mut-參數)本身沒有警告。
 
 ### L301
 

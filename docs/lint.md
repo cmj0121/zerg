@@ -83,6 +83,7 @@ A code is `L` and three digits. The first digit means what it does in [a code of
 | ------ | ------------------------------------------- | --------------------------------- |
 | `L201` | something reads each variable               | `<name> is never read`            |
 | `L202` | something calls each function without `pub` | `<name> is never called`          |
+| `L203` | something changes each `mut` variable       | `<name> never changes`            |
 | `L301` | a `/` has no integer on both of its sides   | `/ of two integers gives a float` |
 
 ### L201
@@ -144,6 +145,35 @@ Delete the whole function.
 
 - A `_test.zg` only tells what is called, and gives no warning of its own.
 - A function that only an unused one calls gives a warning once that one is deleted.
+
+### L203
+
+A `mut` says that a variable changes, so one that never changes has none. The warning is about the name in its
+declaration:
+
+```text
+demo.zg:2:9: limit never changes [L203]
+  |
+2 |     mut limit := 10
+  |         ^^^^^
+  why: limit is declared with mut, and nothing changes it after line 2
+  help: write limit := 10
+```
+
+Remove the `mut` and nothing else: `mut x: int = 1` becomes `x: int = 1`.
+
+| Code                                                                  | Changes the variable         |
+| --------------------------------------------------------------------- | ---------------------------- |
+| `x = 1`                                                               | yes                          |
+| `p.x = 1`, `xs[0] = 1` or `line.from.x = 1`                           | yes, `p`, `xs` and `line`    |
+| `xs.append(1)`, also `insert`, `pop` and `remove`, or `c.items.pop()` | yes, `xs` and `c`            |
+| `add_one(x)` or `add_one(p.x)`, for a `&mut` parameter                | yes, whatever `add_one` does |
+| `f(x)`, for any other parameter                                       | no, the function gets a copy |
+| `y := x`, and then a change of `y`                                    | no                           |
+
+- One change is enough, in any block and also where it never runs.
+- A variable that nothing reads has [an `L201`](#l201) alone.
+- [A `&mut` parameter](language.md#a-mut-parameter) gives no warning itself.
 
 ### L301
 

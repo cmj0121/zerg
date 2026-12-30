@@ -1,0 +1,23 @@
+L203: something changes each mut variable
+
+A mut says that a variable changes, so remove it from one that never does. An assignment changes the
+variable, also one to a field or an item of it, and so do append, insert, pop and remove, and a call that
+gives it to a &mut parameter. A copy of it changes alone.
+
+wrong:
+fn main() {
+	mut limit := 10
+	mut xs: list[int] = [1, 2]
+	mut ys := xs
+	ys.append(limit)
+	print ys
+}
+
+right:
+fn main() {
+	limit := 10
+	xs: list[int] = [1, 2]
+	mut ys := xs
+	ys.append(limit)
+	print ys
+}

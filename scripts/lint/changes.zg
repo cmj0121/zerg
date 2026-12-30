@@ -1,0 +1,188 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# What changes a variable, and what does not. The number that ends a line tells how many mut variables that it declares
+# never change.
+
+import "pkg:setter"
+
+struct Point {
+	x: int
+	items: list[int]
+}
+
+struct Line {
+	from: Point
+}
+
+fn add_one(n: &mut int) {  # 0
+	n = n + 1
+}
+
+fn keep(n: &mut int, m: int) -> int {  # 0
+	return n + m
+}
+
+fn fill(xs: &mut list[int]) {  # 0
+	add_one(xs[0])
+}
+
+fn show(n: int) -> int {
+	print n
+	return n
+}
+
+fn never() {
+	mut a := 1  # 1
+	print a
+	mut b: int = 2  # 1
+	print b
+	mut c := Point{  # 1
+		x: show(3), items: []
+	}
+	print c
+	mut d := 4  # 1
+	print show(d)
+	mut xs := [1]  # 1
+	mut ys := xs  # 0
+	ys.append(2)
+	print xs
+	print ys
+	mut i := 0  # 1
+	mut v := 5  # 1
+	ys[i] = v
+	mut m := 6  # 1
+	print keep(ys[i], m)
+	mut p := Point{x: 1, items: [1]}  # 1
+	mut q := p.items  # 0
+	print q.pop()
+	print f"{p.x} {len(p.items)}"
+	mut plain := 7  # 1
+	setter.look(plain)
+	mut each := [1, 2]  # 1
+	for x in each {
+		print x
+	}
+}
+
+fn always() {
+	mut a := 1  # 0
+	a = 2
+	print a
+	mut p := Point{x: 1, items: []}  # 0
+	p.x = 2
+	print p
+	mut xs := [1]  # 0
+	xs[0] = 2
+	print xs
+	mut line := Line{from: Point{x: 1, items: [1]}}  # 0
+	line.from.x = 2
+	print line
+	mut added := [1]  # 0
+	added.append(2)
+	print added
+	mut put := [1]  # 0
+	put.insert(0, 2)
+	print put
+	mut popped := [1]  # 0
+	_ := popped.pop()
+	print popped
+	mut removed := [1]  # 0
+	_ := removed.remove(0)
+	print removed
+	mut deep := Line{from: Point{x: 1, items: [1]}}  # 0
+	deep.from.items.append(3)
+	print deep
+	mut rows := [[1]]  # 0
+	rows[0].append(3)
+	print rows
+	mut value := [1, 2]  # 0
+	print show(value.pop()) + 1
+	mut parts := Line{from: Point{x: 1, items: [1]}}  # 0
+	print f"{parts.from.items.pop()}"
+	print parts
+}
+
+fn given() {
+	mut a := 1  # 0
+	add_one(a)
+	print a
+	mut p := Point{x: 1, items: [1]}  # 0
+	add_one(p.x)
+	print p
+	mut xs := [1]  # 0
+	add_one(xs[0])
+	print xs
+	mut line := Line{from: Point{x: 1, items: [1]}}  # 0
+	add_one(line.from.items[0])
+	print line
+	mut ys := [1]  # 0
+	fill(ys)
+	print ys
+	mut b := 1  # 0
+	print 2 * keep(b, 1)
+	mut c := 1  # 0
+	print f"{keep(c, 1)}"
+	mut d := 1  # 0
+	mut e := 1  # 1
+	print keep(d, e)
+	mut f := 1  # 0
+	setter.set(f, 2)
+	print f
+	mut g := 1  # 0
+	print [keep(g, x) for x in [1, 2]]
+	mut h := 1  # 0
+	print show(show(keep(h, 1)))
+}
+
+fn blocks(n: int) {
+	mut last := 0  # 0
+	mut count := 0  # 0
+	mut some := 0  # 0
+	mut one := 0  # 0
+	mut other := 0  # 0
+	for i in 0..n {
+		mut fixed := i  # 1
+		last = fixed
+		if i > 9 {
+			some = 1
+		} elif i == 1 {
+			one = 1
+		} else {
+			for j in 0..2 {
+				add_one(count)
+			}
+		}
+		match i {
+			0 => other = 1
+			_ => {}
+		}
+	}
+	print [last, count, some, one, other]
+	if false {
+		mut lost := 1  # 0
+		print lost
+		lost = 2
+	}
+}
+
+fn shadowed(n: int) {
+	if n > 0 {
+		mut a := 1  # 1
+		print a
+	}
+	mut a := 2  # 0
+	a = 3
+	print a
+	mut n := n  # 0
+	n = n + 1
+	print n
+}
+
+fn main() {
+	never()
+	always()
+	given()
+	blocks(3)
+	shadowed(1)
+}

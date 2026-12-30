@@ -84,6 +84,7 @@ demo.zg:4:15: / of two integers gives a float [L301]
 | `L203` | 每個 `mut` 變數都有程式碼改變它          | `<name> never changes`                           |
 | `L301` | `/` 的兩邊不都是整數                     | `/ of two integers gives a float`                |
 | `L401` | 只比較同一個名字的一串 `if` 寫成 `match` | `each condition compares <name> with a constant` |
+| `L402` | `match` 至少有一個情況寫了值             | `no case of this match has a value`              |
 
 ### L201
 
@@ -217,3 +218,39 @@ demo.zg:3:5: each condition compares kind with a constant [L401]
 - 註解全部保留，條件裡的註解移到該情況的上一行。
 - 同時比較 `true` 與 `false`、沒有 `else`，而且每條路徑都以 `return`、`break` 或 `continue` 結束時，沒有警告：改成 `match` 後
   已涵蓋所有值，後面的程式碼會是 `E406` 錯誤。
+
+### L402
+
+所有情況都是 `_ if` 的 `match`，最後有沒有 `_` 都一樣，應該寫成 `if`。警告指向 `match`，`help` 是改寫後完整的
+[`if`](language.zh-TW.md#elif)：
+
+```text
+demo.zg:3:5: no case of this match has a value [L402]
+  |
+3 |     match n {
+  |     ^^^^^
+  why: each case has only a condition, and if and elif are for conditions
+  help: write it as
+    if n < 0 {
+        print "below"
+    } elif n < 10 {
+        print "small"
+    } else {
+        print "large"
+    }
+```
+
+| 這個 `match`                                              | 有警告嗎                        |
+| --------------------------------------------------------- | ------------------------------- |
+| 每個情況都是 `_ if`，最後可以再有一個 `_`                 | 有                              |
+| 條件符合 [`L401`](#l401)，例如 `_ if n == 1`              | 有，寫成有這些值的 `match`      |
+| 比對的值會呼叫函式，或可能讓程式停止，例如 `f()`、`xs[i]` | 有，在 `if` 之前先寫 `_ := f()` |
+| 只有一個 `_`                                              | 沒有                            |
+| 有情況寫了值                                              | 沒有                            |
+| 比對的值是 `enum`                                         | 沒有                            |
+
+- 最後的 `_` 變成 `else`。沒有 `_` 時不寫 `else`。
+- 註解全部保留。情況上方的註解移到它的區塊裡，第一個情況上方的註解移到 `if` 的上方。
+- `match` 是某個情況唯一的述句，而且 `if` 上方有 `_ := f()` 或註解時，`help` 會把它們一起包在區塊裡。
+- 只有這個 `match` 的值讀取的變數，在值拿掉之後會有 [`L201`](#l201)。
+- 每個 `elif` 都深[一層](errors.zh-TW.md#parser)。改寫成 `if` 後會超過 100 層的 `match` 沒有警告。

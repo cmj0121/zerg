@@ -1,0 +1,34 @@
+L402: a match without a value in any case is an if
+
+A match tells apart the cases of one value. When each case is a _ with an if, no case has a value, and
+an if with an elif for each other condition says the same. The last _ becomes the else. When the value of
+the match calls a function, write _ := f() above the if, so that it still runs. When each condition
+compares one name with constants, write those as the cases of the match instead.
+
+wrong:
+fn main() {
+	print size(5)
+}
+
+fn size(n: int) -> str {
+	match n {
+		_ if n < 0 => return "below"
+		_ if n < 10 => return "small"
+		_ => return "large"
+	}
+}
+
+right:
+fn main() {
+	print size(5)
+}
+
+fn size(n: int) -> str {
+	if n < 0 {
+		return "below"
+	} elif n < 10 {
+		return "small"
+	} else {
+		return "large"
+	}
+}

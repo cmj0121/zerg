@@ -1,0 +1,245 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# Each match that zerg lint has something to say about, and those that it has to leave alone: scripts/lint_test.sh wants
+# as many L402 at each line as the number that ends it, and does what each of them says. The value of the last
+# match that runs stops the program.
+import "pkg:limits"
+
+const LIMIT := 3
+
+enum Shape {
+	Empty
+	Rect(int, int)
+}
+
+fn main() {
+	for n in [0 - 1, 0, 1, 2, 3, 4, 7, 10] {
+		print f"{n}: {size(n)} {no_last(n)} {called(n)} {early(n)} {number(n)}"
+		commented(n)
+		inside(n, n + 1)
+		silent_cases(n)
+	}
+	print f"{truth(true)} {truth(false)} {both(true)} {both(false)} {twice(3)} {twice(4)}"
+	silent_shape(Shape.Empty)
+	silent_shape(Shape.Rect(1, 2))
+	print item([1, 2], 1)
+	print item([1, 2], 2)
+}
+
+fn size(n: int) -> str {
+	match n {  # 1
+		_ if n < 0 => return "below"
+		_ if n < 3 => return "small"
+		_ => return "large"
+	}
+}
+
+fn no_last(n: int) -> int {
+	mut found := 0
+	match n {  # 1
+		_ if n < 0 => found = 1
+		_ if n > 3 => found = 2
+	}
+	match n {  # 1
+		_ if n == 4 => found = found + 4
+	}
+	match n {  # 1
+		_ if n == 7 => found = found + 7
+		_ => found = found + 1
+	}
+	return found
+}
+
+# A comment stays with its case, and so does each line of a longer block.
+fn commented(n: int) {
+	# before the match
+	match n {  # 1
+		# above the first case
+		_ if n < 0 => print "below"  # after a statement
+
+		# above a case
+		_ if (
+			n < 3  # in a condition
+			and n != 1
+		) => {  # after the brace
+			# in a block
+			if n == 0 {
+				print "zero"
+			}
+
+			print "small"
+		}  # after a block
+		# above an empty case
+		_ if n == 3 => {}
+		_ if n == 4 => {}  # after an empty case
+		_ if n == 5 => {
+			# nothing to do
+		}
+		# above the last case
+		_ => print str(
+			n + 1  # in a call
+		)
+		# below the last case
+	}  # after the match
+}
+
+fn give(n: int) -> int {
+	print f"give {n}"
+	return n
+}
+
+# The value still runs, once and before the conditions.
+fn called(n: int) -> int {
+	mut xs := [n, 2]
+	match give(n) {  # 1
+		_ if n < 0 => print "below"
+		_ => print "above"
+	}
+	match give(  # 1
+		n + 1  # the next one
+	) + 1 {
+		_ if n < 0 => print "below"
+	}
+	match xs.pop() {  # 1
+		_ if xs == [1] => return 1
+		_ => return len(xs)
+	}
+}
+
+fn item(xs: list[int], i: int) -> str {
+	match xs[i] {  # 1
+		_ if i > 9 => return "far"
+		_ => return "near"
+	}
+}
+
+fn early(n: int) -> int {
+	mut last := 0
+	for i in 0..9 {
+		match i {  # 1
+			_ if i < 2 => continue
+			_ if i > 6 => break
+		}
+		last = i + n
+	}
+	return last
+}
+
+# Each of these compares one name with constants, and so becomes a match with values.
+fn number(n: int) -> str {
+	match n {  # 1
+		_ if n == LIMIT => print "limit"
+		# two of them
+		_ if (
+			n == 1  # one
+			or n == limits.MOST
+		) => {
+			print "few"
+		}  # after a block
+
+		# any other
+		_ => {}
+	}
+	match give(n) {  # 1
+		_ if n == 1 => print "one"
+		_ if n == 2 => print "two"
+	}
+	match 5 {  # 1
+		_ if n == 1 or n == 2 => return "few"
+		_ if n == 0xA => return "ten"
+		_ => return "other"
+	}
+}
+
+# In a case without a block, what comes before the if or the match needs one.
+fn inside(n: int, m: int) {
+	match n {
+		1 => match m {  # 1
+			_ if m > n => print "one"
+			_ => print "never"
+		}
+		2 => match give(n) {  # 1
+			_ if m > n => print "two"
+
+			# a case
+			_ => print "never"
+		}  # after the match
+		3 => match give(n) {  # 1
+			_ if m == 4 => print "three"
+			_ if m == 5 => print "never"
+		}
+		_ => {
+			match m == 5 and n > 0 {  # 1
+				_ if n > 3 => match (m + 1) * 2 {  # 1
+					_ if n > 4 => print "far"
+					_ => print "four"
+				}
+				_ => {}
+			}
+		}
+	}
+}
+
+fn truth(b: bool) -> str {
+	# no comparison that L401 counts, so this becomes an if
+	match b {  # 1
+		_ if true == b => print "yes"
+		_ if false == b => print "no"
+	}
+	match b {  # 1
+		_ if b == true => return "yes"
+		_ if b == false => return "no"
+		_ => return "never"
+	}
+}
+
+# With values, this covers both and ends every path, so zerg would refuse the line after it.
+fn both(b: bool) -> str {
+	match b {  # 1
+		_ if b == true => return "yes"
+		_ if b == false => return "no"
+	}
+	return "never"
+}
+
+# With values, 3 would have two cases.
+fn twice(n: int) -> str {
+	match n {  # 1
+		_ if n == 3 => return "three"
+		_ if n == LIMIT => return "limit"
+		_ => return "other"
+	}
+}
+
+fn silent_cases(n: int) {
+	# no condition
+	match n {
+		_ => print "every"
+	}
+	# a value
+	match n {
+		1 => print "one"
+		_ if n > 2 => print "large"
+		_ => print "another"
+	}
+	match n {
+		_ if n > 2 => print "large"
+		1 | 2 => print "one or two"
+	}
+	match n {
+		1 if n < 2 => print "one"
+		_ if n > 2 => print "large"
+	}
+	match n {
+		_ if n > 2 => print "large"
+		0..=2 => print "small"
+	}
+}
+
+fn silent_shape(s: Shape) {
+	match s {
+		_ if s == Shape.Empty => print "empty"
+		_ => print "another shape"
+	}
+}

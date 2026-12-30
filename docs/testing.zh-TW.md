@@ -17,7 +17,7 @@ SPDX-FileCopyrightText: 2026 cmj
 
 | 指令             | 作用                                                              |
 | ---------------- | ----------------------------------------------------------------- |
-| `make lint`      | 對所有檔案執行 `pre-commit` hooks，並執行 `go vet`                |
+| `make lint`      | 對所有檔案執行 `pre-commit` hooks，並執行 `go vet` 與 `zerg lint` |
 | `make grammar`   | 證明 [`GRAMMAR`](../GRAMMAR) 只有一種讀法                         |
 | `make testdata`  | 執行以 Zerg 寫成的測試；未取得 `testdata` submodule 時略過        |
 | `make same`      | 證明 `zerg1` 與 `zerg` 的行為與產生的 C 都相同                    |
@@ -40,12 +40,15 @@ SPDX-FileCopyrightText: 2026 cmj
 | `make programs`  | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試                    |
 | `make single`    | 證明 `zerg build -c` 的一個 C 檔案能建出與一般建置相同的程式      |
 
+`make lint` 以 `scripts/lint.sh` 對 Zerg 自己的原始碼執行 [`zerg lint`](lint.zh-TW.md)：compiler 與 `examples/` 中的
+每個程式。它列出每個程式的所有警告，最後才以失敗結束。
+
 `make fmt` 也把 repository 中的程式的每個 `\n` 換成 `\r\n` 再建出，證明 `zerg` 的輸出與產生的 C 都相同。
 這些檔案由它自己寫出，因為 git 可能改變檔案的換行。
 
 `testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
 執行 `make build selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain`
-與 `make limits contract single`。
+與 `make limits contract single`，最後執行 `scripts/lint.sh`。
 `zerg-testdata` 的 CI 每週以相同的 compiler 執行這些測試，也包括 macOS。
 `scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
 

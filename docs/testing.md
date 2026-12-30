@@ -15,7 +15,7 @@ Each step is a target of its own, and `make help` leaves it out:
 
 | Command          | What it does                                                                         |
 | ---------------- | ------------------------------------------------------------------------------------ |
-| `make lint`      | run the `pre-commit` hooks on all files, and `go vet`                                |
+| `make lint`      | run the `pre-commit` hooks on all files, `go vet`, and `zerg lint`                   |
 | `make grammar`   | prove that [`GRAMMAR`](../GRAMMAR) has only one reading                              |
 | `make testdata`  | run the tests written in Zerg; skipped without the `testdata` submodule              |
 | `make same`      | prove that `zerg1` and `zerg` do the same, and write the same C                      |
@@ -38,13 +38,16 @@ Each step is a target of its own, and `make help` leaves it out:
 | `make programs`  | run the tests written in Zerg, built with the flags of the C contract                |
 | `make single`    | prove that the one C file of `zerg build -c` builds and does what a build does       |
 
+`make lint` runs [`zerg lint`](lint.md) on Zerg's own sources with `scripts/lint.sh`: on the compiler and on each
+program in `examples/`. It shows every warning of every program, and only then fails.
+
 `make fmt` also builds the programs of the repository with `\r\n` in place of each `\n`, and proves that `zerg` says the
 same and writes the same C. It makes these files itself, since git may change the line ends of a file.
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar`, and with GCC and Clang on Linux
 `make build selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain` and
-`make limits contract single`. The CI of `zerg-testdata` runs the tests with the same compilers once a week, also on
-macOS. `scripts/with-cc.sh gcc make programs` runs a command with one C compiler as `cc`.
+`make limits contract single`, and then `scripts/lint.sh`. The CI of `zerg-testdata` runs the tests with the same
+compilers once a week, also on macOS. `scripts/with-cc.sh gcc make programs` runs a command with one C compiler as `cc`.
 
 The `design-gate` check fails when a pull request changes the language: `GRAMMAR`, `docs/language.md` or
 `editors/vim`. A person reads the change and adds the label `design-approved`, and the check passes. A new commit takes

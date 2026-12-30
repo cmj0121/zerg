@@ -5,7 +5,9 @@
 # Proves what docs/lint.md says of zerg lint: it shows every warning of every file of the program and then a summary,
 # in the order of the files and of the source, and exits with 1; it says nothing about a program without one; it
 # refuses a wrong program as zerg build does, and a wrong file of tests as zerg test does; zerg build shows no
-# warning; and zerg build --lint says the same as zerg lint, and builds only a program without one. scripts/explain.sh proves the program of each code. It runs from the root of the repository, after make build.
+# warning; and zerg build --lint says the same as zerg lint, and builds only a program without one. scripts/explain.sh
+# proves the program of each code. The end proves that scripts/lint.sh checks every program before it fails. It runs
+# from the root of the repository, after make build.
 set -eu
 
 root=$(pwd -P)
@@ -529,3 +531,30 @@ echo "ok    zerg build --lint and the cache"
 built 1 --lint
 grep -qF 'usage: zerg [build] [--lint] [--no-cache] <file.zg> -o <out>, ' said || fail "zerg build --lint: it says $(cat said)"
 echo "ok    the usage of zerg build --lint"
+
+# scripts/lint.sh checks every program of a repository, also after a wrong one, and only then says how many are wrong.
+mkdir -p own/bin own/src/compiler own/examples
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$root/bin/zerg" >own/bin/zerg
+chmod +x own/bin/zerg
+cp whole.zg own/src/compiler/zerg.zg
+cp whole.zg own/examples/a.zg
+cp whole.zg own/examples/c.zg
+(cd own && "$root/scripts/lint.sh") >out 2>said || fail "scripts/lint.sh: it exits $?, and says $(cat said)"
+[ ! -s said ] || fail "scripts/lint.sh: it says $(cat said)"
+[ "$(cat out)" = "ok    zerg lint: 3 programs have no warning" ] || fail "scripts/lint.sh: it prints $(cat out)"
+cp limit.zg own/src/compiler/zerg.zg
+cp type.zg own/examples/b.zg
+cp beside.zg own/examples/c.zg
+code=0
+(cd own && "$root/scripts/lint.sh") >out 2>said || code=$?
+[ "$code" = 1 ] || fail "scripts/lint.sh: it exits $code with wrong programs"
+[ ! -s out ] || fail "scripts/lint.sh: it prints $(cat out) with wrong programs"
+sed -n 's/^\([a-z/]*\.zg\):[0-9]*:.*/\1/p; $p' said >places
+cat >want <<'END_SAID'
+src/compiler/zerg.zg
+examples/b.zg
+examples/c.zg
+FAIL  zerg lint: 3 of 4 programs have a warning or an error
+END_SAID
+cmp places want || fail "scripts/lint.sh: it says $(cat said)"
+echo "ok    scripts/lint.sh"

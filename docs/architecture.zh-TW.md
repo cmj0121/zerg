@@ -81,10 +81,11 @@ import 不能形成循環，因此每個檔案只引入表中在它上面的檔�
 | `constant.zg` | 常數的值                                                   |
 | `check.zg`    | 一個檔案的檢查，從簽章到述句                               |
 | `emit.zg`     | 函式、`struct` 與 `enum` 的 C                              |
+| `lint.zg`     | `zerg lint`，找出程式的每則[警告](lint.zh-TW.md)           |
 | `format.zg`   | `zerg fmt`，把檔案寫成[唯一的風格](format.zh-TW.md)        |
 | `zerg.zg`     | `main`：命令列、工作的順序，以及呼叫 C 編譯器              |
 
-`explain/` 放著每個拒絕[代碼](errors.zh-TW.md#代碼)的說明，由 `zerg explain` 印出。
+`explain/` 放著[拒絕](errors.zh-TW.md#代碼)與[警告](lint.zh-TW.md#代碼)的每個代碼的說明，由 `zerg explain` 印出。
 
 ## zerg 如何找到第一個錯誤
 
@@ -231,6 +232,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 `zerg run <file.zg> [<argument>...]` 只為這一次執行建出程式，並[執行它](#zerg-run)。
 `zerg test [<file.zg>]` 建出並執行[測試](#zerg-test)。
 `zerg explain <code>` 不呼叫 `cc`，只從 `../lib/zerg/explain`，再找 `../src/compiler/explain`，印出代碼的[說明](errors.zh-TW.md#代碼)。
+`zerg lint <file.zg>` 不建出任何東西，只顯示程式的每則[警告](lint.zh-TW.md)。
 `zerg fmt [--check] <file.zg>...` 不建出任何東西，只[排版](format.zh-TW.md)這些檔案；加上 `--check` 時，
 只列出它會修改的檔案。
 

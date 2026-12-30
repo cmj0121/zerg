@@ -66,6 +66,7 @@ make install    # ~/.local/bin/zerg
 - [docs/errors.md](docs/errors.md): every error message
 - [docs/architecture.md](docs/architecture.md): how the compiler works
 - [docs/format.md](docs/format.md): the one style, which `zerg fmt` writes
+- [docs/lint.md](docs/lint.md): what `zerg lint` warns about
 - [docs/testing.md](docs/testing.md): what `make test` runs
 - [docs/c-contract.md](docs/c-contract.md): the C that it writes
 - [examples](examples/README.md): small programs, from easy to more complex

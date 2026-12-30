@@ -84,10 +84,12 @@ A file imports only files above it here, since imports never form a cycle:
 | `constant.zg` | the values of constants                                                         |
 | `check.zg`    | the checks of a file, from its signatures to its statements                     |
 | `emit.zg`     | the C of a function, of a struct and of an enum                                 |
+| `lint.zg`     | `zerg lint`, which finds every [warning](lint.md) of a program                  |
 | `format.zg`   | `zerg fmt`, which writes files in [the style](format.md)                        |
 | `zerg.zg`     | `main`: the command line, the order of the work, and the call of the C compiler |
 
-`explain/` holds the text of each [code](errors.md#the-codes) of a refusal, which `zerg explain` prints.
+`explain/` holds the text of each code of [a refusal](errors.md#the-codes) and of [a warning](lint.md#the-codes), which
+`zerg explain` prints.
 
 ## How zerg finds the first error
 
@@ -257,6 +259,7 @@ Both call `cc`, found in `PATH`. The command line is `zerg [build] <file.zg> -o 
 `zerg test [<file.zg>]` builds and runs [the tests](#zerg-test).
 `zerg explain <code>` calls none: it prints the [explanation](errors.md#the-codes) of a code, from `../lib/zerg/explain`,
 then `../src/compiler/explain`.
+`zerg lint <file.zg>` builds nothing: it shows every [warning](lint.md) about the program.
 `zerg fmt [--check] <file.zg>...` builds nothing: it [formats](format.md) the files, or with `--check` lists those
 it would change.
 

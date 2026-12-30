@@ -79,12 +79,13 @@ A code is `L` and three digits. The first digit means what it does in [a code of
 - Of a code without a rule, `zerg explain` says `no warning has the code <code>; the codes are in docs/lint.md`, and
   exits 1.
 
-| Code   | Rule                                        | Message                           |
-| ------ | ------------------------------------------- | --------------------------------- |
-| `L201` | something reads each variable               | `<name> is never read`            |
-| `L202` | something calls each function without `pub` | `<name> is never called`          |
-| `L203` | something changes each `mut` variable       | `<name> never changes`            |
-| `L301` | a `/` has no integer on both of its sides   | `/ of two integers gives a float` |
+| Code   | Rule                                        | Message                                          |
+| ------ | ------------------------------------------- | ------------------------------------------------ |
+| `L201` | something reads each variable               | `<name> is never read`                           |
+| `L202` | something calls each function without `pub` | `<name> is never called`                         |
+| `L203` | something changes each `mut` variable       | `<name> never changes`                           |
+| `L301` | a `/` has no integer on both of its sides   | `/ of two integers gives a float`                |
+| `L401` | a chain that compares one name is a `match` | `each condition compares <name> with a constant` |
 
 ### L201
 
@@ -186,3 +187,37 @@ Remove the `mut` and nothing else: `mut x: int = 1` becomes `x: int = 1`.
 
 There is one warning for each `/` between two integers of any type, also between two numbers, as in `1 / 2`. A `/` with
 a `float` on one side has a `float` on the other too, and gives no warning.
+
+### L401
+
+An `if` with an `elif` whose conditions only compare one name with constants is a `match`. The warning is about the
+`if`, and its `help` is the whole [`match`](language.md#match):
+
+```text
+demo.zg:3:5: each condition compares kind with a constant [L401]
+  |
+3 |     if kind == "add" {
+  |     ^^
+  why: match tells apart the cases of one value, and this chain only does that
+  help: write it as
+    match kind {
+        "add" => print a + b
+        "sub" => print a - b
+        _ => print "unknown"
+    }
+```
+
+| The chain                                                                          | Warning                       |
+| ---------------------------------------------------------------------------------- | ----------------------------- |
+| each condition is `n ==` a constant                                                | yes                           |
+| a condition joins some with `or`, as in `n == 1 or n == 2`                         | yes, with `1 \| 2 =>`         |
+| a condition is any other one, or is about another name                             | no                            |
+| `n` has a type that no `match` takes: a `float`, an `object`, a `struct` or a list | no                            |
+| `n` is an `enum`, as in `e == Shape.A`                                             | no                            |
+| a constant is there twice, also written in another way, as `10` and `0xA`          | no: it is `E408` in a `match` |
+
+- One `if` alone, also with an `else`, gives no warning.
+- An `else` becomes `_`. Without an `else` there is no `_`.
+- Every comment stays. One inside a condition goes above its case.
+- A chain with both `true` and `false`, no `else`, and a `return`, a `break` or a `continue` at the end of each path
+  gives no warning: as a `match` it covers every value, so what follows it would be an error, `E406`.

@@ -77,12 +77,13 @@ demo.zg:4:15: / of two integers gives a float [L301]
   而對第二個沒有任何輸出。
 - 代碼沒有規則時，`zerg explain` 印出 `no warning has the code <code>; the codes are in docs/lint.md`，並以 1 結束。
 
-| 代碼   | 規則                                  | 訊息                              |
-| ------ | ------------------------------------- | --------------------------------- |
-| `L201` | 每個變數都有程式碼讀取它              | `<name> is never read`            |
-| `L202` | 每個沒有 `pub` 的函式都有程式碼呼叫它 | `<name> is never called`          |
-| `L203` | 每個 `mut` 變數都有程式碼改變它       | `<name> never changes`            |
-| `L301` | `/` 的兩邊不都是整數                  | `/ of two integers gives a float` |
+| 代碼   | 規則                                     | 訊息                                             |
+| ------ | ---------------------------------------- | ------------------------------------------------ |
+| `L201` | 每個變數都有程式碼讀取它                 | `<name> is never read`                           |
+| `L202` | 每個沒有 `pub` 的函式都有程式碼呼叫它    | `<name> is never called`                         |
+| `L203` | 每個 `mut` 變數都有程式碼改變它          | `<name> never changes`                           |
+| `L301` | `/` 的兩邊不都是整數                     | `/ of two integers gives a float`                |
+| `L401` | 只比較同一個名字的一串 `if` 寫成 `match` | `each condition compares <name> with a constant` |
 
 ### L201
 
@@ -182,3 +183,37 @@ demo.zg:2:9: limit never changes [L203]
 
 兩個整數之間的每個 `/` 都有一則警告，不論是哪種整數型別，兩個數字之間也一樣，例如 `1 / 2`。`/` 的一邊是 `float` 時，
 另一邊也是 `float`，所以沒有警告。
+
+### L401
+
+有 `elif` 的 `if`，如果每個條件都只拿同一個名字和常數比較，就應該寫成 `match`。警告指向 `if`，`help` 是改寫後完整的
+[`match`](language.zh-TW.md#match)：
+
+```text
+demo.zg:3:5: each condition compares kind with a constant [L401]
+  |
+3 |     if kind == "add" {
+  |     ^^
+  why: match tells apart the cases of one value, and this chain only does that
+  help: write it as
+    match kind {
+        "add" => print a + b
+        "sub" => print a - b
+        _ => print "unknown"
+    }
+```
+
+| 這串 `if` 與 `elif`                                                | 有警告嗎                     |
+| ------------------------------------------------------------------ | ---------------------------- |
+| 每個條件都是 `n ==` 常數                                           | 有                           |
+| 條件用 `or` 連接這樣的比較，例如 `n == 1 or n == 2`                | 有，寫成 `1 \| 2 =>`         |
+| 有其他條件，或比較不同的名字                                       | 沒有                         |
+| `n` 的型別是 `match` 不接受的：`float`、`object`、`struct` 或 list | 沒有                         |
+| `n` 是 `enum`，例如 `e == Shape.A`                                 | 沒有                         |
+| 同一個常數出現兩次，寫法不同也算，例如 `10` 與 `0xA`               | 沒有：在 `match` 中是 `E408` |
+
+- 單獨一個 `if` 沒有警告，有 `else` 也一樣。
+- `else` 變成 `_`。沒有 `else` 時不寫 `_`。
+- 註解全部保留，條件裡的註解移到該情況的上一行。
+- 同時比較 `true` 與 `false`、沒有 `else`，而且每條路徑都以 `return`、`break` 或 `continue` 結束時，沒有警告：改成 `match` 後
+  已涵蓋所有值，後面的程式碼會是 `E406` 錯誤。

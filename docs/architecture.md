@@ -38,8 +38,9 @@ C. These are in `GRAMMAR`, but not in `zerg0`:
 - an `import` with `as` or `pub`, or of a file in another folder, and a name with two `.`
 - a [`struct`](language.md#struct) and `object{}`, and an [`enum`](language.md#enum); it reads a `.` after any value, but
   has no type with a field
+- a [`match`](language.md#match) on anything but a name, and a case with an `if` or a range
 - [`print`](language.md#print) of anything but a `str`, [`assert`](language.md#assert),
-  [sugar](language.md#the-sugar) but for [`elif`](language.md#elif), [shadowing](language.md#shadowing)
+  [sugar](language.md#the-sugar) but for [`elif`](language.md#elif) and `match`, [shadowing](language.md#shadowing)
   and [a declaration with a type](language.md#the-type-of-a-variable)
 - [`break` and `continue`](language.md#break-and-continue), a [`list`](language.md#list) but for the few forms
   of a `list[byte]` that read a source, [a `&mut` parameter](language.md#a-mut-parameter),

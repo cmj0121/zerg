@@ -1,0 +1,334 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# Each chain that zerg lint has something to say about, and those that it has to leave alone: scripts/lint_test.sh wants
+# as many L401 at each line as the number that ends it, and does what each of them says.
+import "pkg:limits"
+
+const LIMIT := 3
+const MODE := "fast"
+
+enum Shape {
+	Empty
+	Rect(int, int)
+}
+
+struct Point {
+	x: int
+}
+
+fn main() {
+	for n in [0 - 1, 0, 1, 2, 3, 4, 7, 10] {
+		print f"{n}: {number(n)} {several(n)} {nested(n, 1)} {early(n)} {no_else(n)}"
+		inside(n)
+		silent_numbers(n, n + 1, Point{x: n})
+	}
+	for word in ["add", "sub", "", "a:b", "#"] {
+		text(word)
+	}
+	characters('a', b'\n', 7)
+	characters('\'', b'b', 200)
+	silent_types(1.5, object{}, Point{x: 1}, [1], Shape.Empty)
+	silent_types(2.5, object{}, Point{x: 2}, [2, 1], Shape.Rect(1, 2))
+	print f"{truth(true)} {truth(false)} {both(true)} {both(false)}"
+	mut turns := 0
+	change(turns)
+	change(turns)
+	print turns
+	stop(turns)
+}
+
+fn number(n: int) -> str {
+	if n == 1 {  # 1
+		return "one"
+	} elif n == -1 {
+		return "minus one"
+	} elif n == LIMIT {
+		return "limit"
+	} elif n == limits.MOST {
+		return "most"
+	} elif n == 0xA {
+		return "ten"
+	}
+	return "other"
+}
+
+fn several(n: int) -> str {
+	if n == 1 or n == 2 {  # 1
+		return "few"
+	} elif (
+		n == LIMIT  # the limit
+		# and the one after it
+		or (n == 4 or n == 0)
+	) {
+		return "some"
+	} else {
+		return "many"
+	}
+}
+
+# A comment stays where it is, and so does each line of a longer block.
+fn nested(n: int, m: int) -> str {
+	mut all := ""
+	# before the chain
+	if n == 1 {  # 1
+		# at the start of a block
+
+		all = all + "a"
+
+		# at the end of a block
+	} elif n == 2 {  # after the brace
+		if m == 1 {  # 1
+			all = all + "b"
+		} elif m == 2 {
+			all = all + "c"
+		}
+	} elif n == 3 {
+		all = join(
+			all,  # inside of a call
+			"d"
+		)
+	} elif n == 4 {
+		all = all + "# e"  # after the statement
+	} elif n == 5 {
+		# nothing to do
+	} elif n == 6 {} else {
+		x := n + 1
+		all = all + str(x)
+	}  # after the chain
+	return all
+}
+
+fn join(a: str, b: str) -> str {
+	return a + b
+}
+
+fn early(n: int) -> int {
+	mut last := 0
+	for i in 0..9 {
+		if i == 1 {  # 1
+			continue
+		} elif i == 7 {
+			break
+		}
+		return i if i == n
+		last = i
+	}
+	return last
+}
+
+fn no_else(n: int) -> int {
+	mut found := 0
+	if n == 1 {  # 1
+		found = 1
+	} elif n == 2 {
+		found = 2
+	}
+	return found
+}
+
+fn inside(n: int) {
+	match n {
+		1 => print "one"
+		_ => if n == 2 {  # 1
+			print "two"
+		} elif n == 3 {
+			print "three"
+		}
+	}
+	if n > 2 {
+		print "large"
+	} else {
+		if n == 0 {  # 1
+			print "zero"
+		} elif n == 1 {
+			print "one"
+		} else {
+			print "none"
+		}
+	}
+	if MODE == "slow" {  # 1
+		print "slow"
+	} elif MODE == "fast" {
+		print "fast"
+	}
+}
+
+fn text(word: str) {
+	if word == "add" or word == "" {  # 1
+		print "add"
+	} elif word == "a:b" {
+		print "colon"
+	} elif word == "#" {
+		print "hash"
+	}
+}
+
+fn characters(r: rune, b: byte, u: uint) {
+	if r == 'a' {  # 1
+		print "a"
+	} elif r == '\'' {
+		print "quote"
+	}
+	if b == b'\n' {  # 1
+		print "line"
+	} elif b == 98 {
+		print "b"
+	}
+	if u == 7 {  # 1
+		print "seven"
+	} elif u == 200 {
+		print "large"
+	}
+}
+
+fn change(n: &mut int) {
+	if n == 0 {  # 1
+		n = 1
+	} elif n == 1 {
+		n = 2
+	}
+}
+
+fn truth(b: bool) -> str {
+	mut word := ""
+	if b == true {  # 1
+		word = "yes"
+	} elif b == false {
+		word = "no"
+	}
+	if b == true {  # 1
+		return word + "!"
+	} elif b == false {
+		return word + "?"
+	} else {
+		return word
+	}
+}
+
+# As a match, this covers both values and ends every path, so zerg would refuse the line after it.
+fn both(b: bool) -> str {
+	if b == true {
+		return "yes"
+	} elif b == false {
+		return "no"
+	}
+	return "never"
+}
+
+fn stop(n: int) {
+	if n == 1 {  # 1
+		print "goes on"
+	} elif n == 2 {
+		fail("stops")
+	}
+}
+
+fn silent_numbers(n: int, m: int, p: Point) {
+	# one condition
+	if n == 1 or n == 2 {
+		print "one or two"
+	} else {
+		print "another"
+	}
+	# another condition, or another name
+	if n == 1 {
+		print "one"
+	} elif n > 5 {
+		print "large"
+	}
+	if n == 1 {
+		print "one"
+	} elif n == 2 and m == 3 {
+		print "both"
+	} elif not n == 3 {
+		print "not three"
+	}
+	if n == 1 {
+		print "one"
+	} elif m == 2 {
+		print "two"
+	}
+	if n == 1 or m == 1 {
+		print "one"
+	} elif n == 2 {
+		print "two"
+	}
+	if (n == 1) == true {
+		print "one"
+	} elif n == 2 {
+		print "two"
+	}
+	# a field, and a value that no case takes
+	if p.x == 1 {
+		print "one"
+	} elif p.x == 2 {
+		print "two"
+	}
+	if n == m {
+		print "same"
+	} elif n == 2 {
+		print "two"
+	}
+	if n == 1 + 1 {
+		print "two"
+	} elif n == 0 {
+		print "zero"
+	}
+	if n == 1 {
+		print "one"
+	} elif n == -LIMIT {
+		print "below"
+	}
+	if n == 1 {
+		print "one"
+	} elif n == limits.most() {
+		print "most"
+	}
+	if n == 1 {
+		print "one"
+	} elif n == p.x {
+		print "field"
+	}
+	# a constant that is there twice
+	if n == 10 {
+		print "ten"
+	} elif n == 0xA {
+		print "ten again"
+	}
+	if n == LIMIT or n == 3 {
+		print "limit"
+	} elif n == 4 {
+		print "four"
+	}
+}
+
+fn silent_types(f: float, o: object, p: Point, xs: list[int], e: Shape) {
+	if f == 1.5 {
+		print "float"
+	} elif f == 2.5 {
+		print "another float"
+	}
+	other := object{}
+	if o == other {
+		print "object"
+	} elif o == o {
+		print "another object"
+	}
+	one := Point{x: 1}
+	if p == one {
+		print "struct"
+	} elif p == p {
+		print "another struct"
+	}
+	if xs == [1] {
+		print "list"
+	} elif xs == [2, 1] {
+		print "another list"
+	}
+	if e == Shape.Empty {
+		print "enum"
+	} elif e == Shape.Rect(1, 2) {
+		print "another enum"
+	}
+}

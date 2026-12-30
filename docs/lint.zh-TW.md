@@ -9,7 +9,8 @@ SPDX-FileCopyrightText: 2026 cmj
 
 本文譯自 [lint.md](lint.md)；兩者不一致時，以英文版為準。
 
-`zerg lint` 指出 `zerg build` 接受，但容易讀錯或寫得太長的程式碼。`zerg build` 不顯示任何警告。
+`zerg lint` 指出 `zerg build` 接受，但容易讀錯或寫得太長的程式碼。除非加上
+[`--lint`](#zerg-build---lint)，`zerg build` 不顯示任何警告。
 
 ```sh
 zerg lint main.zg
@@ -43,6 +44,20 @@ demo.zg:4:15: / of two integers gives a float [L301]
 | 2 與 3    | 與 [`zerg build`](architecture.zh-TW.md#呼叫-c-編譯器) 相同 |
 
 沒有任何方法能關閉警告：沒有設定檔、沒有選項，也沒有註解可以做到。請照 `help` 的寫法修改程式碼。
+
+## zerg build --lint
+
+`zerg build --lint main.zg -o main` 只在 `zerg lint main.zg` 沒有任何輸出時建出程式：
+
+| 程式     | `zerg build --lint` 做什麼                                               |
+| -------- | ------------------------------------------------------------------------ |
+| 沒有警告 | 建出與沒有 `--lint` 時相同的程式，並以 0 結束                            |
+| 有警告   | 輸出與 `zerg lint` 相同，以 1 結束，不建出任何東西，並讓 `main` 保持原樣 |
+| 有錯誤   | 訊息與 exit code 都和沒有 `--lint` 時相同，而且沒有警告                  |
+
+- 它和 `zerg lint` 一樣讀取每個檔案旁邊的測試，並拒絕其中的錯誤。單獨的 `zerg build` 不會這樣做。
+- [快取](architecture.zh-TW.md#快取)中已有整個程式時，它仍然會找出警告。
+- `--lint` 寫在 `--no-cache` 之前。`zerg build -c`、`zerg run` 與 `zerg test` 不接受它。
 
 ## 代碼
 

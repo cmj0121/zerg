@@ -254,6 +254,7 @@ module.
 
 Both call `cc`, found in `PATH`. The command line is `zerg [build] <file.zg> -o <out>`, and `zerg0 -v` logs each step.
 `--no-cache` in front of the file, also after `run` and `test`, builds without [the cache](#the-cache).
+`zerg build --lint <file.zg> -o <out>` builds only a program [without a warning](lint.md#zerg-build---lint).
 `zerg build -c <file.zg> -o <out.c>` calls none: it writes [the whole program as one C file](#zerg-build--c).
 `zerg run <file.zg> [<argument>...]` builds a program for one run, and [runs it](#zerg-run).
 `zerg test [<file.zg>]` builds and runs [the tests](#zerg-test).

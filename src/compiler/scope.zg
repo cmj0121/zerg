@@ -64,6 +64,12 @@ pub fn at_line(pos: int, line: int) -> str {
 	return " @" + str(pos) + " " + str(line)
 }
 
+# The position of the name in the declaration that word, a variable, means, as its entry has it.
+pub fn declared_at(variables: str, word: str) -> str {
+	meaning := value_of(variables, word)
+	return bytes.up_to(meaning, bytes.after_part(meaning, " @"), " ")
+}
+
 # The line of pos, counted from the newest of variables that has its place, which may be after pos.
 fn next_line(src: str, pos: int, variables: str) -> int {
 	at := bytes.after_part(variables, " @")

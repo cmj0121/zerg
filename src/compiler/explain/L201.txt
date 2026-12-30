@@ -1,0 +1,41 @@
+L201: something reads each variable
+
+A variable that nothing reads is code that does nothing, or a wrong name. A change such as x = 1 or
+xs.append(1) does not read it. Write _ := f() to run a function and drop its result, and _ for a
+value that a case does not need, or remove the declaration.
+
+wrong:
+enum Shape {
+	Rect(int, int)
+}
+
+fn main() {
+	mut count := 0
+	count = 1
+	match Shape.Rect(2, 3) {
+		Shape.Rect(w, h) => print w
+	}
+	size := show("a")
+}
+
+fn show(s: str) -> int {
+	print s
+	return len(s)
+}
+
+right:
+enum Shape {
+	Rect(int, int)
+}
+
+fn main() {
+	match Shape.Rect(2, 3) {
+		Shape.Rect(w, _) => print w
+	}
+	_ := show("a")
+}
+
+fn show(s: str) -> int {
+	print s
+	return len(s)
+}

@@ -41,6 +41,7 @@ fn area(s: Shape) -> float {
 fn places(n: int, x: float) {
 	mut f: float = n / 2  # 1
 	f = n / 3  # 1
+	print f
 	_ := n / 4  # 1
 	print n / 5  # 1
 	print -n / -n ** 2  # 1
@@ -65,6 +66,7 @@ fn places(n: int, x: float) {
 	mut xs := [x]
 	xs.append(n / 2)  # 1
 	xs[int(n / 2 // 1)] = n / 3  # 2
+	print xs
 	print len(str(n / 2))  # 1
 	print (  # 0
 		n  # 0

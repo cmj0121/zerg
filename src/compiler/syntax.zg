@@ -885,7 +885,10 @@ pub fn on_one_line(src: str, pos: int, end: int) -> str {
 	mut at := pos
 	for at != end {
 		after := token.token_end(src, at)
-		next := token.next(src, at)
+		mut next := token.next(src, at)
+		if next != end and token.text(src, next) == "\n" {
+			next = token.next(src, next)
+		}
 		line = line + source.visible(src, at, after)
 		if next != end {
 			if ends_line(src, after, next) {

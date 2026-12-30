@@ -90,7 +90,7 @@ examples: build			# prove that every example in examples/ prints what its .out s
 
 explain: build			# prove what zerg lint warns of, and that each code is explained by a wrong and a right program
 	scripts/explain.sh
-	scripts/lint.sh
+	scripts/lint_test.sh
 
 why:				# prove that make build ends, and says why, when a mistake keeps zerg1 from ending
 	scripts/why_test.sh

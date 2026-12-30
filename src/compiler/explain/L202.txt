@@ -1,0 +1,26 @@
+L202: something calls each function without pub
+
+A function without pub is only for its own file and the _test.zg beside it. When neither calls it, it
+never runs, so delete it. A call from the function itself does not count, and main always runs.
+
+wrong:
+fn main() {
+	print total(2)
+}
+
+fn total(n: int) -> int {
+	return n * 3
+}
+
+fn old_total(n: int) -> int {
+	return n + n + n
+}
+
+right:
+fn main() {
+	print total(2)
+}
+
+fn total(n: int) -> int {
+	return n * 3
+}

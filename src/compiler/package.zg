@@ -33,11 +33,12 @@ pub fn load(src: str, files: str, loading: str) -> str {
 	return all + sized(src)
 }
 
-# The files of the program that runs the tests of file, which comes last, after its module.
+# The files of the program that runs the tests of file, which comes last, after its module. The path of file starts at
+# the folder of the package, as that of a module does.
 pub fn load_tests(file: str) -> str {
 	module := tested(file)
-	files := load(source.read(module, beside(file)), "", "//" + beside(file) + "//")
-	return load(source.read(module + "!", file), files, "//" + file + "//")
+	files := load(source.read(module, source.folder() + beside(file)), "", "//" + beside(file) + "//")
+	return load(source.read(module + "!", source.folder() + file), files, "//" + file + "//")
 }
 
 # The file of the module that the tests of file are for.

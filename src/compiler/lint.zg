@@ -9,6 +9,10 @@
 # Among the warnings of a function are notes about its variables, which end with a zero byte too: "declared 12",
 # "mut 12" or "taken 12" where the one whose name is at 12 is declared, without a mut, with it or by a case, and
 # "read 12" where a value reads it. unread turns them into warnings, once it has all of the function.
+#
+# Among those of a file are notes about its functions: "fn 12" where the one whose name is at 12 is declared, without
+# a pub, "call f" where a value calls f, and "self f" where f calls itself. uncalled turns them into warnings, once it
+# has all of the file, and of the tests beside it.
 
 import "pkg:bytes"
 import "pkg:check"
@@ -23,22 +27,23 @@ import "pkg:type"
 # What zerg lint says of the program with these files, as package.load gives them: every warning and then the
 # summary, or "" without a warning. It refuses the first error of the program, as a build does.
 pub fn program(files: str) -> str {
-	mut known := scope.BUILTINS
+	noted := walk(files, "")
 	mut found := ""
 	mut count := 0
 	mut at := 0
+	mut next := 0
 	for at < len(files) {
 		src := package.file_at(files, at)
-		functions := check.check(src, known)
+		notes := package.file_at(noted, next)
 		if not source.is_std(source.module(src)) {
-			own := definitions(src, functions)
+			own := uncalled(src, notes)
 			if own != "" {
 				count = count + 1
 			}
 			found = found + own
 		}
-		known = known + scope.exports(src, functions)
 		at = at + len(package.sized(src))
+		next = next + len(package.sized(notes))
 	}
 	if found == "" {
 		return ""
@@ -46,14 +51,98 @@ pub fn program(files: str) -> str {
 	return texts(found) + summary(found, count)
 }
 
+# Checks each of the files, and returns the warnings and the notes of each one, sized as the files are. Those of the
+# standard library are "". With tested, the files are those that package.load_tests gives for the module whose src
+# starts with it, and only its file of tests, the last one, has any.
+fn walk(files: str, tested: str) -> str {
+	mut noted := ""
+	mut known := scope.BUILTINS
+	mut shared := ""
+	mut at := 0
+	for at < len(files) {
+		src := package.file_at(files, at)
+		mut names := known
+		if source.is_test(src) {
+			names = shared + known
+		}
+		functions := check.check(src, names)
+		mut own := ""
+		if not source.is_std(source.module(src)) and (tested == "" or source.is_test(src)) {
+			own = definitions(src, functions)
+		}
+		noted = noted + package.sized(own)
+		if tested != "" and bytes.has_at(src, 0, tested) {
+			shared = scope.shared(src, functions)
+		}
+		known = known + scope.exports(src, functions)
+		at = at + len(package.sized(src))
+	}
+	return noted
+}
+
+# The notes of the file of tests at path, which it refuses as zerg test does.
+fn test_notes(path: str) -> str {
+	noted := walk(package.load_tests(path), package.tested(path) + ":")
+	mut notes := ""
+	mut at := 0
+	for at < len(noted) {
+		notes = package.file_at(noted, at)
+		at = at + len(package.sized(notes))
+	}
+	return notes
+}
+
+# The warnings in found, of the whole file src, with an L202 in place of the note of each function that nothing calls.
+fn uncalled(src: str, found: str) -> str {
+	file := source.file_name(src)
+	tests := slice(file, 0, len(file) - 3) + "_test.zg"
+	mut notes := "\0" + found
+	mut files := file
+	if file_exists(source.folder(), tests) {
+		notes = notes + test_notes(tests)
+		files = file + " or " + tests
+	}
+	mut all := ""
+	mut at := 0
+	for at < len(found) {
+		entry := bytes.up_to(found, at, "\0")
+		what := bytes.up_to(entry, 0, " ")
+		if what == "fn" {
+			pos := integer.number(slice(entry, 3, len(entry)))
+			if bytes.after_part(notes, "\0" + note("call", token.text(src, pos))) < 0 {
+				all = all + report_uncalled(src, pos, notes, files)
+			}
+		} elif what != "call" and what != "self" {
+			all = all + entry + "\0"
+		}
+		at = at + len(entry) + 1
+	}
+	return all
+}
+
+# L202: nothing in files calls the function whose name is at pos, unless it does so itself.
+fn report_uncalled(src: str, pos: int, notes: str, files: str) -> str {
+	word := token.text(src, pos)
+	mut why := "nothing in " + files + " calls it"
+	if bytes.after_part(notes, "\0" + note("self", word)) >= 0 {
+		why = "only " + word + " itself calls it"
+	}
+	return report(
+		src, pos, "L202",
+		word + " is never called",
+		word + " has no pub, and " + why,
+		"delete " + word
+	)
+}
+
 # One warning about the place pos of src. The rest is as in source.refuse.
 fn report(src: str, pos: int, code: str, message: str, why: str, help: str) -> str {
 	return code + source.describe(src, pos, code, message, why, help) + "\0"
 }
 
-# A note about the variable whose name is declared at the position place.
-fn note(what: str, place: str) -> str {
-	return what + " " + place + "\0"
+# A note about the variable or the function that which tells, by the position of its name or by its name.
+fn note(what: str, which: str) -> str {
+	return what + " " + which + "\0"
 }
 
 # The text of each warning in found, on lines of its own.
@@ -132,16 +221,21 @@ fn definitions(src: str, functions: str) -> str {
 			found = found + values(src, token.next(src, token.next(src, name)), end, functions, ":")
 		}
 		if syntax.definition(src, pos) == "fn" {
+			if not syntax.is_pub(src, pos) and token.text(src, name) != "main" {
+				found = found + note("fn", str(name))
+			}
 			variables := check.parameters(src, pos, source.line_of(src, name), functions)
-			found = found + unread(src, block(src, syntax.signature_end(src, pos), functions, variables), functions)
+			body := block(src, syntax.signature_end(src, pos), functions, variables)
+			found = found + unread(src, token.text(src, name), body, functions)
 		}
 		pos = token.next(src, end)
 	}
 	return found
 }
 
-# The warnings in found, of a whole function, with an L201 in place of the note of each variable that nothing reads.
-fn unread(src: str, found: str, functions: str) -> str {
+# The warnings in found, of the whole function named own, with an L201 in place of the note of each variable that
+# nothing reads. A call of own becomes a "self".
+fn unread(src: str, own: str, found: str, functions: str) -> str {
 	notes := "\0" + found
 	mut all := ""
 	mut at := 0
@@ -153,6 +247,8 @@ fn unread(src: str, found: str, functions: str) -> str {
 			if bytes.after_part(notes, "\0" + note("read", place)) < 0 {
 				all = all + report_unread(src, integer.number(place), what, functions)
 			}
+		} elif entry == "call " + own {
+			all = all + note("self", own)
 		} elif what != "read" {
 			all = all + entry + "\0"
 		}
@@ -369,10 +465,13 @@ fn tokens(src: str, pos: int, end: int, first: bool, functions: str, variables: 
 			if syntax.kind(src, at) == "FSTR" {
 				found = found + embedded(src, at, functions, variables)
 			}
-			# After a '.' is a field or a function, and before a ':' the field of a struct that is created.
+			# After a '.' is a field or a function of another file, and before a ':' the field of a struct that is created.
 			if syntax.kind(src, at) == "NAME" and not dotted and token.text(src, next) != ":" {
 				if scope.has(variables, word) {
 					found = found + note("read", scope.declared_at(variables, word))
+				}
+				if token.text(src, next) == "(" {
+					found = found + note("call", word)
 				}
 			}
 			dotted = word == "."

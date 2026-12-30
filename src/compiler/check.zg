@@ -875,7 +875,7 @@ pub fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 	}
 	if word == "_" {
 		value := token.next(src, after)
-		dropped := type.value_type(src, value, functions, variables)
+		_ := type.value_type(src, value, functions, variables)
 		return variables
 	}
 	name := syntax.declared(src, pos)

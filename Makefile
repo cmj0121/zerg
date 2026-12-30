@@ -21,12 +21,13 @@ clean: $(SUBDIR)	## clean-up environment
 
 test: lint grammar testdata same selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain why limits contract programs single	## run the linters and the tests
 
-lint:				# run the pre-commit hooks on all files, and go vet
+lint: build			# run the pre-commit hooks on all files, go vet, and zerg lint on Zerg's own sources
 	pre-commit run --all-files
 	go -C src/bootstrap vet ./...
 	go -C scripts/grammar vet ./...
 	go -C scripts/testdata vet ./...
 	go -C scripts/contract vet ./...
+	scripts/lint.sh
 
 grammar:			# prove that GRAMMAR has only one reading
 	go -C scripts/grammar test ./...
@@ -90,7 +91,7 @@ examples: build			# prove that every example in examples/ prints what its .out s
 
 explain: build			# prove what zerg lint warns of, and that each code is explained by a wrong and a right program
 	scripts/explain.sh
-	scripts/lint.sh
+	scripts/lint_test.sh
 
 why:				# prove that make build ends, and says why, when a mistake keeps zerg1 from ending
 	scripts/why_test.sh

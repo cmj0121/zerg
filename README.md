@@ -20,6 +20,7 @@ zerg run hello.zg                    # build it and run it
 zerg hello.zg -o hello               # build the program hello
 zerg build -c hello.zg -o hello.c    # write it as one C file, without a C compiler
 zerg test                            # run the tests of every _test.zg
+zerg lint hello.zg                   # warn about code that has a more standard form
 ```
 
 `hello.c` holds the whole program, and needs nothing else of Zerg. On any machine with a C compiler,
@@ -47,7 +48,20 @@ demo.zg:3:5: count is not mut [E220]
   help: declare it as mut count := ...
 ```
 
+## The codes
+
+`zerg build` refuses a wrong program with an `E` code. `zerg lint` warns about a right one that has
+a more standard form, with an `L` code. The first digit tells what it is about:
+
+| Codes          | `E`: an error                               | `L`: a warning                                |
+| -------------- | ------------------------------------------- | --------------------------------------------- |
+| `E1xx`, `L1xx` | the tokens and the syntax                   | a shorter standard form, such as a sugar      |
+| `E2xx`, `L2xx` | the imports, the names and the declarations | a declaration that is not needed or not exact |
+| `E3xx`, `L3xx` | the types and the constants                 | an operation whose type is easy to mistake    |
+| `E4xx`, `L4xx` | the flow of a function, `main` and tests    | the branches and the flow                     |
+
 `zerg explain E220` tells the rule, with a program that breaks it and one that keeps it.
+[docs/errors.md](docs/errors.md) and [docs/lint.md](docs/lint.md) list every code.
 
 ## Getting started
 

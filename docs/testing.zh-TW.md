@@ -33,7 +33,7 @@ SPDX-FileCopyrightText: 2026 cmj
 | `make fmt`       | 證明 `zerg fmt` 寫出[唯一的風格](format.zh-TW.md)，且不改變行為   |
 | `make vim`       | 證明 Vim 與 Neovim 存檔時執行 `zerg fmt`，而且不會遺失任何內容    |
 | `make examples`  | 執行 `examples/` 中的每個程式，並與它的 `.out` 比對輸出           |
-| `make explain`   | 證明每個拒絕的代碼都有說明，並附上錯誤與正確的程式                |
+| `make explain`   | 證明 [`zerg lint`](lint.zh-TW.md) 的輸出，以及每個代碼的兩個範例  |
 | `make why`       | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因            |
 | `make limits`    | 證明[時間限制](#時間限制)只停下太慢或卡住的指令                   |
 | `make contract`  | 證明產生的 C 與 runtime 都遵循 [C 契約](c-contract.zh-TW.md)      |

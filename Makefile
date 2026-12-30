@@ -88,8 +88,9 @@ vim: build			# prove that Vim and Neovim run zerg fmt on save, and lose nothing
 examples: build			# prove that every example in examples/ prints what its .out says
 	scripts/examples.sh
 
-explain: build			# prove that each code of a refusal is explained, by a program that breaks its rule and one that keeps it
+explain: build			# prove what zerg lint warns of, and that each code is explained by a wrong and a right program
 	scripts/explain.sh
+	scripts/lint.sh
 
 why:				# prove that make build ends, and says why, when a mistake keeps zerg1 from ending
 	scripts/why_test.sh

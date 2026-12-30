@@ -31,7 +31,7 @@ Each step is a target of its own, and `make help` leaves it out:
 | `make fmt`       | prove that `zerg fmt` writes [the style](format.md), and changes no behaviour        |
 | `make vim`       | prove that Vim and Neovim run `zerg fmt` on save, and lose nothing                   |
 | `make examples`  | run every program in `examples/`, and compare what it prints with its `.out`         |
-| `make explain`   | prove that each code of a refusal is explained, with a wrong and a right program     |
+| `make explain`   | prove what [`zerg lint`](lint.md) says, and that each code has two example programs  |
 | `make why`       | prove that `make build` says why when a mistake keeps `zerg1` from ending            |
 | `make limits`    | prove that [a time limit](#the-time-limits) stops only what is too slow or hangs     |
 | `make contract`  | prove that generated C and the runtime keep the [C contract](c-contract.md)          |

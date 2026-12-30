@@ -982,11 +982,13 @@ pub fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
 	for byte_at(types, i) != 41 {
 		count = count + 1
 		typ := scope.type_at(types, i)
+		mut found := ""
 		if scope.is_mut_type(types, i) {
-			check_changed(src, pos, at, count, changed, functions, variables)
+			found = changed_type(src, pos, at, count, changed, functions, variables)
 			changed = changed + token.text(src, at) + ":"
+		} else {
+			found = fitted(src, at, given_type(src, at, functions, variables), typ)
 		}
-		found := fitted(src, at, given_type(src, at, functions, variables), typ)
 		if word == "len" and scope.is_list(found) {
 			if is_open(found) {
 				check_alone(src, at, syntax.read_add(src, at, 0), found)
@@ -1008,18 +1010,22 @@ pub fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
 	return scope.type_at(functions, entry)
 }
 
-# Refuses the argument at at of the call at pos, the one with the number count, unless a &mut parameter can take it:
-# a mut variable that is not in changed, as ":a:b:", which has those that the call gives such a parameter before it.
-fn check_changed(src: str, pos: int, at: int, count: int, changed: str, functions: str, variables: str) {
+# The type of the argument at at of the call at pos, the one with the number count, which a &mut parameter takes: a mut
+# variable, or a field or an item of one. changed, as ":a:b:", has the variables that the call gives such a parameter
+# before it, and refuses each part of them.
+fn changed_type(src: str, pos: int, at: int, count: int, changed: str, functions: str, variables: str) -> str {
 	word := token.text(src, at)
-	if not scope.has(variables, word) or syntax.read_value(src, at, 0) != token.next(src, at) {
+	if (
+		not scope.is_place(src, at, variables)
+		or syntax.read_value(src, at, 0) != syntax.parts_end(src, token.next(src, at))
+	) {
 		dropped := given_type(src, at, functions, variables)
 		source.refuse(
 			src, at, "E322",
-			"a &mut parameter takes only a variable",
+			"a &mut parameter takes only a variable, or a field or an item of one",
 			(
 				declared(src, pos, functions) + ", and changes argument " + str(count)
-				+ ", so that is the name of a mut variable, and no number, constant, field, item or other expression"
+				+ ", so that is a mut variable, or a field or an item of one, and no number, constant or other expression"
 			),
 			""
 		)
@@ -1029,10 +1035,14 @@ fn check_changed(src: str, pos: int, at: int, count: int, changed: str, function
 		source.refuse(
 			src, at, "E323",
 			word + " is already given to a &mut parameter of this call",
-			declared(src, pos, functions) + ", and each of its &mut parameters changes a variable of its own",
+			(
+				declared(src, pos, functions)
+				+ ", and no two of its &mut parameters take the same variable, nor two parts of it"
+			),
 			""
 		)
 	}
+	return place_type(src, at, functions, variables)
 }
 
 # The number of types, as scope.param_types gives them.

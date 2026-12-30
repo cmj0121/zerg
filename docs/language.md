@@ -719,14 +719,17 @@ fn main() {
 
 - The `&mut` belongs to the parameter and not to the type: `x` is an `int`. A parameter of every type may have one, and
   nothing else has: no variable, result, field or item.
-- The argument is the name of a `mut` variable, and the call does not mark it. A field or an item, as in `add_one(p.x)`,
-  is an error.
+- The argument is what may stand on the left of an `=`: a `mut` variable, or a field or an item of one, as in
+  `add_one(p.x)`, `add_one(xs[0])` and `add_one(p.items[0].x)`. Only that part changes. The call does not mark it.
 - In the function, `x` follows the rules of a `mut` variable. It is assigned to, its fields and items change, `append`
   and the others change it, another `&mut` parameter takes it, and no new variable shadows it.
 - `y := x` is a copy, as always, so a change of `y` never shows in the caller.
 - Every argument runs before the function gets the variable. So for `f(x: &mut int, y: int)`, the `y` of `f(n, n)` is a
   copy of `n` from before the call. In `n + g(n)`, the `n` on the left is read before `g` changes it.
-- One call does not give the same variable to two `&mut` parameters.
+- The indexes in the arguments of the `&mut` parameters run first, then the other arguments, and then each item is found:
+  an index out of range raises `list index out of range`.
+- One call does not give the same variable to two `&mut` parameters, nor two parts of it: `swap(p.x, p.y)` and
+  `swap(xs[i], xs[j])` are errors, whatever `i` and `j` are.
 
 ## return
 

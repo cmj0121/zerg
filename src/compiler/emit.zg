@@ -1635,7 +1635,8 @@ fn below(word: str) -> str {
 }
 
 # The step of the call at pos, or of the variant there, which may have no '('. A &mut parameter gets the place of its
-# variable, and every other argument has a step before the call: so none of them shows a change that the call makes.
+# argument, whose indexes run first. Every other argument has a step before that place is found: so none of them shows a
+# change that the call makes, and none moves the place.
 fn call(src: str, pos: int, functions: str, variables: str) -> str {
 	if scope.is_type(token.text(src, pos)) {
 		return conversion(src, pos, functions, variables)
@@ -1643,7 +1644,9 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 	word := scope.known_as(src, pos, functions)
 	entry := scope.meaning_at(functions, word)
 	types := scope.params_at(functions, entry)
+	mut indexes := ""
 	mut code := ""
+	mut places := ""
 	mut args := ""
 	mut found := ""
 	mut i := 0
@@ -1651,7 +1654,10 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 	for byte_at(types, i) != 41 {
 		typ := scope.type_at(types, i)
 		if scope.is_mut_type(types, i) {
-			args = args + "&" + c_variable(variables, token.text(src, at))
+			item := place(src, at, functions, variables)
+			indexes = indexes + place_indexes(item)
+			places = places + place_code(item)
+			args = args + "&" + place_name(item)
 		} else {
 			value := typed(given(src, at, functions, variables), typ)
 			found = step_type(value)
@@ -1665,6 +1671,7 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 			at = token.next(src, at)
 		}
 	}
+	code = indexes + code + places
 	if scope.is_variant(src, pos, functions) {
 		typ := scope.type_at(functions, entry)
 		variant := token.text(src, syntax.called_name(src, pos))

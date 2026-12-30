@@ -1,8 +1,9 @@
 E323: a call gives a variable to one &mut parameter
 
 Each &mut parameter of a call changes a variable of its own. With one variable for two of them, a
-change of one parameter would show in the other. A parameter without a &mut gets a copy, so it may
-have the same variable.
+change of one parameter would show in the other. Two fields or two items of one variable are refused
+too, as in move(p.x, p.y): only the name of the variable counts. A parameter without a &mut gets a
+copy, so it may have the same variable.
 
 wrong:
 fn move(from: &mut int, to: &mut int) {

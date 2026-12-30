@@ -28,7 +28,7 @@ fn main() {
 	print 7 + 2             # 9
 	print 7 - 2             # 5
 	print 7 * 2             # 14
-	print 7 / 2             # / always gives a float: 3.5
+	print 7.0 / 2.0         # / always gives a float: 3.5
 	print 7 // 2            # // gives an int: 3
 	print 7 % 2             # what is left: 1
 }

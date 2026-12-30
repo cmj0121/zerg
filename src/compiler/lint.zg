@@ -1,0 +1,346 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 cmj
+
+# zerg lint: the warnings of docs/lint.md about a program that check accepts.
+#
+# Each function returns the warnings that it finds, in the order of the source. They are one str: each has its
+# code, then its text, and then a zero byte, which no text has. A rule gives its own through report alone.
+
+import "pkg:bytes"
+import "pkg:check"
+import "pkg:integer"
+import "pkg:package"
+import "pkg:scope"
+import "pkg:source"
+import "pkg:syntax"
+import "pkg:token"
+import "pkg:type"
+
+# What zerg lint says of the program with these files, as package.load gives them: every warning and then the
+# summary, or "" without a warning. It refuses the first error of the program, as a build does.
+pub fn program(files: str) -> str {
+	mut known := scope.BUILTINS
+	mut found := ""
+	mut count := 0
+	mut at := 0
+	for at < len(files) {
+		src := package.file_at(files, at)
+		functions := check.check(src, known)
+		if not source.is_std(source.module(src)) {
+			own := definitions(src, functions)
+			if own != "" {
+				count = count + 1
+			}
+			found = found + own
+		}
+		known = known + scope.exports(src, functions)
+		at = at + len(package.sized(src))
+	}
+	if found == "" {
+		return ""
+	}
+	return texts(found) + summary(found, count)
+}
+
+# One warning about the place pos of src. The rest is as in source.refuse.
+fn report(src: str, pos: int, code: str, message: str, why: str, help: str) -> str {
+	return code + source.describe(src, pos, code, message, why, help) + "\0"
+}
+
+# The text of each warning in found, on lines of its own.
+fn texts(found: str) -> str {
+	mut all := ""
+	mut at := 0
+	for at < len(found) {
+		warning := bytes.up_to(found, at, "\0")
+		all = all + slice(warning, 4, len(warning)) + "\n"
+		at = at + len(warning) + 1
+	}
+	return all
+}
+
+# The last line: how many warnings are in how many files, and how many of each code, from the lowest code on.
+fn summary(found: str, files: int) -> str {
+	mut total := 0
+	mut each := ""
+	mut last := 0
+	mut code := next_code(found, last)
+	for code > last {
+		size := count_of(found, code)
+		if total > 0 {
+			each = each + ","
+		}
+		each = each + " L" + str(code) + " " + str(size)
+		total = total + size
+		last = code
+		code = next_code(found, last)
+	}
+	return counted(total, "warning") + " in " + counted(files, "file") + ":" + each
+}
+
+fn counted(n: int, what: str) -> str {
+	if n == 1 {
+		return "1 " + what
+	}
+	return str(n) + " " + what + "s"
+}
+
+# The number of the lowest code in found above last, or last when there is none.
+fn next_code(found: str, last: int) -> int {
+	mut lowest := last
+	mut at := 0
+	for at < len(found) {
+		code := integer.number(slice(found, at + 1, at + 4))
+		if code > last and (lowest == last or code < lowest) {
+			lowest = code
+		}
+		at = at + len(bytes.up_to(found, at, "\0")) + 1
+	}
+	return lowest
+}
+
+# How many warnings in found have the code with this number.
+fn count_of(found: str, code: int) -> int {
+	mut count := 0
+	mut at := 0
+	for at < len(found) {
+		if integer.number(slice(found, at + 1, at + 4)) == code {
+			count = count + 1
+		}
+		at = at + len(bytes.up_to(found, at, "\0")) + 1
+	}
+	return count
+}
+
+# The warnings of a file that check accepts, with the names functions that it gives.
+fn definitions(src: str, functions: str) -> str {
+	mut found := ""
+	mut pos := syntax.first_definition(src)
+	for pos < len(src) {
+		end := syntax.read_definition(src, pos)
+		name := syntax.name_of(src, pos)
+		if syntax.definition(src, pos) == "const" {
+			found = found + values(src, token.next(src, token.next(src, name)), end, functions, ":")
+		}
+		if syntax.definition(src, pos) == "fn" {
+			variables := check.parameters(src, pos, source.line_of(src, name), functions)
+			found = found + block(src, syntax.signature_end(src, pos), functions, variables)
+		}
+		pos = token.next(src, end)
+	}
+	return found
+}
+
+# The warnings of the block at start, or of the only statement of a case; around holds the variables of the blocks
+# around it.
+fn block(src: str, start: int, functions: str, around: str) -> str {
+	mut found := ""
+	mut variables := around
+	mut pos := syntax.first_stmt(src, start)
+	mut more := token.text(src, pos) != "}"
+	for more {
+		word := token.text(src, pos)
+		end := syntax.read_stmt(src, pos, 0)
+		if word == "if" or word == "for" {
+			found = found + branches(src, pos, functions, variables)
+		} elif word == "match" {
+			found = found + cases(src, pos, functions, variables)
+		} else {
+			found = found + values(src, first_value(src, pos), end, functions, variables)
+			variables = check.check_stmt(src, pos, functions, variables)
+		}
+		pos = token.next(src, end)
+		more = token.text(src, start) == "{" and token.text(src, pos) != "}"
+	}
+	return found
+}
+
+# Where the first value of the statement at pos, which has no block, starts, or the end of one without a value.
+fn first_value(src: str, pos: int) -> int {
+	word := token.text(src, pos)
+	after := token.next(src, pos)
+	name := syntax.declared(src, pos)
+	if name >= 0 {
+		return syntax.declared_value(src, name)
+	}
+	if word == "_" {
+		return token.next(src, after)
+	}
+	if word == "return" or word == "print" or word == "assert" or syntax.is_jump(src, pos) {
+		return after
+	}
+	return pos
+}
+
+# The warnings of the if, the elif or the for at pos.
+fn branches(src: str, pos: int, functions: str, variables: str) -> str {
+	start := syntax.block_of(src, pos)
+	items := syntax.list_of(src, pos)
+	mut first := token.next(src, pos)
+	mut around := variables
+	if token.text(src, pos) == "for" {
+		around = scope.declare(variables, "for", "")
+	}
+	if items >= 0 {
+		first = items
+		around = type.declare_item(src, pos, " item", functions, variables, around)
+	}
+	found := values(src, first, start, functions, variables) + block(src, start, functions, around)
+	end := syntax.read_block(src, start, 0)
+	if token.text(src, pos) != "for" and token.text(src, end) == "elif" {
+		return found + branches(src, end, functions, variables)
+	}
+	if token.text(src, pos) != "for" and token.text(src, end) == "else" {
+		return found + block(src, token.next(src, end), functions, variables)
+	}
+	return found
+}
+
+# The warnings of the match at pos.
+fn cases(src: str, pos: int, functions: str, variables: str) -> str {
+	value := token.next(src, pos)
+	is_enum := scope.is_enum(functions, type.matched_type(src, value, functions, variables))
+	mut found := values(src, value, syntax.block_of(src, pos), functions, variables)
+	mut at := syntax.first_case(src, pos)
+	for token.text(src, at) != "}" {
+		mut inner := variables
+		if is_enum and token.text(src, at) != "_" {
+			inner = check.take_values(src, at, functions, variables)
+		}
+		condition := syntax.case_condition(src, at)
+		if condition >= 0 {
+			found = found + values(src, condition, syntax.read_expr(src, condition, 0), functions, inner)
+		}
+		found = found + block(src, syntax.case_body(src, at), functions, inner)
+		at = token.next(src, syntax.read_case(src, at, 0))
+	}
+	return found
+}
+
+# The warnings of the values from pos up to end, the first of which starts at pos.
+fn values(src: str, pos: int, end: int, functions: str, variables: str) -> str {
+	return tokens(src, pos, end, true, functions, variables)
+}
+
+# The warnings of the tokens from pos up to end. first tells whether a value starts at pos, and not a side of a '*',
+# a '/' or the like, which factors has already read.
+fn tokens(src: str, pos: int, end: int, first: bool, functions: str, variables: str) -> str {
+	mut found := ""
+	mut starts := first
+	mut ended := false
+	mut at := pos
+	for at < end {
+		word := token.text(src, at)
+		if starts and is_start(word) and syntax.is_factor(token.text(src, syntax.read_unary(src, at, 0))) {
+			last := syntax.read_mul(src, at, 0)
+			found = found + factors(src, at, last, functions, variables)
+			at = last
+			starts = false
+			ended = true
+		} else {
+			mut next := token.next(src, at)
+			# Whether a value starts after this token: not after one that ends a value, nor inside of a side.
+			starts = not syntax.ends_value(word) and word != "**" and word != "~" and word != "."
+			starts = starts and (word != "-" or ended)
+			ended = syntax.ends_value(word)
+			if syntax.kind(src, at) == "FSTR" {
+				found = found + embedded(src, at, functions, variables)
+			}
+			if word == "[" and syntax.list_for(src, at) >= 0 {
+				found = found + made_list(src, at, functions, variables)
+				next = token.next(src, syntax.list_for_end(src, syntax.list_for(src, at)))
+				starts = false
+				ended = true
+			}
+			at = next
+		}
+	}
+	return found
+}
+
+# Tells whether the token word starts a value that can be a side of an operator.
+fn is_start(word: str) -> bool {
+	return (
+		word == "(" or word == "[" or word == "-" or word == "~"
+		or (syntax.ends_value(word) and not syntax.closes(word))
+	)
+}
+
+# The warnings of the values in the FSTR at pos.
+fn embedded(src: str, pos: int, functions: str, variables: str) -> str {
+	mut found := ""
+	mut at := syntax.first_brace(src, pos)
+	for byte_at(src, at) == 123 {
+		found = found + values(src, syntax.embedded(src, at), syntax.close_brace(src, at), functions, variables)
+		at = syntax.next_brace(src, at)
+	}
+	return found
+}
+
+# The warnings of the list at pos, which has a for.
+fn made_list(src: str, pos: int, functions: str, variables: str) -> str {
+	made := syntax.list_for(src, pos)
+	inner := type.declare_item(src, made, " made", functions, variables, variables)
+	mut found := values(src, syntax.first_item(src, pos), made, functions, inner)
+	found = found + values(src, syntax.list_of(src, made), syntax.block_of(src, made), functions, variables)
+	condition := syntax.list_condition(src, made)
+	if condition >= 0 {
+		found = found + values(src, condition, syntax.list_for_end(src, made), functions, inner)
+	}
+	return found
+}
+
+# The warnings of the operators from pos up to end that are as strong as a '*', and of their sides.
+fn factors(src: str, pos: int, end: int, functions: str, variables: str) -> str {
+	mut op := syntax.read_unary(src, pos, 0)
+	mut found := tokens(src, pos, op, false, functions, variables)
+	for op < end {
+		right := token.next(src, op)
+		last := syntax.read_unary(src, right, 0)
+		if token.text(src, op) == "/" {
+			found = found + check_division(src, pos, op, last, functions, variables)
+		}
+		found = found + tokens(src, right, last, false, functions, variables)
+		op = last
+	}
+	return found
+}
+
+# L301: the '/' at op, whose left side starts at pos and whose right one ends at end, has two integers.
+fn check_division(src: str, pos: int, op: int, end: int, functions: str, variables: str) -> str {
+	right := token.next(src, op)
+	mut typ := type.factors_type(src, pos, op, functions, variables)
+	if type.is_open(typ) {
+		typ = type.unary_type(src, right, functions, variables)
+	}
+	if type.is_open(typ) {
+		typ = "int"
+	}
+	if not scope.is_integer(typ) {
+		return ""
+	}
+	mut result := "a " + typ
+	if typ == "int" {
+		result = "an int"
+	}
+	a := alone(src, pos, op)
+	b := alone(src, right, end)
+	return report(
+		src, op, "L301",
+		"/ of two integers gives a float",
+		a + " and " + b + " are " + typ + ", and / always gives a float",
+		(
+			"write " + syntax.on_one_line(src, pos, op) + " // " + syntax.on_one_line(src, right, end) + " for " + result
+			+ ", or float(" + a + ") / float(" + b + ") for a float"
+		)
+	)
+}
+
+# The source from pos up to end, a side of an operator, on one line and without a ( ) around all of it.
+fn alone(src: str, pos: int, end: int) -> str {
+	if token.text(src, pos) == "(" and syntax.read_primary(src, pos, 0) == end {
+		inner := token.next(src, pos)
+		return alone(src, inner, syntax.read_expr(src, inner, 0))
+	}
+	return syntax.on_one_line(src, pos, end)
+}

@@ -1,0 +1,19 @@
+L301: a / has no integer on both of its sides
+
+A / always gives a float, also for two integers. Write // for an integer, which is rounded down, or
+float(a) / float(b) for the float.
+
+wrong:
+fn main() {
+	total := 7
+	count := 2
+	print total / count
+}
+
+right:
+fn main() {
+	total := 7
+	count := 2
+	print total // count
+	print float(total) / float(count)
+}

@@ -5,7 +5,7 @@
 # first error of its meaning, and then turns the forms of GRAMMAR into C, one by one.
 #
 # This file is the program: the command line, the order of the work, and the call of the C compiler.
-# zerg fmt formats files instead, in format.zg.
+# zerg fmt formats files instead, in format.zg, and zerg lint warns about a program, in lint.zg.
 
 import "io"
 
@@ -13,6 +13,7 @@ import "pkg:bytes"
 import "pkg:check"
 import "pkg:emit"
 import "pkg:format"
+import "pkg:lint"
 import "pkg:package"
 import "pkg:scope"
 import "pkg:source"
@@ -27,6 +28,8 @@ fn main() {
 		explain(arg(1))
 	} elif arg(0) == "fmt" {
 		format.files()
+	} elif arg(0) == "lint" {
+		warn()
 	} elif arg(0) == "run" {
 		run()
 	} elif arg(0) == "test" {
@@ -42,7 +45,7 @@ fn compile() {
 	wrong = wrong or arg(source.first_arg() + 3) != "" or (source.is_c() and not bytes.has_at(out, len(out) - 2, ".c"))
 	if wrong {
 		fail(
-			"usage: zerg [build] [--no-cache] <file.zg> -o <out>, zerg build -c <file.zg> -o <out.c>, zerg run [--no-cache] <file.zg> [<argument>...], zerg test [--no-cache] [<file.zg>], zerg fmt <file.zg>... or zerg explain <code>"
+			"usage: zerg [build] [--no-cache] <file.zg> -o <out>, zerg build -c <file.zg> -o <out.c>, zerg run [--no-cache] <file.zg> [<argument>...], zerg test [--no-cache] [<file.zg>], zerg fmt <file.zg>..., zerg lint <file.zg> or zerg explain <code>"
 		)
 	}
 	if source.is_c() {
@@ -82,6 +85,17 @@ fn run() {
 		fail("usage: zerg run [--no-cache] <file.zg> [<argument>...]")
 	}
 	run_program(main_program())
+}
+
+# Shows every warning about the program, and fails when there is one. It runs no C compiler.
+fn warn() {
+	if source.source() == "" or bytes.has_at(arg(1), 0, "-") or arg(2) != "" {
+		fail("usage: zerg lint <file.zg>")
+	}
+	found := lint.program(main_files())
+	if found != "" {
+		fail(found)
+	}
 }
 
 # Runs the tests beside the source, or all of them without one. zerg goes on after test_file once for each file
@@ -152,6 +166,9 @@ fn explain(code: str) {
 		fail("usage: zerg explain <code>")
 	}
 	folder := explain_folder()
+	if is_code(code) and byte_at(code, 0) == 76 and (folder == "" or not file_exists(folder, code + ".txt")) {
+		fail("no warning has the code " + code + "; the codes are in docs/lint.md")
+	}
 	if not is_code(code) or folder == "" or not file_exists(folder, code + ".txt") {
 		fail("no refusal has the code " + code + "; the codes are in docs/errors.md")
 	}
@@ -159,9 +176,9 @@ fn explain(code: str) {
 	print slice(text, 0, len(text) - 1)
 }
 
-# Tells whether s is a code: E and three digits.
+# Tells whether s is a code: E for a refusal or L for a warning, and three digits.
 fn is_code(s: str) -> bool {
-	if len(s) != 4 or byte_at(s, 0) != 69 {
+	if len(s) != 4 or (byte_at(s, 0) != 69 and byte_at(s, 0) != 76) {
 		return false
 	}
 	mut i := 1
@@ -198,10 +215,15 @@ fn build(code: str, out: str) -> int {
 	return result
 }
 
+# The files of the program that the source is the main file of.
+fn main_files() -> str {
+	name := slice(source.source(), len(source.folder()), len(source.source()))
+	return package.load(source.read("", source.source()), "", "//" + name + "//")
+}
+
 # The C of the program that the source is the main file of.
 fn main_program() -> str {
-	name := slice(source.source(), len(source.folder()), len(source.source()))
-	return program(package.load(source.read("", source.source()), "", "//" + name + "//"), "")
+	return program(main_files(), "")
 }
 
 # The C of the program with these files. It runs the main of the file zerg is given, or the tests of the module

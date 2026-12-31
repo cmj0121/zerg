@@ -87,6 +87,7 @@ A file imports only files above it here, since imports never form a cycle:
 | `emit.zg`     | the C of a function, of a struct and of an enum                                 |
 | `lint.zg`     | `zerg lint`, which finds every [warning](lint.md) of a program                  |
 | `format.zg`   | `zerg fmt`, which writes files in [the style](format.md)                        |
+| `desugar.zg`  | `zerg desugar`, which writes files [without sugar](desugar.md)                  |
 | `zerg.zg`     | `main`: the command line, the order of the work, and the call of the C compiler |
 
 `explain/` holds the text of each code of [a refusal](errors.md#the-codes) and of [a warning](lint.md#the-codes), which
@@ -269,6 +270,7 @@ then `../src/compiler/explain`.
 `zerg lint <file.zg>` builds nothing: it shows every [warning](lint.md) about the program.
 `zerg fmt [--check] <file.zg>...` builds nothing: it [formats](format.md) the files, or with `--check` lists those
 it would change.
+`zerg desugar <file.zg>...` builds nothing: it rewrites the files [without sugar](desugar.md).
 
 | What                 | `zerg` looks in                      | `zerg0` looks in                       |
 | -------------------- | ------------------------------------ | -------------------------------------- |

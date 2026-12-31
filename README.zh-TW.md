@@ -79,6 +79,7 @@ make install    # ~/.local/bin/zerg
 - [docs/errors.zh-TW.md](docs/errors.zh-TW.md)：所有錯誤訊息
 - [docs/architecture.zh-TW.md](docs/architecture.zh-TW.md)：編譯器如何運作
 - [docs/format.zh-TW.md](docs/format.zh-TW.md)：唯一的風格，由 `zerg fmt` 寫出
+- [docs/desugar.zh-TW.md](docs/desugar.zh-TW.md)：每種 sugar 代表的程式碼，由 `zerg desugar` 寫出
 - [docs/lint.zh-TW.md](docs/lint.zh-TW.md)：`zerg lint` 警告什麼
 - [docs/testing.zh-TW.md](docs/testing.zh-TW.md)：`make test` 執行什麼
 - [docs/c-contract.zh-TW.md](docs/c-contract.zh-TW.md)：它寫出的 C

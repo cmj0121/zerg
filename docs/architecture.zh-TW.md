@@ -84,6 +84,7 @@ import 不能形成循環，因此每個檔案只引入表中在它上面的檔�
 | `emit.zg`     | 函式、`struct` 與 `enum` 的 C                              |
 | `lint.zg`     | `zerg lint`，找出程式的每則[警告](lint.zh-TW.md)           |
 | `format.zg`   | `zerg fmt`，把檔案寫成[唯一的風格](format.zh-TW.md)        |
+| `desugar.zg`  | `zerg desugar`，把檔案改寫成[沒有 sugar](desugar.zh-TW.md) |
 | `zerg.zg`     | `main`：命令列、工作的順序，以及呼叫 C 編譯器              |
 
 `explain/` 放著[拒絕](errors.zh-TW.md#代碼)與[警告](lint.zh-TW.md#代碼)的每個代碼的說明，由 `zerg explain` 印出。
@@ -241,6 +242,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 `zerg lint <file.zg>` 不建出任何東西，只顯示程式的每則[警告](lint.zh-TW.md)。
 `zerg fmt [--check] <file.zg>...` 不建出任何東西，只[排版](format.zh-TW.md)這些檔案；加上 `--check` 時，
 只列出它會修改的檔案。
+`zerg desugar <file.zg>...` 不建出任何東西，只把這些檔案改寫成[沒有 sugar](desugar.zh-TW.md)。
 
 | 尋找的東西 | `zerg`                               | `zerg0`                    |
 | ---------- | ------------------------------------ | -------------------------- |

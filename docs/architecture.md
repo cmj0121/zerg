@@ -285,6 +285,10 @@ with more files after its own:
 | `zg_raise(why)`                                       | ends with `runtime error: why`     | a function of `zerg.c` |
 
 - C leaves an operator undefined where the result is no `int`, so these files check that first.
+- `zerg` does not ask `cc` to optimize, so in the C that it writes for these files, what a primitive, a comparison, `and`,
+  `or` or `not` makes of variables and constants of `int` is one expression, and not
+  [a step for each](#the-c-that-both-write). So an operator is as fast as one written in C. No expression in these files
+  may change a variable that it also reads.
 - `zerg0` puts `src/bootstrap/primitive.h` into its C, where each unchecked primitive of `int.zg` is a function.
   `make primitives` proves that both compilers give them one meaning.
 - `src/compiler` has no operator on bits, so `zerg0` needs neither `bits.zg` nor its primitives.

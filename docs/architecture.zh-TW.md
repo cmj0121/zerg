@@ -255,6 +255,9 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | `zg_raise(why)`                                      | 以 `runtime error: why` 結束程式  | `zerg.c` 的函式   |
 
 - 結果不是 `int` 時，C 的運算子沒有定義，因此這些檔案會先檢查。
+- `zerg` 不要求 `cc` 最佳化，因此它為這些檔案寫出的 C 中，primitive、比較、`and`、`or` 與 `not`
+  由 `int` 的變數與常數算出的值，都寫成一個運算式，而不是[每步一個變數](#兩者寫出的-c)。
+  這樣運算子就和以 C 寫成的一樣快。這些檔案的運算式不能改變它自己也讀取的變數。
 - `zerg0` 把 `src/bootstrap/primitive.h` 放進它的 C，其中 `int.zg` 的每個不檢查的 primitive 都是函式。
   `make primitives` 證明兩個 compiler 給它們相同的意義。
 - `src/compiler` 沒有位元的運算子，因此 `zerg0` 不需要 `bits.zg`，也不需要它的 primitive。

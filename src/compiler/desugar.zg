@@ -1,0 +1,851 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 cmj
+
+# zerg desugar: it writes each file without the sugar of docs/language.md, by the rules of docs/desugar.md.
+#
+# It knows only the syntax. Each function returns the text of its rule without sugar, and copies the rest of the
+# source with its comments; format.zg then gives the lines their style. depth is the level of the new text, and what
+# is copied is read again at that level: so a level too many is refused at its place in the file. The src of the file
+# at arg(n) is "#n:...", as in format.zg, and beside is the src of the other file of its module, or "".
+
+import "io"
+import "strings"
+
+import "pkg:bytes"
+import "pkg:format"
+import "pkg:package"
+import "pkg:scan"
+import "pkg:source"
+import "pkg:syntax"
+import "pkg:token"
+
+# How many folders above the one of a file may be the folder of its package.
+const FOLDERS := 32
+
+# Works every file out first, so that a refusal changes none, and then writes each one that changes.
+pub fn files() {
+	if arg(1) == "" {
+		fail("usage: zerg desugar <file.zg>...")
+	}
+	mut texts := ""
+	mut n := 1
+	for arg(n) != "" {
+		texts = texts + package.sized(desugared(n))
+		n = n + 1
+	}
+	mut at := 0
+	n = 1
+	for arg(n) != "" {
+		text := package.file_at(texts, at)
+		if io.read_file(arg(n)) != text {
+			io.write_file(arg(n), text)
+		}
+		at = at + len(package.sized(text))
+		n = n + 1
+	}
+}
+
+# The file at arg(n) without sugar, in the style of zerg fmt.
+fn desugared(n: int) -> str {
+	name := "#" + str(n)
+	src := source.read(name, arg(n))
+	syntax.read_program(src)
+	mut beside := ""
+	if source.is_file(module_file(arg(n))) {
+		beside = source.read(name, module_file(arg(n)))
+	}
+	text := slice(src, 0, source.source_start(src)) + program(src, beside)
+	if not same_comments(src, text) {
+		internal_error(
+			"zerg desugar lost a comment of " + arg(n)
+			+ "; please report this bug, with the source, at https://github.com/cmj0121/zerg/issues"
+		)
+	}
+	syntax.read_program(text)
+	return format.styled(text, arg(n))
+}
+
+# The other file of the module of the file at path: its tests, or what a file of tests is for.
+fn module_file(path: str) -> str {
+	if source.has_tests(path) {
+		return slice(path, 0, len(path) - 8) + ".zg"
+	}
+	if bytes.has_at(path, len(path) - 3, ".zg") {
+		return slice(path, 0, len(path) - 3) + "_test.zg"
+	}
+	return path + "_test.zg"
+}
+
+fn program(src: str, beside: str) -> str {
+	mut at := syntax.first_definition(src)
+	mut text := slice(src, source.source_start(src), at)
+	for at < len(src) {
+		end := syntax.read_definition(src, at)
+		next := token.next(src, end)
+		what := syntax.definition(src, at)
+		match what {
+			"fn" => {
+				open := syntax.signature_end(src, at)
+				has_result := token.text(src, token.next(src, syntax.params_end(src, at))) == "->"
+				text = text + slice(src, at, open) + block(src, open, beside, 0, has_result)
+				text = text + slice(src, code_end(src, open, end), next)
+			}
+			"const" => {
+				value := token.next(src, token.next(src, syntax.name_of(src, at)))
+				text = text + slice(src, at, value) + expr(src, value, 0) + slice(src, code_end(src, value, end), next)
+			}
+			_ => text = text + slice(src, at, next)
+		}
+		at = next
+	}
+	return text
+}
+
+# ---- Statements ----
+
+# The block at pos. ends tells whether the function needs a result on every path through it.
+fn block(src: str, pos: int, beside: str, depth: int, ends: bool) -> str {
+	inner := syntax.nest(src, pos, depth)
+	mut at := syntax.first_stmt(src, pos)
+	mut text := slice(src, pos, at)
+	for token.text(src, at) != "}" {
+		end := syntax.read_stmt(src, at, 0)
+		next := token.next(src, end)
+		last := token.text(src, next) == "}"
+		text = text + stmt(src, at, beside, inner, last, ends and last) + slice(src, end, next)
+		at = next
+	}
+	return text + "}"
+}
+
+# The statement at pos, up to its line end. last tells whether it is the last one of its block, and ends whether the
+# function needs a result on every path through it.
+fn stmt(src: str, pos: int, beside: str, depth: int, last: bool, ends: bool) -> str {
+	word := token.text(src, pos)
+	mut end := syntax.read_stmt(src, pos, 0)
+	after := slice(src, code_end(src, pos, end), end)
+	if word == "if" {
+		return chain(src, pos, beside, depth, ends) + after
+	}
+	if word == "for" {
+		return loop(src, pos, beside, depth) + after
+	}
+	if word == "match" {
+		if is_enum(src, pos) {
+			return variants(src, pos, beside, depth, ends) + after
+		}
+		return cases(src, pos, beside, depth, last, ends) + after
+	}
+	if word == "return" and syntax.return_condition(src, pos) >= 0 {
+		return comments(after) + returned(src, pos, depth)
+	}
+	end = syntax.read_stmt(src, pos, depth)
+	if has_group(src, pos, end) {
+		end = syntax.read_stmt(src, pos, depth + 1)
+	}
+	return plain(src, pos, end)
+}
+
+# The return at pos, which has a condition.
+fn returned(src: str, pos: int, depth: int) -> str {
+	text := "if " + expr(src, syntax.return_condition(src, pos), depth) + " {\nreturn"
+	inner := syntax.nest(src, pos, depth)
+	value := syntax.return_value(src, pos)
+	if value < 0 {
+		return text + "\n}"
+	}
+	mut end := syntax.read_value(src, value, inner)
+	if has_group(src, value, end) {
+		end = syntax.read_value(src, value, inner + 1)
+	}
+	return text + " " + plain(src, value, end) + "\n}"
+}
+
+# The if at pos. Each elif is an if in an else.
+fn chain(src: str, pos: int, beside: str, depth: int, ends: bool) -> str {
+	mut every := pos
+	for token.text(src, every) == "if" or token.text(src, every) == "elif" {
+		every = syntax.read_block(src, syntax.block_of(src, every), 0)
+	}
+	has_else := token.text(src, every) == "else"
+	mut text := ""
+	mut close := ""
+	mut level := depth
+	mut at := pos
+	for token.text(src, at) == "if" or token.text(src, at) == "elif" {
+		if at != pos {
+			level = syntax.nest(src, at, level)
+			text = text + " else {\n"
+			close = close + "\n}"
+		}
+		body := syntax.block_of(src, at)
+		text = text + "if " + expr(src, token.next(src, at), level) + " "
+		text = text + block(src, body, beside, level, ends and has_else)
+		at = syntax.read_block(src, body, 0)
+	}
+	if has_else {
+		text = text + " else " + block(src, token.next(src, at), beside, level, ends)
+	}
+	return text + close
+}
+
+# The for at pos.
+fn loop(src: str, pos: int, beside: str, depth: int) -> str {
+	open := syntax.block_of(src, pos)
+	body := block(src, open, beside, depth, false)
+	op := syntax.range_of(src, pos)
+	if op >= 0 {
+		return counted(src, pos, op, open, beside, depth, body)
+	}
+	items := syntax.list_of(src, pos)
+	if items >= 0 {
+		return slice(src, pos, items) + expr(src, items, depth) + " " + body
+	}
+	return "for " + expr(src, token.next(src, pos), depth) + " " + body
+}
+
+# The for at pos, which goes through the range whose operator is at op, with body for its block at open. Its number is
+# a new variable in each turn, and the next one is worked out before the body, which may have a continue.
+fn counted(src: str, pos: int, op: int, open: int, beside: str, depth: int, body: str) -> str {
+	first := syntax.list_of(src, pos)
+	last := token.next(src, op)
+	next := fresh(src, pos, beside, "next")
+	mut text := ""
+	mut limit := slice(src, last, open)
+	if is_written(src, pos, op) {
+		text = "mut " + next + " := " + slice(src, first, op) + "\n"
+	} else {
+		bounds := fresh(src, pos, beside, "bounds")
+		inner := syntax.nest(src, pos, depth)
+		text = bounds + " := [" + expr(src, first, inner) + ", " + expr(src, last, inner) + "]\n"
+		text = text + "mut " + next + " := " + bounds + "[0]\n"
+		limit = bounds + "[1]"
+	}
+	mut turn := "\n" + token.text(src, token.next(src, pos)) + " := " + next + "\n"
+	add := next + " = " + next + " + 1"
+	if token.text(src, op) == ".." {
+		check_levels(src, pos, depth, 2)
+		text = text + "for " + next + " < " + limit + " "
+		turn = turn + add
+	} else {
+		check_levels(src, pos, depth, 3)
+		more := fresh(src, pos, beside, "more")
+		text = text + "mut " + more + " := " + next + " <= " + limit + "\nfor " + more + " "
+		turn = turn + more + " = " + next + " < " + limit + "\nif " + more + " {\n" + add + "\n}"
+	}
+	head := bytes.up_to(body, 0, "\n")
+	if head == body {
+		return text + "{" + turn + "\n}"
+	}
+	return text + head + turn + slice(body, len(head), len(body))
+}
+
+# Tells whether both ends of the range of the for at pos, whose operator is at op, are written out and of one kind.
+fn is_written(src: str, pos: int, op: int) -> bool {
+	first := syntax.list_of(src, pos)
+	last := token.next(src, op)
+	return (
+		is_literal(src, first, op)
+		and is_literal(src, last, syntax.block_of(src, pos))
+		and bound_kind(src, first) == bound_kind(src, last)
+	)
+}
+
+# Tells whether the value from pos up to end is only an integer, a rune or a byte that is written out.
+fn is_literal(src: str, pos: int, end: int) -> bool {
+	mut at := pos
+	if token.text(src, at) == "-" {
+		at = token.next(src, at)
+	}
+	k := syntax.kind(src, at)
+	return (k == "INT" or k == "RUNE" or k == "BYTE") and token.next(src, at) == end
+}
+
+# The kind of the literal at pos, without its '-'.
+fn bound_kind(src: str, pos: int) -> str {
+	if token.text(src, pos) == "-" {
+		return syntax.kind(src, token.next(src, pos))
+	}
+	return syntax.kind(src, pos)
+}
+
+# ---- match ----
+
+# The match at pos, on an enum. It stays, and only what is in it is rewritten.
+fn variants(src: str, pos: int, beside: str, depth: int, ends: bool) -> str {
+	open := syntax.block_of(src, pos)
+	mut at := syntax.first_case(src, pos)
+	mut text := "match " + expr(src, token.next(src, pos), depth) + " " + slice(src, open, at)
+	for token.text(src, at) != "}" {
+		body := syntax.case_body(src, at)
+		condition := syntax.case_condition(src, at)
+		if condition < 0 {
+			text = text + slice(src, at, body)
+		} else {
+			text = text + slice(src, at, condition) + expr(src, condition, depth) + " => "
+		}
+		end := syntax.read_case(src, at, 0)
+		next := token.next(src, end)
+		if token.text(src, body) == "{" {
+			text = text + block(src, body, beside, depth, ends) + slice(src, code_end(src, body, end), end)
+		} elif is_sugar(src, body) {
+			text = text + case_block(src, body, beside, depth, ends)
+		} else {
+			text = text + stmt(src, body, beside, syntax.nest(src, body, depth), true, ends)
+		}
+		text = text + slice(src, end, next)
+		at = next
+	}
+	return text + "}"
+}
+
+# Tells whether the statement at pos may become more than one, or needs a line above it for a comment.
+fn is_sugar(src: str, pos: int) -> bool {
+	word := token.text(src, pos)
+	return (
+		(word == "return" and syntax.return_condition(src, pos) >= 0)
+		or (word == "for" and syntax.range_of(src, pos) >= 0)
+		or (word == "match" and not is_enum(src, pos))
+	)
+}
+
+# The body at pos of a case as a block.
+fn case_block(src: str, pos: int, beside: str, depth: int, ends: bool) -> str {
+	if token.text(src, pos) == "{" {
+		return block(src, pos, beside, depth, ends)
+	}
+	return "{\n" + stmt(src, pos, beside, syntax.nest(src, pos, depth), true, ends) + "\n}"
+}
+
+# The match at pos, on anything but an enum: each case is an if in the else of the one before it.
+fn cases(src: str, pos: int, beside: str, depth: int, last: bool, ends: bool) -> str {
+	value := token.next(src, pos)
+	open := syntax.block_of(src, pos)
+	other := other_case(src, pos, ends)
+	mut at := syntax.first_case(src, pos)
+	mut text := comments(slice(src, open + 1, at))
+	mut name := token.text(src, value)
+	is_name := syntax.kind(src, value) == "NAME" and token.next(src, value) == open
+	if compares(src, pos, other) {
+		if is_kept(src, pos) {
+			name = fresh(src, pos, beside, "value")
+			text = text + name + " := " + expr(src, value, depth) + "\n"
+		}
+	} elif not is_name {
+		text = text + "_ := " + expr(src, value, depth) + "\n"
+	}
+	first := at
+	mut above := ""
+	mut close := ""
+	mut level := depth
+	for token.text(src, at) != "}" {
+		end := syntax.read_case(src, at, 0)
+		next := token.next(src, end)
+		body := syntax.case_body(src, at)
+		if token.text(src, body) == "{" {
+			above = above + comments(slice(src, code_end(src, body, end), end))
+		}
+		if at == other and at == first {
+			text = text + above + alone(src, body, case_block(src, body, beside, level, ends), last)
+		} elif at == other {
+			made := case_block(src, body, beside, level, ends)
+			mut from := 1
+			if byte_at(made, from) == 10 {
+				from = from + 1
+			}
+			text = text + " else {\n" + above + slice(made, from, len(made))
+		} else {
+			if at != first {
+				level = syntax.nest(src, at, level)
+				text = text + " else {\n"
+				close = close + "\n}"
+			}
+			text = text + above + "if " + case_test(src, at, name, level) + " "
+			text = text + case_block(src, body, beside, level, ends and other >= 0)
+		}
+		above = comments(slice(src, end, next))
+		at = next
+	}
+	if above != "" {
+		text = text + "\n" + slice(above, 0, len(above) - 1)
+	}
+	return text + close
+}
+
+# The only case of a match, which has no condition: made is its body at pos as a block. Its statements take the place
+# of the match, unless a variable of them would then be known after it.
+fn alone(src: str, pos: int, made: str, last: bool) -> str {
+	if not last and declares(src, pos) {
+		return "if true " + made
+	}
+	mut from := 1
+	mut end := len(made) - 1
+	for from < end and is_blank(byte_at(made, from)) {
+		from = from + 1
+	}
+	for end > from and is_blank(byte_at(made, end - 1)) {
+		end = end - 1
+	}
+	return slice(made, from, end)
+}
+
+fn is_blank(c: int) -> bool {
+	return c == 32 or c == 9 or c == 10
+}
+
+# Tells whether a statement of the body at pos of a case declares a variable, but not one of a block inside.
+fn declares(src: str, pos: int) -> bool {
+	if token.text(src, pos) != "{" {
+		return syntax.declared(src, pos) >= 0
+	}
+	mut at := syntax.first_stmt(src, pos)
+	for token.text(src, at) != "}" {
+		if syntax.declared(src, at) >= 0 {
+			return true
+		}
+		at = token.next(src, syntax.read_stmt(src, at, 0))
+	}
+	return false
+}
+
+# The last case of the match at pos when it takes every value that is left, or -1: a _, or the second value of a bool.
+# Two constants are those of a bool only where ends tells that the match has to end every path.
+fn other_case(src: str, pos: int, ends: bool) -> int {
+	mut count := 0
+	mut is_bool := ends
+	mut last := 0 - 1
+	mut at := syntax.first_case(src, pos)
+	for token.text(src, at) != "}" {
+		last = 0 - 1
+		if syntax.case_condition(src, at) < 0 {
+			last = at
+		}
+		mut value := at
+		for last >= 0 and value >= 0 and token.text(src, value) != "_" {
+			word := token.text(src, value)
+			count = count + 1
+			if word == "true" or word == "false" {
+				is_bool = true
+			} elif syntax.kind(src, value) != "NAME" {
+				count = count + 2
+			}
+			value = next_value(src, value)
+		}
+		at = token.next(src, syntax.read_case(src, at, 0))
+	}
+	if last >= 0 and (token.text(src, last) == "_" or (is_bool and count == 2)) {
+		return last
+	}
+	return 0 - 1
+}
+
+# The value after the one at pos in a case, or -1 when it is the last one.
+fn next_value(src: str, pos: int) -> int {
+	end := syntax.read_case_value(src, pos)
+	if token.text(src, end) == "|" {
+		return token.next(src, end)
+	}
+	return 0 - 1
+}
+
+# Tells whether a case of the match at pos has a value, but for the one at other.
+fn compares(src: str, pos: int, other: int) -> bool {
+	mut at := syntax.first_case(src, pos)
+	for token.text(src, at) != "}" {
+		if at != other and token.text(src, at) != "_" {
+			return true
+		}
+		at = token.next(src, syntax.read_case(src, at, 0))
+	}
+	return false
+}
+
+# Tells whether the value of the match at pos needs a new variable when a case compares it.
+fn is_kept(src: str, pos: int) -> bool {
+	value := token.next(src, pos)
+	is_name := syntax.kind(src, value) == "NAME" and token.next(src, value) == syntax.block_of(src, pos)
+	return not is_name or has_call(src, pos)
+}
+
+# Tells whether a condition of a case of the match at pos may call a function, which may change a variable.
+fn has_call(src: str, pos: int) -> bool {
+	mut at := syntax.first_case(src, pos)
+	for token.text(src, at) != "}" {
+		mut part := syntax.case_condition(src, at)
+		if part >= 0 {
+			end := syntax.read_expr(src, part, 0)
+			for part < end {
+				k := syntax.kind(src, part)
+				next := token.next(src, part)
+				if k == "FSTR" or (k == "NAME" and token.text(src, next) == "(") {
+					return true
+				}
+				part = next
+			}
+		}
+		at = token.next(src, syntax.read_case(src, at, 0))
+	}
+	return false
+}
+
+# The condition that the case at pos stands for, when name has the value of the match.
+fn case_test(src: str, pos: int, name: str, depth: int) -> str {
+	guard := syntax.case_condition(src, pos)
+	if token.text(src, pos) == "_" {
+		if guard < 0 {
+			return "true"
+		}
+		return expr(src, guard, depth)
+	}
+	several := next_value(src, pos) >= 0
+	mut levels := 1
+	mut text := ""
+	mut at := pos
+	for at >= 0 {
+		end := syntax.read_case_value(src, at)
+		op := syntax.case_range(src, at)
+		mut one := name + " == " + slice(src, at, end)
+		if op >= 0 {
+			one = name + " >= " + slice(src, at, op) + " and " + name + " < "
+			if token.text(src, op) == "..=" {
+				one = name + " >= " + slice(src, at, op) + " and " + name + " <= "
+			}
+			one = one + slice(src, token.next(src, op), end)
+			if several {
+				one = "(" + one + ")"
+				levels = 2
+			}
+		}
+		if text != "" {
+			text = text + " or "
+		}
+		text = text + one
+		at = next_value(src, at)
+	}
+	if guard >= 0 and several {
+		text = "(" + text + ")"
+		levels = levels + 1
+	}
+	if has_minus(src, pos) {
+		levels = levels + 1
+	}
+	check_levels(src, pos, depth, levels)
+	if guard < 0 {
+		return text
+	}
+	if token.text(src, syntax.read_and(src, guard, 0)) == "or" {
+		return text + " and (" + expr(src, guard, depth + 1) + ")"
+	}
+	return text + " and " + expr(src, guard, depth)
+}
+
+# Tells whether a value of the case at pos has a '-', which is a level in an expression.
+fn has_minus(src: str, pos: int) -> bool {
+	mut at := pos
+	for token.text(src, at) != "=>" and token.text(src, at) != "if" {
+		if token.text(src, at) == "-" {
+			return true
+		}
+		at = token.next(src, at)
+	}
+	return false
+}
+
+# Tells whether the match at pos is on an enum. The first value of a case tells it: a variant has the name of its
+# type before it, and a constant at most those of modules.
+fn is_enum(src: str, pos: int) -> bool {
+	mut at := syntax.first_case(src, pos)
+	for token.text(src, at) == "_" {
+		at = token.next(src, syntax.read_case(src, at, 0))
+	}
+	if syntax.kind(src, at) != "NAME" {
+		return false
+	}
+	last := syntax.called_name(src, at)
+	if token.text(src, token.next(src, last)) == "(" {
+		return true
+	}
+	if at == last {
+		return false
+	}
+	mut path := imported(src, token.text(src, at), false)
+	at = syntax.after_dot(src, at)
+	for path != "" and at != last {
+		path = passed_on(src, path, token.text(src, at))
+		at = syntax.after_dot(src, at)
+	}
+	return path == ""
+}
+
+# The path of the module that src imports as word, or "" for none. With public, only a pub import counts.
+fn imported(src: str, word: str, public: bool) -> str {
+	mut pos := syntax.first_token(src)
+	for syntax.is_import(src, pos) {
+		if syntax.import_word(src, pos) == word and (syntax.is_pub(src, pos) or not public) {
+			return syntax.import_path(src, pos)
+		}
+		pos = token.next(src, syntax.read_import(src, pos))
+	}
+	return ""
+}
+
+# The path of the module word that the module path makes public, or "" for none: only a mod.zg can. The folder of the
+# package is the one of the file or one above it, and zerg desugar is not told which.
+fn passed_on(src: str, path: str, word: str) -> str {
+	if source.is_std(path) {
+		return ""
+	}
+	mut folder := source.folder_of(source.file(src))
+	mut i := 0
+	for i < FOLDERS {
+		if source.is_file(folder + path + "/mod.zg") {
+			mod := source.read("?" + path + "/mod", folder + path + "/mod.zg")
+			syntax.read_program(mod)
+			return imported(mod, word, true)
+		}
+		folder = folder + "../"
+		i = i + 1
+	}
+	return ""
+}
+
+# ---- Expressions ----
+
+# The expression at pos, without the comment that may follow it.
+fn expr(src: str, pos: int, depth: int) -> str {
+	mut end := syntax.read_expr(src, pos, depth)
+	if has_group(src, pos, end) {
+		end = syntax.read_expr(src, pos, depth + 1)
+	}
+	return plain(src, pos, code_end(src, pos, end))
+}
+
+# The source from the token at pos up to the one at end, where only an FSTR is sugar.
+fn plain(src: str, pos: int, end: int) -> str {
+	mut text := ""
+	mut from := pos
+	mut before := ""
+	mut at := pos
+	for at < end {
+		if syntax.kind(src, at) == "FSTR" {
+			text = text + slice(src, from, at) + joined(src, at, before)
+			from = token.token_end(src, at)
+		}
+		before = token.text(src, at)
+		at = token.next(src, at)
+	}
+	return text + slice(src, from, end)
+}
+
+# Tells whether an FSTR from pos up to end gets a ( ), which is one more level.
+fn has_group(src: str, pos: int, end: int) -> bool {
+	mut before := ""
+	mut at := pos
+	for at < end {
+		if syntax.kind(src, at) == "FSTR" and is_grouped(src, at, before) {
+			return true
+		}
+		before = token.text(src, at)
+		at = token.next(src, at)
+	}
+	return false
+}
+
+# Tells whether the FSTR at pos, after the token before, has more than one part and an operator beside it that would
+# take only one of them.
+fn is_grouped(src: str, pos: int, before: str) -> bool {
+	brace := syntax.first_brace(src, pos)
+	if byte_at(src, brace) != 123 {
+		return false
+	}
+	if brace == pos + 2 and byte_at(src, syntax.close_brace(src, brace) + 1) == 34 {
+		return false
+	}
+	after := token.text(src, token.next(src, pos))
+	return (
+		syntax.is_term(before) or binds(before) or before == "~"
+		or binds(after) or after == "." or after == "["
+	)
+}
+
+# Tells whether word is an operator that binds tighter than a '+'.
+fn binds(word: str) -> bool {
+	return syntax.is_factor(word) or word == "**"
+}
+
+# The FSTR at pos, after the token before, as its texts and the str of its values with a '+' between them.
+fn joined(src: str, pos: int, before: str) -> str {
+	mut text := ""
+	mut from := pos + 2
+	mut brace := syntax.first_brace(src, pos)
+	mut more := true
+	for more {
+		if from < brace {
+			part := bytes.replace(bytes.replace(slice(src, from, brace), "{{", "{"), "}}", "}")
+			text = text + " + \"" + part + "\""
+		}
+		more = byte_at(src, brace) == 123
+		if more {
+			from = syntax.close_brace(src, brace) + 1
+			text = text + " + str(" + slice(src, syntax.embedded(src, brace), from - 1) + ")"
+			brace = syntax.next_brace(src, brace)
+		}
+	}
+	if text == "" {
+		return "\"\""
+	}
+	text = slice(text, 3, len(text))
+	if is_grouped(src, pos, before) {
+		return "(" + text + ")"
+	}
+	return text
+}
+
+# ---- Names ----
+
+# The name for the sugar at pos: word, or the first of word2, word3 and so on that neither file has and that no sugar
+# before pos takes.
+fn fresh(src: str, pos: int, beside: str, word: str) -> str {
+	mut left := uses(src, pos, word)
+	mut name := word
+	mut n := 1
+	for left > 0 or has_word(src, name) or has_word(beside, name) {
+		if not has_word(src, name) and not has_word(beside, name) {
+			left = left - 1
+		}
+		n = n + 1
+		name = word + str(n)
+	}
+	return name
+}
+
+# How many loops or matches before pos may take a name for word.
+fn uses(src: str, pos: int, word: str) -> int {
+	mut n := 0
+	mut at := syntax.first_definition(src)
+	for at < pos {
+		if takes(src, at, word) {
+			n = n + 1
+		}
+		at = token.next(src, at)
+	}
+	return n
+}
+
+# Tells whether a loop or a match at pos may take a name for word.
+fn takes(src: str, pos: int, word: str) -> bool {
+	k := token.text(src, pos)
+	if word == "value" {
+		return k == "match" and not is_enum(src, pos) and compares(src, pos, 0 - 1) and is_kept(src, pos)
+	}
+	if k != "for" {
+		return false
+	}
+	op := syntax.range_of(src, pos)
+	if op < 0 {
+		return false
+	}
+	return word == "next" or (word == "more" and token.text(src, op) == "..=") or (
+		word == "bounds" and not is_written(src, pos, op)
+	)
+}
+
+# Tells whether text has word, also in a comment or a string, but not as a part of a longer word.
+fn has_word(text: str, word: str) -> bool {
+	mut at := strings.find(text, word, 0)
+	for at >= 0 {
+		end := at + len(word)
+		if not bytes.is_word(byte_at(text, end)) and (at == 0 or not bytes.is_word(byte_at(text, at - 1))) {
+			return true
+		}
+		at = strings.find(text, word, end)
+	}
+	return false
+}
+
+# ---- Parts ----
+
+# Refuses the token at pos when it cannot have that many levels below depth.
+fn check_levels(src: str, pos: int, depth: int, levels: int) {
+	mut level := depth
+	mut i := 0
+	for i < levels {
+		level = syntax.nest(src, pos, level)
+		i = i + 1
+	}
+}
+
+# The position after the last token from pos up to end, before the comment that may follow it.
+fn code_end(src: str, pos: int, end: int) -> int {
+	mut last := pos
+	mut at := pos
+	for at < end {
+		last = token.token_end(src, at)
+		at = token.next(src, at)
+	}
+	return last
+}
+
+# Each comment in text, which has no other token but line ends, on a line of its own.
+fn comments(text: str) -> str {
+	mut lines := ""
+	mut at := 0
+	for at < len(text) {
+		if byte_at(text, at) == 35 {
+			end := scan.comment_end(text, at)
+			lines = lines + slice(text, at, end) + "\n"
+			at = end
+		} else {
+			at = at + 1
+		}
+	}
+	return lines
+}
+
+# Tells whether text has every comment of src as many times as src does, in any order, and no other one.
+fn same_comments(src: str, text: str) -> bool {
+	old := all_comments(src)
+	new := all_comments(text)
+	if len(old) != len(new) {
+		return false
+	}
+	mut at := 0
+	for at < len(old) {
+		line := "\n" + bytes.up_to(old, at + 1, "\n") + "\n"
+		if times(old, line) != times(new, line) {
+			return false
+		}
+		at = at + len(line)
+	}
+	return true
+}
+
+# Every comment of src, each between two line ends of its own.
+fn all_comments(src: str) -> str {
+	mut all := ""
+	mut at := source.source_start(src)
+	for at < len(src) {
+		c := byte_at(src, at)
+		if c == 35 {
+			end := scan.comment_end(src, at)
+			all = all + "\n" + slice(src, at, end) + "\n"
+			at = end
+		} elif is_blank(c) or c == 13 {
+			at = at + 1
+		} else {
+			at = token.token_end(src, at)
+		}
+	}
+	return all
+}
+
+# How many times whole has part, none of them over another.
+fn times(whole: str, part: str) -> int {
+	mut n := 0
+	mut at := strings.find(whole, part, 0)
+	for at >= 0 {
+		n = n + 1
+		at = strings.find(whole, part, at + len(part))
+	}
+	return n
+}

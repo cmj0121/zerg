@@ -33,15 +33,7 @@ pub fn files() {
 	mut changed := ""
 	n = first
 	for arg(n) != "" {
-		src := read(n)
-		ordered := order(src)
-		formatted := format(ordered)
-		if not same_imports(src, ordered) or shape(ordered, source.source_start(src)) != shape(formatted, 0) {
-			internal_error(
-				"zerg fmt changed the tokens of " + arg(n)
-				+ "; please report this bug, with the source, at https://github.com/cmj0121/zerg/issues"
-			)
-		}
+		formatted := styled(read(n), arg(n))
 		if io.read_file(arg(n)) != formatted {
 			if check {
 				print arg(n)
@@ -55,6 +47,19 @@ pub fn files() {
 	if changed != "" {
 		fail("run zerg fmt" + changed + " to format them")
 	}
+}
+
+# The text of src, the source of the file at path, in the style.
+pub fn styled(src: str, path: str) -> str {
+	ordered := order(src)
+	formatted := format(ordered)
+	if not same_imports(src, ordered) or shape(ordered, source.source_start(src)) != shape(formatted, 0) {
+		internal_error(
+			"zerg fmt changed the tokens of " + path
+			+ "; please report this bug, with the source, at https://github.com/cmj0121/zerg/issues"
+		)
+	}
+	return formatted
 }
 
 fn read(n: int) -> str {

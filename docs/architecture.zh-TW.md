@@ -40,11 +40,20 @@ zerg.zg --zerg0--> zerg1 --zerg.zg--> zerg --zerg.zg--> zerg
   它讀得懂任何值之後的 `.`，但沒有任何型別有欄位
 - 比對的不是一個名稱的 [`match`](language.zh-TW.md#match)，以及帶有 `if` 或範圍的情況
 - `str` 以外的 [`print`](language.zh-TW.md#print)、[`assert`](language.zh-TW.md#assert)、
-  [sugar](language.zh-TW.md#sugar)（[`elif`](language.zh-TW.md#elif) 與 `match` 除外）、[shadow](language.zh-TW.md#shadow)，
-  以及[寫出型別的宣告](language.zh-TW.md#變數的型別)
+  [範圍](language.zh-TW.md#ab)、[shadow](language.zh-TW.md#shadow)，以及[寫出型別的宣告](language.zh-TW.md#變數的型別)
 - [`break` 與 `continue`](language.zh-TW.md#break-與-continue)、[`list`](language.zh-TW.md#list)（讀取原始碼所需的幾種
   `list[byte]` 寫法除外）、[`&mut` 參數](language.zh-TW.md#mut-參數)、[`for x in xs`](language.zh-TW.md#for-x-in-xs)，以及
   [list comprehension](language.zh-TW.md#list-comprehension)
+
+其餘的 [sugar](language.zh-TW.md#sugar) 它都讀得懂，因為 `zerg.zg` 在更容易讀的地方都會使用；它把每一種變成等價的寫法：
+
+| Sugar           | 位置        | 變成                                                        |
+| --------------- | ----------- | ----------------------------------------------------------- |
+| `return x if c` | `parser.go` | 裡面有這個 `return` 的 `if`                                 |
+| `match`、`elif` | `parser.go` | 一個 `if` 在另一個裡面                                      |
+| `f"a {x}"`      | `lexer.go`  | `("a " + str(x) + "")` 的 token，其中 `x` 是 `str` 或 `int` |
+
+`lexer.go`、`parser.go` 與 `emit.go` 三個檔案合計最多 920 行。
 
 `zerg0` 不做任何檢查，因此錯誤的程式它也會建置：所有錯誤都由 `zerg` 找出。它只在 C 取決於型別時才求出型別。
 

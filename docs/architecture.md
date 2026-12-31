@@ -40,11 +40,22 @@ C. These are in `GRAMMAR`, but not in `zerg0`:
   has no type with a field
 - a [`match`](language.md#match) on anything but a name, and a case with an `if` or a range
 - [`print`](language.md#print) of anything but a `str`, [`assert`](language.md#assert),
-  [sugar](language.md#the-sugar) but for [`elif`](language.md#elif) and `match`, [shadowing](language.md#shadowing)
-  and [a declaration with a type](language.md#the-type-of-a-variable)
+  [a range](language.md#ab), [shadowing](language.md#shadowing) and
+  [a declaration with a type](language.md#the-type-of-a-variable)
 - [`break` and `continue`](language.md#break-and-continue), a [`list`](language.md#list) but for the few forms
   of a `list[byte]` that read a source, [a `&mut` parameter](language.md#a-mut-parameter),
   [`for x in xs`](language.md#for-x-in-xs), and a [list comprehension](language.md#a-list-comprehension)
+
+It reads the rest of [the sugar](language.md#the-sugar), since `zerg.zg` uses it wherever that is easier to read, and
+turns each one into what it is the same as:
+
+| Sugar           | Where       | What it becomes                                                        |
+| --------------- | ----------- | ---------------------------------------------------------------------- |
+| `return x if c` | `parser.go` | an `if` with the `return` in it                                        |
+| `match`, `elif` | `parser.go` | one `if` in another                                                    |
+| `f"a {x}"`      | `lexer.go`  | the tokens of `("a " + str(x) + "")`, where `x` is a `str` or an `int` |
+
+The three files `lexer.go`, `parser.go` and `emit.go` have at most 920 lines together.
 
 `zerg0` checks nothing, so it builds wrong programs too: every error is for `zerg` to find. It works a type out only
 where the C depends on it.

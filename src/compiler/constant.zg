@@ -25,13 +25,13 @@ import "pkg:type"
 # that wait for this one, as "//A//B//".
 pub fn work_out(src: str, pos: int, functions: str, loading: str) -> str {
 	word := token.text(src, pos)
-	return functions if scope.has(functions, "const " + word)
-	waiting := loading + word + "//"
+	return functions if scope.has(functions, f"const {word}")
+	waiting := loading + f"{word}//"
 	start := token.next(src, token.next(src, pos))
 	end := syntax.read_expr(src, start, 0)
 	all := use_constants(src, start, end, functions, functions, waiting)
 	typ := type.value_type(src, start, all, ":")
-	return all + "const " + word + ":=" + typ + " " + or_value(src, start, all, typ) + ":"
+	return all + f"const {word}:={typ} {or_value(src, start, all, typ)}:"
 }
 
 # Returns all with the values of the constants that the source from start up to end uses: a part of
@@ -77,21 +77,21 @@ fn use_constants(src: str, start: int, end: int, functions: str, known: str, wai
 				)
 			}
 			used := token.text(src, at)
-			if name == at and scope.has(functions, "at " + used) and not scope.has(all, "const " + used) {
-				if bytes.after_part(waiting, "//" + used + "//") >= 0 {
+			if name == at and scope.has(functions, f"at {used}") and not scope.has(all, f"const {used}") {
+				if bytes.after_part(waiting, f"//{used}//") >= 0 {
 					source.refuse(
 						src, at, "E319",
-						"the constants form a cycle: " + package.cycle(waiting, used),
+						f"the constants form a cycle: {package.cycle(waiting, used)}",
 						(
-							"zerg works out what a constant uses before the constant, and " + used + ", on line "
-							+ scope.line_of(functions, used) + ", waits for this value"
+							f"zerg works out what a constant uses before the constant, and {used}, on line "
+							+ f"{scope.line_of(functions, used)}, waits for this value"
 						),
 						""
 					)
 				}
 				all = work_out(
 					src,
-					integer.number(bytes.up_to(functions, bytes.after_part(functions, ":at " + used + ":="), ":")),
+					integer.number(bytes.up_to(functions, bytes.after_part(functions, f":at {used}:="), ":")),
 					all, waiting
 				)
 			}
@@ -255,7 +255,7 @@ fn unary_value(src: str, pos: int, functions: str, typ: str) -> str {
 	if token.text(src, pos) == "-" and typ == "float" {
 		value := unary_value(src, token.next(src, pos), functions, typ)
 		return integer.size_of(value) if integer.is_minus(value)
-		return "-" + value
+		return f"-{value}"
 	}
 	if token.text(src, pos) == "-" {
 		return calculate(src, pos, typ, "0", unary_value(src, token.next(src, pos), functions, typ))
@@ -322,7 +322,7 @@ fn integer_value(word: str) -> str {
 
 # The float that is nearest to the integer n, as a value.
 fn as_float(n: str) -> str {
-	return n + ".0"
+	return f"{n}.0"
 }
 
 # The value of the conversion T(x) at pos.
@@ -372,7 +372,7 @@ fn rune_text(src: str, pos: int, c: int) -> str {
 	if c >= 32 and c <= 126 {
 		ascii := " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
 		char := slice(ascii, c - 32, c - 31)
-		return "\\" + char if c == 34 or c == 92
+		return f"\\{char}" if c == 34 or c == 92
 		return c_text(char)
 	}
 	return octal(c) if c < 128
@@ -395,7 +395,7 @@ fn calculate(src: str, op: int, typ: str, left: str, right: str) -> str {
 		source.refuse(
 			src, op, "E321",
 			"division by zero",
-			"zerg works a constant out when it builds the program, and the right side of this " + sign + " is 0",
+			f"zerg works a constant out when it builds the program, and the right side of this {sign} is 0",
 			""
 		)
 	}
@@ -417,10 +417,7 @@ fn shifted(src: str, op: int, typ: str, left: str, count: str) -> str {
 		source.refuse(
 			src, op, "E321",
 			"shift count out of range",
-			(
-				"the left side is of type " + typ + ", which has " + str(width) + " bits, so its count is from 0 to "
-				+ str(width - 1)
-			),
+			f"the left side is of type {typ}, which has {width} bits, so its count is from 0 to {width - 1}",
 			""
 		)
 	}
@@ -438,7 +435,7 @@ fn all_bits(typ: str) -> str {
 # The value of the type typ with these bits, given as an integer that is not below 0.
 fn from_bits(typ: str, bits: str) -> str {
 	return bits if type.fits(bits, typ)
-	return integer.sum(bits, "-" + integer.two_to(64))
+	return integer.sum(bits, f"-{integer.two_to(64)}")
 }
 
 # The '&', '|' or '^' of two integers. Every bit is in the sum of the two once for each side that
@@ -481,7 +478,7 @@ fn power(src: str, op: int, typ: str, base: str, exponent: str) -> str {
 			src, op, "E321",
 			"negative exponent",
 			(
-				"an integer raised to less than 0 would be a fraction, which no " + typ
+				f"an integer raised to less than 0 would be a fraction, which no {typ}"
 				+ " holds, and a constant cannot compute with float"
 			),
 			""
@@ -511,8 +508,8 @@ fn in_range(src: str, pos: int, typ: str, n: str) -> str {
 	if not fit {
 		source.refuse(
 			src, pos, "E321",
-			typ + " overflow",
-			"zerg works a constant out when it builds the program, and this result does not fit: " + type.range_of(typ),
+			f"{typ} overflow",
+			f"zerg works a constant out when it builds the program, and this result does not fit: {type.range_of(typ)}",
 			""
 		)
 	}
@@ -567,5 +564,5 @@ fn octal(c: int) -> str {
 		middle = middle + 1
 	}
 	eight := "01234567"
-	return "\\" + slice(eight, high, high + 1) + slice(eight, middle, middle + 1) + slice(eight, low, low + 1)
+	return f"\\{slice(eight, high, high + 1)}{slice(eight, middle, middle + 1)}{slice(eight, low, low + 1)}"
 }

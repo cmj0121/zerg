@@ -157,7 +157,7 @@ fn refuse_operator(src: str, pos: int) {
 	if c >= 128 {
 		why = "only a string, a character in single quotes and a comment hold more than ASCII"
 	}
-	source.refuse(src, pos, "E101", "unexpected character " + quote(src, pos), why, help)
+	source.refuse(src, pos, "E101", f"unexpected character {quote(src, pos)}", why, help)
 }
 
 # Refuses the letter, the digit or the '_' at pos, right after a number.
@@ -178,11 +178,11 @@ fn refuse_after_number(src: str, pos: int) {
 	if (c == 88 or c == 120) and byte_at(src, pos - 1) == 48 {
 		why = "a number in hex is 0x and at least one digit from 0 to 9, a to f or A to F, as in 0xFF"
 	}
-	mut message := "a number cannot be followed by " + quote(src, pos)
+	mut message := f"a number cannot be followed by {quote(src, pos)}"
 	right := right_number(src, pos)
 	if right != "" {
-		help = "write " + right
-		message = message + "; " + help
+		help = f"write {right}"
+		message = message + f"; {help}"
 	}
 	source.refuse(src, pos, "E103", message, why, help)
 }
@@ -208,7 +208,7 @@ fn right_number(src: str, pos: int) -> str {
 		end = end + 1
 	}
 	right := slice(src, number_start(src, pos), pos) + letter + slice(src, from, end)
-	return "" if scan.end_of(right + "\n", 0) != len(right)
+	return "" if scan.end_of(f"{right}\n", 0) != len(right)
 	return right
 }
 
@@ -265,7 +265,7 @@ pub fn char_value(word: str) -> int {
 fn source_byte(src: str, pos: int) -> int {
 	if bytes.is_wrong(src, pos) {
 		notes := bytes.notes(src)
-		return integer.number(bytes.up_to(notes, bytes.after_part(notes, ":" + str(pos) + "="), ":"))
+		return integer.number(bytes.up_to(notes, bytes.after_part(notes, f":{pos}="), ":"))
 	}
 	return byte_at(src, pos)
 }
@@ -274,8 +274,8 @@ fn source_byte(src: str, pos: int) -> int {
 # escape.
 fn quote(src: str, pos: int) -> str {
 	c := source_byte(src, pos)
-	return "'\\" + slice(src, pos, pos + 1) + "'" if c == 92
-	return "'" + slice(src, pos, pos + 1) + "'" if c >= 32 and c <= 126
+	return f"'\\{slice(src, pos, pos + 1)}'" if c == 92
+	return f"'{slice(src, pos, pos + 1)}'" if c >= 32 and c <= 126
 	match c {
 		9 => return "'\\t'"
 		10 => return "'\\n'"
@@ -288,7 +288,7 @@ fn quote(src: str, pos: int) -> str {
 		high = high + 1
 	}
 	hex := "0123456789abcdef"
-	return "'\\x" + slice(hex, high, high + 1) + slice(hex, low, low + 1) + "'"
+	return f"'\\x{slice(hex, high, high + 1)}{slice(hex, low, low + 1)}'"
 }
 
 # The text of a token; empty at the end of the file.

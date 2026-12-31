@@ -83,7 +83,7 @@ fn walk(files: str, tested: str) -> str {
 
 # The notes of the file of tests at path, which it refuses as zerg test does.
 fn test_notes(path: str) -> str {
-	noted := walk(package.load_tests(path), package.tested(path) + ":")
+	noted := walk(package.load_tests(path), f"{package.tested(path)}:")
 	mut notes := ""
 	mut at := 0
 	for at < len(noted) {
@@ -96,12 +96,12 @@ fn test_notes(path: str) -> str {
 # The warnings in found, of the whole file src, with an L202 in place of the note of each function that nothing calls.
 fn uncalled(src: str, found: str) -> str {
 	file := source.file_name(src)
-	tests := slice(file, 0, len(file) - 3) + "_test.zg"
-	mut notes := "\0" + found
+	tests := f"{slice(file, 0, len(file) - 3)}_test.zg"
+	mut notes := f"\0{found}"
 	mut files := file
 	if file_exists(source.folder(), tests) {
 		notes = notes + test_notes(tests)
-		files = file + " or " + tests
+		files = f"{file} or {tests}"
 	}
 	mut all := ""
 	mut at := 0
@@ -114,7 +114,7 @@ fn uncalled(src: str, found: str) -> str {
 				all = all + report_uncalled(src, pos, notes, files)
 			}
 		} elif what != "call" and what != "self" {
-			all = all + entry + "\0"
+			all = all + f"{entry}\0"
 		}
 		at = at + len(entry) + 1
 	}
@@ -124,15 +124,15 @@ fn uncalled(src: str, found: str) -> str {
 # L202: nothing in files calls the function whose name is at pos, unless it does so itself.
 fn report_uncalled(src: str, pos: int, notes: str, files: str) -> str {
 	word := token.text(src, pos)
-	mut why := "nothing in " + files + " calls it"
+	mut why := f"nothing in {files} calls it"
 	if bytes.after_part(notes, "\0" + note("self", word)) >= 0 {
-		why = "only " + word + " itself calls it"
+		why = f"only {word} itself calls it"
 	}
 	return report(
 		src, pos, "L202",
-		word + " is never called",
-		word + " has no pub, and " + why,
-		"delete " + word
+		f"{word} is never called",
+		f"{word} has no pub, and {why}",
+		f"delete {word}"
 	)
 }
 
@@ -143,7 +143,7 @@ fn report(src: str, pos: int, code: str, message: str, why: str, help: str) -> s
 
 # A note about the variable or the function that which tells, by the position of its name or by its name.
 fn note(what: str, which: str) -> str {
-	return what + " " + which + "\0"
+	return f"{what} {which}\0"
 }
 
 # The text of each warning in found, on lines of its own.
@@ -152,7 +152,7 @@ fn texts(found: str) -> str {
 	mut at := 0
 	for at < len(found) {
 		warning := bytes.up_to(found, at, "\0")
-		all = all + slice(warning, 4, len(warning)) + "\n"
+		all = all + f"{slice(warning, 4, len(warning))}\n"
 		at = at + len(warning) + 1
 	}
 	return all
@@ -169,17 +169,17 @@ fn summary(found: str, files: int) -> str {
 		if total > 0 {
 			each = each + ","
 		}
-		each = each + " L" + str(code) + " " + str(size)
+		each = each + f" L{code} {size}"
 		total = total + size
 		last = code
 		code = next_code(found, last)
 	}
-	return counted(total, "warning") + " in " + counted(files, "file") + ":" + each
+	return counted(total, "warning") + " in " + counted(files, "file") + f":{each}"
 }
 
 fn counted(n: int, what: str) -> str {
-	return "1 " + what if n == 1
-	return str(n) + " " + what + "s"
+	return f"1 {what}" if n == 1
+	return f"{n} {what}s"
 }
 
 # The number of the lowest code in found above last, or last when there is none.
@@ -235,7 +235,7 @@ fn definitions(src: str, functions: str) -> str {
 # The warnings in found, of the whole function named own, with an L201 in place of the note of each variable that
 # nothing reads, and an L203 for each other mut that nothing changes. A call of own becomes a "self".
 fn unneeded(src: str, own: str, found: str, functions: str) -> str {
-	notes := "\0" + found
+	notes := f"\0{found}"
 	mut all := ""
 	mut at := 0
 	for at < len(found) {
@@ -248,10 +248,10 @@ fn unneeded(src: str, own: str, found: str, functions: str) -> str {
 			} elif what == "mut" and bytes.after_part(notes, "\0" + note("changed", place)) < 0 {
 				all = all + report_unchanged(src, integer.number(place))
 			}
-		} elif entry == "call " + own {
+		} elif entry == f"call {own}" {
 			all = all + note("self", own)
 		} elif what != "read" and what != "changed" {
-			all = all + entry + "\0"
+			all = all + f"{entry}\0"
 		}
 		at = at + len(entry) + 1
 	}
@@ -261,25 +261,25 @@ fn unneeded(src: str, own: str, found: str, functions: str) -> str {
 # L201: nothing reads the variable whose name is at pos. what is the word of its note.
 fn report_unread(src: str, pos: int, what: str, functions: str) -> str {
 	word := token.text(src, pos)
-	mut help := "write _ in place of " + word
+	mut help := f"write _ in place of {word}"
 	if what != "taken" {
 		help = "remove this declaration"
 		value := syntax.declared_value(src, pos)
 		end := syntax.read_value(src, value, 0)
 		if has_call(src, value, end, functions) {
 			help = (
-				"write _ := " + syntax.on_one_line(src, value, end) + " to run " + run(src, value, end, functions)
+				f"write _ := {syntax.on_one_line(src, value, end)} to run {run(src, value, end, functions)}"
 				+ " and drop its result"
 			)
 		}
 	}
 	if what == "mut" {
-		help = help + "; also remove each change of " + word
+		help = help + f"; also remove each change of {word}"
 	}
 	return report(
 		src, pos, "L201",
-		word + " is never read",
-		"nothing reads " + word + " after line " + str(source.line_of(src, pos)) + " declares it",
+		f"{word} is never read",
+		f"nothing reads {word} after line {source.line_of(src, pos)} declares it",
 		help
 	)
 }
@@ -290,9 +290,9 @@ fn report_unchanged(src: str, pos: int) -> str {
 	end := syntax.read_value(src, syntax.declared_value(src, pos), 0)
 	return report(
 		src, pos, "L203",
-		word + " never changes",
-		word + " is declared with mut, and nothing changes it after line " + str(source.line_of(src, pos)),
-		"write " + syntax.on_one_line(src, pos, end)
+		f"{word} never changes",
+		f"{word} is declared with mut, and nothing changes it after line {source.line_of(src, pos)}",
+		f"write {syntax.on_one_line(src, pos, end)}"
 	)
 }
 
@@ -588,7 +588,7 @@ fn check_division(src: str, pos: int, op: int, end: int, functions: str, variabl
 		typ = "int"
 	}
 	return "" if not scope.is_integer(typ)
-	mut result := "a " + typ
+	mut result := f"a {typ}"
 	if typ == "int" {
 		result = "an int"
 	}
@@ -597,10 +597,10 @@ fn check_division(src: str, pos: int, op: int, end: int, functions: str, variabl
 	return report(
 		src, op, "L301",
 		"/ of two integers gives a float",
-		a + " and " + b + " are " + typ + ", and / always gives a float",
+		f"{a} and {b} are {typ}, and / always gives a float",
 		(
-			"write " + syntax.on_one_line(src, pos, op) + " // " + syntax.on_one_line(src, right, end) + " for " + result
-			+ ", or float(" + a + ") / float(" + b + ") for a float"
+			f"write {syntax.on_one_line(src, pos, op)} // {syntax.on_one_line(src, right, end)} for {result}"
+			+ f", or float({a}) / float({b}) for a float"
 		)
 	)
 }
@@ -621,9 +621,9 @@ fn check_chain(src: str, pos: int, functions: str, variables: str) -> str {
 	return "" if word == ""
 	return report(
 		src, pos, "L401",
-		"each condition compares " + word + " with a constant",
+		f"each condition compares {word} with a constant",
 		"match tells apart the cases of one value, and this chain only does that",
-		"write it as\n" + as_match(src, pos, word)
+		f"write it as\n{as_match(src, pos, word)}"
 	)
 }
 
@@ -643,7 +643,7 @@ fn check_cases(src: str, pos: int, functions: str, variables: str) -> str {
 		return report(
 			src, pos, "L402",
 			message,
-			"each condition compares " + word + " with a constant, and a case can have the constant itself",
+			f"each condition compares {word} with a constant, and a case can have the constant itself",
 			"write it as\n" + in_place(src, pos, as_values(src, pos, word))
 		)
 	}
@@ -652,7 +652,7 @@ fn check_cases(src: str, pos: int, functions: str, variables: str) -> str {
 		src, pos, "L402",
 		message,
 		"each case has only a condition, and if and elif are for conditions",
-		"write it as\n" + in_place(src, pos, as_if(src, pos))
+		f"write it as\n{in_place(src, pos, as_if(src, pos))}"
 	)
 }
 
@@ -700,7 +700,7 @@ fn compared_name(src: str, pos: int, functions: str, variables: str) -> str {
 			if token.text(src, condition) == "==" {
 				value := constant.case_value(src, token.next(src, condition), functions, typ)
 				return "" if scope.has(seen, value)
-				seen = seen + value + ":"
+				seen = seen + f"{value}:"
 			}
 			condition = token.next(src, condition)
 		}
@@ -744,7 +744,7 @@ fn constant_end(src: str, pos: int, functions: str, variables: str) -> int {
 	k := syntax.kind(src, pos)
 	if k == "NAME" {
 		return 0 - 1 if scope.has(variables, token.text(src, pos))
-		if scope.meaning_at(functions, "const " + scope.known_as(src, pos, functions)) < 0 {
+		if scope.meaning_at(functions, f"const {scope.known_as(src, pos, functions)}") < 0 {
 			return 0 - 1
 		}
 		return token.next(src, syntax.called_name(src, pos))
@@ -773,7 +773,7 @@ fn as_match(src: str, pos: int, word: str) -> str {
 			text = text + comments(src, at, start, indent + deeper)
 		}
 		close = block_close(src, start)
-		text = text + indent + deeper + fits + " => " + case_block(src, start, close, deeper) + "\n"
+		text = text + f"{indent}{deeper}{fits} => {case_block(src, start, close, deeper)}\n"
 		at = token.next(src, close)
 	}
 	return text + indent + "}" + trimmed(src, close + 1, at)
@@ -793,7 +793,7 @@ fn as_values(src: str, pos: int, word: str) -> str {
 		end := syntax.read_expr(src, condition, 0)
 		line := source.line_start(src, at)
 		text = text + moved(src, from, line, deeper, 0) + comments(src, condition, end, indent_of(src, at))
-		text = text + slice(src, line, at) + case_values(src, condition, end) + " "
+		text = text + f"{slice(src, line, at)}{case_values(src, condition, end)} "
 		from = end
 		at = next_branch(src, at)
 		condition = condition_of(src, at)
@@ -873,7 +873,7 @@ fn before(src: str, pos: int, open: int, indent: str) -> str {
 	value := token.next(src, pos)
 	text := comments(src, pos, open, indent)
 	return text if is_plain(src, value, open)
-	return text + indent + "_ := " + alone(src, value, open) + "\n"
+	return text + f"{indent}_ := {alone(src, value, open)}\n"
 }
 
 # Tells whether the value from pos up to end does nothing but give a value: it has only names, numbers, text, ( ) and
@@ -954,7 +954,7 @@ fn comments(src: str, pos: int, end: int, indent: str) -> str {
 		for from < next {
 			if byte_at(src, from) == 35 {
 				stop := scan.comment_end(src, from)
-				lines = lines + indent + trimmed(src, from, stop) + "\n"
+				lines = lines + f"{indent}{trimmed(src, from, stop)}\n"
 				from = stop
 			} else {
 				from = from + 1
@@ -998,7 +998,7 @@ fn moved(src: str, pos: int, end: int, deeper: str, by: int) -> str {
 	mut at := pos
 	for at < end {
 		if bytes.is_line_end(src, at) {
-			text = text + trimmed(src, from, at) + "\n"
+			text = text + f"{trimmed(src, from, at)}\n"
 			from = at + 1
 			if by > 0 and from < end and not bytes.is_line_end(src, from) {
 				text = text + deeper

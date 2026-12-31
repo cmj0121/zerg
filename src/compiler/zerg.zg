@@ -66,19 +66,18 @@ fn write_c(code: str, out: str) {
 	if folder == "" {
 		check_build(0 - 1)
 	}
-	runtime := bytes.replace(io.read_file(folder + "zerg.c"), INCLUDE, io.read_file(folder + "zerg.h"))
-	io.write_file(out, runtime + "\n" + code)
+	runtime := bytes.replace(io.read_file(f"{folder}zerg.c"), INCLUDE, io.read_file(f"{folder}zerg.h"))
+	io.write_file(out, f"{runtime}\n{code}")
 }
 
 # The folder of the runtime, or "" without one: the one that build takes.
 fn runtime_folder() -> str {
 	home := program_folder()
-	if home != "" and file_exists(home + "../lib/zerg", "zerg.c") and file_exists(home + "../lib/zerg", "zerg.h") {
-		return home + "../lib/zerg/"
-	}
-	if home != "" and file_exists(home + "../src/runtime", "zerg.c") and file_exists(home + "../src/runtime", "zerg.h") {
-		return home + "../src/runtime/"
-	}
+	return "" if home == ""
+	installed := f"{home}../lib/zerg/"
+	return installed if file_exists(installed, "zerg.c") and file_exists(installed, "zerg.h")
+	sources := f"{home}../src/runtime/"
+	return sources if file_exists(sources, "zerg.c") and file_exists(sources, "zerg.h")
 	return ""
 }
 
@@ -116,7 +115,7 @@ fn test() {
 	}
 	mut only := name
 	if name != "" {
-		only = slice(name, 0, len(name) - 3) + "_test.zg"
+		only = f"{slice(name, 0, len(name) - 3)}_test.zg"
 	}
 	for bytes.has_at(only, 0, "./") {
 		only = slice(only, 2, len(only))
@@ -126,12 +125,12 @@ fn test() {
 		fail("the path of a file of tests has no ':'")
 	}
 	if not source.is_file(file) {
-		fail("there is no file " + file + ", in this exact case")
+		fail(f"there is no file {file}, in this exact case")
 	}
 	if not source.is_file(package.beside(file)) {
-		fail("there is no file " + package.beside(file) + ", and " + file + " is a part of that module")
+		fail(f"there is no file {package.beside(file)}, and {file} is a part of that module")
 	}
-	run_program(program(package.load_tests(file), package.tested(file) + ":"))
+	run_program(program(package.load_tests(file), f"{package.tested(file)}:"))
 }
 
 # Builds the program of code and ends as it does, so only a build that fails comes back.
@@ -148,7 +147,7 @@ fn run_program(code: str) {
 # The code for cc and run_c, with the folder in front that tells them which cache to use.
 fn with_cache(code: str) -> str {
 	return code if source.is_uncached()
-	return "\0" + source.folder() + "\0" + code
+	return f"\0{source.folder()}\0{code}"
 }
 
 # Refuses the code of a build that failed.
@@ -174,12 +173,12 @@ fn explain(code: str) {
 	}
 	folder := explain_folder()
 	if is_code(code) and byte_at(code, 0) == 76 and (folder == "" or not file_exists(folder, code + ".txt")) {
-		fail("no warning has the code " + code + "; the codes are in docs/lint.md")
+		fail(f"no warning has the code {code}; the codes are in docs/lint.md")
 	}
 	if not is_code(code) or folder == "" or not file_exists(folder, code + ".txt") {
-		fail("no refusal has the code " + code + "; the codes are in docs/errors.md")
+		fail(f"no refusal has the code {code}; the codes are in docs/errors.md")
 	}
-	text := io.read_file(folder + code + ".txt")
+	text := io.read_file(f"{folder}{code}.txt")
 	print slice(text, 0, len(text) - 1)
 }
 
@@ -198,11 +197,11 @@ fn is_code(s: str) -> bool {
 # repository, both from the folder of zerg, as for the standard library.
 fn explain_folder() -> str {
 	home := program_folder()
-	if home != "" and file_exists(home + "../lib/zerg/explain", "E101.txt") {
-		return home + "../lib/zerg/explain/"
+	if home != "" and file_exists(f"{home}../lib/zerg/explain", "E101.txt") {
+		return f"{home}../lib/zerg/explain/"
 	}
-	if home != "" and file_exists(home + "../src/compiler/explain", "E101.txt") {
-		return home + "../src/compiler/explain/"
+	if home != "" and file_exists(f"{home}../src/compiler/explain", "E101.txt") {
+		return f"{home}../src/compiler/explain/"
 	}
 	return ""
 }
@@ -219,7 +218,7 @@ fn build(code: str, out: str) -> int {
 # The files of the program that the source is the main file of.
 fn main_files() -> str {
 	name := slice(source.source(), len(source.folder()), len(source.source()))
-	return package.load(source.read("", source.source()), "", "//" + name + "//")
+	return package.load(source.read("", source.source()), "", f"//{name}//")
 }
 
 # The C of the program that the source is the main file of.
@@ -238,7 +237,7 @@ fn program(files: str, tested: str) -> str {
 		calls = "\tf_main();\n"
 	}
 	mut known := scope.BUILTINS
-	mut given := INCLUDE + "\n"
+	mut given := f"{INCLUDE}\n"
 	# The signatures that only the tests of the module may use.
 	mut private := ""
 	mut code := ""
@@ -257,22 +256,22 @@ fn program(files: str, tested: str) -> str {
 		mut pos := syntax.first_definition(src)
 		for pos < len(src) {
 			if syntax.definition(src, pos) == "fn" {
-				signature := emit.signature(src, pos, functions) + ";\n"
+				signature := f"{emit.signature(src, pos, functions)};\n"
 				if syntax.is_pub(src, pos) {
 					public = public + signature
 				} else {
 					others = others + signature
 				}
-				body = body + "\n" + emit.function(src, pos, functions)
+				body = body + f"\n{emit.function(src, pos, functions)}"
 			}
 			if syntax.is_test(src, pos) {
 				calls = calls + emit.test_call(src, pos)
 			}
 			if syntax.definition(src, pos) == "struct" {
-				body = body + "\n" + emit.struct_functions(src, pos, functions)
+				body = body + f"\n{emit.struct_functions(src, pos, functions)}"
 			}
 			if syntax.definition(src, pos) == "enum" {
-				body = body + "\n" + emit.enum_functions(src, pos, functions)
+				body = body + f"\n{emit.enum_functions(src, pos, functions)}"
 			}
 			pos = token.next(src, syntax.read_definition(src, pos))
 		}
@@ -285,7 +284,7 @@ fn program(files: str, tested: str) -> str {
 				code = code + private
 			}
 		}
-		code = code + types + public + others + body + "\n"
+		code = code + f"{types}{public}{others}{body}\n"
 		given = given + types + public
 		if tested != "" and bytes.has_at(src, 0, tested) {
 			shared = scope.shared(src, functions)

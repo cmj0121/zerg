@@ -50,14 +50,14 @@ pub fn read(name: str, path: str) -> str {
 				noting = false
 			}
 			if text[i] == 13 and notes == "" {
-				notes = ":" + str(len(name) + 1 + i) + "=13"
+				notes = f":{len(name) + 1 + i}=13"
 			}
 			i = i + 1
 		} else {
 			mut end := bytes.rune_end(text, i)
 			if end < 0 {
 				if noting {
-					notes = notes + ":" + str(len(name) + 1 + i) + "=" + str(text[i])
+					notes = notes + f":{len(name) + 1 + i}={text[i]}"
 				}
 				text[i] = 26
 				end = i + 1
@@ -68,7 +68,7 @@ pub fn read(name: str, path: str) -> str {
 	if notes != "" {
 		notes = notes + ":"
 	}
-	return join(name + ":" + slice(str(text), 0, size) + "\n" + notes, text, size)
+	return join(f"{name}:{slice(str(text), 0, size)}\n{notes}", text, size)
 }
 
 # src, whose source is the first size bytes of text, with each line end inside a ( ) or a [ ] turned into a
@@ -136,7 +136,7 @@ fn unclosed(src: str, joined: list[byte], size: int, changed: bool, pos: int) ->
 		}
 		i = i + 1
 	}
-	return with_source(src, text, size, changed) + ":open=" + str(pos) + ":"
+	return f"{with_source(src, text, size, changed)}:open={pos}:"
 }
 
 # Where the last bracket in open is, or -1 without one.
@@ -240,25 +240,23 @@ pub fn describe(src: str, pos: int, code: str, message: str, why: str, help: str
 	mut margin := " |"
 	mut i := 0
 	for i < len(number) {
-		margin = " " + margin
+		margin = f" {margin}"
 		i = i + 1
 	}
-	mut hint := "\n  why: " + why
+	mut hint := f"\n  why: {why}"
 	if help != "" {
-		hint = hint + "\n  help: " + help
+		hint = hint + f"\n  help: {help}"
 	}
 	return (
-		file(src) + ":" + number + ":" + str(pos - start + 1) + ": " + message + " [" + code + "]\n"
-		+ margin + "\n"
-		+ number + " |" + line_at(src, start) + "\n"
-		+ margin + " " + mark(src, start, pos, end) + hint
+		f"{file(src)}:{number}:{pos - start + 1}: {message} [{code}]\n{margin}\n{number} |{line_at(src, start)}\n"
+		+ f"{margin} {mark(src, start, pos, end)}{hint}"
 	)
 }
 
 # Where pos is, as a message of the program names it: the file from the folder of the file zerg is given, its
 # line and its column. So the message does not depend on the folder of the build.
 pub fn place(src: str, pos: int) -> str {
-	return file_name(src) + ":" + str(line_of(src, pos)) + ":" + str(pos - line_start(src, pos) + 1)
+	return f"{file_name(src)}:{line_of(src, pos)}:{pos - line_start(src, pos) + 1}"
 }
 
 # The file of src, from the folder of the file zerg is given, or for one of the standard library from there.
@@ -267,15 +265,15 @@ pub fn file_name(src: str) -> str {
 	mut named := slice(source(), len(folder()), len(source()))
 	if head != "" {
 		if byte_at(head, 0) == 63 {
-			named = slice(head, 1, len(head)) + ".zg"
+			named = f"{slice(head, 1, len(head))}.zg"
 			if is_test(src) {
-				named = slice(head, 1, len(head) - 1) + ".zg"
+				named = f"{slice(head, 1, len(head) - 1)}.zg"
 			}
 		} else {
 			named = file_of(module(src))
 		}
 	}
-	return slice(named, 0, len(named) - 3) + "_test.zg" if is_test(src)
+	return f"{slice(named, 0, len(named) - 3)}_test.zg" if is_test(src)
 	return named
 }
 
@@ -324,7 +322,7 @@ fn line_at(src: str, start: int) -> str {
 		end = end + 1
 	}
 	return "" if end == start
-	return " " + visible(src, start, end)
+	return f" {visible(src, start, end)}"
 }
 
 # The source from start up to stop as it is shown. A terminal would obey a control character, so each
@@ -336,7 +334,7 @@ pub fn visible(src: str, start: int, stop: int) -> str {
 	for i < stop {
 		end := bytes.character_end(src, i)
 		if is_hidden(src, i) {
-			shown = shown + slice(src, from, i) + "�"
+			shown = shown + f"{slice(src, from, i)}�"
 			from = end
 		}
 		i = end
@@ -435,7 +433,7 @@ pub fn is_std(path: str) -> bool {
 
 # The module path as a message names it. No two modules have the same.
 pub fn title(path: str) -> str {
-	return slice(path, 1, len(path)) + " of the standard library" if is_std(path)
+	return f"{slice(path, 1, len(path))} of the standard library" if is_std(path)
 	return file_of(path)
 }
 
@@ -450,42 +448,42 @@ pub fn root(path: str) -> str {
 # anyone may have put a library.
 pub fn std_folder() -> str {
 	home := program_folder()
-	if home != "" and file_exists(home + "../lib/zerg/std", "io.zg") {
-		return home + "../lib/zerg/std/"
+	if home != "" and file_exists(f"{home}../lib/zerg/std", "io.zg") {
+		return f"{home}../lib/zerg/std/"
 	}
-	return home + "../src/std/" if home != "" and file_exists(home + "../src/std", "io.zg")
+	return f"{home}../src/std/" if home != "" and file_exists(f"{home}../src/std", "io.zg")
 	return ""
 }
 
 # Tells whether the standard library has the module name.
 pub fn has_std(name: str) -> bool {
 	std := std_folder()
-	return std != "" and file_exists(std, name + ".zg")
+	return std != "" and file_exists(std, f"{name}.zg")
 }
 
 # What a message about the module path of this package adds when the standard library has one of the
 # same name, or "".
 pub fn std_hint(path: str) -> str {
 	return "" if is_std(path) or not has_std(path)
-	return "; the standard library has its own " + path + ", which is import \"" + path + "\" without pkg:"
+	return f"; the standard library has its own {path}, which is import \"{path}\" without pkg:"
 }
 
 # The file of the module path, from its root: a/b.zg, or a/b/mod.zg when the folder a/b has one.
 pub fn file_of(path: str) -> str {
-	return slice(path, 1, len(path)) + ".zg" if is_std(path)
-	return path + "/mod.zg" if has_mod(path)
-	return path + ".zg"
+	return f"{slice(path, 1, len(path))}.zg" if is_std(path)
+	return f"{path}/mod.zg" if has_mod(path)
+	return f"{path}.zg"
 }
 
 # Tells whether the folder path has a mod.zg, so that only the folder itself can be imported from
 # outside it. The standard library has none.
 pub fn has_mod(path: str) -> bool {
-	return not is_std(path) and file_exists(folder(), path + "/mod.zg")
+	return not is_std(path) and file_exists(folder(), f"{path}/mod.zg")
 }
 
 # Tells whether src is a mod.zg, the file zerg is given too.
 pub fn is_mod(src: str) -> bool {
-	path := "/" + file(src)
+	path := f"/{file(src)}"
 	return bytes.has_at(path, len(path) - 7, "/mod.zg")
 }
 

@@ -37,7 +37,7 @@ pub fn files() {
 		if io.read_file(arg(n)) != formatted {
 			if check {
 				print arg(n)
-				changed = changed + " " + arg(n)
+				changed = changed + f" {arg(n)}"
 			} else {
 				io.write_file(arg(n), formatted)
 			}
@@ -45,7 +45,7 @@ pub fn files() {
 		n = n + 1
 	}
 	if changed != "" {
-		fail("run zerg fmt" + changed + " to format them")
+		fail(f"run zerg fmt{changed} to format them")
 	}
 }
 
@@ -55,7 +55,7 @@ pub fn styled(src: str, path: str) -> str {
 	formatted := format(ordered)
 	if not same_imports(src, ordered) or shape(ordered, source.source_start(src)) != shape(formatted, 0) {
 		internal_error(
-			"zerg fmt changed the tokens of " + path
+			f"zerg fmt changed the tokens of {path}"
 			+ "; please report this bug, with the source, at https://github.com/cmj0121/zerg/issues"
 		)
 	}
@@ -63,7 +63,7 @@ pub fn styled(src: str, path: str) -> str {
 }
 
 fn read(n: int) -> str {
-	return source.read("#" + str(n), arg(n))
+	return source.read(f"#{n}", arg(n))
 }
 
 # The position of the line end at or after pos that no ( ) or [ ] is around, or the end of s.
@@ -157,7 +157,7 @@ fn shape(s: str, start: int) -> str {
 			after := token_after(s, at)
 			last = comment(s, at, after)
 			if last != "(" and last != ")" {
-				line = line + str(len(last)) + ":" + last
+				line = line + f"{len(last)}:{last}"
 			}
 			at = skip_spaces(s, after)
 		}
@@ -247,10 +247,10 @@ fn import_key(src: str, pos: int) -> str {
 		at = skip_spaces(src, scan.end_of(src, at))
 	}
 	path := slice(src, at + 1, scan.end_of(src, at) - 1)
-	return "3" + path if bytes.has_at(path, 0, "pkg:")
+	return f"3{path}" if bytes.has_at(path, 0, "pkg:")
 	first := bytes.up_to(path, 0, "/")
-	return "2" + path if bytes.up_to(first, 0, ".") != first
-	return "1" + path
+	return f"2{path}" if bytes.up_to(first, 0, ".") != first
+	return f"1{path}"
 }
 
 # Tells whether a comes before b, byte by byte.
@@ -276,7 +276,7 @@ fn import_lines(src: str, pos: int) -> str {
 	for at <= stop {
 		end := line_end(src, at)
 		if kind(src, at, end) != 0 {
-			lines = lines + slice(src, at, end) + "\n"
+			lines = lines + f"{slice(src, at, end)}\n"
 		}
 		at = end + 1
 	}
@@ -388,7 +388,7 @@ fn format(src: str) -> str {
 				held_depth = depth
 				pending = false
 			}
-			held = held + tabs(depth) + comment(src, at, end) + "\n"
+			held = held + f"{tabs(depth)}{comment(src, at, end)}\n"
 		}
 		if at < end and byte_at(src, at) != 35 {
 			first := slice(src, at, scan.end_of(src, at))
@@ -413,7 +413,7 @@ fn format(src: str) -> str {
 			}
 			pending = false
 			line := unparen(src, at, end)
-			out = out + code(line, tabs(level)) + "\n"
+			out = out + f"{code(line, tabs(level))}\n"
 			if is_fn {
 				in_fn = true
 			}
@@ -557,7 +557,7 @@ fn code(line: str, indent: str) -> str {
 				if breaks > 1 and not tight and not ends {
 					out = out + "\n"
 				}
-				out = out + "\n" + here
+				out = out + f"\n{here}"
 			} elif is_comment {
 				out = out + "  "
 			} elif space(prev, word, unary or opened, closes) and not (word == "{" and not is_block) {
@@ -570,7 +570,7 @@ fn code(line: str, indent: str) -> str {
 				open = slice(open, 0, last)
 			}
 			if is_block {
-				open = open + "B" + here
+				open = open + f"B{here}"
 			} elif syntax.opens(word) {
 				open = open + word + here
 			}
@@ -600,11 +600,11 @@ fn last_bracket(open: str) -> int {
 
 # The statement from pos up to end without each ( ) of docs/format.md that is not needed, and a line end.
 fn unparen(src: str, pos: int, end: int) -> str {
-	mut line := slice(src, pos, end) + "\n"
+	mut line := f"{slice(src, pos, end)}\n"
 	mut open := needless(line)
 	for open >= 0 {
 		close := closing(line, open)
-		line = slice(line, 0, open) + " " + slice(line, open + 1, close) + " " + slice(line, close + 1, len(line))
+		line = f"{slice(line, 0, open)} {slice(line, open + 1, close)} {slice(line, close + 1, len(line))}"
 		open = needless(line)
 	}
 	return line

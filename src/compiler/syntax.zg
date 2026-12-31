@@ -121,7 +121,7 @@ fn describe(k: str) -> str {
 		"BYTE" => return "a byte"
 		"NEWLINE" => return "the end of the line"
 		"EOF" => return "the end of the file"
-		_ => return "'" + k + "'"
+		_ => return f"'{k}'"
 	}
 }
 
@@ -145,7 +145,7 @@ fn expected(src: str, pos: int, wanted: str, why: str, help: str) {
 	if is_range(k) {
 		rule = RANGE
 	}
-	source.refuse(src, at, "E113", "expected " + wanted + ", found " + found, rule, help)
+	source.refuse(src, at, "E113", f"expected {wanted}, found {found}", rule, help)
 }
 
 # Refuses the bracket at pos, which is never closed.
@@ -160,8 +160,8 @@ fn refuse_open(src: str, pos: int) {
 	}
 	source.refuse(
 		src, pos, "E121",
-		"this '" + open + "' has no '" + close + "'",
-		"what starts with a '" + open + "' goes on over every line up to its '" + close + "', and there is none",
+		f"this '{open}' has no '{close}'",
+		f"what starts with a '{open}' goes on over every line up to its '{close}', and there is none",
 		""
 	)
 }
@@ -178,7 +178,7 @@ fn take_name(src: str, pos: int, why: str) -> int {
 	k := kind(src, pos)
 	if k != "NAME" {
 		if is_keyword(k) {
-			expected(src, pos, describe("NAME"), k + " is a keyword, so nothing can have it as its name", "")
+			expected(src, pos, describe("NAME"), f"{k} is a keyword, so nothing can have it as its name", "")
 		}
 		expected(src, pos, describe("NAME"), why, "")
 	}
@@ -188,7 +188,7 @@ fn take_name(src: str, pos: int, why: str) -> int {
 # Takes the ':=' of a declaration. wanted is what may be there.
 fn take_declare(src: str, pos: int, wanted: str, why: str) -> int {
 	if kind(src, pos) == "=" {
-		expected(src, pos, wanted, why + "; = only changes a variable", "write := in place of =")
+		expected(src, pos, wanted, f"{why}; = only changes a variable", "write := in place of =")
 	}
 	if kind(src, pos) != ":=" {
 		expected(src, pos, wanted, why, "")
@@ -301,8 +301,8 @@ fn refuse_import(src: str, pos: int) {
 		source.refuse(
 			src, pos, "E115",
 			"an import comes before every function, constant, struct and enum",
-			"the imports of a file are at its start, and its first definition is on line " + line,
-			"move the import above line " + line
+			f"the imports of a file are at its start, and its first definition is on line {line}",
+			f"move the import above line {line}"
 		)
 	}
 }
@@ -324,9 +324,9 @@ fn refuse_variable(src: str, pos: int, public: str) {
 		if byte_at(src, at) == 58 {
 			source.refuse(
 				src, pos, "E117",
-				"a constant needs const; write " + public + "const " + token.text(src, pos) + " := ...",
+				f"a constant needs const; write {public}const {token.text(src, pos)} := ...",
 				"outside every function, only fn, const, struct and enum start a definition",
-				"write " + public + "const " + token.text(src, pos) + " := ..."
+				f"write {public}const {token.text(src, pos)} := ..."
 			)
 		}
 	}
@@ -406,7 +406,7 @@ pub fn read_definition(src: str, pos: int) -> int {
 pub fn refuse_constant(src: str, pos: int, what: str) {
 	source.refuse(
 		src, pos, "E317",
-		"a constant cannot be or use " + what,
+		f"a constant cannot be or use {what}",
 		"a constant is a number, a bool or a str, which zerg works out when it builds the program",
 		""
 	)
@@ -458,7 +458,7 @@ fn refuse_variant(src: str, pos: int, start: int, wanted: str) {
 	k := kind(src, pos)
 	mut why := ENUM
 	if is_keyword(k) {
-		why = k + " is a keyword, so no variant has it as its name"
+		why = f"{k} is a keyword, so no variant has it as its name"
 	}
 	if k == "EOF" {
 		why = "the enum that starts on line " + str(source.line_of(src, start)) + " has no '}' of its own"
@@ -487,13 +487,13 @@ fn read_function(src: str, pos: int) -> int {
 		}
 	}
 	if is_keyword(kind(src, at)) {
-		expected(src, at, describe(")"), kind(src, at) + " is a keyword, so no parameter has it as its name", "")
+		expected(src, at, describe(")"), f"{kind(src, at)} is a keyword, so no parameter has it as its name", "")
 	}
 	at = take(src, at, ")", SIGNATURE)
 	if kind(src, at) == "->" {
 		at = read_type(src, token.next(src, at), SIGNATURE, 0)
 	} elif kind(src, at) == "NAME" {
-		expected(src, at, describe("{"), SIGNATURE, "write -> " + token.text(src, at))
+		expected(src, at, describe("{"), SIGNATURE, f"write -> {token.text(src, at)}")
 	}
 	return read_block(src, at, 0)
 }
@@ -583,7 +583,7 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 			}
 			mut help := ""
 			if (is_term(after) or is_factor(after) or after == "**") and byte_at(src, scan.end_of(src, at)) == 61 {
-				help = "write " + token.text(src, pos) + " = " + token.text(src, pos) + " " + after + " ..."
+				help = f"write {token.text(src, pos)} = {token.text(src, pos)} {after} ..."
 			}
 			expected(
 				src, at,
@@ -647,7 +647,7 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 			if is_change(after) or after == "(" {
 				expected(
 					src, token.next(src, pos), describe("NEWLINE"),
-					k + " is a keyword, so nothing can have it as its name",
+					f"{k} is a keyword, so nothing can have it as its name",
 					""
 				)
 			}
@@ -668,7 +668,7 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 	mut why := "a statement starts with a name, _, mut, if, for, match, print, assert, return, break or continue"
 	mut help := ""
 	if is_keyword(k) {
-		why = k + " is a keyword, so no variable has it as its name; " + why
+		why = f"{k} is a keyword, so no variable has it as its name; {why}"
 	}
 	if k == "else" {
 		why = "an else belongs to an if, and is on the line of the '}' before it"
@@ -911,7 +911,7 @@ fn take_arrow(src: str, pos: int) -> int {
 		help = "write => before the '{'"
 	}
 	if k == "->" or k == ":" {
-		help = "write => in place of " + k
+		help = f"write => in place of {k}"
 	}
 	if k != "=>" {
 		expected(src, pos, describe("=>"), CASE, help)
@@ -1115,9 +1115,9 @@ fn refuse_struct(src: str, pos: int) {
 	}
 	source.refuse(
 		src, pos, "E120",
-		value + " is always a whole value; give it a name first",
+		f"{value} is always a whole value; give it a name first",
 		"a struct is created after :=, =, print or return, as an argument, a field or an item of a list, and never in a condition, in ( ), as an index or beside an operator, so a '{' after a condition always starts a block",
-		"declare a variable before this line, as in x := " + value + ", and use x"
+		f"declare a variable before this line, as in x := {value}, and use x"
 	)
 }
 
@@ -1336,7 +1336,7 @@ fn refuse_no_value(src: str, pos: int) {
 		why = "outside ( ) and [ ], an expression ends on the line where it starts, and every operator, '(', ',', := and = has a value after it"
 	}
 	if is_compare(k) or is_term(k) or is_factor(k) or k == "**" or k == "and" or k == "or" {
-		why = k + " is between two values, and there is none before it"
+		why = f"{k} is between two values, and there is none before it"
 	}
 	if k == "&" and kind(src, token.next(src, pos)) == "mut" {
 		why = "only a parameter has a &mut, and a call gives it a variable without a mark"
@@ -1351,7 +1351,7 @@ fn refuse_no_value(src: str, pos: int) {
 			why = "match is a keyword that starts a statement: it gives no value, but its cases can change a variable, as in 1 => a = 2, and no name is match"
 		}
 		"print" | "assert" | "break" | "continue" => {
-			why = k + " is a keyword that starts a statement: it gives no value, and no name is " + k
+			why = f"{k} is a keyword that starts a statement: it gives no value, and no name is {k}"
 		}
 		"object" => why = OBJECT
 		"_" => why = "_ never has a value: it drops one, as in _ := f(), or is a case of a match, as in _ => f()"
@@ -1467,7 +1467,7 @@ pub fn import_path(src: str, pos: int) -> str {
 	text := token.text(src, import_string(src, pos))
 	path := slice(text, 1, len(text) - 1)
 	return slice(path, 4, len(path)) if bytes.up_to(path, 0, ":") == "pkg" and path != "pkg"
-	return "@" + path
+	return f"@{path}"
 }
 
 # The token that names the module of the import at pos: the name after as, or the path.
@@ -1528,7 +1528,7 @@ pub fn shown_to(src: str, pos: int, last: int) -> str {
 	mut at := pos
 	for at != last {
 		at = after_dot(src, at)
-		names = names + "." + token.text(src, at)
+		names = names + f".{token.text(src, at)}"
 	}
 	return names
 }
@@ -1541,7 +1541,7 @@ pub fn shown_method(src: str, pos: int, name: int) -> str {
 	mut at := token.next(src, pos)
 	for is_part(src, at) {
 		if token.text(src, at) == "." {
-			all = all + "." + token.text(src, token.next(src, at))
+			all = all + f".{token.text(src, token.next(src, at))}"
 			indexed = false
 		} else {
 			if not indexed {
@@ -1551,7 +1551,7 @@ pub fn shown_method(src: str, pos: int, name: int) -> str {
 		}
 		at = part_end(src, at)
 	}
-	return all + "." + token.text(src, name)
+	return all + f".{token.text(src, name)}"
 }
 
 # Tells whether an index or a field starts at pos, after a value. A name that is called is no field, but a

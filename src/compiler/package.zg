@@ -25,7 +25,7 @@ pub fn load(src: str, files: str, loading: str) -> str {
 		path := syntax.import_path(src, pos)
 		if not is_loaded(all, path) {
 			all = load(
-				source.read(path, source.root(path) + source.file_of(path)), all, loading + source.title(path) + "//"
+				source.read(path, source.root(path) + source.file_of(path)), all, loading + f"{source.title(path)}//"
 			)
 		}
 		pos = token.next(src, syntax.read_import(src, pos))
@@ -37,13 +37,13 @@ pub fn load(src: str, files: str, loading: str) -> str {
 # the folder of the package, as that of a module does.
 pub fn load_tests(file: str) -> str {
 	module := tested(file)
-	files := load(source.read(module, source.folder() + beside(file)), "", "//" + beside(file) + "//")
-	return load(source.read(module + "!", source.folder() + file), files, "//" + file + "//")
+	files := load(source.read(module, source.folder() + beside(file)), "", f"//{beside(file)}//")
+	return load(source.read(f"{module}!", source.folder() + file), files, f"//{file}//")
 }
 
 # The file of the module that the tests of file are for.
 pub fn beside(file: str) -> str {
-	return slice(file, 0, len(file) - 8) + ".zg"
+	return f"{slice(file, 0, len(file) - 8)}.zg"
 }
 
 # What the src of that module starts with, before its ':'. It is a path that an import can name only when an
@@ -57,10 +57,10 @@ pub fn tested(file: str) -> str {
 	mut at := 0
 	for at <= len(path) {
 		part := bytes.up_to(path, at, "/")
-		return "?" + whole if not is_name(part) or syntax.is_keyword(part)
+		return f"?{whole}" if not is_name(part) or syntax.is_keyword(part)
 		at = at + len(part) + 1
 	}
-	return "?" + whole if source.file_of(path) != beside(file)
+	return f"?{whole}" if source.file_of(path) != beside(file)
 	return path
 }
 
@@ -75,7 +75,7 @@ fn is_loaded(files: str, path: str) -> bool {
 }
 
 pub fn sized(src: str) -> str {
-	return str(len(src)) + ":" + src
+	return f"{len(src)}:{src}"
 }
 
 # The file whose size is at pos.
@@ -123,7 +123,7 @@ fn check_import(src: str, pos: int, names: str, loading: str) {
 	if not source.is_std(path) and source.has_tests(file) {
 		source.refuse(
 			src, at, "E245",
-			file + " holds tests, which no file imports",
+			f"{file} holds tests, which no file imports",
 			"a file whose name ends with _test.zg is a part of the module beside it, and only zerg test reads it",
 			""
 		)
@@ -131,36 +131,36 @@ fn check_import(src: str, pos: int, names: str, loading: str) {
 	if not source.is_std(path) and not file_exists(source.folder(), file) {
 		source.refuse(
 			src, at, "E209",
-			"there is no file " + file + ", in this exact case",
+			f"there is no file {file}, in this exact case",
 			(
-				"\"pkg:" + path + "\" is the file " + path + ".zg, or the mod.zg in the folder " + path
-				+ ", below the folder of the main file" + source.std_hint(path)
+				f"\"pkg:{path}\" is the file {path}.zg, or the mod.zg in the folder {path}"
+				+ f", below the folder of the main file{source.std_hint(path)}"
 			),
 			""
 		)
 	}
-	if source.has_mod(path) and file_exists(source.folder(), path + ".zg") {
+	if source.has_mod(path) and file_exists(source.folder(), f"{path}.zg") {
 		source.refuse(
 			src, at, "E210",
-			path + ".zg and " + file + " are the same module; remove one of them",
-			"\"pkg:" + path + "\" can be only one file, and both of them exist",
+			f"{path}.zg and {file} are the same module; remove one of them",
+			f"\"pkg:{path}\" can be only one file, and both of them exist",
 			""
 		)
 	}
-	if bytes.after_part(loading, "//" + file + "//") >= 0 {
+	if bytes.after_part(loading, f"//{file}//") >= 0 {
 		source.refuse(
 			src, at, "E211",
-			"the imports form a cycle: " + cycle(loading, file),
+			f"the imports form a cycle: {cycle(loading, file)}",
 			"zerg reads a file after all that it imports, so no file can import itself, also not through others",
 			""
 		)
 	}
-	if bytes.after_part(names, ":=" + path + ":") >= 0 {
+	if bytes.after_part(names, f":={path}:") >= 0 {
 		source.refuse(
 			src, at, "E212",
-			file + " is already imported",
+			f"{file} is already imported",
 			(
-				"line " + scope.value_of(names, "from " + path)
+				"line " + scope.value_of(names, f"from {path}")
 				+ " imports it, and one import is enough for the whole file"
 			),
 			""
@@ -171,27 +171,24 @@ fn check_import(src: str, pos: int, names: str, loading: str) {
 	if scope.has(scope.BUILTINS, word) {
 		source.refuse(
 			src, name, "E213",
-			word + " is a builtin; " + rename(src, pos, "the module"),
-			"a module is used by its name, and every file has the builtin " + word,
+			f"{word} is a builtin; " + rename(src, pos, "the module"),
+			f"a module is used by its name, and every file has the builtin {word}",
 			renamed(src, pos)
 		)
 	}
 	if scope.is_type(word) {
 		source.refuse(
 			src, name, "E213",
-			word + " is a type; " + rename(src, pos, "the module"),
-			"a module is used by its name, and " + word + " is a type in every file",
+			f"{word} is a type; " + rename(src, pos, "the module"),
+			f"a module is used by its name, and {word} is a type in every file",
 			renamed(src, pos)
 		)
 	}
-	if scope.has(names, "import " + word) {
+	if scope.has(names, f"import {word}") {
 		source.refuse(
 			src, name, "E214",
-			word + " is already a module; " + rename(src, pos, "this one"),
-			(
-				"line " + scope.line_of(names, word) + " imports a module as " + word
-				+ ", and a file has each name only once"
-			),
+			f"{word} is already a module; " + rename(src, pos, "this one"),
+			f"line {scope.line_of(names, word)} imports a module as {word}, and a file has each name only once",
 			renamed(src, pos)
 		)
 	}
@@ -200,15 +197,14 @@ fn check_import(src: str, pos: int, names: str, loading: str) {
 # How to give the module of the import at pos another name. what is that module in the message.
 fn rename(src: str, pos: int, what: str) -> str {
 	return "rename its file, since pub import keeps the name" if syntax.is_pub(src, pos)
-	return "name " + what + " with as"
+	return f"name {what} with as"
 }
 
 # The import at pos with another name for its module, or "" for a pub import, which has none.
 fn renamed(src: str, pos: int) -> str {
 	return "" if syntax.is_pub(src, pos)
 	return (
-		"write import " + token.text(src, syntax.import_string(src, pos)) + " as " + syntax.import_word(src, pos)
-		+ "_module"
+		"write import " + token.text(src, syntax.import_string(src, pos)) + f" as {syntax.import_word(src, pos)}_module"
 	)
 }
 
@@ -218,13 +214,13 @@ fn check_folders(src: str, pos: int, path: str) {
 	mut end := len(bytes.up_to(path, 0, "/"))
 	for end < len(path) {
 		folder := slice(path, 0, end)
-		inside := bytes.after_part(source.module(src) + "/", folder + "/") == end + 1
+		inside := bytes.after_part(f"{source.module(src)}/", f"{folder}/") == end + 1
 		if not inside and source.has_mod(folder) {
 			source.refuse(
 				src, pos, "E208",
-				"only the files in " + folder + " can import this, since it has a mod.zg; write \"pkg:" + folder + "\"",
+				f"only the files in {folder} can import this, since it has a mod.zg; write \"pkg:{folder}\"",
 				"a folder with a mod.zg is one module, and its mod.zg decides what other files see of it",
-				"write \"pkg:" + folder + "\""
+				f"write \"pkg:{folder}\""
 			)
 		}
 		end = end + 1 + len(bytes.up_to(path, end + 1, "/"))
@@ -268,7 +264,7 @@ fn check_own(src: str, pos: int, path: str) {
 		if syntax.is_keyword(part) {
 			source.refuse(
 				src, pos, "E205",
-				part + " is a keyword, not a name",
+				f"{part} is a keyword, not a name",
 				"the last part of a path names the module, and every part is a name",
 				""
 			)
@@ -294,9 +290,9 @@ fn check_own(src: str, pos: int, path: str) {
 	if part == "mod" {
 		source.refuse(
 			src, pos, "E207",
-			"mod.zg is the module of its folder; write \"" + slice(path, 0, len(path) - 4) + "\"",
+			f"mod.zg is the module of its folder; write \"{slice(path, 0, len(path) - 4)}\"",
 			"a folder and its mod.zg are one module, and the path of the folder is its only one",
-			"write \"" + slice(path, 0, len(path) - 4) + "\""
+			f"write \"{slice(path, 0, len(path) - 4)}\""
 		)
 	}
 }
@@ -336,11 +332,11 @@ fn is_name(word: str) -> bool {
 # The files from the one that is loading already back to it, as "a.zg -> b.zg -> a.zg".
 pub fn cycle(loading: str, again: str) -> str {
 	mut files := ""
-	mut rest := slice(loading, bytes.after_part(loading, "//" + again + "//"), len(loading))
+	mut rest := slice(loading, bytes.after_part(loading, f"//{again}//"), len(loading))
 	for rest != "" {
 		end := bytes.after_part(rest, "//")
-		files = files + slice(rest, 0, end - 2) + " -> "
+		files = files + f"{slice(rest, 0, end - 2)} -> "
 		rest = slice(rest, end, len(rest))
 	}
-	return again + " -> " + files + again
+	return f"{again} -> {files}{again}"
 }

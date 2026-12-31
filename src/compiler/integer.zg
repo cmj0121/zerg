@@ -37,7 +37,7 @@ pub fn size_of(n: str) -> str {
 }
 
 fn signed(size: str, minus: bool) -> str {
-	return "-" + size if minus and size != "0"
+	return f"-{size}" if minus and size != "0"
 	return size
 }
 
@@ -59,7 +59,7 @@ pub fn product(a: str, b: str) -> str {
 	mut size := "0"
 	mut i := 0
 	for i < len(two) {
-		size = add_sizes(without_zeros(size + "0"), one, byte_at(two, i) - 48)
+		size = add_sizes(without_zeros(f"{size}0"), one, byte_at(two, i) - 48)
 		i = i + 1
 	}
 	return signed(size, is_minus(a) != is_minus(b))

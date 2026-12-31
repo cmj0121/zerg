@@ -122,10 +122,10 @@ fn compare_type(src: str, pos: int, functions: str, variables: str) -> str {
 	end := syntax.read_add(src, token.next(src, op), 0)
 	mut types := NUMBERS
 	if sign == "==" or sign == "!=" {
-		types = ":bool:str" + types
+		types = f":bool:str{types}"
 		both := common_type(left, right)
 		if scope.is_list(both) {
-			types = ":" + both + ":"
+			types = f":{both}:"
 		}
 	}
 	found := same(src, pos, op, left, right, end, types)
@@ -143,7 +143,7 @@ pub fn add_type(src: str, pos: int, functions: str, variables: str) -> str {
 		right := mul_type(src, at, functions, variables)
 		end := syntax.read_mul(src, at, 0)
 		if token.text(src, op) == "+" {
-			typ = same(src, pos, op, typ, right, end, ":str" + NUMBERS)
+			typ = same(src, pos, op, typ, right, end, f":str{NUMBERS}")
 		} else {
 			typ = same(src, pos, op, typ, right, end, NUMBERS)
 		}
@@ -192,7 +192,7 @@ fn check_shift(src: str, op: int, left: str, right: str) {
 	if scope.is_list(left) or (not is_open(left) and not scope.is_integer(left)) {
 		source.refuse(
 			src, op, "E302",
-			token.text(src, op) + " cannot take " + scope.type_name(src, settled_alone(left)),
+			f"{token.text(src, op)} cannot take {scope.type_name(src, settled_alone(left))}",
 			takes_whole(token.text(src, op), left),
 			""
 		)
@@ -245,57 +245,57 @@ fn check_bits(src: str, op: int, left: str, right: str) {
 	if hint != "" and (left == "bool" or right == "bool") {
 		mut help := ""
 		if left == right and instead != "" {
-			help = "write " + instead + " in place of " + word
+			help = f"write {instead} in place of {word}"
 		}
-		source.refuse(src, op, "E303", word + " cannot take bool; use " + hint, takes(word), help)
+		source.refuse(src, op, "E303", f"{word} cannot take bool; use {hint}", takes(word), help)
 	}
 }
 
 # What the operator word, which only integers have, takes when a side has the type typ, as takes gives it.
 fn takes_whole(word: str, typ: str) -> str {
 	if typ == "float" {
-		return takes(word) + "; / always gives a float, // of two integers an integer, and " + ROUND
+		return f"{takes(word)}; / always gives a float, // of two integers an integer, and {ROUND}"
 	}
 	return takes(word)
 }
 
 # What the operator word takes, as the rule for a message.
 fn takes(word: str) -> str {
-	return word + " compares two values of the same type" if word == "==" or word == "!="
-	return word + " compares only two numbers of the same type" if syntax.is_compare(word)
+	return f"{word} compares two values of the same type" if word == "==" or word == "!="
+	return f"{word} compares only two numbers of the same type" if syntax.is_compare(word)
 	return "+ adds two numbers of the same type, or joins two str" if word == "+"
 	return "** takes two integers of the same type, or a float and an int" if word == "**"
 	if is_whole(word) {
-		return word + " takes only two integers of the same type: int, uint, byte or rune"
+		return f"{word} takes only two integers of the same type: int, uint, byte or rune"
 	}
 	if syntax.is_shift(word) {
-		return word + " moves the bits of an integer (int, uint, byte or rune) by an int"
+		return f"{word} moves the bits of an integer (int, uint, byte or rune) by an int"
 	}
 	if syntax.is_range(word) {
-		return word + " goes from one integer to another of the same type: int, uint, byte or rune"
+		return f"{word} goes from one integer to another of the same type: int, uint, byte or rune"
 	}
 	return "~ turns every bit of an integer: int, uint, byte or rune" if word == "~"
-	return word + " takes only two numbers of the same type"
+	return f"{word} takes only two numbers of the same type"
 }
 
 # How a value of the type found becomes one of the type wanted, as the rule for a message.
 fn converts(found: str, wanted: str) -> str {
 	never := "Zerg never converts by itself"
 	if scope.is_list(wanted) or (scope.is_list(found) and wanted != "str") {
-		return never + ", and only str(...) takes a list"
+		return f"{never}, and only str(...) takes a list"
 	}
 	if scope.is_composed(wanted) or (scope.is_composed(found) and wanted != "str") {
-		return never + ", and only str(...) takes a struct, an enum or an object"
+		return f"{never}, and only str(...) takes a struct, an enum or an object"
 	}
-	return never + "; a comparison gives a bool, as in n != 0" if wanted == "bool"
+	return f"{never}; a comparison gives a bool, as in n != 0" if wanted == "bool"
 	if (found == "bool" or found == "str") and wanted != "str" {
-		return never + ", and " + wanted + "(...) takes no " + found
+		return f"{never}, and {wanted}(...) takes no {found}"
 	}
-	return never + "; " + ROUND if found == "float" and wanted == "int"
+	return f"{never}; {ROUND}" if found == "float" and wanted == "int"
 	if found == "float" and wanted != "str" {
-		return never + "; " + wanted + "(... // 1) rounds a float down"
+		return f"{never}; {wanted}(... // 1) rounds a float down"
 	}
-	return never + "; " + wanted + "(...) converts a value"
+	return f"{never}; {wanted}(...) converts a value"
 }
 
 const ROUND := "... // 1 rounds a float down to an int"
@@ -332,7 +332,7 @@ pub fn unary_type(src: str, pos: int, functions: str, variables: str) -> str {
 		check_bits(src, pos, typ, typ)
 		if scope.is_list(typ) or (not is_open(typ) and not scope.is_integer(typ)) {
 			source.refuse(
-				src, pos, "E302", "~ cannot take " + scope.type_name(src, settled_alone(typ)), takes_whole("~", typ), ""
+				src, pos, "E302", f"~ cannot take {scope.type_name(src, settled_alone(typ))}", takes_whole("~", typ), ""
 			)
 		}
 		return only_whole(src, at, syntax.read_unary(src, at, 0), typ)
@@ -376,7 +376,7 @@ fn primary_type(src: str, pos: int, functions: str, variables: str) -> str {
 		if typ == "" {
 			source.refuse(
 				src, method, "E305",
-				syntax.shown_method(src, pos, method) + " returns nothing",
+				f"{syntax.shown_method(src, pos, method)} returns nothing",
 				(
 					token.text(src, method)
 					+ " only changes its list, and has no result, so a call of it is a statement and no value"
@@ -400,7 +400,7 @@ fn primary_type(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 		source.refuse(
 			src, name, "E314",
-			token.text(src, name) + " changes only the list of a variable",
+			f"{token.text(src, name)} changes only the list of a variable",
 			"a function of a list is called on a mut variable, or on a field or an item of it, as in xs.pop() or xs[0].pop(), and this item is of another value",
 			""
 		)
@@ -420,13 +420,13 @@ pub fn place_type(src: str, pos: int, functions: str, variables: str) -> str {
 pub fn place_rule(src: str, pos: int, functions: str, variables: str) -> str {
 	word := token.text(src, pos)
 	mut typ := scope.type_of(variables, word)
-	mut rule := "line " + scope.line_of(variables, word) + " declares " + word + " as " + scope.type_name(src, typ)
+	mut rule := f"line {scope.line_of(variables, word)} declares {word} as {scope.type_name(src, typ)}"
 	mut at := token.next(src, pos)
 	for syntax.is_part(src, at) {
 		if token.text(src, at) == "." {
 			name := token.next(src, at)
 			typ = field_type(src, name, typ, functions)
-			rule = "the field " + token.text(src, name) + " is of type " + scope.type_name(src, typ)
+			rule = f"the field {token.text(src, name)} is of type {scope.type_name(src, typ)}"
 		} else {
 			typ = scope.item_of(typ)
 		}
@@ -445,7 +445,7 @@ pub fn method_type(src: str, pos: int, name: int, functions: str, variables: str
 		refuse_function(src, name, typ)
 	}
 	scope.check_mut(src, pos, variables)
-	mut rule := word + " takes the new item"
+	mut rule := f"{word} takes the new item"
 	match word {
 		"insert" => rule = "insert takes an index and the new item"
 		"pop" => rule = "pop removes the last item, and takes nothing"
@@ -465,7 +465,7 @@ pub fn method_type(src: str, pos: int, name: int, functions: str, variables: str
 		i = i + len(item) + 1
 		mut why := "an index is always an int"
 		if byte_at(types, i) == 41 and word != "remove" {
-			why = "each item of a " + scope.type_name(src, typ) + " is " + scope.type_name(src, item)
+			why = f"each item of a {scope.type_name(src, typ)} is {scope.type_name(src, item)}"
 		}
 		want(src, at, given_type(src, at, functions, variables), item, why)
 		at = token.next(src, syntax.read_value(src, at, 0))
@@ -480,7 +480,7 @@ fn refuse_function(src: str, pos: int, typ: str) {
 	if word == "len" {
 		why = why + "; len(...) gives the length of a list or a str"
 	}
-	source.refuse(src, pos, "E313", scope.type_name(src, typ) + " has no function " + word, why, "")
+	source.refuse(src, pos, "E313", f"{scope.type_name(src, typ)} has no function {word}", why, "")
 }
 
 # Checks every index and every field from at on, after a value of the type given that starts at pos, and
@@ -511,11 +511,11 @@ fn part_type(src: str, pos: int, at: int, given: str, functions: str, variables:
 
 # Refuses the place pos, which needs a list and has a value of the type typ. rule says why it needs one.
 fn refuse_items(src: str, pos: int, typ: str, rule: str) {
-	mut why := rule + ", and this value is of type " + scope.type_name(src, typ)
+	mut why := f"{rule}, and this value is of type {scope.type_name(src, typ)}"
 	if typ == "str" {
 		why = why + "; byte_at(s, i) gives a byte of a str"
 	}
-	source.refuse(src, pos, "E310", scope.type_name(src, typ) + " has no items; only a list does", why, "")
+	source.refuse(src, pos, "E310", f"{scope.type_name(src, typ)} has no items; only a list does", why, "")
 }
 
 # Checks the list or the range of the for at pos, and returns the type of its name. mark is that of declare_item.
@@ -541,8 +541,8 @@ fn each_type(src: str, pos: int, mark: str, functions: str, variables: str) -> s
 		}
 		source.refuse(
 			src, inside(src, items), "E311",
-			"a for goes through a list or a str, not " + scope.type_name(src, typ),
-			rule + ", and this value is of type " + scope.type_name(src, typ),
+			f"a for goes through a list or a str, not {scope.type_name(src, typ)}",
+			f"{rule}, and this value is of type {scope.type_name(src, typ)}",
 			""
 		)
 	}
@@ -558,11 +558,8 @@ pub fn declare_item(src: str, pos: int, mark: str, functions: str, variables: st
 	if scope.is_mut(variables, word) {
 		source.refuse(
 			src, name, "E217",
-			word + " is already a mut variable; give the item another name",
-			(
-				"line " + scope.line_of(variables, word) + " declares " + word
-				+ " with mut, and a for neither changes nor hides it"
-			),
+			f"{word} is already a mut variable; give the item another name",
+			f"line {scope.line_of(variables, word)} declares {word} with mut, and a for neither changes nor hides it",
 			""
 		)
 	}
@@ -595,7 +592,7 @@ fn list_type(src: str, pos: int, functions: str, variables: str) -> str {
 			wanted := settled_alone(typ)
 			want(
 				src, at, settled_alone(found), wanted,
-				"all items of a list have one type, and the one before this is " + scope.type_name(src, wanted)
+				f"all items of a list have one type, and the one before this is {scope.type_name(src, wanted)}"
 			)
 		}
 		if is_open(typ) and not is_open(both) {
@@ -657,8 +654,8 @@ fn operand_type(src: str, pos: int, functions: str, variables: str) -> str {
 		if typ == "" {
 			source.refuse(
 				src, syntax.called_name(src, pos), "E305",
-				syntax.shown(src, pos) + " returns nothing",
-				declared(src, pos, functions) + ", and has no result, so a call of it is a statement and no value",
+				f"{syntax.shown(src, pos)} returns nothing",
+				f"{declared(src, pos, functions)}, and has no result, so a call of it is a statement and no value",
 				""
 			)
 		}
@@ -666,7 +663,7 @@ fn operand_type(src: str, pos: int, functions: str, variables: str) -> str {
 	}
 	return call_type(src, pos, functions, variables) if scope.is_variant(src, pos, functions)
 	scope.check_used(src, pos, false, functions, variables)
-	return scope.type_of(functions, "const " + scope.known_as(src, pos, functions))
+	return scope.type_of(functions, f"const {scope.known_as(src, pos, functions)}")
 }
 
 # Checks the field at pos of a value of the type typ, and returns the type of the field.
@@ -675,7 +672,7 @@ pub fn field_type(src: str, pos: int, typ: str, functions: str) -> str {
 	if scope.is_list(typ) {
 		source.refuse(
 			src, pos, "E235",
-			scope.type_name(src, typ) + " has no field " + word,
+			f"{scope.type_name(src, typ)} has no field {word}",
 			"a list has no fields, and its functions append, insert, pop and remove are called with ( ), as in xs.pop()",
 			""
 		)
@@ -683,9 +680,9 @@ pub fn field_type(src: str, pos: int, typ: str, functions: str) -> str {
 	if scope.is_enum(functions, typ) {
 		source.refuse(
 			src, pos, "E235",
-			scope.type_name(src, typ) + " has no field " + word,
+			f"{scope.type_name(src, typ)} has no field {word}",
 			(
-				"a '.' after a value comes before a field of a struct, and " + scope.type_name(src, typ)
+				f"a '.' after a value comes before a field of a struct, and {scope.type_name(src, typ)}"
 				+ " is an enum: a match takes out what a value of it holds"
 			),
 			""
@@ -694,8 +691,8 @@ pub fn field_type(src: str, pos: int, typ: str, functions: str) -> str {
 	if not scope.is_defined(typ) {
 		source.refuse(
 			src, pos, "E235",
-			typ + " has no field " + word,
-			"a '.' after a value comes before a field of a struct, and " + typ + " is a type without fields",
+			f"{typ} has no field {word}",
+			f"a '.' after a value comes before a field of a struct, and {typ} is a type without fields",
 			""
 		)
 	}
@@ -706,12 +703,12 @@ pub fn field_type(src: str, pos: int, typ: str, functions: str) -> str {
 		title := source.title(scope.module_of(typ))
 		source.refuse(
 			src, pos, "E226",
-			"the field " + word + " of " + typ + " is private; write pub before it in " + title,
+			f"the field {word} of {typ} is private; write pub before it in {title}",
 			(
-				"line " + field_line(functions, typ, word) + " of " + title + " declares " + word
+				f"line {field_line(functions, typ, word)} of {title} declares {word}"
 				+ " without pub, and other files use only what is pub"
 			),
-			"write pub " + word + ": ... there"
+			f"write pub {word}: ... there"
 		)
 	}
 	return scope.type_at(scope.field(functions, typ, word), 0)
@@ -731,12 +728,12 @@ fn check_create(src: str, pos: int, typ: str, functions: str) {
 		title := source.title(scope.module_of(typ))
 		source.refuse(
 			src, pos, "E239",
-			"only " + title + " can create a " + typ,
+			f"only {title} can create a {typ}",
 			(
-				"a value is created with every field, and " + typ + struct_line(src, typ, functions)
-				+ " has private ones: " + kept
+				f"a value is created with every field, and {typ}{struct_line(src, typ, functions)} has private ones: "
+				+ kept
 			),
-			"call a pub fn of " + title + ", or write pub before each of them there"
+			f"call a pub fn of {title}, or write pub before each of them there"
 		)
 	}
 }
@@ -746,28 +743,28 @@ fn refuse_no_field(src: str, pos: int, typ: str, functions: str) {
 	name := scope.type_name(src, typ)
 	source.refuse(
 		src, pos, "E235",
-		name + " has no field " + token.text(src, pos),
-		name + " is" + struct_line(src, typ, functions) + field_list(src, typ, functions),
+		f"{name} has no field {token.text(src, pos)}",
+		f"{name} is{struct_line(src, typ, functions)}{field_list(src, typ, functions)}",
 		""
 	)
 }
 
 # The line of the struct typ, as the rest of a message.
 fn struct_line(src: str, typ: str, functions: str) -> str {
-	return " on line " + scope.value_of(functions, "type " + typ) + of_file(src, typ)
+	return " on line " + scope.value_of(functions, f"type {typ}") + of_file(src, typ)
 }
 
 # The file of the struct typ after a line of it in a message, or "" for this file.
 fn of_file(src: str, typ: str) -> str {
 	return "" if scope.module_of(typ) == source.module(src)
-	return " of " + source.title(scope.module_of(typ))
+	return f" of {source.title(scope.module_of(typ))}"
 }
 
 # The names of the fields of the struct typ, as the rest of a message.
 fn field_list(src: str, typ: str, functions: str) -> str {
 	names := field_names(src, typ, false, functions)
 	return ", and has no fields" if names == ""
-	return ", and its fields are " + names
+	return f", and its fields are {names}"
 }
 
 # The names of the fields of the struct typ, as "x, y": all of them, or only those it keeps from this file.
@@ -817,7 +814,7 @@ fn struct_type(src: str, pos: int, functions: str, variables: str) -> str {
 		want(
 			src, value, given_type(src, value, functions, variables), found,
 			(
-				"line " + field_line(functions, typ, word) + of_file(src, typ) + " declares the field " + word + " as "
+				f"line {field_line(functions, typ, word)}{of_file(src, typ)} declares the field {word} as "
 				+ scope.type_name(src, found)
 			)
 		)
@@ -842,7 +839,7 @@ fn refuse_field(src: str, first: int, pos: int, typ: str, wanted: str, functions
 		if token.text(src, at) == word {
 			source.refuse(
 				src, pos, "E236",
-				"the field " + word + " already has a value",
+				f"the field {word} already has a value",
 				"each field of a struct gets one value when it is created",
 				"remove one of them"
 			)
@@ -853,9 +850,9 @@ fn refuse_field(src: str, first: int, pos: int, typ: str, wanted: str, functions
 		if token.text(src, at) == wanted {
 			source.refuse(
 				src, pos, "E237",
-				"the field " + wanted + " comes before " + word,
+				f"the field {wanted} comes before {word}",
 				(
-					"the fields are written in the order of the definition: " + scope.type_name(src, typ) + " is"
+					f"the fields are written in the order of the definition: {scope.type_name(src, typ)} is"
 					+ struct_line(src, typ, functions) + field_list(src, typ, functions)
 				),
 				""
@@ -870,12 +867,12 @@ fn refuse_field(src: str, first: int, pos: int, typ: str, wanted: str, functions
 fn refuse_missing(src: str, pos: int, typ: str, word: str, functions: str) {
 	source.refuse(
 		src, pos, "E238",
-		"the field " + word + " of " + scope.type_name(src, typ) + " has no value",
+		f"the field {word} of {scope.type_name(src, typ)} has no value",
 		(
-			"a struct is created with a value for every field, and line " + field_line(functions, typ, word)
-			+ of_file(src, typ) + " declares " + word
+			f"a struct is created with a value for every field, and line {field_line(functions, typ, word)}"
+			+ f"{of_file(src, typ)} declares {word}"
 		),
-		"write " + word + ": ... here"
+		f"write {word}: ... here"
 	)
 }
 
@@ -900,7 +897,7 @@ pub fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
 	if count_args(src, open) != wanted {
 		check_count(
 			src, syntax.called_name(src, pos), syntax.shown(src, pos), wanted,
-			declared(src, pos, functions) + ", and a call gives each parameter one argument"
+			f"{declared(src, pos, functions)}, and a call gives each parameter one argument"
 		)
 	}
 	mut at := token.next(src, token.next(src, syntax.called_name(src, pos)))
@@ -913,7 +910,7 @@ pub fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
 		mut found := ""
 		if scope.is_mut_type(types, i) {
 			found = changed_type(src, pos, at, count, changed, functions, variables)
-			changed = changed + token.text(src, at) + ":"
+			changed = changed + f"{token.text(src, at)}:"
 		} else {
 			found = fitted(src, at, given_type(src, at, functions, variables), typ)
 		}
@@ -924,9 +921,9 @@ pub fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
 		} elif found != typ {
 			mut shown := scope.type_name(src, typ)
 			if scope.is_mut_type(types, i) {
-				shown = "&mut " + shown
+				shown = f"&mut {shown}"
 			}
-			mut rule := declared(src, pos, functions) + ", and argument " + str(count) + " is " + shown
+			mut rule := f"{declared(src, pos, functions)}, and argument {count} is {shown}"
 			if word == "len" {
 				rule = rule + " or a list"
 			}
@@ -952,7 +949,7 @@ fn changed_type(src: str, pos: int, at: int, count: int, changed: str, functions
 			src, at, "E322",
 			"a &mut parameter takes only a variable, or a field or an item of one",
 			(
-				declared(src, pos, functions) + ", and changes argument " + str(count)
+				f"{declared(src, pos, functions)}, and changes argument {count}"
 				+ ", so that is a mut variable, or a field or an item of one, and no number, constant or other expression"
 			),
 			""
@@ -962,7 +959,7 @@ fn changed_type(src: str, pos: int, at: int, count: int, changed: str, functions
 	if scope.has(changed, word) {
 		source.refuse(
 			src, at, "E323",
-			word + " is already given to a &mut parameter of this call",
+			f"{word} is already given to a &mut parameter of this call",
 			(
 				declared(src, pos, functions)
 				+ ", and no two of its &mut parameters take the same variable, nor two parts of it"
@@ -1008,17 +1005,17 @@ fn check_held(src: str, pos: int, found: int, wanted: int, functions: str) {
 	if found != wanted {
 		source.refuse(
 			src, name, "E240",
-			"values of " + syntax.shown(src, pos) + ": expected " + str(wanted) + ", found " + str(found),
-			declared(src, pos, functions) + ", and a variant is always written with all of its values",
+			f"values of {syntax.shown(src, pos)}: expected {wanted}, found {found}",
+			f"{declared(src, pos, functions)}, and a variant is always written with all of its values",
 			""
 		)
 	}
 	if wanted == 0 and syntax.is_call(src, pos) {
 		source.refuse(
 			src, name, "E241",
-			syntax.shown(src, pos) + " holds no value; write it without ( )",
-			declared(src, pos, functions) + ", without a type in ( ) after it",
-			"write " + syntax.shown(src, pos)
+			f"{syntax.shown(src, pos)} holds no value; write it without ( )",
+			f"{declared(src, pos, functions)}, without a type in ( ) after it",
+			f"write {syntax.shown(src, pos)}"
 		)
 	}
 }
@@ -1043,13 +1040,13 @@ fn declared(src: str, pos: int, functions: str) -> str {
 	if names == "" and scope.is_variant(src, pos, functions) {
 		return syntax.shown(src, pos) + scope.place_of(src, pos, functions)
 	}
-	return syntax.shown(src, pos) + "(" + names + ")" + scope.place_of(src, pos, functions)
+	return f"{syntax.shown(src, pos)}({names}){scope.place_of(src, pos, functions)}"
 }
 
 # Checks the conversion T(x) at pos, and returns T. A number in x is a T from the start.
 fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 	word := token.text(src, pos)
-	mut rule := word + "(x) converts exactly one value"
+	mut rule := f"{word}(x) converts exactly one value"
 	if word == "bool" {
 		rule = NO_BOOL
 	}
@@ -1066,7 +1063,7 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 	if word != "str" and scope.is_composed(found) {
 		source.refuse(
 			src, pos, "E307",
-			word + " cannot take " + scope.type_name(src, found),
+			f"{word} cannot take {scope.type_name(src, found)}",
 			"only str(x) takes a struct, an enum or an object; every other conversion takes a number",
 			""
 		)
@@ -1090,7 +1087,7 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 	if found == "bool" and word != "str" {
 		source.refuse(
 			src, pos, "E307",
-			word + " cannot take bool; choose the value with an if",
+			f"{word} cannot take bool; choose the value with an if",
 			"only str(x) takes a bool; every other conversion takes a number",
 			""
 		)
@@ -1098,7 +1095,7 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 	if found == "float" and scope.is_integer(word) {
 		mut help := "write x // 1 in place of int(x)"
 		if word != "int" {
-			help = "write " + word + "(x // 1) in place of " + word + "(x)"
+			help = f"write {word}(x // 1) in place of {word}(x)"
 		}
 		mut why := "there is more than one way to round a float, so no conversion does it"
 		if in_function(variables, "yes") == "" {
@@ -1106,14 +1103,14 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 		source.refuse(
 			src, pos, "E307",
-			word + " cannot take float; round it down to an int with x // 1",
+			f"{word} cannot take float; round it down to an int with x // 1",
 			why, in_function(variables, help)
 		)
 	}
 	if scope.is_list(found) and word != "str" {
 		source.refuse(
 			src, pos, "E307",
-			word + " cannot take " + scope.type_name(src, found),
+			f"{word} cannot take {scope.type_name(src, found)}",
 			"only str(x) takes a list; every other conversion takes a number",
 			""
 		)
@@ -1121,7 +1118,7 @@ fn conversion_type(src: str, pos: int, functions: str, variables: str) -> str {
 	if found == "str" and word != "str" {
 		source.refuse(
 			src, pos, "E307",
-			word + " cannot take str",
+			f"{word} cannot take str",
 			"only str(x) takes a str; every other conversion takes a number, and a str is none, also with nothing but digits in it",
 			""
 		)
@@ -1159,7 +1156,7 @@ fn check_count(src: str, pos: int, shown: str, wanted: int, rule: str) {
 	found := count_args(src, token.next(src, pos))
 	if found != wanted {
 		source.refuse(
-			src, pos, "E304", "arguments of " + shown + ": expected " + str(wanted) + ", found " + str(found), rule, ""
+			src, pos, "E304", f"arguments of {shown}: expected {wanted}, found {found}", rule, ""
 		)
 	}
 }
@@ -1190,8 +1187,8 @@ pub fn want(src: str, pos: int, given: str, wanted: str, rule: str) {
 	if found != wanted {
 		source.refuse(
 			src, inside(src, pos), "E301",
-			"expected " + scope.type_name(src, wanted) + ", found " + scope.type_name(src, found),
-			rule + "; " + converts(found, wanted),
+			f"expected {scope.type_name(src, wanted)}, found {scope.type_name(src, found)}",
+			f"{rule}; {converts(found, wanted)}",
 			""
 		)
 	}
@@ -1213,20 +1210,20 @@ pub fn check_case(src: str, pos: int, wanted: str, functions: str, variables: st
 	if scope.has(variables, word) {
 		source.refuse(
 			src, pos, "E242",
-			word + " is a variable; a case takes only a constant",
+			f"{word} is a variable; a case takes only a constant",
 			(
-				"line " + scope.line_of(variables, word) + " declares " + word
+				f"line {scope.line_of(variables, word)} declares {word}"
 				+ " as a variable, and zerg works every value of a case out when it builds the program"
 			),
-			"write _ if x == " + word + " => ..., with the value of the match in place of x"
+			f"write _ if x == {word} => ..., with the value of the match in place of x"
 		)
 	}
 	if syntax.called_name(src, pos) != pos and syntax.is_call(src, pos) and not scope.is_variant(src, pos, functions) {
 		scope.check_used(src, pos, true, functions, variables)
 		source.refuse(
 			src, syntax.called_name(src, pos), "E243",
-			syntax.shown(src, pos) + " is a function; a case takes only a constant or a variant",
-			declared(src, pos, functions) + ", and zerg runs no function when it builds the program",
+			f"{syntax.shown(src, pos)} is a function; a case takes only a constant or a variant",
+			f"{declared(src, pos, functions)}, and zerg runs no function when it builds the program",
 			""
 		)
 	}
@@ -1249,9 +1246,9 @@ pub fn check_case(src: str, pos: int, wanted: str, functions: str, variables: st
 	if found != wanted {
 		source.refuse(
 			src, pos, "E301",
-			"expected " + scope.type_name(src, wanted) + ", found " + scope.type_name(src, found),
+			f"expected {scope.type_name(src, wanted)}, found {scope.type_name(src, found)}",
 			(
-				"each value of a case has the type of the match, which is " + scope.type_name(src, wanted)
+				f"each value of a case has the type of the match, which is {scope.type_name(src, wanted)}"
 				+ " here; a case holds no conversion, and Zerg never converts by itself"
 			),
 			""
@@ -1280,7 +1277,7 @@ fn same(src: str, pos: int, op: int, left: str, right: str, end: int, types: str
 	check_bits(src, op, left, right)
 	sign := token.text(src, op)
 	if is_whole(sign) and (left == "float" or right == "float") {
-		source.refuse(src, op, "E302", sign + " cannot take float", takes_whole(sign, "float"), "")
+		source.refuse(src, op, "E302", f"{sign} cannot take float", takes_whole(sign, "float"), "")
 	}
 	if is_open(left) and is_open(right) and not scope.is_list(left) and not scope.is_list(right) {
 		mut typ := common_open(left, right)
@@ -1312,11 +1309,11 @@ fn same(src: str, pos: int, op: int, left: str, right: str, end: int, types: str
 				# the message is to name that field. A list of such a struct is to be refused too.
 				return one
 			}
-			why = takes(sign) + "; " + converts(other, one)
+			why = f"{takes(sign)}; {converts(other, one)}"
 		}
 		source.refuse(
 			src, op, "E302",
-			sign + " cannot take " + scope.type_name(src, one) + " and " + scope.type_name(src, other),
+			f"{sign} cannot take {scope.type_name(src, one)} and {scope.type_name(src, other)}",
 			why,
 			""
 		)
@@ -1325,16 +1322,16 @@ fn same(src: str, pos: int, op: int, left: str, right: str, end: int, types: str
 		mut why := takes(sign)
 		if one != other and scope.has(types, one) and scope.has(types, other) {
 			if scope.is_integer(one) and scope.is_integer(other) {
-				why = why + "; Zerg never converts by itself; " + one + "(...) and " + other + "(...) convert a value"
+				why = why + f"; Zerg never converts by itself; {one}(...) and {other}(...) convert a value"
 			} elif other == "bool" or other == "str" or (other == "float" and one != "str") {
-				why = why + "; " + converts(one, other)
+				why = why + f"; {converts(one, other)}"
 			} else {
-				why = why + "; " + converts(other, one)
+				why = why + f"; {converts(other, one)}"
 			}
 		}
 		source.refuse(
 			src, op, "E302",
-			sign + " cannot take " + scope.type_name(src, one) + " and " + scope.type_name(src, other),
+			f"{sign} cannot take {scope.type_name(src, one)} and {scope.type_name(src, other)}",
 			why,
 			""
 		)
@@ -1344,7 +1341,7 @@ fn same(src: str, pos: int, op: int, left: str, right: str, end: int, types: str
 
 const INTEGERS := ":int:uint:byte:rune:"
 
-const NUMBERS := INTEGERS + "float:"
+const NUMBERS := f"{INTEGERS}float:"
 
 # Gives the numbers from pos up to end, an expression of the open type typ, the type wanted if it can
 # be that, or else int, and returns the type they get.
@@ -1389,7 +1386,7 @@ fn check_numbers(src: str, pos: int, end: int, typ: str) {
 fn check_number(src: str, pos: int, typ: str, signed: bool) {
 	word := token.text(src, pos)
 	return if fits(word, typ)
-	mut why := "this number is of type " + typ + " here, and " + range_of(typ)
+	mut why := f"this number is of type {typ} here, and {range_of(typ)}"
 	if signed {
 		if token.text(src, token.next(src, pos)) != "**" {
 			return if is_smallest(word)
@@ -1397,7 +1394,7 @@ fn check_number(src: str, pos: int, typ: str, signed: bool) {
 		}
 		why = why + "; the ** comes before the '-', which is no part of the number"
 	}
-	source.refuse(src, pos, "E306", "the number is too large for " + typ, why, "")
+	source.refuse(src, pos, "E306", f"the number is too large for {typ}", why, "")
 }
 
 # Refuses the FLOAT at pos when no float is near it. One between two floats is the nearest of them.
@@ -1476,8 +1473,8 @@ fn is_before(digits: str, limit: str) -> bool {
 # The values of the integer type typ, or of float, as the rule for a message.
 pub fn range_of(typ: str) -> str {
 	return "float goes up to about 1.8e308" if typ == "float"
-	return "int is from -" + SMALLEST + " to " + largest(typ) if typ == "int"
-	return typ + " is from 0 to " + largest(typ)
+	return f"int is from -{SMALLEST} to {largest(typ)}" if typ == "int"
+	return f"{typ} is from 0 to {largest(typ)}"
 }
 
 # The smallest int, without its '-'.

@@ -45,14 +45,14 @@ pub fn notes(src: str) -> str {
 
 # Tells whether the source of src had a wrong byte at pos.
 pub fn is_wrong(src: str, pos: int) -> bool {
-	return byte_at(src, pos) == 26 and after_part(notes(src), ":" + str(pos) + "=") >= 0
+	return byte_at(src, pos) == 26 and after_part(notes(src), f":{pos}=") >= 0
 }
 
 # Tells whether a line ends at pos inside a ( ) or a [ ], where it does not end a statement.
 pub fn is_joined(src: str, pos: int) -> bool {
 	return (
 		byte_at(src, pos) == 13
-		and (byte_at(src, len(src) - 1) == 10 or after_part(notes(src), ":" + str(pos) + "=") < 0)
+		and (byte_at(src, len(src) - 1) == 10 or after_part(notes(src), f":{pos}=") < 0)
 	)
 }
 

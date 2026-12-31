@@ -141,6 +141,7 @@ POSIX promises a byte of 8 bits and `int64_t`, which is two's complement. The re
 What C leaves open is never left to it:
 
 - **Order.** Each step of an expression is a statement of its own, so the steps run from left to right.
+  In the runtime in Zerg, one may hold operators on variables and constants alone, where no order shows.
 - **Overflow** of an integer is checked before it happens, also in the runtime in Zerg, whose primitives are
   plain operators of C. The unsigned types are computed in 64 bits, so C never turns a `uint8_t` into an `int` in the
   middle of a sum.

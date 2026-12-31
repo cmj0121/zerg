@@ -357,6 +357,14 @@ neg $min 0 !int overflow
 END
 echo "ok    the other operators of an int"
 
+# zerg does not ask cc to optimize, so a step for each value would make an operator of the runtime slow: it is one
+# expression.
+bin/zerg build -c rest.zg -o rest.c || fail "zerg does not write the C of the operators"
+sed -n '/^int64_t zg_and(int64_t v_a, int64_t v_b) {/,$p' rest.c >bits.c
+grep -qF 'return (v_a & v_b);' bits.c || fail "zg_and is no single expression: $(sed '/^}/q' bits.c)"
+grep '^\(int64_t\|bool\) t[0-9]* =' bits.c >steps && fail "bits.zg has steps in C: $(cat steps)"
+echo "ok    the operators on bits have no step in C"
+
 # Every primitive that zerg knows is in the modules above, and unknown to a program.
 sed -n '/^pub const RUNTIME/,/^)/p' "$root/src/compiler/scope.zg" |
 	grep -o 'zg_raise\|zg_unchecked_[a-z]*' | sort >known

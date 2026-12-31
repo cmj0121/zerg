@@ -199,6 +199,68 @@ silent "the help of L201" read.zg
 cmp out want || fail "the help of L201: it prints $(cat out)"
 echo "ok    the help of L201"
 
+# A change that calls a function: the help tells what keeps each call, and that leaves no warning, and keeps the output
+# and the exit code. A change without a call is only removed.
+cat >kept.zg <<'END_ZG'
+struct Point {
+	x: int
+}
+
+fn main() {
+	mut p := Point{x: 1}
+	p.x = next(5)
+	p.x = 2
+	mut x := next(0)
+	x = 1 + next(6)
+	mut xs := [1, 2]
+	xs[0] = next(7)
+	xs.append(next(8))
+	xs[next(0)] = next(9)
+	xs.insert(0, next(10))
+	mut s := ""
+	s = f"{next(11)}"
+	mut n := 1
+	n = 2
+	print 1 // zero()
+}
+
+fn next(n: int) -> int {
+	print n
+	return n + 1
+}
+
+fn zero() -> int {
+	return 0
+}
+END_ZG
+cat >want <<'END_SAID'
+  help: remove this declaration; also remove each change of p, but write _ := next(5) on line 7
+  help: write _ := next(0) to run next and drop its result; also remove each change of x, but write _ := 1 + next(6) on line 10
+  help: remove this declaration; also remove each change of xs, but write _ := next(7) on line 12, _ := next(8) on line 13, _ := next(0) on line 14, _ := next(9) on line 14, _ := next(10) on line 15
+  help: remove this declaration; also remove each change of s, but write _ := f"{next(11)}" on line 17
+  help: remove this declaration; also remove each change of n
+END_SAID
+lint 1 kept.zg
+sed -n '/^  help: /p' said >helps
+cmp helps want || fail "a change that calls: the help is $(cat helps)"
+[ "$(tail -n 1 said)" = "5 warnings in 1 file: L201 5" ] || fail "a change that calls: zerg lint says $(cat said)"
+
+# run <file> <output>: puts what the program prints into the output, and then its exit code
+run() {
+	code=0
+	"$root/bin/zerg" run --no-cache "$1" >"$2" 2>/dev/null || code=$?
+	echo "exit $code" >>"$2"
+}
+run kept.zg want
+[ "$(tail -n 1 want)" != "exit 0" ] || fail "a change that calls: kept.zg exits 0"
+sed '6d; 8d; 11d; 16d; 18d; 19d; 7s/p\.x =/_ :=/; 9s/mut x :=/_ :=/; 10s/x =/_ :=/; 12s/xs\[0\] =/_ :=/
+	13s/xs.*/_ := next(8)/; 14s/xs.*/_ := next(0); _ := next(9)/; 15s/xs.*/_ := next(10)/; 17s/s =/_ :=/' kept.zg |
+	awk '{ gsub(/; /, "\n\t"); print }' >calls.zg
+silent "a change that calls" calls.zg
+run calls.zg out
+cmp out want || fail "a change that calls: it prints $(cat out)"
+echo "ok    a change that calls a function"
+
 # What L203 says of each form of a declaration. Without each mut that it names, the program has no warning, and prints
 # the same.
 lint 1 changes.zg

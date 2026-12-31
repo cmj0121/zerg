@@ -2,7 +2,8 @@ L201: something reads each variable
 
 A variable that nothing reads is code that does nothing, or a wrong name. A change such as x = 1 or
 xs.append(1) does not read it. Write _ := f() to run a function and drop its result, and _ for a
-value that a case does not need, or remove the declaration.
+value that a case does not need, or remove the declaration. Remove each change of the variable too,
+but one that calls a function, such as x = f() or xs.append(f()), becomes _ := f().
 
 wrong:
 enum Shape {
@@ -11,7 +12,7 @@ enum Shape {
 
 fn main() {
 	mut count := 0
-	count = 1
+	count = show("b")
 	match Shape.Rect(2, 3) {
 		Shape.Rect(w, h) => print w
 	}
@@ -29,6 +30,7 @@ enum Shape {
 }
 
 fn main() {
+	_ := show("b")
 	match Shape.Rect(2, 3) {
 		Shape.Rect(w, _) => print w
 	}

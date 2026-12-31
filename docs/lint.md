@@ -108,7 +108,9 @@ demo.zg:2:5: count is never read [L201]
 | its value calls none                | nothing: remove the declaration                      |
 | a `match` takes it out of an `enum` | `_` in its place, as in `Shape.Rect(w, _)`           |
 
-Remove each change of the variable too. One that calls a function becomes `_ := f()`.
+Remove each change of the variable too. One that calls a function, such as `x = f()`, `p.x = f()`, `xs[0] = f()` or
+`xs.append(f())`, becomes `_ := f()`. The help names it, as in
+`also remove each change of p, but write _ := f() on line 7`.
 
 | Code                                                                      | Reads `x` or `xs`            |
 | ------------------------------------------------------------------------- | ---------------------------- |

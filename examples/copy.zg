@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# A value is copied when it goes to another place. Only a &mut parameter is no copy.
+
+# xs is a copy, so nothing changes for the caller.
+fn longer(xs: list[int]) -> list[int] {
+	mut ys := xs
+	ys.append(4)
+	return ys
+}
+
+# xs is the variable of the caller, so the caller sees the change.
+fn add_four(xs: &mut list[int]) {
+	xs.append(4)
+}
+
+fn main() {
+	# An assignment copies: a change of one never shows in the other.
+	mut a := [1, 2, 3]
+	b := a
+	a[0] = 9
+	print a  # [9, 2, 3]
+	print b  # [1, 2, 3]
+
+	# So does an argument.
+	print longer(a)  # [9, 2, 3, 4]
+	print a  # [9, 2, 3]
+
+	# A list holds a copy of each item.
+	rows := [a, a]
+
+	# With &mut, the function changes a itself, and no copy of it.
+	add_four(a)
+	print a  # [9, 2, 3, 4]
+	print rows  # [[9, 2, 3], [9, 2, 3]]
+}

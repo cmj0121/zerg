@@ -330,6 +330,8 @@ func (e *emitter) call(x *Expr) string {
 		return fmt.Sprintf("zg_len_list(%s)", values[0])
 	case x.Token.Text == "str" && typ == List:
 		return fmt.Sprintf("zg_bytes_to_str(%s)", values[0])
+	case x.Token.Text == "str" && typ == Str: // from an f-string
+		return values[0]
 	case x.Token.Text == "str": // src/compiler converts nothing else but an int
 		return fmt.Sprintf("zg_int_to_str(%s)", values[0])
 	}

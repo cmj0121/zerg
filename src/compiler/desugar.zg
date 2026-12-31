@@ -124,17 +124,15 @@ fn stmt(src: str, pos: int, beside: str, depth: int, last: bool, ends: bool) -> 
 	word := token.text(src, pos)
 	mut end := syntax.read_stmt(src, pos, 0)
 	after := slice(src, code_end(src, pos, end), end)
-	if word == "if" {
-		return chain(src, pos, beside, depth, ends) + after
-	}
-	if word == "for" {
-		return loop(src, pos, beside, depth) + after
-	}
-	if word == "match" {
-		if is_enum(src, pos) {
-			return variants(src, pos, beside, depth, ends) + after
+	match word {
+		"if" => return chain(src, pos, beside, depth, ends) + after
+		"for" => return loop(src, pos, beside, depth) + after
+		"match" => {
+			if is_enum(src, pos) {
+				return variants(src, pos, beside, depth, ends) + after
+			}
+			return cases(src, pos, beside, depth, last, ends) + after
 		}
-		return cases(src, pos, beside, depth, last, ends) + after
 	}
 	if word == "return" and syntax.return_condition(src, pos) >= 0 {
 		return comments(after) + returned(src, pos, depth)

@@ -413,23 +413,13 @@ fn c_called(src: str, pos: int, functions: str) -> str {
 }
 
 fn c_type(typ: str) -> str {
-	if typ == "int" {
-		return "int64_t "
-	}
-	if typ == "bool" {
-		return "bool "
-	}
-	if typ == "uint" {
-		return "uint64_t "
-	}
-	if typ == "byte" {
-		return "uint8_t "
-	}
-	if typ == "rune" {
-		return "uint32_t "
-	}
-	if typ == "float" {
-		return "double "
+	match typ {
+		"int" => return "int64_t "
+		"bool" => return "bool "
+		"uint" => return "uint64_t "
+		"byte" => return "uint8_t "
+		"rune" => return "uint32_t "
+		"float" => return "double "
 	}
 	if scope.is_list(typ) {
 		return "zg_list *"
@@ -583,47 +573,45 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 		}
 		return slice(live, 0, len(live) - around) + "goto " + name + ";\n"
 	}
-	if word == "if" or word == "elif" {
-		start := syntax.block_of(src, pos)
-		value := expr(src, after, functions, variables)
-		body := block(src, start, functions, variables, live, "", "")
-		code := step_code(value) + "if (" + step_name(value) + ") {\n" + body
-		end := syntax.read_block(src, start, 0)
-		if token.text(src, end) == "elif" {
-			return code + "else {\n" + stmt(src, end, functions, variables, live) + "}\n"
-		}
-		if token.text(src, end) == "else" {
-			return code + "else {\n" + block(src, token.next(src, end), functions, variables, live, "", "")
-		}
-		return code
-	}
-	if word == "match" {
-		return match_cases(src, pos, functions, variables, live)
-	}
-	if word == "print" {
-		value := converted(pos, given(src, after, functions, variables), "str")
-		return step_code(value) + "zg_print(" + step_name(value) + ");\n"
-	}
-	if word == "_" {
-		value := typed(given(src, token.next(src, after), functions, variables), "int")
-		name := step_name(value)
-		return step_code(value) + unused(name) + release(name, step_type(value))
-	}
-	if word == "assert" {
-		return assertion(src, pos, functions, variables)
-	}
-	if word == "return" {
-		mut code := live + "return;\n"
-		if syntax.return_value(src, pos) >= 0 {
-			value := typed(given(src, after, functions, variables), scope.type_of(variables, "return"))
-			code = step_code(value) + live + "return " + step_name(value) + ";\n"
-		}
-		condition := syntax.return_condition(src, pos)
-		if condition < 0 {
+	match word {
+		"if" | "elif" => {
+			start := syntax.block_of(src, pos)
+			value := expr(src, after, functions, variables)
+			body := block(src, start, functions, variables, live, "", "")
+			code := step_code(value) + "if (" + step_name(value) + ") {\n" + body
+			end := syntax.read_block(src, start, 0)
+			if token.text(src, end) == "elif" {
+				return code + "else {\n" + stmt(src, end, functions, variables, live) + "}\n"
+			}
+			if token.text(src, end) == "else" {
+				return code + "else {\n" + block(src, token.next(src, end), functions, variables, live, "", "")
+			}
 			return code
 		}
-		decided := expr(src, condition, functions, variables)
-		return step_code(decided) + "if (" + step_name(decided) + ") {\n" + code + "}\n"
+		"match" => return match_cases(src, pos, functions, variables, live)
+		"print" => {
+			value := converted(pos, given(src, after, functions, variables), "str")
+			return step_code(value) + "zg_print(" + step_name(value) + ");\n"
+		}
+		"_" => {
+			value := typed(given(src, token.next(src, after), functions, variables), "int")
+			name := step_name(value)
+			return step_code(value) + unused(name) + release(name, step_type(value))
+		}
+		"assert" => return assertion(src, pos, functions, variables)
+		"return" => {
+			mut code := live + "return;\n"
+			if syntax.return_value(src, pos) >= 0 {
+				value := typed(given(src, after, functions, variables), scope.type_of(variables, "return"))
+				code = step_code(value) + live + "return " + step_name(value) + ";\n"
+			}
+			condition := syntax.return_condition(src, pos)
+			if condition < 0 {
+				return code
+			}
+			decided := expr(src, condition, functions, variables)
+			return step_code(decided) + "if (" + step_name(decided) + ") {\n" + code + "}\n"
+		}
 	}
 	method := scope.method_of(src, pos, variables)
 	if method >= 0 {
@@ -1309,37 +1297,19 @@ fn as_whole(last: str) -> str {
 
 # The operation of the runtime for an operator with two sides.
 fn operation(word: str) -> str {
-	if word == "+" {
-		return "zg_add"
+	match word {
+		"+" => return "zg_add"
+		"-" => return "zg_sub"
+		"*" => return "zg_mul"
+		"//" => return "zg_div"
+		"%" => return "zg_mod"
+		"**" => return "zg_pow"
+		"&" => return "zg_and"
+		"|" => return "zg_or"
+		"^" => return "zg_xor"
+		"<<" => return "zg_shl"
+		_ => return "zg_shr"
 	}
-	if word == "-" {
-		return "zg_sub"
-	}
-	if word == "*" {
-		return "zg_mul"
-	}
-	if word == "//" {
-		return "zg_div"
-	}
-	if word == "%" {
-		return "zg_mod"
-	}
-	if word == "**" {
-		return "zg_pow"
-	}
-	if word == "&" {
-		return "zg_and"
-	}
-	if word == "|" {
-		return "zg_or"
-	}
-	if word == "^" {
-		return "zg_xor"
-	}
-	if word == "<<" {
-		return "zg_shl"
-	}
-	return "zg_shr"
 }
 
 fn mul_expr(src: str, pos: int, functions: str, variables: str) -> str {

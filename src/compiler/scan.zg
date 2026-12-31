@@ -81,21 +81,17 @@ pub fn end_of(src: str, pos: int) -> int {
 	if bytes.is_word(c) {
 		return word_end(src, pos, c)
 	}
-	if c == 10 {
-		mut end := pos
-		for end < len(src) and byte_at(src, end) == 10 {
-			end = skip(src, end + 1)
+	match c {
+		10 => {
+			mut end := pos
+			for end < len(src) and byte_at(src, end) == 10 {
+				end = skip(src, end + 1)
+			}
+			return end
 		}
-		return end
-	}
-	if c == 34 {
-		return str_end(src, pos)
-	}
-	if c == 35 {
-		return COMMENT_NOT_UTF8
-	}
-	if c == 39 {
-		return char_end(src, pos)
+		34 => return str_end(src, pos)
+		35 => return COMMENT_NOT_UTF8
+		39 => return char_end(src, pos)
 	}
 	size := operator_size(src, pos, c)
 	if size == 0 {

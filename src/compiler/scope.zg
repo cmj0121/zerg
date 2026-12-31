@@ -167,22 +167,24 @@ pub fn exports(src: str, functions: str) -> str {
 		line := str(number)
 		mut meaning := ""
 		kind := syntax.definition(src, pos)
-		if kind == "const" {
-			names = names + line_entry(number, path)
-			path = "const " + path
-			meaning = constant(functions, word)
-		}
-		if kind == "struct" {
-			names = names + "type " + path + ":=" + line + ":struct " + path + ":=" + fields(functions, path) + ":"
-			path = "type " + path
-		}
-		if kind == "enum" {
-			names = names + "type " + path + ":=" + line + ":" + enum_entries(functions, path)
-			path = "type " + path
-		}
-		if kind == "fn" {
-			at := meaning_at(functions, word)
-			meaning = type_at(functions, at) + "(" + params_at(functions, at) + line
+		match kind {
+			"const" => {
+				names = names + line_entry(number, path)
+				path = "const " + path
+				meaning = constant(functions, word)
+			}
+			"struct" => {
+				names = names + "type " + path + ":=" + line + ":struct " + path + ":=" + fields(functions, path) + ":"
+				path = "type " + path
+			}
+			"enum" => {
+				names = names + "type " + path + ":=" + line + ":" + enum_entries(functions, path)
+				path = "type " + path
+			}
+			"fn" => {
+				at := meaning_at(functions, word)
+				meaning = type_at(functions, at) + "(" + params_at(functions, at) + line
+			}
 		}
 		if syntax.is_pub(src, pos) {
 			if kind != "struct" and kind != "enum" {
@@ -210,17 +212,13 @@ pub fn shared(src: str, functions: str) -> str {
 		before = pos
 		line := str(number) + of
 		kind := syntax.definition(src, pos)
-		if kind == "fn" {
-			names = names + word + ":=" + value_of(functions, word) + of
-		}
-		if kind == "const" {
-			names = (
+		match kind {
+			"fn" => names = names + word + ":=" + value_of(functions, word) + of
+			"const" => names = (
 				names + "at " + word + ":=:const " + word + ":=" + constant(functions, word) + ":line " + word + ":="
 				+ line
 			)
-		}
-		if kind == "struct" or kind == "enum" {
-			names = names + "type " + source.module(src) + "." + word + ":=" + line
+			"struct" | "enum" => names = names + "type " + source.module(src) + "." + word + ":=" + line
 		}
 		pos = token.next(src, syntax.read_definition(src, pos))
 	}
@@ -1007,19 +1005,13 @@ pub fn method_types(typ: str, word: str) -> str {
 	if not is_list(typ) {
 		return ""
 	}
-	if word == "append" {
-		return item_of(typ) + ",)"
+	match word {
+		"append" => return item_of(typ) + ",)"
+		"insert" => return "int," + item_of(typ) + ",)"
+		"pop" => return ")"
+		"remove" => return "int,)"
+		_ => return ""
 	}
-	if word == "insert" {
-		return "int," + item_of(typ) + ",)"
-	}
-	if word == "pop" {
-		return ")"
-	}
-	if word == "remove" {
-		return "int,)"
-	}
-	return ""
 }
 
 # The type of the result of the function word of the list typ, or "" when it has none.

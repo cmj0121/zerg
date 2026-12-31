@@ -26,20 +26,15 @@ import "pkg:token"
 const INCLUDE := "#include \"zerg.h\"\n"
 
 fn main() {
-	if arg(0) == "explain" {
-		explain(arg(1))
-	} elif arg(0) == "fmt" {
-		format.files()
-	} elif arg(0) == "desugar" {
-		desugar.files()
-	} elif arg(0) == "lint" {
-		warn()
-	} elif arg(0) == "run" {
-		run()
-	} elif arg(0) == "test" {
-		test()
-	} else {
-		compile()
+	command := arg(0)
+	match command {
+		"explain" => explain(arg(1))
+		"fmt" => format.files()
+		"desugar" => desugar.files()
+		"lint" => warn()
+		"run" => run()
+		"test" => test()
+		_ => compile()
 	}
 }
 

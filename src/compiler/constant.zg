@@ -404,14 +404,10 @@ fn rune_text(src: str, pos: int, c: int) -> str {
 			""
 		)
 	}
-	if c == 10 {
-		return "\\n"
-	}
-	if c == 13 {
-		return "\\r"
-	}
-	if c == 9 {
-		return "\\t"
+	match c {
+		10 => return "\\n"
+		13 => return "\\r"
+		9 => return "\\t"
 	}
 	if c >= 32 and c <= 126 {
 		ascii := " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
@@ -436,20 +432,12 @@ fn rune_text(src: str, pos: int, c: int) -> str {
 # The result of the operator at op, for two integers of the type typ, as the runtime works it out.
 fn calculate(src: str, op: int, typ: str, left: str, right: str) -> str {
 	sign := token.text(src, op)
-	if sign == "+" {
-		return in_range(src, op, typ, integer.sum(left, right))
-	}
-	if sign == "-" {
-		return in_range(src, op, typ, integer.sum(left, integer.negated(right)))
-	}
-	if sign == "*" {
-		return in_range(src, op, typ, integer.product(left, right))
-	}
-	if sign == "**" {
-		return power(src, op, typ, left, right)
-	}
-	if sign == "&" or sign == "|" or sign == "^" {
-		return combined(sign, left, right)
+	match sign {
+		"+" => return in_range(src, op, typ, integer.sum(left, right))
+		"-" => return in_range(src, op, typ, integer.sum(left, integer.negated(right)))
+		"*" => return in_range(src, op, typ, integer.product(left, right))
+		"**" => return power(src, op, typ, left, right)
+		"&" | "|" | "^" => return combined(sign, left, right)
 	}
 	if right == "0" {
 		source.refuse(

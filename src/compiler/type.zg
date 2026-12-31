@@ -246,17 +246,19 @@ fn check_bits(src: str, op: int, left: str, right: str) {
 	word := token.text(src, op)
 	mut hint := ""
 	mut instead := ""
-	if word == "&" {
-		hint = "'and'"
-		instead = "and"
-	}
-	if word == "|" {
-		hint = "'or'"
-		instead = "or"
-	}
-	if word == "~" {
-		hint = "'not'"
-		instead = "not"
+	match word {
+		"&" => {
+			hint = "'and'"
+			instead = "and"
+		}
+		"|" => {
+			hint = "'or'"
+			instead = "or"
+		}
+		"~" => {
+			hint = "'not'"
+			instead = "not"
+		}
 	}
 	if word == "^" or syntax.is_shift(word) {
 		hint = "'and', 'or' or 'not'"
@@ -484,14 +486,10 @@ pub fn method_type(src: str, pos: int, name: int, functions: str, variables: str
 	}
 	scope.check_mut(src, pos, variables)
 	mut rule := word + " takes the new item"
-	if word == "insert" {
-		rule = "insert takes an index and the new item"
-	}
-	if word == "pop" {
-		rule = "pop removes the last item, and takes nothing"
-	}
-	if word == "remove" {
-		rule = "remove takes the index of an item"
+	match word {
+		"insert" => rule = "insert takes an index and the new item"
+		"pop" => rule = "pop removes the last item, and takes nothing"
+		"remove" => rule = "remove takes the index of an item"
 	}
 	mut wanted := 0
 	mut i := 0
@@ -1594,16 +1592,12 @@ pub fn is_smallest(word: str) -> bool {
 }
 
 pub fn largest(typ: str) -> str {
-	if typ == "uint" {
-		return "18446744073709551615"
+	match typ {
+		"uint" => return "18446744073709551615"
+		"byte" => return "255"
+		"rune" => return "4294967295"
+		_ => return "9223372036854775807"
 	}
-	if typ == "byte" {
-		return "255"
-	}
-	if typ == "rune" {
-		return "4294967295"
-	}
-	return "9223372036854775807"
 }
 
 # Tells whether an INT is a value of typ. Only one in hex has leading zeros. It stands for bits, so

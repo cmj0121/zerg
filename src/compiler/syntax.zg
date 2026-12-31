@@ -132,31 +132,17 @@ fn is_unary(word: str) -> bool {
 }
 
 fn describe(k: str) -> str {
-	if k == "NAME" {
-		return "a name"
+	match k {
+		"NAME" => return "a name"
+		"INT" => return "an integer"
+		"STR" => return "a string"
+		"FSTR" => return "an f-string"
+		"RUNE" => return "a rune"
+		"BYTE" => return "a byte"
+		"NEWLINE" => return "the end of the line"
+		"EOF" => return "the end of the file"
+		_ => return "'" + k + "'"
 	}
-	if k == "INT" {
-		return "an integer"
-	}
-	if k == "STR" {
-		return "a string"
-	}
-	if k == "FSTR" {
-		return "an f-string"
-	}
-	if k == "RUNE" {
-		return "a rune"
-	}
-	if k == "BYTE" {
-		return "a byte"
-	}
-	if k == "NEWLINE" {
-		return "the end of the line"
-	}
-	if k == "EOF" {
-		return "the end of the file"
-	}
-	return "'" + k + "'"
 }
 
 # The end of the file is where the source ends, before the line end zerg adds. A bracket that is never closed is
@@ -260,24 +246,22 @@ fn refuse_line(src: str, pos: int) {
 	if is_compare(k) {
 		why = COMPARE
 	}
-	if k == "." {
-		why = "a call that is a statement ends with its ')'; a '.' after it takes a part of its result, which only a value does, as in x := f().x, and only a variable changes"
-	}
-	if k == "else" {
-		why = "an else belongs to an if, and follows the '}' of its block; a for, a match and a return x if c have none"
-	}
-	if k == "elif" {
-		why = "an elif belongs to an if, and follows the '}' of its block; a for, a match and a return x if c have none"
-	}
-	if k == "if" {
-		why = IF
-	}
-	if k == "in" {
-		why = IN
-	}
-	if k == "}" {
-		why = "each statement ends where its line ends, and so the '}' of its block is on a line below"
-		help = "move the '}' to the next line"
+	match k {
+		"." => {
+			why = "a call that is a statement ends with its ')'; a '.' after it takes a part of its result, which only a value does, as in x := f().x, and only a variable changes"
+		}
+		"else" => {
+			why = "an else belongs to an if, and follows the '}' of its block; a for, a match and a return x if c have none"
+		}
+		"elif" => {
+			why = "an elif belongs to an if, and follows the '}' of its block; a for, a match and a return x if c have none"
+		}
+		"if" => why = IF
+		"in" => why = IN
+		"}" => {
+			why = "each statement ends where its line ends, and so the '}' of its block is on a line below"
+			help = "move the '}' to the next line"
+		}
 	}
 	expected(src, pos, describe("NEWLINE"), why, help)
 }
@@ -553,14 +537,10 @@ fn read_param(src: str, pos: int) -> int {
 # why is the rule that needs a type at pos.
 fn read_type(src: str, pos: int, why: str, depth: int) -> int {
 	k := kind_below(src, pos, depth)
-	if k == "[" {
-		expected(src, pos, describe("NAME"), TYPE, "")
-	}
-	if k == "&" {
-		expected(src, pos, describe("NAME"), REFERENCE, "")
-	}
-	if k == "object" {
-		return token.next(src, pos)
+	match k {
+		"[" => expected(src, pos, describe("NAME"), TYPE, "")
+		"&" => expected(src, pos, describe("NAME"), REFERENCE, "")
+		"object" => return token.next(src, pos)
 	}
 	if k != "list" and depth < LEVELS {
 		mut at := take_name(src, pos, why)
@@ -603,107 +583,108 @@ pub fn read_block(src: str, pos: int, depth: int) -> int {
 
 pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 	k := kind(src, pos)
-	if k == "mut" {
-		why := "a variable that changes is declared as mut a := 1, and has the type of its value, or as mut a: int = 1"
-		if kind(src, token.next(src, pos)) == "_" {
+	match k {
+		"mut" => {
+			why := "a variable that changes is declared as mut a := 1, and has the type of its value, or as mut a: int = 1"
+			if kind(src, token.next(src, pos)) == "_" {
+				expected(
+					src, token.next(src, pos), describe("NAME"),
+					"_ only drops a value, so there is nothing that a mut lets change",
+					"write _ := ... without mut"
+				)
+			}
+			at := take_name(src, token.next(src, pos), why)
+			if kind(src, at) == ":" {
+				return read_value(src, take_typed(src, at), depth)
+			}
+			return read_value(src, take_declare(src, at, "':=' or ':'", why), depth)
+		}
+		"_" => return read_value(src, take_declare(src, token.next(src, pos), describe(":="), DROP), depth)
+		"NAME" => {
+			at := token.next(src, pos)
+			after := kind(src, at)
+			match after {
+				":=" | "=" => return read_value(src, token.next(src, at), depth)
+				":" => return read_value(src, take_typed(src, at), depth)
+				"(" | "." | "[" => return read_place_stmt(src, pos, depth)
+			}
+			if after == "{" and is_fields(src, at) {
+				refuse_struct(src, pos)
+			}
+			mut help := ""
+			if (is_term(after) or is_factor(after) or after == "**") and byte_at(src, scan.end_of(src, at)) == 61 {
+				help = "write " + token.text(src, pos) + " = " + token.text(src, pos) + " " + after + " ..."
+			}
 			expected(
-				src, token.next(src, pos), describe("NAME"),
-				"_ only drops a value, so there is nothing that a mut lets change",
-				"write _ := ... without mut"
+				src, at,
+				"':=', ':', '=', '.', '[' or '('",
+				"a statement that starts with a name declares it with := or a type, changes it or an item of it with =, or calls it with ( ), as in a := 1, a: int = 1, a = 1 or f(1)",
+				help
 			)
 		}
-		at := take_name(src, token.next(src, pos), why)
-		if kind(src, at) == ":" {
-			return read_value(src, take_typed(src, at), depth)
+		"if" | "for" => {
+			end := read_block(src, read_head(src, pos, depth), depth)
+			if k == "if" {
+				return read_rest(src, end, depth)
+			}
+			return end
 		}
-		return read_value(src, take_declare(src, at, "':=' or ':'", why), depth)
-	}
-	if k == "_" {
-		return read_value(src, take_declare(src, token.next(src, pos), describe(":="), DROP), depth)
-	}
-	if k == "NAME" {
-		at := token.next(src, pos)
-		after := kind(src, at)
-		if after == ":=" or after == "=" {
-			return read_value(src, token.next(src, at), depth)
+		"match" => return read_match(src, pos, depth)
+		"print" => {
+			after := kind_below(src, token.next(src, pos), depth)
+			if is_change(after) {
+				expected(
+					src, token.next(src, pos), "a value", "print is a keyword, so no variable has it as its name", ""
+				)
+			}
+			if after == "NEWLINE" or after == "EOF" or after == "}" {
+				expected(
+					src, token.next(src, pos),
+					"a value",
+					"a print takes one value, as in print x; an empty line is print \"\"",
+					""
+				)
+			}
+			return read_value(src, token.next(src, pos), depth)
 		}
-		if after == ":" {
-			return read_value(src, take_typed(src, at), depth)
+		"assert" => {
+			after := kind_below(src, token.next(src, pos), depth)
+			if is_change(after) {
+				expected(
+					src, token.next(src, pos), "a value", "assert is a keyword, so no variable has it as its name", ""
+				)
+			}
+			if after == "NEWLINE" or after == "EOF" or after == "}" {
+				expected(
+					src, token.next(src, pos),
+					"a value",
+					"an assert takes one condition, a bool, as in assert x == 1",
+					""
+				)
+			}
+			return read_condition(src, token.next(src, pos), depth, "NEWLINE")
 		}
-		if after == "(" or after == "." or after == "[" {
-			return read_place_stmt(src, pos, depth)
+		"return" => {
+			mut end := token.next(src, pos)
+			if return_value(src, pos) >= 0 {
+				end = read_value(src, end, depth)
+			}
+			if kind(src, end) == "if" {
+				return read_condition(src, token.next(src, end), depth, "NEWLINE")
+			}
+			return end
 		}
-		if after == "{" and is_fields(src, at) {
-			refuse_struct(src, pos)
+		"break" | "continue" => {
+			after := kind(src, token.next(src, pos))
+			if is_change(after) or after == "(" {
+				expected(
+					src, token.next(src, pos), describe("NEWLINE"),
+					k + " is a keyword, so nothing can have it as its name",
+					""
+				)
+			}
+			return token.next(src, pos)
 		}
-		mut help := ""
-		if (is_term(after) or is_factor(after) or after == "**") and byte_at(src, scan.end_of(src, at)) == 61 {
-			help = "write " + token.text(src, pos) + " = " + token.text(src, pos) + " " + after + " ..."
-		}
-		expected(
-			src, at,
-			"':=', ':', '=', '.', '[' or '('",
-			"a statement that starts with a name declares it with := or a type, changes it or an item of it with =, or calls it with ( ), as in a := 1, a: int = 1, a = 1 or f(1)",
-			help
-		)
-	}
-	if k == "if" or k == "for" {
-		end := read_block(src, read_head(src, pos, depth), depth)
-		if k == "if" {
-			return read_rest(src, end, depth)
-		}
-		return end
-	}
-	if k == "match" {
-		return read_match(src, pos, depth)
-	}
-	if k == "print" {
-		after := kind_below(src, token.next(src, pos), depth)
-		if is_change(after) {
-			expected(src, token.next(src, pos), "a value", "print is a keyword, so no variable has it as its name", "")
-		}
-		if after == "NEWLINE" or after == "EOF" or after == "}" {
-			expected(
-				src, token.next(src, pos),
-				"a value",
-				"a print takes one value, as in print x; an empty line is print \"\"",
-				""
-			)
-		}
-		return read_value(src, token.next(src, pos), depth)
-	}
-	if k == "assert" {
-		after := kind_below(src, token.next(src, pos), depth)
-		if is_change(after) {
-			expected(src, token.next(src, pos), "a value", "assert is a keyword, so no variable has it as its name", "")
-		}
-		if after == "NEWLINE" or after == "EOF" or after == "}" {
-			expected(
-				src, token.next(src, pos), "a value", "an assert takes one condition, a bool, as in assert x == 1", ""
-			)
-		}
-		return read_condition(src, token.next(src, pos), depth, "NEWLINE")
-	}
-	if k == "return" {
-		mut end := token.next(src, pos)
-		if return_value(src, pos) >= 0 {
-			end = read_value(src, end, depth)
-		}
-		if kind(src, end) == "if" {
-			return read_condition(src, token.next(src, end), depth, "NEWLINE")
-		}
-		return end
-	}
-	if k == "break" or k == "continue" {
-		after := kind(src, token.next(src, pos))
-		if is_change(after) or after == "(" {
-			expected(
-				src, token.next(src, pos), describe("NEWLINE"),
-				k + " is a keyword, so nothing can have it as its name",
-				""
-			)
-		}
-		return token.next(src, pos)
 	}
 	if k == "object" and byte_at(src, token.next(src, pos)) == 123 {
 		refuse_struct(src, pos)
@@ -854,20 +835,12 @@ fn refuse_case(src: str, pos: int, start: int, wanted: str) {
 	k := kind(src, pos)
 	mut why := CASE
 	mut help := ""
-	if k == "}" {
-		why = MATCH
-	}
-	if k == "EOF" {
-		why = "the match that starts on line " + str(source.line_of(src, start)) + " has no '}' of its own"
-	}
-	if k == "if" {
-		help = "write _ before the if"
-	}
-	if k == "else" {
-		help = "write _ in place of else"
-	}
-	if k == "FLOAT" {
-		why = CASE_VALUE
+	match k {
+		"}" => why = MATCH
+		"EOF" => why = "the match that starts on line " + str(source.line_of(src, start)) + " has no '}' of its own"
+		"if" => help = "write _ before the if"
+		"else" => help = "write _ in place of else"
+		"FLOAT" => why = CASE_VALUE
 	}
 	expected(src, pos, wanted, why, help)
 }
@@ -1336,26 +1309,22 @@ fn read_called(src: str, pos: int, depth: int) -> int {
 
 pub fn read_operand(src: str, pos: int, depth: int) -> int {
 	k := kind(src, pos)
-	if k == "INT" or k == "FLOAT" or k == "STR" or k == "RUNE" or k == "BYTE" or k == "true" or k == "false" {
-		return token.next(src, pos)
-	}
-	if k == "FSTR" {
-		read_embedded(src, pos, depth)
-		return token.next(src, pos)
-	}
-	if k == "NAME" {
-		return read_called(src, token.next(src, pos), depth)
-	}
-	if k == "(" {
-		at := token.next(src, pos)
-		end := read_expr(src, at, depth)
-		if kind(src, end) == "{" and is_named(src, at, end) {
-			refuse_struct(src, last_operand(src, at, end))
+	match k {
+		"INT" | "FLOAT" | "STR" | "RUNE" | "BYTE" | "true" | "false" => return token.next(src, pos)
+		"FSTR" => {
+			read_embedded(src, pos, depth)
+			return token.next(src, pos)
 		}
-		return take_close(src, end)
-	}
-	if k == "[" {
-		return read_list(src, pos, depth)
+		"NAME" => return read_called(src, token.next(src, pos), depth)
+		"(" => {
+			at := token.next(src, pos)
+			end := read_expr(src, at, depth)
+			if kind(src, end) == "{" and is_named(src, at, end) {
+				refuse_struct(src, last_operand(src, at, end))
+			}
+			return take_close(src, end)
+		}
+		"[" => return read_list(src, pos, depth)
 	}
 	refuse_no_value(src, pos)
 	return pos
@@ -1437,39 +1406,29 @@ fn refuse_no_value(src: str, pos: int) {
 		why = "only a parameter has a &mut, and a call gives it a variable without a mark"
 		help = "write the variable alone, as in f(n)"
 	}
-	if k == "{" {
-		why = "a '{' follows the condition of an if, an elif or a for, the list of a for, or the value of a match, and there is none before this one"
-	}
-	if k == "=>" {
-		why = "the if of a case has a whole condition before the '=>', as in _ if n > 9 => f()"
-	}
-	if k == "match" {
-		why = "match is a keyword that starts a statement: it gives no value, but its cases can change a variable, as in 1 => a = 2, and no name is match"
-	}
-	if k == "print" or k == "assert" or k == "break" or k == "continue" {
-		why = k + " is a keyword that starts a statement: it gives no value, and no name is " + k
-	}
-	if k == "object" {
-		why = OBJECT
-	}
-	if k == "_" {
-		why = "_ never has a value: it drops one, as in _ := f(), or is a case of a match, as in _ => f()"
-	}
-	if k == "list" {
-		why = "list is a keyword and never a name: it is only a type, as in list[int], and a value of it is written [1, 2]"
-	}
-	if k == "in" {
-		why = IN
-	}
-	if k == "]" {
-		why = "an index has a value between its '[' and ']', and a list has one after each ',', in and if"
-	}
-	if k == "." {
-		why = "a number has digits on both sides of its '.', as in 0.5"
-	}
-	if k == "not" {
-		why = "not binds looser than the operator before it, so it needs its own ( )"
-		help = "write (not ...)"
+	match k {
+		"{" => {
+			why = "a '{' follows the condition of an if, an elif or a for, the list of a for, or the value of a match, and there is none before this one"
+		}
+		"=>" => why = "the if of a case has a whole condition before the '=>', as in _ if n > 9 => f()"
+		"match" => {
+			why = "match is a keyword that starts a statement: it gives no value, but its cases can change a variable, as in 1 => a = 2, and no name is match"
+		}
+		"print" | "assert" | "break" | "continue" => {
+			why = k + " is a keyword that starts a statement: it gives no value, and no name is " + k
+		}
+		"object" => why = OBJECT
+		"_" => why = "_ never has a value: it drops one, as in _ := f(), or is a case of a match, as in _ => f()"
+		"list" => {
+			why = "list is a keyword and never a name: it is only a type, as in list[int], and a value of it is written [1, 2]"
+		}
+		"in" => why = IN
+		"]" => why = "an index has a value between its '[' and ']', and a list has one after each ',', in and if"
+		"." => why = "a number has digits on both sides of its '.', as in 0.5"
+		"not" => {
+			why = "not binds looser than the operator before it, so it needs its own ( )"
+			help = "write (not ...)"
+		}
 	}
 	expected(src, pos, "a value", why, help)
 }

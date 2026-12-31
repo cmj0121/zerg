@@ -11,7 +11,7 @@ prefix=$(cd "$1" && pwd)
 
 # zerg finds its runtime, the standard library and the explanations from its own folder. install(1) replaces a file,
 # where cp writes into it: into a zerg that runs, or through a link.
-install -m 644 src/runtime/zerg.h src/runtime/zerg.c "$prefix/lib/zerg/"
+install -m 644 src/runtime/zerg.h src/runtime/zerg.c src/runtime/*.zg "$prefix/lib/zerg/"
 install -m 644 src/std/*.zg "$prefix/lib/zerg/std/"
 install -m 644 src/compiler/explain/*.txt "$prefix/lib/zerg/explain/"
 install -m 755 bin/zerg "$prefix/bin/zerg"

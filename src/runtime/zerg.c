@@ -35,6 +35,10 @@ static _Noreturn void raise_error(const char *why) {
 	exit(2);
 }
 
+void zg_raise(zg_str *why) {
+	raise_error(why->data);
+}
+
 static _Noreturn void raise_about(zg_str *path, const char *why) {
 	fprintf(stderr, "runtime error: %s: %s\n", path->data, why);
 	exit(2);
@@ -188,71 +192,38 @@ void zg_drop_box(zg_box *box) {
 	releasing = false;
 }
 
-int64_t zg_add(int64_t a, int64_t b) {
-	if (b > 0 ? a > INT64_MAX - b : a < INT64_MIN - b) {
-		raise_error("int overflow");
-	}
-	return a + b;
-}
-
-int64_t zg_sub(int64_t a, int64_t b) {
-	if (b < 0 ? a > INT64_MAX + b : a < INT64_MIN + b) {
-		raise_error("int overflow");
-	}
-	return a - b;
-}
-
-int64_t zg_mul(int64_t a, int64_t b) {
-	bool fits = a > 0 ? (b > 0 ? a <= INT64_MAX / b : b >= INT64_MIN / a)
-	                  : (b > 0 ? a >= INT64_MIN / b : a == 0 || b >= INT64_MAX / a);
-	if (!fits) {
-		raise_error("int overflow");
-	}
-	return a * b;
-}
-
-// C rounds toward zero, so its remainder has the sign of a. A negative one moves up by the size
-// of b, and the quotient moves with it.
-int64_t zg_div(int64_t a, int64_t b) {
-	if (b == 0) {
-		raise_error("division by zero");
-	}
-	if (a == INT64_MIN && b == -1) {
-		raise_error("int overflow");
-	}
-	return a / b - (a % b < 0 ? (b > 0 ? 1 : -1) : 0);
-}
-
-int64_t zg_mod(int64_t a, int64_t b) {
-	if (b == 0) {
-		raise_error("division by zero");
-	}
-	if (b == -1) { // C leaves the smallest int % -1 undefined
-		return 0;
-	}
-	int64_t rest = a % b;
-	return rest >= 0 ? rest : b > 0 ? rest + b : rest - b;
-}
-
 int64_t zg_pow(int64_t a, int64_t b) {
 	if (b < 0) {
 		raise_error("negative exponent");
 	}
-	int64_t result = 1;
+	// The sizes are multiplied, without the sign: that of the result is known, and so is the largest size it can have.
+	bool negative = a < 0 && b % 2 == 1;
+	uint64_t most = (uint64_t)INT64_MAX + negative;
+	uint64_t size = a < 0 ? -(uint64_t)a : (uint64_t)a;
+	uint64_t result = 1;
 	for (;;) {
 		if (b % 2 == 1) {
-			result = zg_mul(result, a);
+			if (size > most / result) {
+				raise_error("int overflow");
+			}
+			result *= size;
 		}
 		b /= 2;
-		if (b == 0) {
-			return result;
+		if (b == 0 || result == 0) {
+			return negative ? -1 - (int64_t)(result - 1) : (int64_t)result;
 		}
-		a = zg_mul(a, a); // the result still takes this square, so it overflows only with the result
+		if (size > 0 && size > most / size) { // the result still takes this square
+			raise_error("int overflow");
+		}
+		size *= size;
 	}
 }
 
 int64_t zg_neg(int64_t a) {
-	return zg_sub(0, a);
+	if (a == INT64_MIN) {
+		raise_error("int overflow");
+	}
+	return -a;
 }
 
 // The int with these bits. C leaves it to the compiler what a cast gives above the largest int.
@@ -1393,7 +1364,7 @@ static zg_str *find_runtime(zg_str *runtime) {
 		}
 		dir = zg_join(folder, dir);
 	}
-	static const char *const names[] = {"/zerg.c", "/zerg.h"};
+	static const char *const names[] = {"/zerg.c", "/zerg.h", "/int.zg"};
 	bool found = true;
 	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
 		zg_str *file = zg_join(zg_keep(dir), copy(names[i], strlen(names[i])));

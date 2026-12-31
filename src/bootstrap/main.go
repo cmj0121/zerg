@@ -5,6 +5,7 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"io"
 	"os"
@@ -22,6 +23,11 @@ const (
 	runtimeDir = "src/runtime"
 	stdDir     = "src/std"
 )
+
+// primitives is the C of what zerg writes itself.
+//
+//go:embed primitive.h
+var primitives string
 
 // cli is the command line. The word build may be left out.
 type cli struct {
@@ -82,13 +88,13 @@ func (b *buildCmd) run(log zerolog.Logger) error {
 	return nil
 }
 
-// load reads the main file of a program, and once each file that one of its files imports: "io" is
-// one of the standard library, and "pkg:<name>" one beside the main file. zerg.zg never uses one
-// name for both, so the name alone is enough for a module.
+// load reads the main file of a program, int.zg of the runtime, and once each file that one of its
+// files imports: "io" is one of the standard library, and "pkg:<name>" one beside the main file.
+// zerg.zg never uses one name for both, and has no module int, so the name alone is enough for a module.
 func load(path string, log zerolog.Logger) ([]*File, error) {
 	var program []*File
 	loaded := map[string]bool{}
-	imports := []string{""} // the main file has no name
+	imports := []string{"", "int"} // the main file has no name
 	for len(imports) > 0 {
 		module, own := strings.CutPrefix(imports[0], "pkg:")
 		imports = imports[1:]
@@ -99,6 +105,8 @@ func load(path string, log zerolog.Logger) ([]*File, error) {
 		file := path
 		if own {
 			file = filepath.Join(filepath.Dir(path), module+".zg")
+		} else if module == "int" {
+			file = filepath.Join(runtimeDir, "int.zg")
 		} else if module != "" {
 			file = filepath.Join(stdDir, module+".zg")
 		}

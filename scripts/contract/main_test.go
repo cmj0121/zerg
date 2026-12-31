@@ -20,6 +20,7 @@ func TestCheckNames(t *testing.T) {
 		{"a function of a module", "int64_t t1 = m1a1b_f();\n", ""},
 		{"a function of the standard library", "zg_str *std2io_read_file(zg_str *v_path) {\nreturn zg_read_file(v_path);\n}\n" +
 			"void std2io_write_file(zg_str *v_path, zg_str *v_s) {\nzg_write_file(v_path, v_s);\n}\n", ""},
+		{"int.zg", "int64_t zg_add(int64_t v_a, int64_t v_b) {\nint64_t t1 = zg_unchecked_add(v_a, std2zg3int_least());\nzg_raise(&l1);\nreturn t1;\n}\n", ""},
 		{"a variable that shadows another", "int64_t v57_a = v_a;\n", ""},
 		{"a break and a continue", "n9:;\nfor (;;) {\ngoto n9;\ngoto b9;\n}\nb9:;\n", ""},
 		{"the runes of a str", "int64_t t9 = 0;\nfor (;;) {\nuint32_t v_c;\nif (!zg_next_rune(t8, &t9, &v_c)) {\nbreak;\n}\n}\n", ""},

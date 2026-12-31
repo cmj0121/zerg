@@ -222,10 +222,15 @@ fn enum_entries(functions: str, typ: str) -> str {
 # The functions of the runtime.
 pub const BUILTINS := ":arg:=str(int,):program_folder:=str():file_exists:=bool(str,str,):len:=int(str,):byte_at:=int(str,int,):slice:=str(str,int,int,):cc:=int(str,str,str,):run_c:=int(str,str,int,):test_file:=str(str,):fail:=(str,):internal_error:=(str,):"
 
-# The functions of the runtime that only a file of the standard library has, under their names in C.
+# The functions of the runtime that only a file of the standard library, or of the runtime itself, has, under their
+# names in C. Those that start with UNCHECKED are an operator of C, and are right only where C defines the result.
 pub const RUNTIME := (
 	":zg_read_file:=str(str,):zg_read_bytes:=list[byte](str,):zg_write_file:=(str,str,):zg_find:=int(str,str,int,):"
+	+ "zg_raise:=(str,):zg_unchecked_add:=int(int,int,):zg_unchecked_sub:=int(int,int,):"
+	+ "zg_unchecked_mul:=int(int,int,):zg_unchecked_div:=int(int,int,):zg_unchecked_mod:=int(int,int,):"
 )
+
+pub const UNCHECKED := "zg_unchecked_"
 
 pub fn has(names: str, word: str) -> bool {
 	return bytes.after_part(names, f":{word}:") >= 0

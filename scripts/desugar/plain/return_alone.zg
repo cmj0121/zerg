@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The sugar: `return if c`
+fn tell(n: int) {
+	# nothing below 0
+	if n < 0 {
+		return
+	}
+	print n
+}
+
+fn main() {
+	tell(-1)
+	tell(1)
+}

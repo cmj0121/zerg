@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The sugar: `for i in a..b`
+fn bound(name: str, n: &mut int) -> int {
+	n = n + 2
+	print name
+	return n
+}
+
+fn upto(n: uint) -> uint {
+	mut sum := uint(0)
+	bounds := [0, n]
+	mut next := bounds[0]
+	for next < bounds[1] {  # up to n
+		i := next
+		next = next + 1
+		if i == 1 {
+			continue
+		}
+		sum = sum + i
+	}
+	return sum
+}
+
+fn main() {
+	print upto(4)
+	mut n := 0
+	bounds2 := [bound("a", n), bound("b", n)]
+	mut next2 := bounds2[0]
+	mut more := next2 <= bounds2[1]
+	for more {
+		i := next2
+		more = next2 < bounds2[1]
+		if more {
+			next2 = next2 + 1
+		}
+		n = 9
+		mut next3 := 0
+		for next3 < 2 {
+			i := next3
+			next3 = next3 + 1
+			print i
+		}
+		print i
+	}
+	bounds3 := [254, byte(255)]
+	mut next4 := bounds3[0]
+	mut more2 := next4 <= bounds3[1]
+	for more2 {
+		b := next4
+		more2 = next4 < bounds3[1]
+		if more2 {
+			next4 = next4 + 1
+		}
+		print b
+	}
+	mut next5 := 'a'
+	mut more3 := next5 <= 'c'
+	for more3 {
+		r := next5
+		more3 = next5 < 'c'
+		if more3 {
+			next5 = next5 + 1
+		}
+		if r == 'b' {
+			break
+		}
+		print r
+	}
+	mut next6 := 9223372036854775806
+	mut more4 := next6 <= 9223372036854775807
+	for more4 {
+		i := next6
+		more4 = next6 < 9223372036854775807
+		if more4 {
+			next6 = next6 + 1
+		}
+		print i
+	}
+	mut next7 := 3
+	for next7 < 3 {
+		i := next7
+		next7 = next7 + 1
+	}
+	bounds4 := [-1, n]
+	mut next8 := bounds4[0]
+	for next8 < bounds4[1] {
+		i := next8
+		next8 = next8 + 1
+	}
+}

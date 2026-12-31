@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The sugar: `match`
+import "strings"
+
+const TAB := 9
+
+const YES := true
+
+const NO := false
+
+enum Shape {
+	Empty
+	Rect(int, int)
+}
+
+fn next(n: &mut int) -> int {
+	n = n + 1
+	return n
+}
+
+fn moved(n: &mut int) -> bool {
+	n = n + 1
+	return false
+}
+
+fn kind(c: int, strict: bool) -> str {
+	match c {  # the kind
+		# a tab
+		TAB => return "tab"  # \t
+		10 | -13 => {  # both
+			return "line"
+		}  # after it
+		1 | 2 if strict or c == 2 => return "low"
+		_ if c > 90 => print "large"
+		99 => print "never"
+		# nothing else
+	}  # done
+	return "other"
+}
+
+# The value is worked out once, and the condition of a case may change the variable.
+fn once() {
+	mut n := 0
+	match next(n) + 0 {
+		5 => print "five"
+		1 => print "one"
+	}
+	match n {
+		_ if moved(n) => print "never"
+		1 => print f"still one, now {n}"
+		2 => print "two"
+	}
+	match next(n) {
+		_ if n == 7 => print "seven"
+		_ => print n
+	}
+}
+
+# A match on a bool ends every path.
+fn both(b: bool) -> int {
+	match b {
+		true => return 1
+		false => return 0
+	}
+}
+
+fn named(b: bool) -> int {
+	match b {
+		YES if b => return 1
+		YES => return 2
+		NO => return 3
+	}
+}
+
+fn only(n: int) -> int {
+	match n {
+		_ => {
+			x := n + 1
+			print x
+		}
+	}
+	x := "text"
+	match n * 2 {
+		_ => print x
+	}
+	match n {
+		_ => {
+			y := n + 2
+			return y
+		}
+	}
+}
+
+# This match is no sugar, but what is in its cases may be.
+fn area(s: Shape, b: bool) -> int {
+	match s {
+		Shape.Empty => return 0 if b  # empty
+		Shape.Rect(w, h) if w == h => match w {
+			1 => return 1
+			_ => return w * h
+		}
+		Shape.Rect(w, _) => {
+			return w if b
+		}
+		_ => {}
+	}
+	return -1
+}
+
+fn main() {
+	for c in [9, 10, -13, 1, 2, 91, 3] {
+		print kind(c, false)
+	}
+	print kind(1, true)
+	once()
+	print both(true) + both(false)
+	print [named(true), named(false), only(4)]
+	print [area(Shape.Empty, true), area(Shape.Empty, false), area(Shape.Rect(3, 3), true)]
+	print [area(Shape.Rect(1, 1), true), area(Shape.Rect(2, 3), true), area(Shape.Rect(2, 3), false)]
+	match strings.find("abc", "c", 0) {
+		2 => print "found"
+	}
+}

@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The sugar: `a..b` in a case
+fn size(first: byte) -> int {
+	if first >= 0 and first <= 127 {
+		return 1
+	} else {
+		if ((first >= 194 and first <= 223) or first == 1) and first != 200 {
+			return 2
+		} else {
+			if first >= b'\0' and first < 255 {
+				return 3
+			} else {
+				return 0
+			}
+		}
+	}
+}
+
+fn main() {
+	for b in [byte(0), 127, 194, 200, 255] {
+		print size(b)
+	}
+	value := -3
+	if value >= -5 and value < -3 {
+		print "low"
+	} else {
+		if (value >= -3 and value <= 0) or value == 7 {
+			print "high"
+		}
+	}
+}

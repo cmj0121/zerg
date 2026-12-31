@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The sugar: `elif b {}`
+fn size(n: int) -> str {
+	if n < 0 {
+		return "below"
+	} elif n == 0 {  # nothing
+		return "zero"
+	} elif n < (10  # small
+		- 1) {
+		# one digit
+		return "small"
+	} else {
+		return "large"
+	}  # every path
+}
+
+fn main() {
+	for n in [-1, 0, 5, 50] {
+		print size(n)
+		if n == 0 {
+			print "a"
+		} elif n > 5 {
+			print "b"
+		}
+	}
+}

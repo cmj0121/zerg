@@ -432,7 +432,7 @@ pub fn is_file(path: str) -> bool {
 }
 
 # The name of the file of src, from the current folder.
-fn file(src: str) -> str {
+pub fn file(src: str) -> str {
 	if is_main(src) {
 		return source()
 	}
@@ -541,7 +541,7 @@ pub fn folder() -> str {
 }
 
 # The folder of the file at path, with its '/', or "" for the current one.
-fn folder_of(path: str) -> str {
+pub fn folder_of(path: str) -> str {
 	mut end := len(path)
 	for end > 0 and byte_at(path, end - 1) != 47 {
 		end = end - 1

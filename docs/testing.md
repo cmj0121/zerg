@@ -29,6 +29,7 @@ Each step is a target of its own, and `make help` leaves it out:
 | `make files`     | prove that `io` reads and writes whole files, and that no `str` is not UTF-8         |
 | `make print`     | prove that `print` writes a value and a list of each type, and loses no text         |
 | `make fmt`       | prove that `zerg fmt` writes [the style](format.md), and changes no behaviour        |
+| `make desugar`   | prove that `zerg desugar` leaves [no sugar](desugar.md), and changes no behaviour    |
 | `make vim`       | prove that Vim and Neovim run `zerg fmt` on save, and lose nothing                   |
 | `make examples`  | run every program in `examples/`, and compare what it prints with its `.out`         |
 | `make explain`   | prove what [`zerg lint`](lint.md) says, and that each code has two example programs  |
@@ -44,9 +45,13 @@ program in `examples/`. It shows every warning of every program, and only then f
 `make fmt` also builds the programs of the repository with `\r\n` in place of each `\n`, and proves that `zerg` says the
 same and writes the same C. It makes these files itself, since git may change the line ends of a file.
 
+`make desugar` has a program for each sugar in `scripts/desugar`, and what it becomes in `scripts/desugar/plain`. It
+fails for a sugar of [the language](language.md#the-sugar) that has no such program or no rule. It also runs the
+examples, the compiler and every test of `testdata/run` without their sugar.
+
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar`, and with GCC and Clang on Linux
-`make build selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain` and
-`make limits contract single`, and then `scripts/lint.sh`. The CI of `zerg-testdata` runs the tests with the same
+`make build selfhost anywhere failures objects cache run testfiles files print fmt desugar vim examples explain`
+and `make limits contract single`, and then `scripts/lint.sh`. The CI of `zerg-testdata` runs the tests with the same
 compilers once a week, also on macOS. `scripts/with-cc.sh gcc make programs` runs a command with one C compiler as `cc`.
 
 The `design-gate` check fails when a pull request changes the language: `GRAMMAR`, `docs/language.md` or

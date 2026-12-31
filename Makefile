@@ -9,7 +9,7 @@ STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_le
 # and never uses the cache of the user.
 export ZERG_DEBUG_CC := 1
 
-.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain why limits contract programs single build install upgrade help bench $(SUBDIR)
+.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures objects cache run testfiles files print fmt desugar vim examples explain why limits contract programs single build install upgrade help bench $(SUBDIR)
 
 all: $(SUBDIR) 		# set up the git hooks and the commit template
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -19,7 +19,7 @@ clean: $(SUBDIR)	## clean-up environment
 	@find . -name '*.sw[po]' -delete
 	@rm -rf bin
 
-test: lint grammar testdata same selfhost anywhere failures objects cache run testfiles files print fmt vim examples explain why limits contract programs single	## run the linters and the tests
+test: lint grammar testdata same selfhost anywhere failures objects cache run testfiles files print fmt desugar vim examples explain why limits contract programs single	## run the linters and the tests
 
 lint: build			# run the pre-commit hooks on all files, go vet, and zerg lint on Zerg's own sources
 	pre-commit run --all-files
@@ -82,6 +82,9 @@ print: build			# prove that print writes a value of each type, and that no text 
 
 fmt: build bin/testdata	# prove that zerg fmt writes the one style, and changes no behaviour
 	scripts/fmt.sh
+
+desugar: build bin/testdata	# prove that zerg desugar leaves no sugar, and changes no behaviour
+	scripts/desugar.sh
 
 vim: build			# prove that Vim and Neovim run zerg fmt on save, and lose nothing
 	scripts/vim.sh

@@ -283,7 +283,7 @@ fn refuse_line(src: str, pos: int) {
 }
 
 # One more level, refused before the token at pos is read.
-fn nest(src: str, pos: int, depth: int) -> int {
+pub fn nest(src: str, pos: int, depth: int) -> int {
 	if depth == LEVELS {
 		source.refuse(
 			src, pos, "E114",

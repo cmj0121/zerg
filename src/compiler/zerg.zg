@@ -5,12 +5,14 @@
 # first error of its meaning, and then turns the forms of GRAMMAR into C, one by one.
 #
 # This file is the program: the command line, the order of the work, and the call of the C compiler.
-# zerg fmt formats files instead, in format.zg, and zerg lint warns about a program, in lint.zg.
+# zerg fmt formats files instead, in format.zg, zerg desugar rewrites them, in desugar.zg, and zerg lint warns about
+# a program, in lint.zg.
 
 import "io"
 
 import "pkg:bytes"
 import "pkg:check"
+import "pkg:desugar"
 import "pkg:emit"
 import "pkg:format"
 import "pkg:lint"
@@ -28,6 +30,8 @@ fn main() {
 		explain(arg(1))
 	} elif arg(0) == "fmt" {
 		format.files()
+	} elif arg(0) == "desugar" {
+		desugar.files()
 	} elif arg(0) == "lint" {
 		warn()
 	} elif arg(0) == "run" {
@@ -45,7 +49,7 @@ fn compile() {
 	wrong = wrong or arg(source.first_arg() + 3) != "" or (source.is_c() and not bytes.has_at(out, len(out) - 2, ".c"))
 	if wrong {
 		fail(
-			"usage: zerg [build] [--lint] [--no-cache] <file.zg> -o <out>, zerg build -c <file.zg> -o <out.c>, zerg run [--no-cache] <file.zg> [<argument>...], zerg test [--no-cache] [<file.zg>], zerg fmt <file.zg>..., zerg lint <file.zg> or zerg explain <code>"
+			"usage: zerg [build] [--lint] [--no-cache] <file.zg> -o <out>, zerg build -c <file.zg> -o <out.c>, zerg run [--no-cache] <file.zg> [<argument>...], zerg test [--no-cache] [<file.zg>], zerg fmt <file.zg>..., zerg desugar <file.zg>..., zerg lint <file.zg> or zerg explain <code>"
 		)
 	}
 	if source.is_c() {

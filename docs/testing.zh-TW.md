@@ -36,6 +36,7 @@ SPDX-FileCopyrightText: 2026 cmj
 | `make examples`  | 執行 `examples/` 中的每個程式，並與它的 `.out` 比對輸出                |
 | `make explain`   | 證明 [`zerg lint`](lint.zh-TW.md) 的輸出，以及每個代碼的兩個範例       |
 | `make why`       | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因                 |
+| `make gate`      | 以假的 `gh` 證明 `design-gate` 檢查會擋下哪些 pull request             |
 | `make limits`    | 證明[時間限制](#時間限制)只停下太慢或卡住的指令                        |
 | `make contract`  | 證明產生的 C 與 runtime 都遵循 [C 契約](c-contract.zh-TW.md)           |
 | `make programs`  | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試                         |
@@ -53,12 +54,17 @@ SPDX-FileCopyrightText: 2026 cmj
 
 `testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
 執行 `make build selfhost anywhere failures objects cache run testfiles files print fmt desugar vim examples explain`
-與 `make limits contract single`，最後執行 `scripts/lint.sh`。
+與 `make gate limits contract single`，最後執行 `scripts/lint.sh`。
 `zerg-testdata` 的 CI 每週以相同的 compiler 執行這些測試，也包括 macOS。
 `scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
 
-當 pull request 改動語言本身，也就是 `GRAMMAR`、`docs/language.md` 或 `editors/vim`，`design-gate` 檢查會失敗。
+當 pull request 修改、搬移或刪除下列檔案時，`design-gate` 檢查會失敗：
+
+- 語言本身：`GRAMMAR`、`docs/language.md`、`docs/language.zh-TW.md` 與 `editors/vim/` 中的所有檔案
+- 檢查本身：`.github/workflows/design-gate.yml` 與 `scripts/design-gate.sh`
+
 由人讀過改動並加上 label `design-approved` 後，檢查才會通過。新的 commit 會再拿掉這個 label。
+無法讀到 pull request 改動的每個檔案時，不論有沒有 label，檢查也會失敗。
 
 ## 時間限制
 

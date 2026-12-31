@@ -535,7 +535,7 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 			start := syntax.block_of(src, pos)
 			value := expr(src, after, functions, variables)
 			body := block(src, start, functions, variables, live, "", "")
-			code := step_code(value) + "if (" + step_name(value) + ") {\n" + body
+			code := step_code(value) + "if " + asked(value) + " {\n" + body
 			end := syntax.read_block(src, start, 0)
 			if token.text(src, end) == "elif" {
 				return code + "else {\n" + stmt(src, end, functions, variables, live) + "}\n"
@@ -565,7 +565,7 @@ fn stmt(src: str, pos: int, functions: str, variables: str, live: str) -> str {
 			condition := syntax.return_condition(src, pos)
 			return code if condition < 0
 			decided := expr(src, condition, functions, variables)
-			return step_code(decided) + "if (" + step_name(decided) + ") {\n" + code + "}\n"
+			return step_code(decided) + "if " + asked(decided) + " {\n" + code + "}\n"
 		}
 	}
 	method := scope.method_of(src, pos, variables)
@@ -900,12 +900,32 @@ fn step(typ: str, pos: int, code: str, value: str) -> str {
 	return f"{typ}:{name}:{code}{c_type(typ)}{name} = {value};\n"
 }
 
+# Tells whether the ints of src are plain: a variable or a constant is then a step without code, and its name is the C
+# of the value. zerg does not ask cc to optimize, so each variable of C costs time, and a file of the runtime runs for
+# each operator of a program. No expression of such a file changes a variable that it has read.
+fn is_plain(src: str) -> bool {
+	return bytes.has_at(src, 0, source.RUNTIME)
+}
+
+# The step of an operator of C, whose sides have the code. Without any, both sides are plain, and so is this.
+fn operator(typ: str, pos: int, code: str, value: str) -> str {
+	return f"{typ}:({value}):" if code == ""
+	return step(typ, pos, code, value)
+}
+
+# The condition of an if in C. Clang warns about two () around one, so a name that has them keeps its own.
+fn asked(last: str) -> str {
+	name := step_name(last)
+	return name if bytes.has_at(name, 0, "(")
+	return f"({name})"
+}
+
 fn step_type(last: str) -> str {
 	return scope.type_at(last, 0)
 }
 
 fn step_name(last: str) -> str {
-	return scope.type_at(last, len(step_type(last)) + 1)
+	return bytes.up_to(last, len(step_type(last)) + 1, ":")
 }
 
 fn step_code(last: str) -> str {
@@ -1036,6 +1056,10 @@ fn and_expr(src: str, pos: int, functions: str, variables: str) -> str {
 # decide: sign is "!" when false leaves it open.
 fn decide(op: int, left: str, sign: str, right: str) -> str {
 	name := f"t{op}"
+	if step_code(left) == "" and step_code(right) == "" {
+		return f"bool:({step_name(left)} || {step_name(right)}):" if sign == "!"
+		return f"bool:({step_name(left)} && {step_name(right)}):"
+	}
 	return (
 		step("bool", op, step_code(left), step_name(left)) + "if (" + sign + name + ") {\n"
 		+ step_code(right) + name + " = " + step_name(right) + ";\n}\n"
@@ -1045,7 +1069,7 @@ fn decide(op: int, left: str, sign: str, right: str) -> str {
 fn not_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	if token.text(src, pos) == "not" {
 		value := not_expr(src, token.next(src, pos), functions, variables)
-		return step("bool", pos, step_code(value), f"!{step_name(value)}")
+		return operator("bool", pos, step_code(value), f"!{step_name(value)}")
 	}
 	return compare_expr(src, pos, functions, variables)
 }
@@ -1063,7 +1087,7 @@ fn compare_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	if typ == "object" {
 		code = code + unused(step_name(left)) + unused(step_name(right))
 	}
-	return step("bool", op, code, compared(sign, typ, step_name(left), step_name(right)))
+	return operator("bool", op, code, compared(sign, typ, step_name(left), step_name(right)))
 }
 
 # The type that the two sides of a comparison have, also when both are numbers without one.
@@ -1291,6 +1315,7 @@ fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 		name = name + f".v_{token.text(src, field)}"
 		at = syntax.part_end(src, at)
 	}
+	return f"int:{name}:" if typ == "int" and is_plain(src)
 	return parts(src, at, step(typ, pos, "", kept(name, typ)), functions, variables)
 }
 
@@ -1389,6 +1414,7 @@ fn operand(src: str, pos: int, functions: str, variables: str) -> str {
 		return step("number", pos, "", f"(number\t)UINT64_C(0x0{integer.hex_digits(word)})")
 	}
 	return step("float", pos, "", word) if bytes.is_digit(c) and scan.is_float(src, pos)
+	return f"number:INT64_C({word}):" if bytes.is_digit(c) and is_plain(src)
 	return step("number", pos, "", f"{word}_number\t") if bytes.is_digit(c)
 	if c == 34 {
 		return step("str", pos, literal(constant.c_text(slice(word, 1, len(word) - 1)), str(pos)), f"&l{pos}")
@@ -1399,7 +1425,7 @@ fn operand(src: str, pos: int, functions: str, variables: str) -> str {
 	return step("bool", pos, "", word) if word == "true" or word == "false"
 	return call(src, pos, functions, variables) if syntax.is_call(src, pos)
 	return call(src, pos, functions, variables) if scope.is_variant(src, pos, functions)
-	return constant_step(pos, scope.constant(functions, scope.known_as(src, pos, functions)))
+	return constant_step(src, pos, scope.constant(functions, scope.known_as(src, pos, functions)))
 }
 
 # The step of the FSTR at pos. Each value is a str(x) at its '{', joined at its '}' to what is before
@@ -1434,11 +1460,15 @@ fn fstr(src: str, pos: int, functions: str, variables: str) -> str {
 }
 
 # The step of a constant used at pos: value is its type and its value, as in constant.zg.
-fn constant_step(pos: int, value: str) -> str {
+fn constant_step(src: str, pos: int, value: str) -> str {
 	typ := scope.type_at(value, 0)
 	word := slice(value, len(typ) + 1, len(value))
 	return step(typ, pos, literal(word, str(pos)), f"&l{pos}") if typ == "str"
 	return step(typ, pos, "", word) if typ == "bool" or typ == "float"
+	if typ == "int" and is_plain(src) {
+		return f"int:({below(word)}):" if integer.is_minus(word)
+		return f"int:INT64_C({word}):"
+	}
 	return step(typ, pos, "", below(word)) if integer.is_minus(word)
 	return step(typ, pos, "", f"UINT64_C({word})")
 }
@@ -1507,7 +1537,7 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 		called = "zg_len_list"
 	}
 	if bytes.has_at(called, 0, scope.UNCHECKED) {
-		return step("int", pos, code, bytes.replace(args, ",", f" {unchecked(called)}"))
+		return operator("int", pos, code, bytes.replace(args, ",", f" {unchecked(called)}"))
 	}
 	return step(scope.type_at(functions, entry), pos, code, f"{called}({args})")
 }

@@ -32,7 +32,8 @@ unchecked() {
 	done
 }
 unchecked add sub mul div mod >functions
-printf 'pub fn raise(why: str) {\n\tzg_raise(why)\n}\n' >>functions
+# No program has a place to give, so the operators below show what zg_raise does.
+printf 'pub fn raise(at: place) {\n\tzg_raise("a reason", "", at)\n}\n' >>functions
 printf '# The primitives.\n\n' | cat - functions >src/std/primitive.zg
 unchecked and or xor shl shr >more
 printf '# The primitives that only zerg has.\n\n' | cat - more | sed '$d' >src/std/more.zg
@@ -44,9 +45,6 @@ import "primitive"
 
 fn main() {
 	name := arg(0)
-	if name == "raise" {
-		primitive.raise(arg(1))
-	}
 	a := number(arg(1))
 	b := number(arg(2))
 	mut result := 0
@@ -84,7 +82,7 @@ bin/zerg0 main.zg -o by_zerg0 || fail "zerg0 does not build the program"
 bin/zerg main.zg -o by_zerg || fail "zerg does not build the program"
 
 # The same for the primitives that only zerg has, and the operators that zerg0 does not read.
-sed 's/^import.*/import "more"/; /^	if name/,/^	}/d; /^		"/d; s/^	match name {$/&\
+sed 's/^import.*/import "more"/; /^		"/d; s/^	match name {$/&\
 		"and" => result = more.unchecked_and(a, b)\
 		"or" => result = more.unchecked_or(a, b)\
 		"xor" => result = more.unchecked_xor(a, b)\
@@ -111,6 +109,33 @@ gives() {
 		said=$(./$program "$@" 2>&1) || code=$?
 		[ "$code" = "$want" ] || fail "$*, $program: it exits $code, and says: $said"
 		[ "$said" = "$says" ] || fail "$*, $program: it says: $said"
+	done
+}
+
+# raises <why> <operator> <a> <b>: each of $programs exits 2, and says where, why, the code and the values in one line.
+# Of the code, zerg0 has only the operator.
+raises() {
+	why=$1
+	shift
+	code_of="a $1 b"
+	values="$2 $1 $3"
+	case $1 in
+	neg)
+		code_of=-a
+		values="-($2)"
+		;;
+	"<<" | ">>") values="count $3" ;;
+	esac
+	for program in $programs; do
+		shown=$code_of
+		[ "$program" != by_zerg0 ] || shown=$1
+		code=0
+		said=$(./$program "$@" 2>&1) || code=$?
+		[ "$code" = 2 ] || fail "$*, $program: it exits $code, and says: $said"
+		case $said in
+		*.zg:[1-9]*": $why: $shown: $values") ;;
+		*) fail "$*, $program: it says: $said" ;;
+		esac
 	done
 }
 
@@ -150,13 +175,12 @@ mod $max $min $max
 mod $min $max -1
 mod $min 2 0
 END
-gives 2 "runtime error: a reason, é" raise "a reason, é"
 echo "ok    the primitives"
 
 # The checks of int.zg. What starts with a ! is why it raises.
 while read -r name a b result; do
 	case $result in
-	!*) gives 2 "runtime error: ${result#!}" "$name" "$a" "$b" ;;
+	!*) raises "${result#!}" "$name" "$a" "$b" ;;
 	*) gives 0 "$result" "$name" "$a" "$b" ;;
 	esac
 done <<END
@@ -256,7 +280,7 @@ echo "ok    the primitives that only zerg has"
 # The operators that zerg0 does not read. neg and ~ take one int, and leave the other alone.
 while read -r name a b result; do
 	case $result in
-	!*) gives 2 "runtime error: ${result#!}" "$name" "$a" "$b" ;;
+	!*) raises "${result#!}" "$name" "$a" "$b" ;;
 	*) gives 0 "$result" "$name" "$a" "$b" ;;
 	esac
 done <<END
@@ -371,7 +395,7 @@ sed -n '/^pub const RUNTIME/,/^)/p' "$root/src/compiler/scope.zg" |
 grep -oh 'zg_[a-z_]*' functions more | sort | cmp - known || fail "the primitives of scope.zg are not those of this test"
 while read -r name; do
 	args="1, 2"
-	[ "$name" != zg_raise ] || args='"a"'
+	[ "$name" != zg_raise ] || args='"a", "b", "c"'
 	printf 'fn main() {\n\t%s(%s)\n}\n' "$name" "$args" >wrong.zg
 	code=0
 	bin/zerg wrong.zg -o wrong >said 2>&1 || code=$?
@@ -379,4 +403,9 @@ while read -r name; do
 	head -1 said | grep -q "^wrong.zg:2:2: $name is not .*\[E[0-9]*\]$" || fail "$name in a program: zerg says: $(cat said)"
 	[ ! -e wrong ] || fail "$name in a program: zerg writes a program"
 done <known
-echo "ok    no program can call a primitive"
+printf 'fn f(at: place) {\n\t_ := at\n}\n\nfn main() {\n}\n' >wrong.zg
+code=0
+bin/zerg wrong.zg -o wrong >said 2>&1 || code=$?
+[ "$code" = 1 ] || fail "place in a program: zerg exits $code, and says: $(cat said)"
+head -1 said | grep -q '^wrong.zg:1:10: place is not a type' || fail "place in a program: zerg says: $(cat said)"
+echo "ok    no program can call a primitive, or has a place"

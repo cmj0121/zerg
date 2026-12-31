@@ -2,7 +2,8 @@
 # Copyright (c) 2026 cmj
 
 # The arithmetic of an int that zerg.h declares. An operator here would call the function that it is in, so each one
-# is a zg_unchecked_ function: C leaves it undefined where the result is no int, so the check comes first.
+# is a zg_unchecked_ function: C leaves it undefined where the result is no int, so the check comes first. at is the
+# place of the operator in the program, for the message.
 
 const MAX := 9223372036854775807
 
@@ -11,31 +12,31 @@ fn least() -> int {
 	return zg_unchecked_sub(zg_unchecked_sub(0, MAX), 1)
 }
 
-pub fn zg_add(a: int, b: int) -> int {
+pub fn zg_add(a: int, b: int, at: place) -> int {
 	if b > 0 {
 		if a > zg_unchecked_sub(MAX, b) {
-			zg_raise("int overflow")
+			zg_raise("int overflow", f"{a} + {b}", at)
 		}
 	} elif a < 0 and a < zg_unchecked_sub(least(), b) {
-		zg_raise("int overflow")
+		zg_raise("int overflow", f"{a} + {b}", at)
 	}
 	return zg_unchecked_add(a, b)
 }
 
-pub fn zg_sub(a: int, b: int) -> int {
+pub fn zg_sub(a: int, b: int, at: place) -> int {
 	if b < 0 {
 		if a > zg_unchecked_add(MAX, b) {
-			zg_raise("int overflow")
+			zg_raise("int overflow", f"{a} - {b}", at)
 		}
 	} elif a < 0 and a < zg_unchecked_add(least(), b) {
-		zg_raise("int overflow")
+		zg_raise("int overflow", f"{a} - {b}", at)
 	}
 	return zg_unchecked_sub(a, b)
 }
 
-pub fn zg_mul(a: int, b: int) -> int {
+pub fn zg_mul(a: int, b: int, at: place) -> int {
 	if not fits(a, b) {
-		zg_raise("int overflow")
+		zg_raise("int overflow", f"{a} * {b}", at)
 	}
 	return zg_unchecked_mul(a, b)
 }
@@ -52,12 +53,12 @@ fn fits(a: int, b: int) -> bool {
 
 # C rounds toward zero, so its remainder has the sign of a. A negative one moves up by the size of b, and the
 # quotient moves with it.
-pub fn zg_div(a: int, b: int) -> int {
+pub fn zg_div(a: int, b: int, at: place) -> int {
 	if b == 0 {
-		zg_raise("division by zero")
+		zg_raise("division by zero", f"{a} // {b}", at)
 	}
 	if b == zg_unchecked_sub(0, 1) and a == least() {
-		zg_raise("int overflow")
+		zg_raise("int overflow", f"{a} // {b}", at)
 	}
 	quotient := zg_unchecked_div(a, b)
 	return quotient if zg_unchecked_mod(a, b) >= 0
@@ -65,9 +66,9 @@ pub fn zg_div(a: int, b: int) -> int {
 	return zg_unchecked_add(quotient, 1)
 }
 
-pub fn zg_mod(a: int, b: int) -> int {
+pub fn zg_mod(a: int, b: int, at: place) -> int {
 	if b == 0 {
-		zg_raise("division by zero")
+		zg_raise("division by zero", f"{a} % {b}", at)
 	}
 	# C leaves the smallest int % -1 undefined.
 	return 0 if b == zg_unchecked_sub(0, 1)
@@ -78,27 +79,35 @@ pub fn zg_mod(a: int, b: int) -> int {
 }
 
 # Each square is a part of the result, so one that is no int is an overflow.
-pub fn zg_pow(a: int, b: int) -> int {
+pub fn zg_pow(a: int, b: int, at: place) -> int {
 	if b < 0 {
-		zg_raise("negative exponent")
+		zg_raise("negative exponent", f"{a} ** {b}", at)
 	}
 	mut result := 1
 	mut square := a
 	mut left := b
 	for left > 1 {
 		if zg_unchecked_mod(left, 2) == 1 {
-			result = zg_mul(result, square)
+			result = times(result, square, a, b, at)
 		}
-		square = zg_mul(square, square)
+		square = times(square, square, a, b, at)
 		left = zg_unchecked_div(left, 2)
 	}
 	return result if left == 0
-	return zg_mul(result, square)
+	return times(result, square, a, b, at)
 }
 
-pub fn zg_neg(a: int) -> int {
+# x * y, as a step of a ** b.
+fn times(x: int, y: int, a: int, b: int, at: place) -> int {
+	if not fits(x, y) {
+		zg_raise("int overflow", f"{a} ** {b}", at)
+	}
+	return zg_unchecked_mul(x, y)
+}
+
+pub fn zg_neg(a: int, at: place) -> int {
 	if a == least() {
-		zg_raise("int overflow")
+		zg_raise("int overflow", f"-({a})", at)
 	}
 	return zg_unchecked_sub(0, a)
 }

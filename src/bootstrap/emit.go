@@ -21,7 +21,7 @@ const (
 // drops has the function that releases a value, for each type with owners.
 var drops = map[string]string{Str: "zg_drop", List: "zg_drop_list"}
 
-var cTypes = map[string]string{Int: "int64_t ", Bool: "bool ", Str: "zg_str *", List: "zg_list *", Nothing: "void "}
+var cTypes = map[string]string{Int: "int64_t ", Bool: "bool ", Str: "zg_str *", List: "zg_list *", Nothing: "void ", "place": "const char *"}
 
 var escape = regexp.MustCompile(`\\.`)
 
@@ -283,19 +283,20 @@ func (e *emitter) expr(x *Expr) (value, typ string) {
 		e.line("zg_drop_list(%s);", left)
 		return value, typ
 	}
+	at := fmt.Sprintf(`"%s:%d\000%s"`, e.file.Path, e.at, text) // where zerg1 raises: only the line and the operator
 	switch {
 	case text == "+" && typ == Str:
 		return e.step(Str, "zg_join(%s, %s)", left, right)
 	case text == "+":
-		return e.step(Int, "zg_add(%s, %s)", left, right)
+		return e.step(Int, "zg_add(%s, %s, %s)", left, right, at)
 	case text == "-":
-		return e.step(Int, "zg_sub(%s, %s)", left, right)
+		return e.step(Int, "zg_sub(%s, %s, %s)", left, right, at)
 	case text == "*":
-		return e.step(Int, "zg_mul(%s, %s)", left, right)
+		return e.step(Int, "zg_mul(%s, %s, %s)", left, right, at)
 	case text == "//":
-		return e.step(Int, "zg_div(%s, %s)", left, right)
+		return e.step(Int, "zg_div(%s, %s, %s)", left, right, at)
 	case text == "%":
-		return e.step(Int, "zg_mod(%s, %s)", left, right)
+		return e.step(Int, "zg_mod(%s, %s, %s)", left, right, at)
 	case text == "==" && typ == Str:
 		return e.step(Bool, "zg_same(%s, %s)", left, right)
 	case text == "!=" && typ == Str:

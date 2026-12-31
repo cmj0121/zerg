@@ -35,8 +35,15 @@ static _Noreturn void raise_error(const char *why) {
 	exit(2);
 }
 
-void zg_raise(zg_str *why) {
-	raise_error(why->data);
+// raise_at does the same for what went wrong at a place of the program, with the values there.
+static _Noreturn void raise_at(const char *why, zg_str *values, const char *at) {
+	const char *code = at + strlen(at) + 1;
+	fprintf(stderr, "%s: %s: %s%s%s\n", at, why, code, values->len > 0 ? ": " : "", values->data);
+	exit(2);
+}
+
+void zg_raise(zg_str *why, zg_str *values, const char *at) {
+	raise_at(why->data, values, at);
 }
 
 static _Noreturn void raise_about(zg_str *path, const char *why) {
@@ -193,65 +200,86 @@ void zg_drop_box(zg_box *box) {
 }
 
 // C leaves a shift by any other count undefined.
-static void check_count(int64_t count, int64_t bits) {
+static void check_count(int64_t count, int64_t bits, const char *at) {
 	if (count < 0 || count >= bits) {
-		raise_error("shift count out of range");
+		raise_at("shift count out of range", zg_join(copy("count ", 6), zg_int_to_str(count)), at);
 	}
 }
 
-static _Noreturn void raise_overflow(uint64_t max) {
-	raise_error(max == UINT8_MAX ? "byte overflow" : max == UINT32_MAX ? "rune overflow" : "uint overflow");
+// Raises for an operator, which sign is, with its two sides.
+static _Noreturn void raise_sides(const char *why, zg_str *a, const char *sign, zg_str *b, const char *at) {
+	raise_at(why, zg_join(zg_join(a, copy(sign, strlen(sign))), b), at);
 }
 
-uint64_t zg_add_unsigned(uint64_t max, uint64_t a, uint64_t b) {
+static const char *overflow_of(uint64_t max) {
+	return max == UINT8_MAX ? "byte overflow" : max == UINT32_MAX ? "rune overflow" : "uint overflow";
+}
+
+static _Noreturn void raise_overflow(uint64_t max) {
+	raise_error(overflow_of(max));
+}
+
+static _Noreturn void raise_unsigned(const char *why, uint64_t a, const char *sign, uint64_t b, const char *at) {
+	raise_sides(why, zg_unsigned_to_str(a), sign, zg_unsigned_to_str(b), at);
+}
+
+uint64_t zg_add_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at) {
 	if (a > max - b) {
-		raise_overflow(max);
+		raise_unsigned(overflow_of(max), a, " + ", b, at);
 	}
 	return a + b;
 }
 
-uint64_t zg_sub_unsigned(uint64_t max, uint64_t a, uint64_t b) {
+uint64_t zg_sub_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at) {
 	if (a < b) {
-		raise_overflow(max);
+		raise_unsigned(overflow_of(max), a, " - ", b, at);
 	}
 	return a - b;
 }
 
-uint64_t zg_mul_unsigned(uint64_t max, uint64_t a, uint64_t b) {
+uint64_t zg_mul_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at) {
 	if (b != 0 && a > max / b) {
-		raise_overflow(max);
+		raise_unsigned(overflow_of(max), a, " * ", b, at);
 	}
 	return a * b;
 }
 
 // No quotient and no remainder is larger than a, so max is not needed.
-uint64_t zg_div_unsigned(uint64_t max, uint64_t a, uint64_t b) {
+uint64_t zg_div_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at) {
 	(void)max;
 	if (b == 0) {
-		raise_error("division by zero");
+		raise_unsigned("division by zero", a, " // ", b, at);
 	}
 	return a / b;
 }
 
-uint64_t zg_mod_unsigned(uint64_t max, uint64_t a, uint64_t b) {
+uint64_t zg_mod_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at) {
 	(void)max;
 	if (b == 0) {
-		raise_error("division by zero");
+		raise_unsigned("division by zero", a, " % ", b, at);
 	}
 	return a % b;
 }
 
-uint64_t zg_pow_unsigned(uint64_t max, uint64_t a, uint64_t b) {
-	uint64_t result = 1;
+// x * y, as a step of a ** b.
+static uint64_t times(uint64_t max, uint64_t x, uint64_t y, uint64_t a, uint64_t b, const char *at) {
+	if (y != 0 && x > max / y) {
+		raise_unsigned(overflow_of(max), a, " ** ", b, at);
+	}
+	return x * y;
+}
+
+uint64_t zg_pow_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at) {
+	uint64_t result = 1, square = a, left = b;
 	for (;;) {
-		if (b % 2 == 1) {
-			result = zg_mul_unsigned(max, result, a);
+		if (left % 2 == 1) {
+			result = times(max, result, square, a, b, at);
 		}
-		b /= 2;
-		if (b == 0) {
+		left /= 2;
+		if (left == 0) {
 			return result;
 		}
-		a = zg_mul_unsigned(max, a, a); // the result still takes this square
+		square = times(max, square, square, a, b, at); // the result still takes this square
 	}
 }
 
@@ -279,13 +307,13 @@ static int64_t bits_of(uint64_t max) {
 	return max == UINT8_MAX ? 8 : max == UINT32_MAX ? 32 : 64;
 }
 
-uint64_t zg_shl_unsigned(uint64_t max, uint64_t a, int64_t count) {
-	check_count(count, bits_of(max));
+uint64_t zg_shl_unsigned(uint64_t max, uint64_t a, int64_t count, const char *at) {
+	check_count(count, bits_of(max), at);
 	return (a << count) & max;
 }
 
-uint64_t zg_shr_unsigned(uint64_t max, uint64_t a, int64_t count) {
-	check_count(count, bits_of(max));
+uint64_t zg_shr_unsigned(uint64_t max, uint64_t a, int64_t count, const char *at) {
+	check_count(count, bits_of(max), at);
 	return a >> count;
 }
 
@@ -307,16 +335,16 @@ double zg_quotient(double a, double b) {
 
 // C leaves the cast of a double undefined when the int cannot hold it. Both limits are powers of 2,
 // so they are exact.
-int64_t zg_div_float(double a, double b) {
+int64_t zg_div_float(double a, double b, const char *at) {
 	if (b == 0) {
-		raise_error("division by zero");
+		raise_sides("division by zero", zg_float_to_str(a), " // ", zg_float_to_str(b), at);
 	}
 	double quotient = a / b;
 	if (quotient != quotient) {
-		raise_error("NaN is not an int");
+		raise_sides("NaN is not an int", zg_float_to_str(a), " // ", zg_float_to_str(b), at);
 	}
 	if (quotient < -0x1p63 || quotient >= 0x1p63) {
-		raise_error("int overflow");
+		raise_sides("int overflow", zg_float_to_str(a), " // ", zg_float_to_str(b), at);
 	}
 	int64_t whole = (int64_t)quotient; // toward zero; one with a fraction is far from the limits
 	if (b > 0) {

@@ -243,7 +243,9 @@ fn program(files: str, tested: str) -> str {
 		mut public := ""
 		mut others := ""
 		mut body := ""
+		file := emit.c_shown(source.file_name(src))
 		mut pos := syntax.first_definition(src)
+		mut line := source.line_of(src, pos)
 		for pos < len(src) {
 			if syntax.definition(src, pos) == "fn" {
 				signature := f"{emit.signature(src, pos, functions)};\n"
@@ -252,7 +254,7 @@ fn program(files: str, tested: str) -> str {
 				} else {
 					others = others + signature
 				}
-				body = body + f"\n{emit.function(src, pos, functions)}"
+				body = body + f"\n{emit.function(src, pos, functions, line, file)}"
 			}
 			if syntax.is_test(src, pos) {
 				calls = calls + emit.test_call(src, pos)
@@ -263,7 +265,9 @@ fn program(files: str, tested: str) -> str {
 			if syntax.definition(src, pos) == "enum" {
 				body = body + f"\n{emit.enum_functions(src, pos, functions)}"
 			}
+			before := pos
 			pos = token.next(src, syntax.read_definition(src, pos))
+			line = source.line_from(src, before, line, pos)
 		}
 		if not source.is_c() {
 			if at > 0 {
@@ -308,7 +312,7 @@ fn runtime_code(name: str) -> str {
 	for pos < len(src) {
 		if syntax.definition(src, pos) == "fn" {
 			signatures = signatures + f"{emit.signature(src, pos, functions)};\n"
-			body = body + f"\n{emit.function(src, pos, functions)}"
+			body = body + f"\n{emit.function(src, pos, functions, 1, name)}"
 		}
 		pos = token.next(src, syntax.read_definition(src, pos))
 	}

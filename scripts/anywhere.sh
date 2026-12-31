@@ -3,8 +3,8 @@
 # Copyright (c) 2026 cmj
 
 # Proves that zerg finds its runtime and the standard library from any folder, also when
-# scripts/install.sh installed them, and says so when there is none, and that an import starts at the
-# folder of the source. It runs from the root of the repository, after make build.
+# scripts/install.sh installed them, and says so when there is none, that an import starts at the
+# folder of the source, and that an error of a program does not tell where it was built. It runs from the root of the repository, after make build.
 set -eu
 unset ZERG_DEBUG_CC # as a user runs zerg
 
@@ -96,6 +96,26 @@ imports "$dir/The src:2/good" "$dir/The src:2/bad" "$dir/The src:2/"
 if [ -e "THE SRC:2" ]; then # the file system takes a name in any case
 	imports "THE SRC:2/GOOD" "THE SRC:2/BAD" "THE SRC:2/"
 fi
+
+# An error in an imported file names that file from the folder of the main one.
+printf 'pub fn of(n: int, parts: int) -> int {\n\treturn n // parts\n}\n' >"The src:2/a/half.zg"
+printf 'import "pkg:a/half"\n\nfn main() {\n\tprint half.of(1, 0)\n}\n' >"The src:2/raise.zg"
+raises() {
+	code=0
+	"$1" >said 2>&1 || code=$?
+	[ "$code" = 2 ] || fail "an error, $2: the program exits $code"
+	[ "$(cat said)" = "a/half.zg:2:9: division by zero: n // parts: 1 // 0" ] || fail "an error, $2: it says: $(cat said)"
+	echo "ok    an error, $2"
+}
+"$root/bin/zerg" "The src:2/raise.zg" -o main || fail "an error: zerg does not compile"
+raises ./main "built from the folder above"
+(cd "The src:2/a" && "$root/bin/zerg" ../raise.zg -o "$dir/main") || fail "an error: zerg does not compile"
+raises ./main "built from a folder below"
+"$root/bin/zerg" build -c "$dir/The src:2/raise.zg" -o main.c || fail "an error: zerg does not write its C"
+cc -std=c17 main.c -o main || fail "an error: cc does not build the C"
+raises ./main "built from one C file"
+rm main.c "The src:2/raise.zg" "The src:2/a/half.zg"
+
 cp -R "The src:2/." .
 imports good bad ""
 imports ./good ./bad ./

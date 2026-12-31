@@ -115,6 +115,8 @@ c_of() {
 	tr @ "$1" <c.in >c_of.zg
 	ZERG_TEST_C="$dir/$2" PATH="$dir/cc:$PATH" zerg c_of.zg -o c_of >said 2>&1 || true
 	[ -s "$2" ] || fail "the C of the lines inside brackets: zerg says $(cat said)"
+	# Only the line and the column of the place of an operator differ.
+	perl -pi -e 's/"c_of\.zg:\d+:\d+\\000/"c_of.zg:\\000/g' "$2"
 }
 c_of '\n' several.c
 c_of ' ' one.c

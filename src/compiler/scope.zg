@@ -226,7 +226,7 @@ pub const BUILTINS := ":arg:=str(int,):program_folder:=str():file_exists:=bool(s
 # names in C. Those that start with UNCHECKED are an operator of C, and are right only where C defines the result.
 pub const RUNTIME := (
 	":zg_read_file:=str(str,):zg_read_bytes:=list[byte](str,):zg_write_file:=(str,str,):zg_find:=int(str,str,int,):"
-	+ "zg_raise:=(str,):zg_unchecked_add:=int(int,int,):zg_unchecked_sub:=int(int,int,):"
+	+ "zg_raise:=(str,str,place,):zg_unchecked_add:=int(int,int,):zg_unchecked_sub:=int(int,int,):"
 	+ "zg_unchecked_mul:=int(int,int,):zg_unchecked_div:=int(int,int,):zg_unchecked_mod:=int(int,int,):"
 	+ "zg_unchecked_and:=int(int,int,):zg_unchecked_or:=int(int,int,):zg_unchecked_xor:=int(int,int,):"
 	+ "zg_unchecked_shl:=int(int,int,):zg_unchecked_shr:=int(int,int,):"
@@ -391,6 +391,12 @@ pub fn is_type(word: str) -> bool {
 	return has(TYPES, word)
 }
 
+# Tells whether word is the type of a place of the program, where an operation raises. Only a file of the runtime or of
+# the standard library has it, and only takes one and passes it on: C has a pointer to a literal for it.
+fn is_place_type(src: str, word: str) -> bool {
+	return word == "place" and source.is_std(source.module(src))
+}
+
 pub fn is_list(typ: str) -> bool {
 	return len(typ) > 4 and byte_at(typ, 4) == 91
 }
@@ -462,7 +468,7 @@ pub fn type_name(src: str, typ: str) -> str {
 pub fn named_type(src: str, pos: int, functions: str) -> str {
 	word := token.text(src, pos)
 	return list_of(named_type(src, syntax.item_type(src, pos), functions)) if word == "list"
-	return word if is_type(word)
+	return word if is_type(word) or is_place_type(src, word)
 	return defined_at(src, pos, functions)
 }
 
@@ -550,7 +556,7 @@ pub fn check_type(src: str, start: int, functions: str) {
 	if name != pos {
 		check_module(src, pos, functions)
 	}
-	if not is_type(word) {
+	if not is_type(word) and not is_place_type(src, word) {
 		typ := defined_at(src, pos, functions)
 		path := module_of(typ)
 		if name != pos and is_defined(path_of(src, pos, functions)) {

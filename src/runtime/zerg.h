@@ -64,6 +64,9 @@ void zg_test(const char *name, void (*test)(void));
 
 // Every function below takes over the strs and the lists it is given, and gives its result to the caller.
 // What cannot be done raises a runtime exception: the program says why and exits 2.
+//
+// The last parameter of a function that says where it raises is at, a place of the program: its file, line and column,
+// a zero byte, and the code there, as "main.zg:4:9\0a + b".
 
 zg_str *zg_keep(zg_str *s); // one more owner
 void zg_drop(zg_str *s);    // one owner less
@@ -75,13 +78,13 @@ void zg_drop_box(zg_box *box); // needs no more of the C stack for a deep value
 
 // int.zg defines zg_add to zg_neg, and bits.zg zg_and to zg_shr, so C that a program gives to the builtin cc does not
 // have them.
-int64_t zg_add(int64_t a, int64_t b);
-int64_t zg_sub(int64_t a, int64_t b);
-int64_t zg_mul(int64_t a, int64_t b);
-int64_t zg_div(int64_t a, int64_t b); // rounds so that zg_mod is never negative
-int64_t zg_mod(int64_t a, int64_t b);
-int64_t zg_pow(int64_t a, int64_t b);
-int64_t zg_neg(int64_t a);
+int64_t zg_add(int64_t a, int64_t b, const char *at);
+int64_t zg_sub(int64_t a, int64_t b, const char *at);
+int64_t zg_mul(int64_t a, int64_t b, const char *at);
+int64_t zg_div(int64_t a, int64_t b, const char *at); // rounds so that zg_mod is never negative
+int64_t zg_mod(int64_t a, int64_t b, const char *at);
+int64_t zg_pow(int64_t a, int64_t b, const char *at);
+int64_t zg_neg(int64_t a, const char *at);
 
 // The bits of an int are its two's complement. A shift raises unless count is from 0 up to, but not
 // including, the number of bits of the type; what zg_shl moves out is lost.
@@ -89,23 +92,23 @@ int64_t zg_and(int64_t a, int64_t b);
 int64_t zg_or(int64_t a, int64_t b);
 int64_t zg_xor(int64_t a, int64_t b);
 int64_t zg_not(int64_t a);
-int64_t zg_shl(int64_t a, int64_t count);
-int64_t zg_shr(int64_t a, int64_t count); // keeps the sign
+int64_t zg_shl(int64_t a, int64_t count, const char *at);
+int64_t zg_shr(int64_t a, int64_t count, const char *at); // keeps the sign
 
 // The same for a uint, a byte or a rune: max is the largest value of the type, and tells which
 // one it is.
-uint64_t zg_add_unsigned(uint64_t max, uint64_t a, uint64_t b);
-uint64_t zg_sub_unsigned(uint64_t max, uint64_t a, uint64_t b);
-uint64_t zg_mul_unsigned(uint64_t max, uint64_t a, uint64_t b);
-uint64_t zg_div_unsigned(uint64_t max, uint64_t a, uint64_t b);
-uint64_t zg_mod_unsigned(uint64_t max, uint64_t a, uint64_t b);
-uint64_t zg_pow_unsigned(uint64_t max, uint64_t a, uint64_t b);
+uint64_t zg_add_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at);
+uint64_t zg_sub_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at);
+uint64_t zg_mul_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at);
+uint64_t zg_div_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at);
+uint64_t zg_mod_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at);
+uint64_t zg_pow_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at);
 uint64_t zg_and_unsigned(uint64_t max, uint64_t a, uint64_t b);
 uint64_t zg_or_unsigned(uint64_t max, uint64_t a, uint64_t b);
 uint64_t zg_xor_unsigned(uint64_t max, uint64_t a, uint64_t b);
 uint64_t zg_not_unsigned(uint64_t max, uint64_t a);
-uint64_t zg_shl_unsigned(uint64_t max, uint64_t a, int64_t count);
-uint64_t zg_shr_unsigned(uint64_t max, uint64_t a, int64_t count);
+uint64_t zg_shl_unsigned(uint64_t max, uint64_t a, int64_t count, const char *at);
+uint64_t zg_shr_unsigned(uint64_t max, uint64_t a, int64_t count, const char *at);
 
 // A float is a double, and its arithmetic is that of IEEE-754, so it never raises. Only the int of
 // zg_div_float may not exist.
@@ -113,7 +116,7 @@ double zg_add_float(double a, double b);
 double zg_sub_float(double a, double b);
 double zg_mul_float(double a, double b);
 double zg_quotient(double a, double b);
-int64_t zg_div_float(double a, double b); // zg_quotient, rounded in the direction of zg_div
+int64_t zg_div_float(double a, double b, const char *at); // zg_quotient, rounded in the direction of zg_div
 double zg_pow_float(double a, int64_t b);
 double zg_neg_float(double a);
 
@@ -161,8 +164,9 @@ void zg_insert(zg_list **list, int64_t i, const void *from);
 void zg_pop(zg_list **list, void *to);
 void zg_remove(zg_list **list, int64_t i, void *to);
 
-// For the runtime in Zerg: ends the program with a runtime error.
-void zg_raise(zg_str *why);
+// For the runtime in Zerg: ends the program with a runtime error at a place, and shows the values there, which may be
+// empty.
+void zg_raise(zg_str *why, zg_str *values, const char *at);
 
 // The files of the system, for the standard library: no other file of Zerg can call these.
 zg_str *zg_read_file(zg_str *path); // the whole file, which is UTF-8

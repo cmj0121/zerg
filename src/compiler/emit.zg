@@ -356,11 +356,15 @@ pub fn signature(src: str, pos: int, functions: str) -> str {
 	return result + c_name(source.module(src), token.text(src, syntax.name_of(src, pos))) + f"({params})"
 }
 
+# The characters of a C string that shows text as it is.
+pub fn c_shown(text: str) -> str {
+	return constant.c_text(bytes.replace(bytes.replace(text, "\\", "\\\\"), "\"", "\\\""))
+}
+
 # The C that runs the test at pos, and prints its file and its name.
 pub fn test_call(src: str, pos: int) -> str {
 	word := token.text(src, syntax.name_of(src, pos))
-	file := bytes.replace(bytes.replace(source.file_name(src), "\\", "\\\\"), "\"", "\\\"")
-	return f"\tzg_test(\"{constant.c_text(file)}  {word}\", {c_name(source.module(src), word)});\n"
+	return f"\tzg_test(\"{c_shown(source.file_name(src))}  {word}\", {c_name(source.module(src), word)});\n"
 }
 
 # The C name of a function: f_f in the file zerg is given, m1a1b_f in a/b.zg, and std2io_f in io.zg of
@@ -401,6 +405,7 @@ fn c_type(typ: str) -> str {
 		"byte" => return "uint8_t "
 		"rune" => return "uint32_t "
 		"float" => return "double "
+		"place" => return "const char *"
 	}
 	return "zg_list *" if scope.is_list(typ)
 	return "number\t" if type.is_open(typ)
@@ -411,11 +416,13 @@ fn c_type(typ: str) -> str {
 }
 
 # The C of the function at pos. It releases its parameters, but not one with a &mut: that is a pointer to the variable
-# of the caller, which still owns the value.
-pub fn function(src: str, pos: int, functions: str) -> str {
+# of the caller, which still owns the value. line is that of pos, and file is c_shown of the name of the file. "fn"
+# among the variables has the three for the last statement, so no line is counted from the start of the file.
+pub fn function(src: str, pos: int, functions: str, line: int, file: str) -> str {
 	end := syntax.params_end(src, pos)
 	mut code := signature(src, pos, functions) + " {\n"
-	mut variables := ":return:=" + scope.type_of(functions, token.text(src, syntax.name_of(src, pos))) + ":"
+	result := scope.type_of(functions, token.text(src, syntax.name_of(src, pos)))
+	mut variables := f":return:={result}:fn:={pos} {line} {file}:"
 	mut own := ""
 	mut at := token.next(src, syntax.params(src, pos))
 	for at < end {
@@ -477,16 +484,19 @@ fn block(src: str, start: int, functions: str, around: str, live: str, own: str,
 	mut mine := own
 	mut returned := false
 	mut more := token.text(src, pos) != "}"
+	mut line := line_at(src, pos, around)
+	file := file_at(around)
 	for more {
+		here := scope.declare(variables, "fn", f"{pos} {line} {file}")
 		name := syntax.declared(src, pos)
 		if name < 0 {
-			code = code + stmt(src, pos, functions, variables, mine + live)
+			code = code + stmt(src, pos, functions, here, mine + live)
 		} else {
 			mut wanted := "int"
 			if syntax.declared_type(src, name) >= 0 {
 				wanted = scope.named_type(src, syntax.declared_type(src, name), functions)
 			}
-			value := typed(given(src, syntax.declared_value(src, name), functions, variables), wanted)
+			value := typed(given(src, syntax.declared_value(src, name), functions, here), wanted)
 			word := token.text(src, name)
 			typ := step_type(value)
 			variables = scope.declare(variables, word, meaning(src, name, typ, variables))
@@ -495,11 +505,28 @@ fn block(src: str, start: int, functions: str, around: str, live: str, own: str,
 			mine = release(variable, typ) + mine
 		}
 		returned = syntax.is_final(src, pos)
+		before := pos
 		pos = token.next(src, syntax.read_stmt(src, pos, 0))
+		line = source.line_from(src, before, line, pos)
 		more = token.text(src, start) == "{" and token.text(src, pos) != "}"
 	}
 	return code + "}\n" if returned
 	return code + mine + leave + "}\n"
+}
+
+# The line of pos, counted from the last statement, which "fn" among the variables tells.
+fn line_at(src: str, pos: int, variables: str) -> int {
+	from := scope.value_of(variables, "fn")
+	start := bytes.up_to(from, 0, " ")
+	line := bytes.up_to(from, len(start) + 1, " ")
+	return source.line_from(src, integer.number(start), integer.number(line), pos)
+}
+
+# The name of the file, as "fn" among the variables has it.
+fn file_at(variables: str) -> str {
+	from := scope.value_of(variables, "fn")
+	line := len(bytes.up_to(from, 0, " ")) + 1
+	return slice(from, line + len(bytes.up_to(from, line, " ")) + 1, len(from))
 }
 
 # A statement that declares nothing, or an elif, which is the if in an else. C may take a loop with a condition for
@@ -581,7 +608,7 @@ fn assertion(src: str, pos: int, functions: str, variables: str) -> str {
 	at := token.next(src, pos)
 	end := syntax.read_expr(src, at, 0)
 	said := f"{source.place(src, pos)}: assert failed: {syntax.on_one_line(src, at, end)}"
-	where := constant.c_text(bytes.replace(bytes.replace(said, "\\", "\\\\"), "\"", "\\\""))
+	where := c_shown(said)
 	op := comparison(src, at, end)
 	if op < 0 {
 		value := expr(src, at, functions, variables)
@@ -889,7 +916,8 @@ fn equal_step(src: str, pos: int, name: str, typ: str, functions: str, variables
 #
 # The steps of an expression made only of INTs have an open type, as in type.zg, and their C has a
 # gap where it depends on the type: "number\t", "_number\t(" and "_number\t;". typed fills them once
-# the type is known. In an exponent they are named after "exponent", since that of a float is an int.
+# the type is known, and "_number\t, " before the place of an operator. In an exponent they are named after "exponent",
+# since that of a float is an int.
 # The items of a list have the gap "&number\t" too, and those of an empty list "&empty\t".
 # No other C has a tab after a word, so the count of a shift, which may be any expression, holds none.
 
@@ -978,8 +1006,22 @@ fn items(typ: str) -> str {
 
 # The C in code with the gaps named mark filled for typ, or renamed when that is "exponent".
 fn fill(code: str, mark: str, typ: str) -> str {
-	calls := bytes.replace(bytes.replace(code, f"&{mark}\t", items(typ)), f"_{mark}\t(", open_call(typ))
+	placed := fill_places(code, f"_{mark}\t, ", typ)
+	calls := bytes.replace(bytes.replace(placed, f"&{mark}\t", items(typ)), f"_{mark}\t(", open_call(typ))
 	return bytes.replace(bytes.replace(calls, f"_{mark}\t;", number_end(typ)), f"{mark}\t", c_type(typ))
+}
+
+# The same for the gap before each place, which ends its line. An operator on two floats takes none.
+fn fill_places(code: str, gap: str, typ: str) -> str {
+	return bytes.replace(code, gap, "_exponent\t, ") if typ == "exponent"
+	return bytes.replace(code, gap, ", ") if typ != "float"
+	mut left := code
+	mut at := bytes.after_part(left, gap)
+	for at >= 0 {
+		left = slice(left, 0, at - len(gap)) + ");" + slice(left, at + len(bytes.up_to(left, at, "\n")), len(left))
+		at = bytes.after_part(left, gap)
+	}
+	return left
 }
 
 # What ends a number in decimal in C.
@@ -1124,8 +1166,9 @@ fn add_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	mut op := syntax.read_mul(src, pos, 0)
 	for syntax.is_term(token.text(src, op)) {
 		at := token.next(src, op)
-		left = binary(op, token.text(src, op), left, mul_expr(src, at, functions, variables))
-		op = syntax.read_mul(src, at, 0)
+		end := syntax.read_mul(src, at, 0)
+		left = binary(src, pos, op, end, left, mul_expr(src, at, functions, variables), variables)
+		op = end
 	}
 	return left
 }
@@ -1139,9 +1182,52 @@ fn common(left: str, right: str) -> str {
 	return step_type(left)
 }
 
-# The step of the operator at op, which is word. Only '+' takes a str, and joins it. The two sides of
+# The place that an operation gets as its last argument, as zerg.h tells it: where the code from pos up to end is, and
+# that code, whose operator is at op. A long side is cut, so the C of a long chain of operators stays short.
+fn place_text(src: str, pos: int, op: int, end: int, variables: str) -> str {
+	mut code := ""
+	if end - pos <= 2 * SIDE {
+		code = syntax.on_one_line(src, pos, end)
+	} else {
+		if op > pos {
+			code = f"{side(src, pos, op)} "
+		}
+		code = f"{code}{token.text(src, op)} {side(src, token.next(src, op), end)}"
+	}
+	return f", \"{file_at(variables)}:{line_at(src, pos, variables)}:{pos - source.line_start(src, pos) + 1}\\000{c_shown(code)}\""
+}
+
+# How many bytes of each side of an operator an error shows, when both are longer.
+const SIDE := 60
+
+# The code from pos up to end, or only the tokens at its start when it is long.
+fn side(src: str, pos: int, end: int) -> str {
+	mut at := pos
+	for at < end and token.token_end(src, at) - pos <= SIDE {
+		at = token.next(src, at)
+	}
+	return syntax.on_one_line(src, pos, end) if at >= end
+	return "..." if at == pos
+	return f"{syntax.on_one_line(src, pos, at)} ..."
+}
+
+# The same for an operation on numbers of the type typ. Without a type yet, a gap is before it.
+fn number_place(src: str, pos: int, op: int, end: int, variables: str, typ: str) -> str {
+	at := place_text(src, pos, op, end, variables)
+	return f"_number\t{at}" if type.is_open(typ)
+	return at
+}
+
+# Tells whether the operator word raises for some values of the type typ.
+fn raises(word: str, typ: str) -> bool {
+	return false if typ == "str" or word == "/" or word == "&" or word == "|" or word == "^"
+	return typ != "float" or word == "//"
+}
+
+# The step of the operator at op, for the code from pos up to end. Only '+' takes a str, and joins it. The two sides of
 # a '/' become doubles as they are given to zg_quotient, as float(x) does it.
-fn binary(op: int, word: str, left: str, right: str) -> str {
+fn binary(src: str, pos: int, op: int, end: int, left: str, right: str, variables: str) -> str {
+	word := token.text(src, op)
 	mut typ := common(left, right)
 	if type.is_open(typ) and (type.is_whole(word) or word == "//") {
 		typ = type.common_open(typ, "whole")
@@ -1161,31 +1247,40 @@ fn binary(op: int, word: str, left: str, right: str) -> str {
 		result = "float"
 		start = "zg_quotient("
 	}
+	mut at := ""
+	if raises(word, typ) {
+		at = number_place(src, pos, op, end, variables, typ)
+	}
 	code := step_code(typed(left, typ)) + step_code(typed(right, typ))
-	return step(result, op, code, start + f"{step_name(left)}, {step_name(right)})")
+	return step(result, op, code, start + f"{step_name(left)}, {step_name(right)}{at})")
 }
 
-# The step of the '**' at op.
-fn power_step(op: int, left: str, right: str) -> str {
+# The step of the '**' at op, for the code from pos up to end.
+fn power_step(src: str, pos: int, op: int, end: int, left: str, right: str, variables: str) -> str {
 	typ := step_type(left)
 	mut exponent := typed(right, "int")
 	if typ != "float" {
 		if not type.is_open(typ) or not type.is_open(step_type(right)) or step_type(right) == "signed" {
-			return binary(op, "**", left, right)
+			return binary(src, pos, op, end, left, right, variables)
 		}
 		exponent = right
 	}
+	mut at := ""
+	if raises("**", typ) {
+		at = number_place(src, pos, op, end, variables, typ)
+	}
 	code := step_code(left) + fill(step_code(exponent), "number", "exponent")
-	return step(typ, op, code, f"zg_pow{open_call(typ)}{step_name(left)}, {step_name(exponent)})")
+	return step(typ, op, code, f"zg_pow{open_call(typ)}{step_name(left)}, {step_name(exponent)}{at})")
 }
 
-# The step of the shift at op, which run does. It has the type of its left side.
-fn shift(op: int, run: str, left: str, count: str) -> str {
+# The step of the shift at op, for the code from pos up to end. It has the type of its left side.
+fn shift(src: str, pos: int, op: int, end: int, left: str, count: str, variables: str) -> str {
 	value := as_whole(left)
 	typ := step_type(value)
+	at := number_place(src, pos, op, end, variables, typ)
 	return step(
 		typ, op, step_code(value) + step_code(count),
-		f"{run}{open_call(typ)}{step_name(value)}, {step_name(count)})"
+		f"{operation(token.text(src, op))}{open_call(typ)}{step_name(value)}, {step_name(count)}{at})"
 	)
 }
 
@@ -1218,13 +1313,14 @@ fn mul_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	mut op := syntax.read_unary(src, pos, 0)
 	for syntax.is_factor(token.text(src, op)) {
 		at := token.next(src, op)
+		end := syntax.read_unary(src, at, 0)
 		right := unary_expr(src, at, functions, variables)
 		if syntax.is_shift(token.text(src, op)) {
-			left = shift(op, operation(token.text(src, op)), left, typed(right, "int"))
+			left = shift(src, pos, op, end, left, typed(right, "int"), variables)
 		} else {
-			left = binary(op, token.text(src, op), left, right)
+			left = binary(src, pos, op, end, left, right, variables)
 		}
-		op = syntax.read_unary(src, at, 0)
+		op = end
 	}
 	return left
 }
@@ -1243,7 +1339,11 @@ fn unary_expr(src: str, pos: int, functions: str, variables: str) -> str {
 			typ = "int"
 			value = typed(value, typ)
 		}
-		return step(typ, pos, step_code(value), f"zg_neg{open_call(typ)}{step_name(value)})")
+		mut at := ""
+		if typ != "float" {
+			at = number_place(src, pos, pos, syntax.read_unary(src, pos, 0), variables, typ)
+		}
+		return step(typ, pos, step_code(value), f"zg_neg{open_call(typ)}{step_name(value)}{at})")
 	}
 	if token.text(src, pos) == "~" {
 		value := as_whole(unary_expr(src, token.next(src, pos), functions, variables))
@@ -1257,7 +1357,8 @@ fn power_expr(src: str, pos: int, functions: str, variables: str) -> str {
 	left := primary(src, pos, functions, variables)
 	op := syntax.read_primary(src, pos, 0)
 	if token.text(src, op) == "**" {
-		return power_step(op, left, unary_expr(src, token.next(src, op), functions, variables))
+		right := unary_expr(src, token.next(src, op), functions, variables)
+		return power_step(src, pos, op, syntax.read_unary(src, pos, 0), left, right, variables)
 	}
 	return left
 }

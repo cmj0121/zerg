@@ -283,15 +283,12 @@ pub fn file_name(src: str) -> str {
 
 # Where the line of pos starts.
 pub fn line_start(src: str, pos: int) -> int {
-	mut line := source_start(src)
-	mut i := line
-	for i < pos {
-		if byte_at(src, i) == 10 or (byte_at(src, i) == 13 and bytes.is_joined(src, i)) {
-			line = i + 1
-		}
-		i = i + 1
+	first := source_start(src)
+	mut start := pos
+	for start > first and not bytes.is_line_end(src, start - 1) {
+		start = start - 1
 	}
-	return line
+	return start
 }
 
 # The number of the line of pos, from 1. It is counted from the start of the file, so a declaration of a program

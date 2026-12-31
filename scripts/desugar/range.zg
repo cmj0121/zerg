@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The sugar: `for i in a..b`
+fn bound(name: str, n: &mut int) -> int {
+	n = n + 2
+	print name
+	return n
+}
+
+fn upto(n: uint) -> uint {
+	mut sum := uint(0)
+	for i in 0..n {  # up to n
+		if i == 1 {
+			continue
+		}
+		sum = sum + i
+	}
+	return sum
+}
+
+fn main() {
+	print upto(4)
+	mut n := 0
+	for i in bound("a", n)..=bound("b", n) {
+		n = 9
+		for i in 0..2 {
+			print i
+		}
+		print i
+	}
+	for b in 254..=byte(255) {
+		print b
+	}
+	for r in 'a'..='c' {
+		if r == 'b' {
+			break
+		}
+		print r
+	}
+	for i in 9223372036854775806..=9223372036854775807 {
+		print i
+	}
+	for i in 3..3 {}
+	for i in -1..n {}
+}

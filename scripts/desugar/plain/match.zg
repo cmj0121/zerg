@@ -1,0 +1,159 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The sugar: `match`
+import "strings"
+
+const TAB := 9
+
+const YES := true
+
+const NO := false
+
+enum Shape {
+	Empty
+	Rect(int, int)
+}
+
+fn next(n: &mut int) -> int {
+	n = n + 1
+	return n
+}
+
+fn moved(n: &mut int) -> bool {
+	n = n + 1
+	return false
+}
+
+fn kind(c: int, strict: bool) -> str {
+	# the kind
+	# a tab
+	if c == TAB {
+		return "tab"  # \t
+	} else {
+		# after it
+		if c == 10 or c == -13 {  # both
+			return "line"
+		} else {
+			if (c == 1 or c == 2) and (strict or c == 2) {
+				return "low"
+			} else {
+				if c > 90 {
+					print "large"
+				} else {
+					if c == 99 {
+						print "never"
+					}
+					# nothing else
+				}
+			}
+		}
+	}  # done
+	return "other"
+}
+
+# The value is worked out once, and the condition of a case may change the variable.
+fn once() {
+	mut n := 0
+	value2 := next(n) + 0
+	if value2 == 5 {
+		print "five"
+	} else {
+		if value2 == 1 {
+			print "one"
+		}
+	}
+	value3 := n
+	if moved(n) {
+		print "never"
+	} else {
+		if value3 == 1 {
+			print "still one, now " + str(n)
+		} else {
+			if value3 == 2 {
+				print "two"
+			}
+		}
+	}
+	_ := next(n)
+	if n == 7 {
+		print "seven"
+	} else {
+		print n
+	}
+}
+
+# A match on a bool ends every path.
+fn both(b: bool) -> int {
+	if b == true {
+		return 1
+	} else {
+		return 0
+	}
+}
+
+fn named(b: bool) -> int {
+	if b == YES and b {
+		return 1
+	} else {
+		if b == YES {
+			return 2
+		} else {
+			return 3
+		}
+	}
+}
+
+fn only(n: int) -> int {
+	if true {
+		x := n + 1
+		print x
+	}
+	x := "text"
+	_ := n * 2
+	print x
+	y := n + 2
+	return y
+}
+
+# This match is no sugar, but what is in its cases may be.
+fn area(s: Shape, b: bool) -> int {
+	match s {
+		Shape.Empty => {
+			# empty
+			if b {
+				return 0
+			}
+		}
+		Shape.Rect(w, h) if w == h => {
+			if w == 1 {
+				return 1
+			} else {
+				return w * h
+			}
+		}
+		Shape.Rect(w, _) => {
+			if b {
+				return w
+			}
+		}
+		_ => {}
+	}
+	return -1
+}
+
+fn main() {
+	for c in [9, 10, -13, 1, 2, 91, 3] {
+		print kind(c, false)
+	}
+	print kind(1, true)
+	once()
+	print both(true) + both(false)
+	print [named(true), named(false), only(4)]
+	print [area(Shape.Empty, true), area(Shape.Empty, false), area(Shape.Rect(3, 3), true)]
+	print [area(Shape.Rect(1, 1), true), area(Shape.Rect(2, 3), true), area(Shape.Rect(2, 3), false)]
+	value4 := strings.find("abc", "c", 0)
+	if value4 == 2 {
+		print "found"
+	}
+}

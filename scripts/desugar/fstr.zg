@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The sugar: `f"a {x}"`
+const LIMIT := 7
+
+const TEXT := f"{LIMIT}!"
+
+fn twice(s: str) -> str {
+	return f"{s}{s}"
+}
+
+fn main() {
+	n := 3
+	s := "ab"
+	print TEXT
+	print f""
+	print f"{n}"
+	print f"line {n + 1}: {'}'}"
+	print f"{{{n}}} }}{{ \"\\\n"
+	print s + f"{n}!" + s
+	print f"{n}!" + s == s + f"{n}"
+	print twice(f"{s} {-n}")
+	if len(f"{s}{n}") == 3 and not (f"{n}" == "4") {
+		print [f"a{x}" for x in [1, 2] if f"{x}" != "1"]
+	}
+}

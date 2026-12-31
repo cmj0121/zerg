@@ -8,8 +8,8 @@
 #
 # Among the warnings of a function are notes about its variables, which end with a zero byte too: "declared 12",
 # "mut 12" or "taken 12" where the one whose name is at 12 is declared, without a mut, with it or by a case,
-# "read 12" where a value reads it, and "changed 12" where something changes it. unneeded turns them into warnings,
-# once it has all of the function.
+# "read 12" where a value reads it, "changed 12" where something changes it, and "runs 12 34" where the value at 34, a
+# part of a change of it, calls a function. unneeded turns them into warnings, once it has all of the function.
 #
 # Among those of a file are notes about its functions: "fn 12" where the one whose name is at 12 is declared, without
 # a pub, "call f" where a value calls f, and "self f" where f calls itself. uncalled turns them into warnings, once it
@@ -244,13 +244,13 @@ fn unneeded(src: str, own: str, found: str, functions: str) -> str {
 		if what == "declared" or what == "mut" or what == "taken" {
 			place := slice(entry, len(what) + 1, len(entry))
 			if bytes.after_part(notes, "\0" + note("read", place)) < 0 {
-				all = all + report_unread(src, integer.number(place), what, functions)
+				all = all + report_unread(src, integer.number(place), what, found, functions)
 			} elif what == "mut" and bytes.after_part(notes, "\0" + note("changed", place)) < 0 {
 				all = all + report_unchanged(src, integer.number(place))
 			}
 		} elif entry == f"call {own}" {
 			all = all + note("self", own)
-		} elif what != "read" and what != "changed" {
+		} elif what != "read" and what != "changed" and what != "runs" {
 			all = all + f"{entry}\0"
 		}
 		at = at + len(entry) + 1
@@ -258,8 +258,9 @@ fn unneeded(src: str, own: str, found: str, functions: str) -> str {
 	return all
 }
 
-# L201: nothing reads the variable whose name is at pos. what is the word of its note.
-fn report_unread(src: str, pos: int, what: str, functions: str) -> str {
+# L201: nothing reads the variable whose name is at pos. what is the word of its note, and found has those of its
+# function.
+fn report_unread(src: str, pos: int, what: str, found: str, functions: str) -> str {
 	word := token.text(src, pos)
 	mut help := f"write _ in place of {word}"
 	if what != "taken" {
@@ -274,7 +275,7 @@ fn report_unread(src: str, pos: int, what: str, functions: str) -> str {
 		}
 	}
 	if what == "mut" {
-		help = help + f"; also remove each change of {word}"
+		help = help + f"; also remove each change of {word}{kept(src, pos, found)}"
 	}
 	return report(
 		src, pos, "L201",
@@ -282,6 +283,28 @@ fn report_unread(src: str, pos: int, what: str, functions: str) -> str {
 		f"nothing reads {word} after line {source.line_of(src, pos)} declares it",
 		help
 	)
+}
+
+# What to write in place of the changes of the variable whose name is at pos that call a function, or "" without one.
+fn kept(src: str, pos: int, found: str) -> str {
+	start := f"runs {pos} "
+	mut lines := ""
+	mut at := 0
+	for at < len(found) {
+		entry := bytes.up_to(found, at, "\0")
+		if bytes.has_at(entry, 0, start) {
+			value := integer.number(slice(entry, len(start), len(entry)))
+			if lines == "" {
+				lines = ", but write "
+			} else {
+				lines = lines + ", "
+			}
+			shown := syntax.on_one_line(src, value, syntax.read_value(src, value, 0))
+			lines = lines + f"_ := {shown} on line {source.line_of(src, value)}"
+		}
+		at = at + len(entry) + 1
+	}
+	return lines
 }
 
 # L203: nothing changes the mut variable whose name is at pos.
@@ -360,7 +383,7 @@ fn block(src: str, start: int, functions: str, around: str) -> str {
 				}
 				if name < 0 and syntax.kind(src, pos) == "NAME" and scope.is_place(src, pos, variables) {
 					# A change of a variable reads what is in its indexes and after them, but not the variable.
-					found = found + changed(src, pos, variables)
+					found = found + changed(src, pos, variables) + runs(src, pos, end, functions, variables)
 					found = found + tokens(src, token.next(src, pos), end, false, functions, variables)
 				} else {
 					found = found + values(src, first_value(src, pos), end, functions, variables)
@@ -527,6 +550,25 @@ fn changes(src: str, pos: int, functions: str, variables: str) -> str {
 # The note that the variable at pos changes, or a part of it.
 fn changed(src: str, pos: int, variables: str) -> str {
 	return note("changed", scope.declared_at(variables, token.text(src, pos)))
+}
+
+# The notes of the values that call a function in the change from pos up to end of the variable at pos: its indexes, and
+# what it gives to the variable.
+fn runs(src: str, pos: int, end: int, functions: str, variables: str) -> str {
+	mut found := ""
+	mut at := pos
+	for at < end {
+		word := token.text(src, at)
+		at = token.next(src, at)
+		if (word == "[" or word == "=" or word == "(" or word == ",") and token.text(src, at) != ")" {
+			last := syntax.read_value(src, at, 0)
+			if has_call(src, at, last, functions) {
+				found = found + note("runs", f"{scope.declared_at(variables, token.text(src, pos))} {at}")
+			}
+			at = last
+		}
+	}
+	return found
 }
 
 # Tells whether the token word starts a value that can be a side of an operator.

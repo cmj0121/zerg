@@ -34,6 +34,7 @@ Each step is a target of its own, and `make help` leaves it out:
 | `make examples`  | run every program in `examples/`, and compare what it prints with its `.out`         |
 | `make explain`   | prove what [`zerg lint`](lint.md) says, and that each code has two example programs  |
 | `make why`       | prove that `make build` says why when a mistake keeps `zerg1` from ending            |
+| `make gate`      | prove which pull requests the `design-gate` check stops, with a stand-in for `gh`    |
 | `make limits`    | prove that [a time limit](#the-time-limits) stops only what is too slow or hangs     |
 | `make contract`  | prove that generated C and the runtime keep the [C contract](c-contract.md)          |
 | `make programs`  | run the tests written in Zerg, built with the flags of the C contract                |
@@ -50,13 +51,17 @@ fails for a sugar of [the language](language.md#the-sugar) that has no such prog
 examples, the compiler and every test of `testdata/run` without their sugar.
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar`, and with GCC and Clang on Linux
-`make build selfhost anywhere failures objects cache run testfiles files print fmt desugar vim examples explain`
-and `make limits contract single`, and then `scripts/lint.sh`. The CI of `zerg-testdata` runs the tests with the same
+`make build selfhost anywhere failures objects cache run testfiles files print fmt desugar vim examples explain` and
+`make gate limits contract single`, and then `scripts/lint.sh`. The CI of `zerg-testdata` runs the tests with the same
 compilers once a week, also on macOS. `scripts/with-cc.sh gcc make programs` runs a command with one C compiler as `cc`.
 
-The `design-gate` check fails when a pull request changes the language: `GRAMMAR`, `docs/language.md` or
-`editors/vim`. A person reads the change and adds the label `design-approved`, and the check passes. A new commit takes
-the label away again.
+The `design-gate` check fails when a pull request changes, moves or deletes one of these files:
+
+- the language: `GRAMMAR`, `docs/language.md`, `docs/language.zh-TW.md` and everything in `editors/vim/`
+- the check itself: `.github/workflows/design-gate.yml` and `scripts/design-gate.sh`
+
+A person reads the change and adds the label `design-approved`, and the check passes. A new commit takes the label away
+again. The check also fails, with or without the label, when it cannot read every file that the pull request changes.
 
 ## The time limits
 

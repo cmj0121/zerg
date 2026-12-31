@@ -213,8 +213,8 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 - A `break` and a `continue` become a `goto`, since a `break` of C would only leave the `for (;;)` of a `match`. They
   release the variables inside the loop first. A label that nothing goes to is not written.
 - A `for x in xs` keeps the list as a step before the loop, and takes the item at each place in turn. The step is an
-  owner of the list, so a change of `xs` in the loop makes [a list of its own](#the-runtime) first, and without a change
-  nothing is copied. The list is released after the loop, and before a `return` inside it.
+  owner of the list, so a change of `xs` in the loop makes [a list of its own](#the-owners-of-a-value) first,
+  and without a change nothing is copied. The list is released after the loop, and before a `return` inside it.
 - A `for c in s` keeps the `str` as a step the same way. `zg_next_rune` reads the character at a byte offset and moves
   the offset after it, so the loop takes a time in proportion to the length of `s`.
 - A `for i in a..b` keeps both bounds as steps before the loop, and counts in a variable of C that no name of the
@@ -240,20 +240,28 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 compiled into every binary. It also holds what Zerg can express but must be fast, such as `zg_find`, which searches a
 `str` with `memchr` and `memcmp` for `strings.find`.
 
+- A `str` is UTF-8. Only bytes from outside of the program, a `slice` and a `list[byte]` need a check, and a `slice`
+  only looks at its two ends: whatever else makes a `str` makes it from others.
+- A list is the same C type for every `T`. It points to a `zg_items`, which tells the size of an item, and how to keep,
+  release and compare one and give its text. The C of a program has one more for each `struct` and each `enum`.
+- The runtime finds the digits of a `float` with integers alone, and never calls `pow`, so they are the same on every
+  system.
+
+### The owners of a value
+
+The language says [when a value is copied and released](language.md#a-copy-of-a-value). To copy less, the copies share
+what they hold, and count its owners:
+
 - A `str` has a count of its owners, and a literal is never released. One rule covers ownership: each step that gives a
   `str` owns it, and the step that uses it takes it over. A variable releases its `str` when it gets another value, when
   its block ends, and before a `return`, a `break` or a `continue` that leaves the block. In a `struct` or an `enum`,
   every `str` and every list follows the same rule.
-- A `str` is UTF-8. Only bytes from outside of the program, a `slice` and a `list[byte]` need a check, and a `slice`
-  only looks at its two ends: whatever else makes a `str` makes it from others.
 - A list has a count of its owners too, and follows the same rule, so a copy is one more owner. A change makes a list
   of its own first when there is another owner, so no copy shows it. The room of a list doubles when it is full.
-- A list is the same C type for every `T`. It points to a `zg_items`, which tells the size of an item, and how to keep,
-  release and compare one and give its text. The C of a program has one more for each `struct` and each `enum`.
+- A `box_` of an `enum` that contains itself has one as well. Its content never changes, so it is never copied.
+- A runtime exception calls `exit`, so no owner is taken away, and the system takes back the memory.
 - A list and a `box_` start with a `zg_box`. Its last owner puts it on a list of those that wait, and `zg_drop_box`
   empties them one after another. One inside another waits there too, so a deep value does not make the calls deeper.
-- The runtime finds the digits of a `float` with integers alone, and never calls `pow`, so they are the same on every
-  system.
 
 ## The library
 

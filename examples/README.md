@@ -7,6 +7,7 @@ Small programs of Zerg, from easy to more complex. Each one teaches one or two t
 | [hello.zg](hello.zg)     | `fn main` and `print`                                           |
 | [numbers.zg](numbers.zg) | `:=`, `mut`, `const`, the basic types, `T(x)` and the operators |
 | [loop.zg](loop.zg)       | `if` and `else`, `for`, `for x in xs`, `break` and `continue`   |
+| [copy.zg](copy.zg)       | a copy of a value, and a `&mut` parameter, which is none        |
 
 Each `<name>.out` beside a program is exactly what it prints. Run one:
 

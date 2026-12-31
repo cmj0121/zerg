@@ -285,8 +285,7 @@ fn main() {
 - A value is created with the name and the value of every field, in the order of the definition, on one line or
   [on several](#the-lines).
 - Only a field of a `mut` variable can change, also one further inside, as in `line.from.x = 1`.
-- An assignment, an argument and a `return` copy the value: a change of one never shows in the other. Only
-  [a `&mut` parameter](#a-mut-parameter) is no copy.
+- It is copied with all of its fields, [as every value is](#a-copy-of-a-value).
 - `Point(...)` is kept for a function that creates a `Point`, which Zerg does not have yet.
 - No operator but [`==` and `!=`](#the-comparison-of-two-structs) takes a `struct`, a `match` takes none, and no
   constant is one.
@@ -399,8 +398,7 @@ fn main() {
   `list index out of range`.
 - Only an item of a `mut` variable can change, also one further inside. The indexes run first, then the value, and then
   the item changes.
-- An assignment, an argument and a `return` copy the list: a change of one never shows in the other. Only
-  [a `&mut` parameter](#a-mut-parameter) is no copy.
+- It is copied with all of its items, [as every value is](#a-copy-of-a-value).
 - `==` and `!=` compare the lengths, and then each item. No other operator takes a list, a `match` takes none, and no
   constant is one.
 
@@ -428,7 +426,7 @@ fn main() {
 
 - They change the list of a `mut` variable, or a list inside it, and no other one. The indexes run first, then the
   arguments, and then the list changes. An argument may create a `struct`, as in `ps.append(Point{x: 1, y: 2})`.
-- `v` is copied, as in an assignment. The time of `append` and `pop` does not grow with the length of a list that has
+- `v` is [copied](#a-copy-of-a-value). The time of `append` and `pop` does not grow with the length of a list that has
   no copy.
 - The result of `pop` and `remove` has to be used, as that of every function.
 
@@ -577,8 +575,8 @@ fn main() {
 - A variant always has the name of its type before it, as `Shape.Empty`, so two types may have variants of one name.
 - A value is created with every value of its variant, in the order of the definition. It is an expression as any other,
   so `s == Shape.Empty` is allowed. A `struct` can be created in the `( )`, as in `Shape.Dot(Point{x: 1, y: 2})`.
-- An assignment, an argument and a `return` copy the value, and only a [`match`](#match-on-an-enum) takes out what it
-  holds. No constant is an `enum`.
+- It is copied with all that it holds, [as every value is](#a-copy-of-a-value). Only a [`match`](#match-on-an-enum)
+  takes out what it holds. No constant is an `enum`.
 - `a == b` is `true` when both are the same variant, and each value is equal to that of the other by the `==` of its own
   type. Both sides have the same type, and `<`, `<=`, `>` and `>=` take no `enum`.
 
@@ -641,12 +639,137 @@ fn main() {
 - Every type has a value that can be created: a `struct` needs one of each field, an `enum` those of one variant, and a
   list needs none, since it may be empty. So a `struct` with a field of its own type is an error, and so is an `enum`
   that contains itself in every variant, unless it does so through a list.
-- It is copied as any other value, and a change of one never shows in the other. The copy shares what it holds, so it
-  takes the same time for a tree of any size.
+- It is [copied](#a-copy-of-a-value) as any other value. That takes the same time for a tree of any size.
 - No value contains itself: it is created after all that it holds, and a list takes in a copy, also with
-  `n.kids.append(n)`. So nothing forms a cycle, and each value is released with its last owner.
+  `n.kids.append(n)`. So nothing forms a cycle, and every value [is released](#when-a-value-is-released).
 - A value may be of any depth: to create, copy, match and release it needs no more of the stack. But `==`, `!=`,
   `str(x)` and `print x` go through it as a recursive function does, so a value too deep for it ends the program.
+
+## A copy of a value
+
+Each variable, field and item has a value of its own. A value that goes to another place is copied, whatever its type
+is, with all that it holds. So a change of one never shows in the other:
+
+| Where the value goes                                                    | Is it a copy?                        |
+| ----------------------------------------------------------------------- | ------------------------------------ |
+| a variable, with `:=` or `=`                                            | yes                                  |
+| a parameter, or the result of a `return`                                | yes                                  |
+| a field of a `struct`, an item of a list, or a value of an `enum`       | yes                                  |
+| the `x` of a `for x in xs`, or a name of a [`match`](#match-on-an-enum) | yes                                  |
+| [a `&mut` parameter](#a-mut-parameter)                                  | no, it is the variable of the caller |
+
+An assignment, an argument and a `return` copy:
+
+```zerg
+fn grow(xs: list[int]) -> list[int] {
+    mut ys := xs
+    ys.append(3)
+    return ys
+}
+
+fn main() {
+    mut a := [1, 2]
+    b := a
+    a[0] = 9
+    print b             # [1, 2]
+    print grow(a)       # [9, 2, 3]
+    print a             # [9, 2]
+}
+```
+
+A `struct`, a list and an `enum` hold a copy of what they are created with. So do `append` and `insert`:
+
+```zerg
+struct Cart {
+    items: list[int]
+}
+
+enum Order {
+    Open(list[int])
+    Closed
+}
+
+fn main() {
+    mut xs := [1]
+    cart := Cart{items: xs}
+    all := [xs, xs]
+    order := Order.Open(xs)
+    xs.append(2)
+    print cart          # (items: [1])
+    print all           # [[1], [1]]
+    print order         # Open([1])
+}
+```
+
+What a loop and a `match` take out is a copy too. So a change of the list or of the `enum` does not show in it:
+
+```zerg
+enum Order {
+    Open(list[int])
+    Closed
+}
+
+fn main() {
+    mut grid := [[1], [2]]
+    for row in grid {
+        mut r := row
+        r.append(0)
+        grid[1] = r
+        print row       # [1], [2]
+    }
+    print grid          # [[1], [2, 0]]
+
+    mut order := Order.Open([1])
+    match order {
+        Order.Open(items) => {
+            order = Order.Closed
+            print items # [1]
+        }
+        Order.Closed => print "closed"
+    }
+    print order         # Closed
+}
+```
+
+A `&mut` parameter is the only one that is no copy:
+
+```zerg
+fn add(xs: &mut list[int], x: int) -> list[int] {
+    xs.append(x)
+    return xs           # a copy, as any other result
+}
+
+fn main() {
+    mut a := [1]
+    b := add(a, 2)
+    a.append(3)
+    print a             # [1, 2, 3]
+    print b             # [1, 2]
+}
+```
+
+A copy of a large value is cheap: [the compiler shares what the copies hold](architecture.md#the-owners-of-a-value)
+until one of them changes. A program sees no difference but the time and the memory it takes.
+
+### When a value is released
+
+A program never releases a value itself. It happens at a fixed place:
+
+| The value                                    | Is released                                             |
+| -------------------------------------------- | ------------------------------------------------------- |
+| of a variable, or of a parameter             | when its block ends; in a loop, at the end of each turn |
+| that an `=` replaces                         | at the `=`, after the new value is worked out           |
+| without a name, as the `f(x)` in `len(f(x))` | when it has been used                                   |
+| of a `_ := v`                                | [at once](#a-value-that-is-not-needed)                  |
+| of the list of a `for x in xs`               | when the loop ends                                      |
+| of a `&mut` parameter                        | not by the function: it is the variable of the caller   |
+
+- A `return`, a `break` or a `continue` releases the variables of every block that it leaves, also an early one. The
+  result of a `return` is worked out first. A `return` in `main` does the same, and then the program ends.
+- To release a value releases all that it holds, and no other copy of it.
+- A [runtime exception](#a-runtime-exception), a failed `assert` and a `fail` end the program at once, and release
+  nothing first. The system then takes back all of its memory.
+- No code of the program runs when a value is released, so it only shows in the memory that the program uses.
 
 ## The modules
 
@@ -723,7 +846,7 @@ fn main() {
   `add_one(p.x)`, `add_one(xs[0])` and `add_one(p.items[0].x)`. Only that part changes. The call does not mark it.
 - In the function, `x` follows the rules of a `mut` variable. It is assigned to, its fields and items change, `append`
   and the others change it, another `&mut` parameter takes it, and no new variable shadows it.
-- `y := x` is a copy, as always, so a change of `y` never shows in the caller.
+- `y := x` is [a copy](#a-copy-of-a-value), as always, so a change of `y` never shows in the caller.
 - Every argument runs before the function gets the variable. So for `f(x: &mut int, y: int)`, the `y` of `f(n, n)` is a
   copy of `n` from before the call. In `n + g(n)`, the `n` on the left is read before `g` changes it.
 - The indexes in the arguments of the `&mut` parameters run first, then the other arguments, and then each item is found:

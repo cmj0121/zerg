@@ -76,12 +76,25 @@ END
 bin/zerg0 main.zg -o by_zerg0 || fail "zerg0 does not build the program"
 bin/zerg main.zg -o by_zerg || fail "zerg does not build the program"
 
-# gives <exit code> <what it says> <argument>...: both programs do that
+# The same for the operators that zerg0 does not read.
+sed '/^import/d; /^	if name/,/^	}/d; /^		"/d; s/^	match name {$/&\
+		"**" => result = a ** b\
+		"neg" => result = -a\
+		"\&" => result = a \& b\
+		"|" => result = a | b\
+		"^" => result = a ^ b\
+		"~" => result = ~a\
+		"<<" => result = a << b\
+		">>" => result = a >> b/' main.zg >rest.zg
+bin/zerg rest.zg -o rest || fail "zerg does not build the program of the other operators"
+
+# gives <exit code> <what it says> <argument>...: each of $programs does that
+programs="by_zerg0 by_zerg"
 gives() {
 	want=$1
 	says=$2
 	shift 2
-	for program in by_zerg0 by_zerg; do
+	for program in $programs; do
 		code=0
 		said=$(./$program "$@" 2>&1) || code=$?
 		[ "$code" = "$want" ] || fail "$*, $program: it exits $code, and says: $said"
@@ -206,6 +219,111 @@ done <<END
 % -1 $max 9223372036854775806
 END
 echo "ok    the arithmetic of int.zg"
+
+# The operators that zerg0 does not read. neg and ~ take one int, and leave the other alone.
+programs=rest
+while read -r name a b result; do
+	case $result in
+	!*) gives 2 "runtime error: ${result#!}" "$name" "$a" "$b" ;;
+	*) gives 0 "$result" "$name" "$a" "$b" ;;
+	esac
+done <<END
+** 2 10 1024
+** 0 0 1
+** $min 0 1
+** 0 $max 0
+** 1 $max 1
+** -1 $max -1
+** -1 9223372036854775806 1
+** 2 62 4611686018427387904
+** 2 63 !int overflow
+** 2 $max !int overflow
+** -2 62 4611686018427387904
+** -2 63 $min
+** -2 64 !int overflow
+** -2 65 !int overflow
+** -3 3 -27
+** 7 22 3909821048582988049
+** 7 23 !int overflow
+** -8 21 $min
+** 3037000499 2 9223372030926249001
+** 3037000500 2 !int overflow
+** -3037000500 2 !int overflow
+** 2097151 3 9223358842721533951
+** 2097152 3 !int overflow
+** -2097152 3 $min
+** $max 1 $max
+** $min 1 $min
+** $min 2 !int overflow
+** 2 -1 !negative exponent
+** 1 -1 !negative exponent
+** 0 $min !negative exponent
+neg 0 0 0
+neg 5 0 -5
+neg -5 0 5
+neg $max 0 -9223372036854775807
+neg -9223372036854775807 0 $max
+neg $min 0 !int overflow
+& 12 10 8
+& -4 255 252
+& -4 -6 -8
+& $min -1 $min
+& $min $max 0
+& $max -1 $max
+| 12 10 14
+| -4 1 -3
+| $min $max -1
+| $min 0 $min
+| $min 1 -9223372036854775807
+^ 12 10 6
+^ -4 -6 6
+^ -1 $max $min
+^ $min $max -1
+^ $min $min 0
+^ -4 $min 9223372036854775804
+~ 0 0 -1
+~ -1 0 0
+~ 5 0 -6
+~ $max 0 $min
+~ $min 0 $max
+<< 1 0 1
+<< $min 0 $min
+<< $max 0 $max
+<< -7 0 -7
+<< 1 62 4611686018427387904
+<< 1 63 $min
+<< 2 63 0
+<< 3 62 -4611686018427387904
+<< 3 63 $min
+<< -1 63 $min
+<< -1 1 -2
+<< -7 2 -28
+<< $max 1 -2
+<< $max 63 $min
+<< $min 1 0
+<< $min 63 0
+<< 4611686018427387904 1 $min
+<< 1 64 !shift count out of range
+<< 1 -1 !shift count out of range
+<< 0 $max !shift count out of range
+<< 0 $min !shift count out of range
+>> 7 0 7
+>> $min 0 $min
+>> 7 1 3
+>> -7 1 -4
+>> -1 1 -1
+>> -1 63 -1
+>> $min 1 -4611686018427387904
+>> $min 62 -2
+>> $min 63 -1
+>> $max 62 1
+>> $max 63 0
+>> 1 64 !shift count out of range
+>> 1 -1 !shift count out of range
+>> 0 $max !shift count out of range
+>> 0 $min !shift count out of range
+END
+echo "ok    the other operators of an int"
 
 # Every primitive that zerg knows is in the module above, and unknown to a program.
 sed -n '/^pub const RUNTIME/,/^)/p' "$root/src/compiler/scope.zg" |

@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The bits of an int: the functions that zerg.h declares for & | ^ ~ << and >>. Each one is a zg_unchecked_ function,
+# as in int.zg. zerg0 never reads this file, since the source of zerg has none of these operators.
+
+const MAX := 9223372036854775807
+const MIN := -9223372036854775808
+const ONES := -1
+
+pub fn zg_and(a: int, b: int) -> int {
+	return zg_unchecked_and(a, b)
+}
+
+pub fn zg_or(a: int, b: int) -> int {
+	return zg_unchecked_or(a, b)
+}
+
+pub fn zg_xor(a: int, b: int) -> int {
+	return zg_unchecked_xor(a, b)
+}
+
+pub fn zg_not(a: int) -> int {
+	return zg_unchecked_xor(a, ONES)
+}
+
+# C defines no shift by another count.
+fn check_count(count: int) {
+	if count < 0 or count > 63 {
+		zg_raise("shift count out of range")
+	}
+}
+
+# C defines a shift to the left only where the result is an int, so only the bits that stay below the sign are moved.
+# The one that becomes the sign is set after that.
+pub fn zg_shl(a: int, count: int) -> int {
+	check_count(count)
+	return a if count == 0
+	moved := zg_unchecked_shl(zg_unchecked_and(a, zg_unchecked_shr(MAX, count)), count)
+	sign := zg_unchecked_shl(1, zg_unchecked_sub(63, count))
+	return moved if zg_unchecked_and(a, sign) == 0
+	return zg_unchecked_or(moved, MIN)
+}
+
+# C leaves it to the compiler what moves into a negative number, so only others are shifted.
+pub fn zg_shr(a: int, count: int) -> int {
+	check_count(count)
+	return zg_unchecked_shr(a, count) if a >= 0
+	return zg_not(zg_unchecked_shr(zg_not(a), count))
+}

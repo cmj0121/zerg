@@ -3,8 +3,9 @@
 # Copyright (c) 2026 cmj
 
 # Proves that the primitives of the runtime do the same in the C of zerg0 and in that of zerg, and so does the
-# arithmetic of src/runtime/int.zg, also with the largest and the smallest int, and that no program can call a
-# primitive. It runs from the root of the repository, after make build.
+# arithmetic of src/runtime/int.zg, also with the largest and the smallest int. Then it proves the primitives and the
+# operators that only zerg has, and that no program can call a primitive. It runs from the root of the repository,
+# after make build.
 set -eu
 unset ZERG_DEBUG_CC # as a user runs zerg
 
@@ -24,11 +25,17 @@ fail() {
 mkdir bin src
 cp "$root/bin/zerg" "$root/bin/zerg0" bin
 cp -R "$root/src/runtime" "$root/src/std" src
-for name in add sub mul div mod; do
-	printf 'pub fn %s(a: int, b: int) -> int {\n\treturn zg_unchecked_%s(a, b)\n}\n\n' $name $name
-done >functions
+# unchecked <name>...: a function for each of these primitives
+unchecked() {
+	for name; do
+		printf 'pub fn unchecked_%s(a: int, b: int) -> int {\n\treturn zg_unchecked_%s(a, b)\n}\n\n' "$name" "$name"
+	done
+}
+unchecked add sub mul div mod >functions
 printf 'pub fn raise(why: str) {\n\tzg_raise(why)\n}\n' >>functions
 printf '# The primitives.\n\n' | cat - functions >src/std/primitive.zg
+unchecked and or xor shl shr >more
+printf '# The primitives that only zerg has.\n\n' | cat - more | sed '$d' >src/std/more.zg
 
 cat >main.zg <<'END'
 # It prints arg(1) and arg(2) under the operation arg(0).
@@ -44,11 +51,11 @@ fn main() {
 	b := number(arg(2))
 	mut result := 0
 	match name {
-		"add" => result = primitive.add(a, b)
-		"sub" => result = primitive.sub(a, b)
-		"mul" => result = primitive.mul(a, b)
-		"div" => result = primitive.div(a, b)
-		"mod" => result = primitive.mod(a, b)
+		"add" => result = primitive.unchecked_add(a, b)
+		"sub" => result = primitive.unchecked_sub(a, b)
+		"mul" => result = primitive.unchecked_mul(a, b)
+		"div" => result = primitive.unchecked_div(a, b)
+		"mod" => result = primitive.unchecked_mod(a, b)
 		"+" => result = a + b
 		"-" => result = a - b
 		"*" => result = a * b
@@ -76,8 +83,13 @@ END
 bin/zerg0 main.zg -o by_zerg0 || fail "zerg0 does not build the program"
 bin/zerg main.zg -o by_zerg || fail "zerg does not build the program"
 
-# The same for the operators that zerg0 does not read.
-sed '/^import/d; /^	if name/,/^	}/d; /^		"/d; s/^	match name {$/&\
+# The same for the primitives that only zerg has, and the operators that zerg0 does not read.
+sed 's/^import.*/import "more"/; /^	if name/,/^	}/d; /^		"/d; s/^	match name {$/&\
+		"and" => result = more.unchecked_and(a, b)\
+		"or" => result = more.unchecked_or(a, b)\
+		"xor" => result = more.unchecked_xor(a, b)\
+		"shl" => result = more.unchecked_shl(a, b)\
+		"shr" => result = more.unchecked_shr(a, b)\
 		"**" => result = a ** b\
 		"neg" => result = -a\
 		"\&" => result = a \& b\
@@ -220,8 +232,28 @@ done <<END
 END
 echo "ok    the arithmetic of int.zg"
 
-# The operators that zerg0 does not read. neg and ~ take one int, and leave the other alone.
+# A shift to the left takes only what C defines, as above, and one to the right no negative int.
 programs=rest
+while read -r name a b result; do
+	gives 0 "$result" "$name" "$a" "$b"
+done <<END
+and -4 -6 -8
+and $min $max 0
+or $min $max -1
+or -4 1 -3
+xor -4 $min 9223372036854775804
+xor $max -1 $min
+shl 1 0 1
+shl 1 62 4611686018427387904
+shl $max 0 $max
+shl 0 63 0
+shr $max 0 $max
+shr $max 62 1
+shr $max 63 0
+END
+echo "ok    the primitives that only zerg has"
+
+# The operators that zerg0 does not read. neg and ~ take one int, and leave the other alone.
 while read -r name a b result; do
 	case $result in
 	!*) gives 2 "runtime error: ${result#!}" "$name" "$a" "$b" ;;
@@ -325,10 +357,10 @@ neg $min 0 !int overflow
 END
 echo "ok    the other operators of an int"
 
-# Every primitive that zerg knows is in the module above, and unknown to a program.
+# Every primitive that zerg knows is in the modules above, and unknown to a program.
 sed -n '/^pub const RUNTIME/,/^)/p' "$root/src/compiler/scope.zg" |
 	grep -o 'zg_raise\|zg_unchecked_[a-z]*' | sort >known
-grep -o 'zg_[a-z_]*' functions | sort | cmp - known || fail "the primitives of scope.zg are not those of this test"
+grep -oh 'zg_[a-z_]*' functions more | sort | cmp - known || fail "the primitives of scope.zg are not those of this test"
 while read -r name; do
 	args="1, 2"
 	[ "$name" != zg_raise ] || args='"a"'

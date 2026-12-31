@@ -73,7 +73,8 @@ void *zg_box_of(const void *from, uint64_t size, void (*empty)(zg_box *box));
 void zg_keep_box(zg_box *box);
 void zg_drop_box(zg_box *box); // needs no more of the C stack for a deep value
 
-// int.zg defines zg_add to zg_mod, so C that a program gives to the builtin cc does not have them.
+// int.zg defines zg_add to zg_neg, and bits.zg zg_and to zg_shr, so C that a program gives to the builtin cc does not
+// have them.
 int64_t zg_add(int64_t a, int64_t b);
 int64_t zg_sub(int64_t a, int64_t b);
 int64_t zg_mul(int64_t a, int64_t b);

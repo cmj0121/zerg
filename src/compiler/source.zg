@@ -18,8 +18,9 @@ import "io"
 import "pkg:bytes"
 import "pkg:scan"
 
-# The path of int.zg of the runtime. It is as one of the standard library, which has no module of this name.
-pub const RUNTIME := "@zg/int"
+# What the path of a file of the runtime starts with, as in "@zg/int" for int.zg. It is as one of the standard library,
+# which has no module of such a name.
+pub const RUNTIME := "@zg/"
 
 # The most brackets around a token, more than those of the levels of syntax.zg: zerg refuses any deeper one.
 const BRACKETS := 300
@@ -442,7 +443,7 @@ pub fn title(path: str) -> str {
 
 # The folder where the file of the module path is looked for.
 pub fn root(path: str) -> str {
-	return runtime_folder() if path == RUNTIME
+	return runtime_folder() if is_runtime(path)
 	return std_folder() if is_std(path)
 	return folder()
 }
@@ -464,14 +465,22 @@ pub fn runtime_folder() -> str {
 	home := program_folder()
 	return "" if home == ""
 	installed := f"{home}../lib/zerg/"
-	return installed if is_runtime(installed)
+	return installed if has_runtime(installed)
 	sources := f"{home}../src/runtime/"
-	return sources if is_runtime(sources)
+	return sources if has_runtime(sources)
 	return ""
 }
 
-fn is_runtime(path: str) -> bool {
-	return file_exists(path, "zerg.c") and file_exists(path, "zerg.h") and file_exists(path, "int.zg")
+fn has_runtime(path: str) -> bool {
+	return (
+		file_exists(path, "zerg.c") and file_exists(path, "zerg.h")
+		and file_exists(path, "int.zg") and file_exists(path, "bits.zg")
+	)
+}
+
+# Tells whether the module path is one of the runtime.
+pub fn is_runtime(path: str) -> bool {
+	return bytes.has_at(path, 0, RUNTIME)
 }
 
 # Tells whether the standard library has the module name.
@@ -489,7 +498,7 @@ pub fn std_hint(path: str) -> str {
 
 # The file of the module path, from its root: a/b.zg, or a/b/mod.zg when the folder a/b has one.
 pub fn file_of(path: str) -> str {
-	return "int.zg" if path == RUNTIME
+	return f"{slice(path, len(RUNTIME), len(path))}.zg" if is_runtime(path)
 	return f"{slice(path, 1, len(path))}.zg" if is_std(path)
 	return f"{path}/mod.zg" if has_mod(path)
 	return f"{path}.zg"

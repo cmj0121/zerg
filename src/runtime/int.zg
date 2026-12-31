@@ -76,3 +76,29 @@ pub fn zg_mod(a: int, b: int) -> int {
 	return zg_unchecked_add(rest, b) if b > 0
 	return zg_unchecked_sub(rest, b)
 }
+
+# Each square is a part of the result, so one that is no int is an overflow.
+pub fn zg_pow(a: int, b: int) -> int {
+	if b < 0 {
+		zg_raise("negative exponent")
+	}
+	mut result := 1
+	mut square := a
+	mut left := b
+	for left > 1 {
+		if zg_unchecked_mod(left, 2) == 1 {
+			result = zg_mul(result, square)
+		}
+		square = zg_mul(square, square)
+		left = zg_unchecked_div(left, 2)
+	}
+	return result if left == 0
+	return zg_mul(result, square)
+}
+
+pub fn zg_neg(a: int) -> int {
+	if a == least() {
+		zg_raise("int overflow")
+	}
+	return zg_unchecked_sub(0, a)
+}

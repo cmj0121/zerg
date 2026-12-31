@@ -116,10 +116,10 @@ kept() {
 	rm work/main
 }
 
-# shape, strings, text and main, in the order of the imports, and then int.zg of the runtime.
+# shape, strings, text and main, in the order of the imports, and then int.zg and bits.zg of the runtime.
 kept one
-[ "$(cd one && ls)" = "$(printf '0.c\n1.c\n2.c\n3.c\n4.c\nlinked')" ] || fail "the object files: cc makes $(ls one)"
-[ "$(cat one/linked)" = "$(printf '0.o\n1.o\n2.o\n3.o\n4.o\nzerg.c')" ] ||
+[ "$(cd one && ls)" = "$(printf '0.c\n1.c\n2.c\n3.c\n4.c\n5.c\nlinked')" ] || fail "the object files: cc makes $(ls one)"
+[ "$(cat one/linked)" = "$(printf '0.o\n1.o\n2.o\n3.o\n4.o\n5.o\nzerg.c')" ] ||
 	fail "the object files: cc links $(cat one/linked)"
 clean "an object file for each file"
 
@@ -134,7 +134,7 @@ sed 's/Hidden{n: n}/Hidden{n: n + 0}/' work/shape.zg >changed
 cat changed >work/shape.zg
 kept two
 ! cmp -s one/0.c two/0.c || fail "a change: the C of shape.zg stays"
-for file in 1 2 3 4; do
+for file in 1 2 3 4 5; do
 	cmp one/$file.c two/$file.c || fail "a change: it is in $file.c too"
 done
 clean "a change inside of a function changes the C of its file alone"
@@ -142,7 +142,7 @@ clean "a change inside of a function changes the C of its file alone"
 # The tests know what is not pub in their module.
 mkdir test
 (cd work && KEPT=$dir/test "$zerg" test --no-cache main.zg) >said 2>&1 || fail "zerg test: it exits $?, and says: $(cat said)"
-[ -e test/5.c ] || fail "zerg test: the file of tests has no object file"
+[ -e test/6.c ] || fail "zerg test: the file of tests has no object file"
 clean "zerg test"
 
 mkdir named

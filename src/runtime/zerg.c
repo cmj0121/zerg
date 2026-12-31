@@ -192,77 +192,11 @@ void zg_drop_box(zg_box *box) {
 	releasing = false;
 }
 
-int64_t zg_pow(int64_t a, int64_t b) {
-	if (b < 0) {
-		raise_error("negative exponent");
-	}
-	// The sizes are multiplied, without the sign: that of the result is known, and so is the largest size it can have.
-	bool negative = a < 0 && b % 2 == 1;
-	uint64_t most = (uint64_t)INT64_MAX + negative;
-	uint64_t size = a < 0 ? -(uint64_t)a : (uint64_t)a;
-	uint64_t result = 1;
-	for (;;) {
-		if (b % 2 == 1) {
-			if (size > most / result) {
-				raise_error("int overflow");
-			}
-			result *= size;
-		}
-		b /= 2;
-		if (b == 0 || result == 0) {
-			return negative ? -1 - (int64_t)(result - 1) : (int64_t)result;
-		}
-		if (size > 0 && size > most / size) { // the result still takes this square
-			raise_error("int overflow");
-		}
-		size *= size;
-	}
-}
-
-int64_t zg_neg(int64_t a) {
-	if (a == INT64_MIN) {
-		raise_error("int overflow");
-	}
-	return -a;
-}
-
-// The int with these bits. C leaves it to the compiler what a cast gives above the largest int.
-static int64_t from_bits(uint64_t bits) {
-	return bits <= INT64_MAX ? (int64_t)bits : -1 - (int64_t)(UINT64_MAX - bits);
-}
-
-int64_t zg_and(int64_t a, int64_t b) {
-	return from_bits((uint64_t)a & (uint64_t)b);
-}
-
-int64_t zg_or(int64_t a, int64_t b) {
-	return from_bits((uint64_t)a | (uint64_t)b);
-}
-
-int64_t zg_xor(int64_t a, int64_t b) {
-	return from_bits((uint64_t)a ^ (uint64_t)b);
-}
-
-int64_t zg_not(int64_t a) {
-	return -1 - a;
-}
-
 // C leaves a shift by any other count undefined.
 static void check_count(int64_t count, int64_t bits) {
 	if (count < 0 || count >= bits) {
 		raise_error("shift count out of range");
 	}
-}
-
-int64_t zg_shl(int64_t a, int64_t count) {
-	check_count(count, 64);
-	return from_bits((uint64_t)a << count);
-}
-
-// C leaves it to the compiler what moves into a negative number, so only others are shifted.
-int64_t zg_shr(int64_t a, int64_t count) {
-	check_count(count, 64);
-	return a >= 0 ? a >> count : -1 - ((-1 - a) >> count);
 }
 
 static _Noreturn void raise_overflow(uint64_t max) {
@@ -317,7 +251,7 @@ uint64_t zg_pow_unsigned(uint64_t max, uint64_t a, uint64_t b) {
 		if (b == 0) {
 			return result;
 		}
-		a = zg_mul_unsigned(max, a, a); // as in zg_pow
+		a = zg_mul_unsigned(max, a, a); // the result still takes this square
 	}
 }
 
@@ -1364,7 +1298,7 @@ static zg_str *find_runtime(zg_str *runtime) {
 		}
 		dir = zg_join(folder, dir);
 	}
-	static const char *const names[] = {"/zerg.c", "/zerg.h", "/int.zg"};
+	static const char *const names[] = {"/zerg.c", "/zerg.h", "/int.zg", "/bits.zg"};
 	bool found = true;
 	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
 		zg_str *file = zg_join(zg_keep(dir), copy(names[i], strlen(names[i])));

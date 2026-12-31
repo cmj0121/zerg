@@ -252,7 +252,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | ---------------------------------------------------- | --------------------------------- | ----------------- |
 | `zg_unchecked_add`、`_sub`、`_mul`、`_div` 與 `_mod` | C 的 `+`、`-`、`*`、`/` 與 `%`    | 該運算子          |
 | `zg_unchecked_and`、`_or`、`_xor`、`_shl` 與 `_shr`  | C 的 `&`、`\|`、`^`、`<<` 與 `>>` | 該運算子          |
-| `zg_raise(why)`                                      | 以 `runtime error: why` 結束程式  | `zerg.c` 的函式   |
+| `zg_raise(why, values, at)`                          | 以[該錯誤](#錯誤的位置)結束程式   | `zerg.c` 的函式   |
 
 - 結果不是 `int` 時，C 的運算子沒有定義，因此這些檔案會先檢查。
 - `zerg` 不要求 `cc` 最佳化，因此它為這些檔案寫出的 C 中，primitive、比較、`and`、`or` 與 `not`
@@ -262,6 +262,25 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
   `make primitives` 證明兩個 compiler 給它們相同的意義。
 - `src/compiler` 沒有位元的運算子，因此 `zerg0` 不需要 `bits.zg`，也不需要它的 primitive。
 - `zerg.c` 不呼叫這些檔案的任何函式，因此程式交給 builtin `cc` 的 C 只需要 `zerg.c`，也沒有這些函式可用。
+
+### 錯誤的位置
+
+會引發例外的運算[顯示它的位置](language.zh-TW.md#runtime-exception)。位置是它的最後一個參數 `at`，沒有第二種傳遞方式：
+
+```c
+int64_t t12 = zg_add(t8, t14, "main.zg:4:9\000a + b");
+```
+
+- `at` 是一個 C 的 literal：位置、一個 0 位元組，以及該處的程式碼。它由 `zerg` 寫好，因此沒有出錯的運算只多傳一個
+  pointer，出錯時才組出訊息。
+- 在 C 中它是 `const char *at`，交給 `zerg.c` 的 `raise_at`；在 Zerg 中它是 `at: place`，交給 `zg_raise`。只有[函式庫](#函式庫)
+  與 runtime 有 `place` 這個型別，而且只能把它傳下去。
+- 永遠不會引發例外的運算沒有它：`&`、`|`、`^`、`~`、`/`，以及 `float` 的 `+`、`-`、`*` 與 `**`。
+- `why` 是原因，`values` 是當時的值；沒有值可以顯示時是空的 `str`。
+- `emit.zg` 的 `place_text` 產生這個 literal。它從上一個述句開始數行，並縮短太長的程式碼，因此很長的一串運算子不會讓 C
+  以平方成長。
+- 位置是 C 的一部分，因此檔案多一行時，在它之後的運算子會重新編譯。
+- `zerg0` 只寫行號與運算子，例如 `"zerg.zg:4\000+"`，因為只有 `zerg1` 會顯示它。
 
 ## 函式庫
 

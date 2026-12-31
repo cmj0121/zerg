@@ -228,6 +228,8 @@ pub const RUNTIME := (
 	":zg_read_file:=str(str,):zg_read_bytes:=list[byte](str,):zg_write_file:=(str,str,):zg_find:=int(str,str,int,):"
 	+ "zg_raise:=(str,):zg_unchecked_add:=int(int,int,):zg_unchecked_sub:=int(int,int,):"
 	+ "zg_unchecked_mul:=int(int,int,):zg_unchecked_div:=int(int,int,):zg_unchecked_mod:=int(int,int,):"
+	+ "zg_unchecked_and:=int(int,int,):zg_unchecked_or:=int(int,int,):zg_unchecked_xor:=int(int,int,):"
+	+ "zg_unchecked_shl:=int(int,int,):zg_unchecked_shr:=int(int,int,):"
 )
 
 pub const UNCHECKED := "zg_unchecked_"

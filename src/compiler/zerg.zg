@@ -142,7 +142,7 @@ fn with_cache(code: str) -> str {
 # Refuses the code of a build that failed.
 fn check_build(code: int) {
 	if code < 0 {
-		fail("no runtime: zerg looks for zerg.c, zerg.h and int.zg in ../lib/zerg and ../src/runtime, from its own folder")
+		fail("no runtime: zerg looks for zerg.c, zerg.h, int.zg and bits.zg in ../lib/zerg and ../src/runtime, from its own folder")
 	}
 	if code == 127 {
 		fail("no C compiler: cc is not found")
@@ -285,16 +285,17 @@ fn program(files: str, tested: str) -> str {
 	}
 	return (
 		code + "int main(int argc, char **argv) {\n\tzg_start(argc, argv);\n"
-		+ calls + "\treturn zg_end();\n}\n" + int_code()
+		+ calls + "\treturn zg_end();\n}\n"
+		+ runtime_code("int") + runtime_code("bits")
 	)
 }
 
-# The C of int.zg, as one more file of a program, or "" without a runtime: then no build gets as far as cc. zerg.h has
-# the signatures that the other files need.
-fn int_code() -> str {
+# The C of the file name.zg of the runtime, as one more file of a program, or "" without a runtime: then no build gets
+# as far as cc. zerg.h has the signatures that the other files need.
+fn runtime_code(name: str) -> str {
 	folder := source.runtime_folder()
 	return "" if folder == ""
-	src := source.read(source.RUNTIME, f"{folder}int.zg")
+	src := source.read(f"{source.RUNTIME}{name}", f"{folder}{name}.zg")
 	syntax.read_program(src)
 	functions := check.check(src, scope.BUILTINS)
 	mut start := f"\0{INCLUDE}"

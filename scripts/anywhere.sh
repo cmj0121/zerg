@@ -61,7 +61,7 @@ refuses() {
 	code=0
 	"$2" main.zg -o main >said 2>&1 || code=$?
 	[ "$code" = 1 ] || fail "$1: zerg exits $code"
-	[ "$(cat said)" = "no runtime: zerg looks for zerg.c, zerg.h and int.zg in ../lib/zerg and ../src/runtime, from its own folder" ] ||
+	[ "$(cat said)" = "no runtime: zerg looks for zerg.c, zerg.h, int.zg and bits.zg in ../lib/zerg and ../src/runtime, from its own folder" ] ||
 		fail "$1: zerg says: $(cat said)"
 	[ ! -e main ] || fail "$1: zerg writes a program"
 	echo "ok    $1"
@@ -148,7 +148,7 @@ rm -r "$prefix/lib/zerg/std"
 has_no_library "a library only in the current folder" "$prefix/bin/zerg"
 rm -r src lib io.zg
 
-for file in int.zg zerg.h; do
+for file in int.zg bits.zg zerg.h; do
 	mv "$prefix/lib/zerg/$file" .
 	refuses "a runtime without $file" "$prefix/bin/zerg"
 	mv "$file" "$prefix/lib/zerg/"

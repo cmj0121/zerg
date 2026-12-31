@@ -39,7 +39,7 @@ One warning is about the program and not its C: Clang warns about a function tha
 | ---------------------- | -------------------------------------------------------------------------- |
 | `f_<name>`             | a function of the main file, or a builtin                                  |
 | `m<n><part>_<name>`    | a function of a module: each part of its path comes after its size, `<n>`  |
-| `std<n><part>_<name>`  | in `zerg`, a function of a library module, or one only for `int.zg`        |
+| `std<n><part>_<name>`  | in `zerg`, a function of a library module, or one only for the runtime     |
 | `type_<f>`             | a `struct` or an `enum`; `<f>` is as for a function, as in `f_Point`       |
 | `keep_<f>`, `drop_<f>` | the functions that copy and release that type                              |
 | `box_<f>`              | what an `enum` that contains itself points to; it starts with `v_box`      |
@@ -141,7 +141,7 @@ POSIX promises a byte of 8 bits and `int64_t`, which is two's complement. The re
 What C leaves open is never left to it:
 
 - **Order.** Each step of an expression is a statement of its own, so the steps run from left to right.
-- **Overflow** of an integer is checked before it happens, also in `int.zg`, whose primitives are
+- **Overflow** of an integer is checked before it happens, also in the runtime in Zerg, whose primitives are
   plain operators of C. The unsigned types are computed in 64 bits, so C never turns a `uint8_t` into an `int` in the
   middle of a sum.
 - **A shift** by a count that C does not define raises. The bits of an `int` are moved without its sign, so no result
@@ -159,7 +159,7 @@ What C leaves open is never left to it:
 
 - It compiles the runtime in C, the C of `zerg0` and `zerg` for `zerg.zg`, and the C of `zerg` for every test in
   `testdata/run` and `testdata/run-fail`, each under the flags of rule 3. Each of these programs has the C
-  of `int.zg`, the runtime in Zerg. Without the submodule it skips the tests.
+  of `int.zg` and `bits.zg`, the runtime in Zerg. Without the submodule it skips the tests.
 - It refuses any name in generated C that is not in [The names](#the-names), so it also finds an extension that no flag
   reports, such as `__auto_type` in GCC.
 - It refuses what the runtime uses and the tables above do not list.

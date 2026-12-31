@@ -364,11 +364,11 @@ pub fn test_call(src: str, pos: int) -> str {
 }
 
 # The C name of a function: f_f in the file zerg is given, m1a1b_f in a/b.zg, and std2io_f in io.zg of
-# the standard library. Each part of the path comes after its size, so no two functions get one name. What int.zg
-# gives to every program has the name that zerg.h declares.
+# the standard library. Each part of the path comes after its size, so no two functions get one name. What the
+# runtime gives to every program has the name that zerg.h declares.
 fn c_name(path: str, word: str) -> str {
 	return f"f_{word}" if path == ""
-	return word if path == source.RUNTIME and bytes.has_at(word, 0, "zg_")
+	return word if source.is_runtime(path) and bytes.has_at(word, 0, "zg_")
 	mut code := "m"
 	mut at := 0
 	if source.is_std(path) {
@@ -1520,7 +1520,12 @@ fn unchecked(called: str) -> str {
 		"sub" => return "-"
 		"mul" => return "*"
 		"div" => return "/"
-		_ => return "%"
+		"mod" => return "%"
+		"and" => return "&"
+		"or" => return "|"
+		"xor" => return "^"
+		"shl" => return "<<"
+		_ => return ">>"
 	}
 }
 

@@ -265,23 +265,31 @@ what they hold, and count its owners:
 
 ### The runtime in Zerg
 
-`zerg.c` is C, and `int.zg` is Zerg: `+`, `-`, `*`, `//` and `%` of an `int` are calls of its `zg_add`, `zg_sub`,
-`zg_mul`, `zg_div` and `zg_mod`. Every program is built with it, as with one more file after its own.
+`zerg.c` is C, and every operator that gives an `int` from `int`s is Zerg. Every program is built with these files, as
+with more files after its own:
 
-- A function whose name starts with `zg_` has that name in C, and `zerg.h` declares it. `int.zg` sees nothing of the
-  program, and no program can import it.
-- An operator in `int.zg` would call the function that it is in, so it calls a primitive instead. The primitives are in
+| File      | The operators                      | Its functions                               | Compiled by        |
+| --------- | ---------------------------------- | ------------------------------------------- | ------------------ |
+| `int.zg`  | `+`, `-`, `*`, `//`, `%` and `**`  | `zg_add` to `zg_mod`, `zg_pow` and `zg_neg` | `zerg0` and `zerg` |
+| `bits.zg` | `&`, `\|`, `^`, `~`, `<<` and `>>` | `zg_and` to `zg_shr`                        | `zerg`             |
+
+- A function whose name starts with `zg_` has that name in C, and `zerg.h` declares it. These files see nothing of the
+  program, and no program can import them.
+- An operator in them would call the function that it is in, so it calls a primitive instead. The primitives are in
   `RUNTIME` of `scope.zg`, so [only the library](#the-library) and the runtime can call them:
 
-| Primitive                                             | What it does                    | In the C of `zerg`     |
-| ----------------------------------------------------- | ------------------------------- | ---------------------- |
-| `zg_unchecked_add`, `_sub`, `_mul`, `_div` and `_mod` | `+`, `-`, `*`, `/` and `%` of C | that operator          |
-| `zg_raise(why)`                                       | ends with `runtime error: why`  | a function of `zerg.c` |
+| Primitive                                             | What it does                       | In the C of `zerg`     |
+| ----------------------------------------------------- | ---------------------------------- | ---------------------- |
+| `zg_unchecked_add`, `_sub`, `_mul`, `_div` and `_mod` | `+`, `-`, `*`, `/` and `%` of C    | that operator          |
+| `zg_unchecked_and`, `_or`, `_xor`, `_shl` and `_shr`  | `&`, `\|`, `^`, `<<` and `>>` of C | that operator          |
+| `zg_raise(why)`                                       | ends with `runtime error: why`     | a function of `zerg.c` |
 
-- C leaves an operator undefined where the result is no `int`, so `int.zg` checks that first.
-- `zerg0` puts `src/bootstrap/primitive.h` into its C, where each unchecked primitive is a function. `make primitives`
-  proves that both compilers give them one meaning.
-- `zerg.c` calls nothing of `int.zg`, so C that a program gives to the builtin `cc` needs only `zerg.c`.
+- C leaves an operator undefined where the result is no `int`, so these files check that first.
+- `zerg0` puts `src/bootstrap/primitive.h` into its C, where each unchecked primitive of `int.zg` is a function.
+  `make primitives` proves that both compilers give them one meaning.
+- `src/compiler` has no operator on bits, so `zerg0` needs neither `bits.zg` nor its primitives.
+- `zerg.c` calls nothing of these files, so C that a program gives to the builtin `cc` needs only `zerg.c`, and has none
+  of their functions.
 
 ## The library
 
@@ -341,7 +349,7 @@ A build that fails never leaves an executable.
 ### One object file for each file
 
 `zerg main.zg -o main` compiles each `.zg` of the program, also one of the standard library, to an object file of its
-own, and `int.zg` of [the runtime](#the-runtime-in-zerg) after them. Then it links them with `zerg.c`.
+own, and those of [the runtime](#the-runtime-in-zerg) after them. Then it links them with `zerg.c`.
 
 - The C of a file starts with what the files before it give it: their types, and the signatures of their `pub`
   functions. So a change inside of a function changes the C of its own file alone.
@@ -368,7 +376,7 @@ The files are in `~/.cache/zerg/<folder>-<hash of its path>/`, for the folder of
 
 - An entry fits only when the C is the same, byte for byte. The C of a file holds its own code and the signatures of the
   files before it, so a new signature of a `pub` function compiles these files again. A change of
-  `int.zg` compiles only that.
+  `int.zg` or `bits.zg` compiles only that.
 - The setup is `zerg` itself, `zerg.h`, the flags, the path, size, time and `--version` of `cc`, and the variables of
   the environment that change what `cc` writes, such as `CPATH`.
 - An entry that is damaged does not fit, and `cc` writes it again. A file is written under another name first, and
@@ -389,7 +397,8 @@ zero byte. Any other `code` never uses the cache, so a program that calls `cc` h
 
 - The file holds `zerg.c`, with `zerg.h` in the place of its `#include`, and then the C of the program. The runtime
   comes first, since it tells the headers of the system which names it asks for.
-- The files of the program follow one after another, each after the files that it imports, and `int.zg` comes last.
+- The files of the program follow one after another, each after the files that it imports. Those of the runtime
+  come last.
 - It keeps the [C contract](c-contract.md).
 - `zerg` runs no `cc`, so it needs none.
 - `out` ends with `.c`, so it is never a source of Zerg. A `.c` that is there already is replaced.

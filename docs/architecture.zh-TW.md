@@ -236,22 +236,29 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 
 ### 以 Zerg 寫成的 runtime
 
-`zerg.c` 是 C，`int.zg` 則是 Zerg：`int` 的 `+`、`-`、`*`、`//` 與 `%` 會呼叫它的 `zg_add`、`zg_sub`、`zg_mul`、`zg_div` 與
-`zg_mod`。每個程式都與它一起建置，如同在自己的檔案之後多一個檔案。
+`zerg.c` 是 C，而由 `int` 算出 `int` 的每個運算子都以 Zerg 寫成。每個程式都與這些檔案一起建置，
+如同在自己的檔案之後多幾個檔案：
 
-- 名稱以 `zg_` 開頭的函式在 C 中名稱相同，由 `zerg.h` 宣告。`int.zg` 看不到程式的任何東西，程式也不能引入它。
-- `int.zg` 中的運算子會呼叫它所在的函式，因此改為呼叫 primitive。primitive 列在 `scope.zg` 的 `RUNTIME`，
+| 檔案      | 運算子                            | 它的函式                                   | 由誰編譯          |
+| --------- | --------------------------------- | ------------------------------------------ | ----------------- |
+| `int.zg`  | `+`、`-`、`*`、`//`、`%` 與 `**`  | `zg_add` 到 `zg_mod`、`zg_pow` 與 `zg_neg` | `zerg0` 與 `zerg` |
+| `bits.zg` | `&`、`\|`、`^`、`~`、`<<` 與 `>>` | `zg_and` 到 `zg_shr`                       | 只有 `zerg`       |
+
+- 名稱以 `zg_` 開頭的函式在 C 中名稱相同，由 `zerg.h` 宣告。這些檔案看不到程式的任何東西，程式也不能引入它們。
+- 這些檔案中的運算子會呼叫它所在的函式，因此改為呼叫 primitive。primitive 列在 `scope.zg` 的 `RUNTIME`，
   所以只有[函式庫](#函式庫)與 runtime 可以呼叫：
 
-| Primitive                                            | 作用                             | 在 `zerg` 的 C 中 |
-| ---------------------------------------------------- | -------------------------------- | ----------------- |
-| `zg_unchecked_add`、`_sub`、`_mul`、`_div` 與 `_mod` | C 的 `+`、`-`、`*`、`/` 與 `%`   | 該運算子          |
-| `zg_raise(why)`                                      | 以 `runtime error: why` 結束程式 | `zerg.c` 的函式   |
+| Primitive                                            | 作用                              | 在 `zerg` 的 C 中 |
+| ---------------------------------------------------- | --------------------------------- | ----------------- |
+| `zg_unchecked_add`、`_sub`、`_mul`、`_div` 與 `_mod` | C 的 `+`、`-`、`*`、`/` 與 `%`    | 該運算子          |
+| `zg_unchecked_and`、`_or`、`_xor`、`_shl` 與 `_shr`  | C 的 `&`、`\|`、`^`、`<<` 與 `>>` | 該運算子          |
+| `zg_raise(why)`                                      | 以 `runtime error: why` 結束程式  | `zerg.c` 的函式   |
 
-- 結果不是 `int` 時，C 的運算子沒有定義，因此 `int.zg` 會先檢查。
-- `zerg0` 把 `src/bootstrap/primitive.h` 放進它的 C，其中每個不檢查的 primitive 都是函式。`make primitives` 證明兩個
-  compiler 給它們相同的意義。
-- `zerg.c` 不呼叫 `int.zg` 的任何函式，因此程式交給 builtin `cc` 的 C 只需要 `zerg.c`。
+- 結果不是 `int` 時，C 的運算子沒有定義，因此這些檔案會先檢查。
+- `zerg0` 把 `src/bootstrap/primitive.h` 放進它的 C，其中 `int.zg` 的每個不檢查的 primitive 都是函式。
+  `make primitives` 證明兩個 compiler 給它們相同的意義。
+- `src/compiler` 沒有位元的運算子，因此 `zerg0` 不需要 `bits.zg`，也不需要它的 primitive。
+- `zerg.c` 不呼叫這些檔案的任何函式，因此程式交給 builtin `cc` 的 C 只需要 `zerg.c`，也沒有這些函式可用。
 
 ## 函式庫
 
@@ -308,7 +315,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 ### 每個檔案各有一個目的檔
 
 `zerg main.zg -o main` 把程式的每個 `.zg`（包括標準函式庫的檔案）編譯成各自的目的檔，最後是
-[runtime](#以-zerg-寫成的-runtime) 的 `int.zg`，再與 `zerg.c` 一起 link。
+[runtime](#以-zerg-寫成的-runtime) 的檔案，再與 `zerg.c` 一起 link。
 
 - 每個檔案的 C 以排在它之前的檔案所提供的內容開頭：它們的型別，以及 `pub` 函式的 signature。因此函式內部的變更
   只會改變自己檔案的 C。
@@ -333,7 +340,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | `<hash>.o` | 目的檔                                              |
 
 - 只有 C 逐位元組相同時才使用快取。檔案的 C 包含它自己的程式與排在它之前的檔案的 signature，因此 `pub` 函式的 signature
-  改變時，這些檔案都會重新編譯。`int.zg` 改變時，它自己會重新編譯。
+  改變時，這些檔案都會重新編譯。`int.zg` 或 `bits.zg` 改變時，只有它自己會重新編譯。
 - 環境是 `zerg` 本身、`zerg.h`、flag、`cc` 的路徑、大小、時間與 `--version`，以及會改變 `cc` 輸出的環境變數，
   例如 `CPATH`。
 - 損壞的項目不會被使用，`cc` 會重新寫出它。檔案先以另一個名稱寫入，建置也會先複製要使用的檔案，因此同時執行的兩個建置
@@ -354,7 +361,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 
 - 檔案的內容是 `zerg.c`（其中的 `#include` 換成 `zerg.h` 的內容），接著是程式的 C。runtime 在前，
   因為由它告訴系統的 header 需要哪些名稱。
-- 程式的檔案一個接著一個，每個都在它引入的檔案之後，最後是 `int.zg`。
+- 程式的檔案一個接著一個，每個都在它引入的檔案之後，最後是 runtime 的檔案。
 - 它遵循 [C 契約](c-contract.zh-TW.md)。
 - `zerg` 不執行 `cc`，因此不需要 `cc`。
 - `out` 以 `.c` 結尾，因此絕不會是 Zerg 的原始碼。已經存在的 `.c` 會被取代。

@@ -32,10 +32,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y vim neovim
       - name: gcc
         run: |
-          scripts/with-cc.sh gcc make build selfhost anywhere failures objects cache run testfiles files print fmt desugar vim examples explain limits contract single
+          scripts/with-cc.sh gcc make build selfhost anywhere failures objects cache run testfiles files print fmt desugar vim examples explain gate limits contract single
           scripts/with-cc.sh gcc scripts/lint.sh
       - name: clang
         if: ${{ !cancelled() }} # both compilers report, also when the first one fails
         run: |
-          scripts/with-cc.sh clang make build selfhost anywhere failures objects cache run testfiles files print fmt desugar vim examples explain limits contract single
+          scripts/with-cc.sh clang make build selfhost anywhere failures objects cache run testfiles files print fmt desugar vim examples explain gate limits contract single
           scripts/with-cc.sh clang scripts/lint.sh

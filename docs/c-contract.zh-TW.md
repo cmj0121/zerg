@@ -41,7 +41,7 @@ SPDX-FileCopyrightText: 2026 cmj
 | ---------------------- | ---------------------------------------------------------- |
 | `f_<name>`             | 主檔案的函式，或 builtin                                   |
 | `m<n><part>_<name>`    | 模組的函式：路徑的每一段都寫在它的大小 `<n>` 之後          |
-| `std<n><part>_<name>`  | 在 `zerg` 中，標準函式庫的模組的函式                       |
+| `std<n><part>_<name>`  | 在 `zerg` 中，標準函式庫的函式，或 `int.zg` 自己的函式     |
 | `type_<f>`             | `struct` 或 `enum`；`<f>` 與同名的函式相同，例如 `f_Point` |
 | `keep_<f>`、`drop_<f>` | 複製與釋放該型別的函式                                     |
 | `box_<f>`              | 包含自己的 `enum` 指向的內容，以 `v_box` 開頭              |
@@ -58,7 +58,7 @@ SPDX-FileCopyrightText: 2026 cmj
 | `c<n>`                 | 在 `zerg` 中，位移 `<n>` 處的情況的值是否符合              |
 | `b<n>`、`n<n>`         | 在 `zerg` 中，位移 `<n>` 處的迴圈之後與之前的標籤          |
 | `l<n>`、`s<n>`、`d<n>` | `zerg` 的字面值、`zerg0` 的字面值，以及長字面值的位元組    |
-| `zg_<name>`            | runtime                                                    |
+| `zg_<name>`            | runtime，包括以 C 與以 Zerg 寫成的                         |
 | `ZG_<NAME>`            | runtime 的巨集                                             |
 | `main`、`argc`、`argv` | 程式的起點                                                 |
 
@@ -140,7 +140,7 @@ POSIX 保證位元組是 8 位元，也保證有 `int64_t`，且它是二補數�
 C 沒有規定的事，絕不交給 C 決定：
 
 - **順序。** 運算式的每一步都是獨立的述句，因此由左到右執行。
-- 整數的**溢位**在發生之前就會檢查。無號型別以 64 位元計算，因此 C 不會在運算途中把 `uint8_t` 變成 `int`。
+- 整數的**溢位**在發生之前就會檢查，`int.zg` 也是，它的 primitive 就是 C 的運算子。無號型別以 64 位元計算，因此 C 不會在運算途中把 `uint8_t` 變成 `int`。
 - **位移量**不在 C 有定義的範圍內時會引發例外。`int` 的位元以不帶正負號的方式移動，因此結果不取決於編譯器如何位移或轉換負數。
 - **`double` 轉成 `int64_t`** 之前，一定先檢查放得下。每一步只計算一個運算，因此編譯器不會把兩個運算合成只捨入一次的運算。
 - **`double` 的文字**只由整數算出，不使用 `printf`，也不包含 NaN 的正負號。
@@ -151,8 +151,9 @@ C 沒有規定的事，絕不交給 C 決定：
 
 `make contract` 執行 `scripts/contract`。它不需要固定的位置或 port，也只讀取本 repository。
 
-- 它編譯 runtime、`zerg0` 與 `zerg` 為 `zerg.zg` 寫出的 C，以及 `zerg` 為 `testdata/run` 與 `testdata/run-fail`
-  中每個測試寫出的 C，全都使用規則 3 的 flags。沒有 submodule 時略過這些測試。
+- 它編譯以 C 寫成的 runtime、`zerg0` 與 `zerg` 為 `zerg.zg` 寫出的 C，以及 `zerg` 為 `testdata/run` 與 `testdata/run-fail`
+  中每個測試寫出的 C，全都使用規則 3 的 flags。每個程式都帶有以 Zerg 寫成的 runtime，即 `int.zg` 的 C。
+  沒有 submodule 時略過這些測試。
 - 它拒絕產生的 C 中不在[名稱](#名稱)裡的任何名稱，因此也能找出沒有 flag 會回報的擴充，例如 GCC 的 `__auto_type`。
 - 它拒絕 runtime 使用了、但上方表格沒有列出的東西。
 

@@ -45,10 +45,11 @@ type emitter struct {
 	owners  [][]string // the variables to release, for each open block
 }
 
-// builtins are the functions of the runtime. Those that start with zg_ are for the standard library.
+// builtins are the functions of the runtime. Those that start with zg_ are for the standard library and int.zg.
 var builtins = map[string]string{
 	"arg": Str, "zg_read_file": Str, "zg_read_bytes": List, "program_folder": Str, "len": Int, "byte_at": Int, "slice": Str, "cc": Int, "run_c": Int, "test_file": Str, "fail": Nothing,
-	"internal_error": Nothing, "file_exists": Bool, "str": Str, "zg_write_file": Nothing, "zg_find": Int,
+	"internal_error": Nothing, "file_exists": Bool, "str": Str, "zg_write_file": Nothing, "zg_find": Int, "zg_raise": Nothing,
+	"zg_unchecked_add": Int, "zg_unchecked_sub": Int, "zg_unchecked_mul": Int, "zg_unchecked_div": Int, "zg_unchecked_mod": Int,
 }
 
 // Emit writes a program as C. The program is right, or zerg is about to refuse it.
@@ -57,7 +58,7 @@ func Emit(program []*File) string {
 	for name, result := range builtins {
 		e.results[cName("", name)] = result
 	}
-	e.code.WriteString("#include \"zerg.h\"\n\n")
+	e.code.WriteString("#include \"zerg.h\"\n\n" + primitives + "\n")
 	for _, file := range program {
 		e.files[file.Module] = file
 		for _, f := range file.Functions {
@@ -78,9 +79,9 @@ func Emit(program []*File) string {
 	return e.code.String()
 }
 
-// cName is the name in C of a function.
+// cName is the name in C of a function. Only the runtime has names that start with zg_.
 func cName(module, name string) string {
-	if module == "" && strings.HasPrefix(name, "zg_") {
+	if strings.HasPrefix(name, "zg_") {
 		return name
 	}
 	if module == "" {

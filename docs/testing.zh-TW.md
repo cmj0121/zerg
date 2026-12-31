@@ -15,32 +15,33 @@ SPDX-FileCopyrightText: 2026 cmj
 
 每個步驟都是獨立的 target，`make help` 不列出它們：
 
-| 指令             | 作用                                                                   |
-| ---------------- | ---------------------------------------------------------------------- |
-| `make lint`      | 對所有檔案執行 `pre-commit` hooks，並執行 `go vet` 與 `zerg lint`      |
-| `make grammar`   | 證明 [`GRAMMAR`](../GRAMMAR) 只有一種讀法                              |
-| `make testdata`  | 執行以 Zerg 寫成的測試；未取得 `testdata` submodule 時略過             |
-| `make same`      | 證明 `zerg1` 與 `zerg` 的行為與產生的 C 都相同                         |
-| `make selfhost`  | 證明 `zerg` 能編譯自己，且結果逐位元組相同                             |
-| `make anywhere`  | 證明 `zerg` 在任何資料夾都找得到 runtime 與標準函式庫                  |
-| `make failures`  | 證明 C compiler 失敗時 `zerg` 的回報，以及它隱藏 `cc` 的訊息           |
-| `make objects`   | 證明程式的每個檔案都成為各自的目的檔                                   |
-| `make cache`     | 證明建置只從快取取用沒有改變的檔案，而且結果相同                       |
-| `make run`       | 證明 `zerg run` 與先建置再執行的結果相同，而且不留下任何檔案           |
-| `make testfiles` | 證明 `zerg test` 執行哪些測試、如何回報每一個，而且不留下任何檔案      |
-| `make files`     | 證明 `io` 讀寫整個檔案，而且 `str` 一定是 UTF-8                        |
-| `make print`     | 證明 `print` 能寫出每種型別的值與 list，而且不會遺失文字               |
-| `make fmt`       | 證明 `zerg fmt` 寫出[唯一的風格](format.zh-TW.md)，且不改變行為        |
-| `make desugar`   | 證明 `zerg desugar` 不留下任何 [sugar](desugar.zh-TW.md)，且不改變行為 |
-| `make vim`       | 證明 Vim 與 Neovim 存檔時執行 `zerg fmt`，而且不會遺失任何內容         |
-| `make examples`  | 執行 `examples/` 中的每個程式，並與它的 `.out` 比對輸出                |
-| `make explain`   | 證明 [`zerg lint`](lint.zh-TW.md) 的輸出，以及每個代碼的兩個範例       |
-| `make why`       | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因                 |
-| `make gate`      | 以假的 `gh` 證明 `design-gate` 檢查會擋下哪些 pull request             |
-| `make limits`    | 證明[時間限制](#時間限制)只停下太慢或卡住的指令                        |
-| `make contract`  | 證明產生的 C 與 runtime 都遵循 [C 契約](c-contract.zh-TW.md)           |
-| `make programs`  | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試                         |
-| `make single`    | 證明 `zerg build -c` 的一個 C 檔案能建出與一般建置相同的程式           |
+| 指令              | 作用                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------- |
+| `make lint`       | 對所有檔案執行 `pre-commit` hooks，並執行 `go vet` 與 `zerg lint`                            |
+| `make grammar`    | 證明 [`GRAMMAR`](../GRAMMAR) 只有一種讀法                                                    |
+| `make testdata`   | 執行以 Zerg 寫成的測試；未取得 `testdata` submodule 時略過                                   |
+| `make same`       | 證明 `zerg1` 與 `zerg` 的行為與產生的 C 都相同                                               |
+| `make selfhost`   | 證明 `zerg` 能編譯自己，且結果逐位元組相同                                                   |
+| `make anywhere`   | 證明 `zerg` 在任何資料夾都找得到 runtime 與標準函式庫                                        |
+| `make failures`   | 證明 C compiler 失敗時 `zerg` 的回報，以及它隱藏 `cc` 的訊息                                 |
+| `make objects`    | 證明程式的每個檔案都成為各自的目的檔                                                         |
+| `make cache`      | 證明建置只從快取取用沒有改變的檔案，而且結果相同                                             |
+| `make primitives` | 證明 `zerg0` 與 `zerg` 的 [primitive](architecture.zh-TW.md#以-zerg-寫成的-runtime) 行為相同 |
+| `make run`        | 證明 `zerg run` 與先建置再執行的結果相同，而且不留下任何檔案                                 |
+| `make testfiles`  | 證明 `zerg test` 執行哪些測試、如何回報每一個，而且不留下任何檔案                            |
+| `make files`      | 證明 `io` 讀寫整個檔案，而且 `str` 一定是 UTF-8                                              |
+| `make print`      | 證明 `print` 能寫出每種型別的值與 list，而且不會遺失文字                                     |
+| `make fmt`        | 證明 `zerg fmt` 寫出[唯一的風格](format.zh-TW.md)，且不改變行為                              |
+| `make desugar`    | 證明 `zerg desugar` 不留下任何 [sugar](desugar.zh-TW.md)，且不改變行為                       |
+| `make vim`        | 證明 Vim 與 Neovim 存檔時執行 `zerg fmt`，而且不會遺失任何內容                               |
+| `make examples`   | 執行 `examples/` 中的每個程式，並與它的 `.out` 比對輸出                                      |
+| `make explain`    | 證明 [`zerg lint`](lint.zh-TW.md) 的輸出，以及每個代碼的兩個範例                             |
+| `make why`        | 證明錯誤使 `zerg1` 不結束時，`make build` 仍會說明原因                                       |
+| `make gate`       | 以假的 `gh` 證明 `design-gate` 檢查會擋下哪些 pull request                                   |
+| `make limits`     | 證明[時間限制](#時間限制)只停下太慢或卡住的指令                                              |
+| `make contract`   | 證明產生的 C 與 runtime 都遵循 [C 契約](c-contract.zh-TW.md)                                 |
+| `make programs`   | 以 C 契約的 flags 建出並執行以 Zerg 寫成的測試                                               |
+| `make single`     | 證明 `zerg build -c` 的一個 C 檔案能建出與一般建置相同的程式                                 |
 
 `make lint` 以 `scripts/lint.sh` 對 Zerg 自己的原始碼執行 [`zerg lint`](lint.zh-TW.md)：compiler 與 `examples/` 中的
 每個程式。它列出每個程式的所有警告，最後才以失敗結束。
@@ -53,8 +54,8 @@ SPDX-FileCopyrightText: 2026 cmj
 它也執行去除 sugar 後的範例、compiler 與 `testdata/run` 的每個測試。
 
 `testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
-執行 `make build selfhost anywhere failures objects cache run testfiles files print fmt desugar vim examples explain`
-與 `make gate limits contract single`，最後執行 `scripts/lint.sh`。
+執行 `make build selfhost anywhere failures objects cache primitives run testfiles files print fmt desugar vim examples`
+與 `make explain gate limits contract single`，最後執行 `scripts/lint.sh`。
 `zerg-testdata` 的 CI 每週以相同的 compiler 執行這些測試，也包括 macOS。
 `scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。
 
@@ -110,7 +111,8 @@ SPDX-FileCopyrightText: 2026 cmj
 請像審查測試的改動一樣閱讀紀錄的差異。
 
 `make testdata` 以在 `scripts/testdata/strict` 的 sanitizer 下建出的 `zerg` 執行測試與切割檢查。
-未取得 `testdata` submodule 時兩者都略過。沒有任何測試向 `zerg0` 詢問答案：它只需要能編譯 `zerg.zg`。
+未取得 `testdata` submodule 時兩者都略過。只有 `make primitives` 向 `zerg0` 詢問答案：
+它只需要能編譯 `zerg.zg`。
 
 ## zerg1 與 zerg 的行為相同
 

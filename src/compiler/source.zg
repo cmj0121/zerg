@@ -18,6 +18,9 @@ import "io"
 import "pkg:bytes"
 import "pkg:scan"
 
+# The path of int.zg of the runtime. It is as one of the standard library, which has no module of this name.
+pub const RUNTIME := "@zg/int"
+
 # The most brackets around a token, more than those of the levels of syntax.zg: zerg refuses any deeper one.
 const BRACKETS := 300
 
@@ -439,6 +442,7 @@ pub fn title(path: str) -> str {
 
 # The folder where the file of the module path is looked for.
 pub fn root(path: str) -> str {
+	return runtime_folder() if path == RUNTIME
 	return std_folder() if is_std(path)
 	return folder()
 }
@@ -453,6 +457,21 @@ pub fn std_folder() -> str {
 	}
 	return f"{home}../src/std/" if home != "" and file_exists(f"{home}../src/std", "io.zg")
 	return ""
+}
+
+# The folder of the runtime, or "" without one: the one that cc takes.
+pub fn runtime_folder() -> str {
+	home := program_folder()
+	return "" if home == ""
+	installed := f"{home}../lib/zerg/"
+	return installed if is_runtime(installed)
+	sources := f"{home}../src/runtime/"
+	return sources if is_runtime(sources)
+	return ""
+}
+
+fn is_runtime(path: str) -> bool {
+	return file_exists(path, "zerg.c") and file_exists(path, "zerg.h") and file_exists(path, "int.zg")
 }
 
 # Tells whether the standard library has the module name.
@@ -470,6 +489,7 @@ pub fn std_hint(path: str) -> str {
 
 # The file of the module path, from its root: a/b.zg, or a/b/mod.zg when the folder a/b has one.
 pub fn file_of(path: str) -> str {
+	return "int.zg" if path == RUNTIME
 	return f"{slice(path, 1, len(path))}.zg" if is_std(path)
 	return f"{path}/mod.zg" if has_mod(path)
 	return f"{path}.zg"

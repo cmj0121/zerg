@@ -9,7 +9,7 @@ STRICT := PATH="$(CURDIR)/scripts/testdata/strict:$$PATH" ASAN_OPTIONS=detect_le
 # and never uses the cache of the user.
 export ZERG_DEBUG_CC := 1
 
-.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures objects cache run testfiles files print fmt desugar vim examples explain why gate limits contract programs single build install upgrade help bench $(SUBDIR)
+.PHONY: all clean test lint grammar testdata record same selfhost anywhere failures objects cache primitives run testfiles files print fmt desugar vim examples explain why gate limits contract programs single build install upgrade help bench $(SUBDIR)
 
 all: $(SUBDIR) 		# set up the git hooks and the commit template
 	@[ -f .git/hooks/pre-commit ] || pre-commit install --install-hooks
@@ -19,7 +19,7 @@ clean: $(SUBDIR)	## clean-up environment
 	@find . -name '*.sw[po]' -delete
 	@rm -rf bin
 
-test: lint grammar testdata same selfhost anywhere failures objects cache run testfiles files print fmt desugar vim examples explain why gate limits contract programs single	## run the linters and the tests
+test: lint grammar testdata same selfhost anywhere failures objects cache primitives run testfiles files print fmt desugar vim examples explain why gate limits contract programs single	## run the linters and the tests
 
 lint: build			# run the pre-commit hooks on all files, go vet, and zerg lint on Zerg's own sources
 	pre-commit run --all-files
@@ -67,6 +67,9 @@ objects: build			# prove that each file of a program becomes an object file of i
 
 cache: build			# prove that a build takes from the cache only what is the same, and that the cache changes no result
 	scripts/cache.sh
+
+primitives: build		# prove that zerg0 and zerg give the primitives of the runtime one meaning, and that no program has them
+	scripts/primitives.sh
 
 run: build			# prove that zerg run does what a build and the program do, and leaves nothing behind
 	scripts/run.sh

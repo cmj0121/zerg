@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The arithmetic of an int that zerg.h declares. An operator here would call the function that it is in, so each one
+# is a zg_unchecked_ function: C leaves it undefined where the result is no int, so the check comes first.
+
+const MAX := 9223372036854775807
+
+# The smallest int, which no constant can hold without a '-'.
+fn least() -> int {
+	return zg_unchecked_sub(zg_unchecked_sub(0, MAX), 1)
+}
+
+pub fn zg_add(a: int, b: int) -> int {
+	if b > 0 {
+		if a > zg_unchecked_sub(MAX, b) {
+			zg_raise("int overflow")
+		}
+	} elif a < 0 and a < zg_unchecked_sub(least(), b) {
+		zg_raise("int overflow")
+	}
+	return zg_unchecked_add(a, b)
+}
+
+pub fn zg_sub(a: int, b: int) -> int {
+	if b < 0 {
+		if a > zg_unchecked_add(MAX, b) {
+			zg_raise("int overflow")
+		}
+	} elif a < 0 and a < zg_unchecked_add(least(), b) {
+		zg_raise("int overflow")
+	}
+	return zg_unchecked_sub(a, b)
+}
+
+pub fn zg_mul(a: int, b: int) -> int {
+	if not fits(a, b) {
+		zg_raise("int overflow")
+	}
+	return zg_unchecked_mul(a, b)
+}
+
+# Tells whether a * b is an int.
+fn fits(a: int, b: int) -> bool {
+	if a > 0 {
+		return a <= zg_unchecked_div(MAX, b) if b > 0
+		return b >= zg_unchecked_div(least(), a)
+	}
+	return a >= zg_unchecked_div(least(), b) if b > 0
+	return a == 0 or b >= zg_unchecked_div(MAX, a)
+}
+
+# C rounds toward zero, so its remainder has the sign of a. A negative one moves up by the size of b, and the
+# quotient moves with it.
+pub fn zg_div(a: int, b: int) -> int {
+	if b == 0 {
+		zg_raise("division by zero")
+	}
+	if b == zg_unchecked_sub(0, 1) and a == least() {
+		zg_raise("int overflow")
+	}
+	quotient := zg_unchecked_div(a, b)
+	return quotient if zg_unchecked_mod(a, b) >= 0
+	return zg_unchecked_sub(quotient, 1) if b > 0
+	return zg_unchecked_add(quotient, 1)
+}
+
+pub fn zg_mod(a: int, b: int) -> int {
+	if b == 0 {
+		zg_raise("division by zero")
+	}
+	# C leaves the smallest int % -1 undefined.
+	return 0 if b == zg_unchecked_sub(0, 1)
+	rest := zg_unchecked_mod(a, b)
+	return rest if rest >= 0
+	return zg_unchecked_add(rest, b) if b > 0
+	return zg_unchecked_sub(rest, b)
+}

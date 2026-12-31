@@ -13,32 +13,33 @@ What `make test` runs, and how the tests written in Zerg work.
 
 Each step is a target of its own, and `make help` leaves it out:
 
-| Command          | What it does                                                                         |
-| ---------------- | ------------------------------------------------------------------------------------ |
-| `make lint`      | run the `pre-commit` hooks on all files, `go vet`, and `zerg lint`                   |
-| `make grammar`   | prove that [`GRAMMAR`](../GRAMMAR) has only one reading                              |
-| `make testdata`  | run the tests written in Zerg; skipped without the `testdata` submodule              |
-| `make same`      | prove that `zerg1` and `zerg` do the same, and write the same C                      |
-| `make selfhost`  | prove that `zerg` builds itself, byte for byte                                       |
-| `make anywhere`  | prove that `zerg` finds its runtime and the standard library from any folder         |
-| `make failures`  | prove what `zerg` says when the C compiler fails, and that it hides what `cc` says   |
-| `make objects`   | prove that each file of a program becomes an object file of its own                  |
-| `make cache`     | prove that a build takes from the cache only what is the same, with the same result  |
-| `make run`       | prove that `zerg run` does what a build and the program do, and leaves nothing       |
-| `make testfiles` | prove which tests `zerg test` runs, what it says of each, and that it leaves nothing |
-| `make files`     | prove that `io` reads and writes whole files, and that no `str` is not UTF-8         |
-| `make print`     | prove that `print` writes a value and a list of each type, and loses no text         |
-| `make fmt`       | prove that `zerg fmt` writes [the style](format.md), and changes no behaviour        |
-| `make desugar`   | prove that `zerg desugar` leaves [no sugar](desugar.md), and changes no behaviour    |
-| `make vim`       | prove that Vim and Neovim run `zerg fmt` on save, and lose nothing                   |
-| `make examples`  | run every program in `examples/`, and compare what it prints with its `.out`         |
-| `make explain`   | prove what [`zerg lint`](lint.md) says, and that each code has two example programs  |
-| `make why`       | prove that `make build` says why when a mistake keeps `zerg1` from ending            |
-| `make gate`      | prove which pull requests the `design-gate` check stops, with a stand-in for `gh`    |
-| `make limits`    | prove that [a time limit](#the-time-limits) stops only what is too slow or hangs     |
-| `make contract`  | prove that generated C and the runtime keep the [C contract](c-contract.md)          |
-| `make programs`  | run the tests written in Zerg, built with the flags of the C contract                |
-| `make single`    | prove that the one C file of `zerg build -c` builds and does what a build does       |
+| Command           | What it does                                                                             |
+| ----------------- | ---------------------------------------------------------------------------------------- |
+| `make lint`       | run the `pre-commit` hooks on all files, `go vet`, and `zerg lint`                       |
+| `make grammar`    | prove that [`GRAMMAR`](../GRAMMAR) has only one reading                                  |
+| `make testdata`   | run the tests written in Zerg; skipped without the `testdata` submodule                  |
+| `make same`       | prove that `zerg1` and `zerg` do the same, and write the same C                          |
+| `make selfhost`   | prove that `zerg` builds itself, byte for byte                                           |
+| `make anywhere`   | prove that `zerg` finds its runtime and the standard library from any folder             |
+| `make failures`   | prove what `zerg` says when the C compiler fails, and that it hides what `cc` says       |
+| `make objects`    | prove that each file of a program becomes an object file of its own                      |
+| `make cache`      | prove that a build takes from the cache only what is the same, with the same result      |
+| `make primitives` | prove that [the primitives](architecture.md#the-runtime-in-zerg) are the same in `zerg0` |
+| `make run`        | prove that `zerg run` does what a build and the program do, and leaves nothing           |
+| `make testfiles`  | prove which tests `zerg test` runs, what it says of each, and that it leaves nothing     |
+| `make files`      | prove that `io` reads and writes whole files, and that no `str` is not UTF-8             |
+| `make print`      | prove that `print` writes a value and a list of each type, and loses no text             |
+| `make fmt`        | prove that `zerg fmt` writes [the style](format.md), and changes no behaviour            |
+| `make desugar`    | prove that `zerg desugar` leaves [no sugar](desugar.md), and changes no behaviour        |
+| `make vim`        | prove that Vim and Neovim run `zerg fmt` on save, and lose nothing                       |
+| `make examples`   | run every program in `examples/`, and compare what it prints with its `.out`             |
+| `make explain`    | prove what [`zerg lint`](lint.md) says, and that each code has two example programs      |
+| `make why`        | prove that `make build` says why when a mistake keeps `zerg1` from ending                |
+| `make gate`       | prove which pull requests the `design-gate` check stops, with a stand-in for `gh`        |
+| `make limits`     | prove that [a time limit](#the-time-limits) stops only what is too slow or hangs         |
+| `make contract`   | prove that generated C and the runtime keep the [C contract](c-contract.md)              |
+| `make programs`   | run the tests written in Zerg, built with the flags of the C contract                    |
+| `make single`     | prove that the one C file of `zerg build -c` builds and does what a build does           |
 
 `make lint` runs [`zerg lint`](lint.md) on Zerg's own sources with `scripts/lint.sh`: on the compiler and on each
 program in `examples/`. It shows every warning of every program, and only then fails.
@@ -51,9 +52,10 @@ fails for a sugar of [the language](language.md#the-sugar) that has no such prog
 examples, the compiler and every test of `testdata/run` without their sugar.
 
 The tests in `testdata` are a private submodule, so GitHub CI runs only `make grammar`, and with GCC and Clang on Linux
-`make build selfhost anywhere failures objects cache run testfiles files print fmt desugar vim examples explain` and
-`make gate limits contract single`, and then `scripts/lint.sh`. The CI of `zerg-testdata` runs the tests with the same
-compilers once a week, also on macOS. `scripts/with-cc.sh gcc make programs` runs a command with one C compiler as `cc`.
+`make build selfhost anywhere failures objects cache primitives run testfiles files print fmt desugar vim examples`
+and `make explain gate limits contract single`, and then `scripts/lint.sh`. The CI of `zerg-testdata` runs the tests
+with the same compilers once a week, also on macOS. `scripts/with-cc.sh gcc make programs` runs a command with one C
+compiler as `cc`.
 
 The `design-gate` check fails when a pull request changes, moves or deletes one of these files:
 
@@ -110,8 +112,8 @@ A record has one line for each cut: how the cut is made, and the answer. After a
 message, `make record` writes the records again; read their diff as you read the change of a test.
 
 `make testdata` runs the tests and the cuts with the `zerg` built under the sanitizers of `scripts/testdata/strict`. Both
-are skipped when the `testdata` submodule is not checked out. No test asks `zerg0` for an answer: it only has to
-compile `zerg.zg`.
+are skipped when the `testdata` submodule is not checked out. Only `make primitives` asks `zerg0` for an
+answer: it only has to compile `zerg.zg`.
 
 ## zerg1 and zerg do the same
 

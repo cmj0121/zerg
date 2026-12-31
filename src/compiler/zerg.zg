@@ -62,23 +62,12 @@ fn compile() {
 # Writes the runtime and the program of code to out as one C file, and runs no C compiler. The runtime comes first,
 # since it tells the headers of the system which names it asks for.
 fn write_c(code: str, out: str) {
-	folder := runtime_folder()
+	folder := source.runtime_folder()
 	if folder == "" {
 		check_build(0 - 1)
 	}
 	runtime := bytes.replace(io.read_file(f"{folder}zerg.c"), INCLUDE, io.read_file(f"{folder}zerg.h"))
 	io.write_file(out, f"{runtime}\n{code}")
-}
-
-# The folder of the runtime, or "" without one: the one that build takes.
-fn runtime_folder() -> str {
-	home := program_folder()
-	return "" if home == ""
-	installed := f"{home}../lib/zerg/"
-	return installed if file_exists(installed, "zerg.c") and file_exists(installed, "zerg.h")
-	sources := f"{home}../src/runtime/"
-	return sources if file_exists(sources, "zerg.c") and file_exists(sources, "zerg.h")
-	return ""
 }
 
 # Builds the program for this one run, and ends as it does. Only a build that fails comes back here. All that
@@ -153,7 +142,7 @@ fn with_cache(code: str) -> str {
 # Refuses the code of a build that failed.
 fn check_build(code: int) {
 	if code < 0 {
-		fail("no runtime: zerg looks for zerg.c and zerg.h in ../lib/zerg and ../src/runtime, from its own folder")
+		fail("no runtime: zerg looks for zerg.c, zerg.h and int.zg in ../lib/zerg and ../src/runtime, from its own folder")
 	}
 	if code == 127 {
 		fail("no C compiler: cc is not found")
@@ -229,7 +218,8 @@ fn main_program() -> str {
 # The C of the program with these files. It runs the main of the file zerg is given, or the tests of the module
 # whose src starts with tested. Each file has a C file of its own, as cc takes them: with a zero byte between two.
 # It starts with what the files before it give it: their types, and the signatures of their pub functions. For
-# zerg build -c, all of them are one C file, where each comes after what it uses.
+# zerg build -c, all of them are one C file, where each comes after what it uses. The runtime comes last, so a mistake
+# of the program is refused first.
 fn program(files: str, tested: str) -> str {
 	mut shared := ""
 	mut calls := ""
@@ -295,6 +285,31 @@ fn program(files: str, tested: str) -> str {
 	}
 	return (
 		code + "int main(int argc, char **argv) {\n\tzg_start(argc, argv);\n"
-		+ calls + "\treturn zg_end();\n}\n"
+		+ calls + "\treturn zg_end();\n}\n" + int_code()
 	)
+}
+
+# The C of int.zg, as one more file of a program, or "" without a runtime: then no build gets as far as cc. zerg.h has
+# the signatures that the other files need.
+fn int_code() -> str {
+	folder := source.runtime_folder()
+	return "" if folder == ""
+	src := source.read(source.RUNTIME, f"{folder}int.zg")
+	syntax.read_program(src)
+	functions := check.check(src, scope.BUILTINS)
+	mut start := f"\0{INCLUDE}"
+	if source.is_c() {
+		start = ""
+	}
+	mut signatures := ""
+	mut body := ""
+	mut pos := syntax.first_definition(src)
+	for pos < len(src) {
+		if syntax.definition(src, pos) == "fn" {
+			signatures = signatures + f"{emit.signature(src, pos, functions)};\n"
+			body = body + f"\n{emit.function(src, pos, functions)}"
+		}
+		pos = token.next(src, syntax.read_definition(src, pos))
+	}
+	return f"{start}\n{signatures}{body}"
 }

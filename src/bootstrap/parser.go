@@ -263,8 +263,11 @@ func (p *parser) stmt() *Stmt {
 		s.Value = p.expr()
 	case "return":
 		p.next()
-		if !p.at("NEWLINE") {
+		if !p.at("NEWLINE", "if") {
 			s.Value = p.expr()
+		}
+		if p.take("if") {
+			return &Stmt{Kind: "if", Line: s.Line, Value: p.expr(), Body: []*Stmt{s}}
 		}
 	default:
 		p.refuse()

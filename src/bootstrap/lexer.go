@@ -5,6 +5,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -37,6 +38,9 @@ var operators = []string{
 	"(", ")", "{", "}", ",", ":", "=", "<", ">", "+", "-", "*", "%", ".", "[", "]", "|",
 }
 
+// embedded is a '{{', a '}}' or a value in an f-string. No '}' is inside a value of src/compiler.
+var embedded = regexp.MustCompile(`\{\{|\}\}|\{[^}]*\}`)
+
 // Lex splits a source into tokens. The last one is the EOF. It panics with an *Error at text
 // that is no token. A "\r\n" is a line end as a "\n" is. Every line of the source has its
 // line end, so no token runs past the end.
@@ -61,7 +65,10 @@ func Lex(src string) []Token {
 			for src[end] != '\n' && src[end] != '\r' {
 				end++
 			}
-		case c == '"':
+		case c == '"' || c == 'f' && src[end] == '"':
+			if c == 'f' {
+				end++
+			}
 			for src[end] != '"' {
 				if src[end] == '\\' {
 					end++
@@ -72,7 +79,15 @@ func Lex(src string) []Token {
 				end++
 			}
 			end++
-			add("STR", src[pos:end])
+			if c == '"' {
+				add("STR", src[pos:end])
+				break
+			}
+			for _, t := range Lex(joined(src[pos+1:end]) + "\n") {
+				if t.Kind != "NEWLINE" && t.Kind != "EOF" {
+					add(t.Kind, t.Text)
+				}
+			}
 		case isDigit(c):
 			for isDigit(src[end]) {
 				end++
@@ -105,6 +120,16 @@ func Lex(src string) []Token {
 	}
 	add("EOF", "")
 	return tokens
+}
+
+// joined is an f-string, without its f, as what it is the same as: "a {x}" is ("a " + str(x) + "").
+func joined(text string) string {
+	return "(" + embedded.ReplaceAllStringFunc(text, func(found string) string {
+		if found == "{{" || found == "}}" {
+			return found[:1]
+		}
+		return `" + str(` + found[1:len(found)-1] + `) + "`
+	}) + ")"
 }
 
 func operatorAt(src string) string {

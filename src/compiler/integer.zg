@@ -9,14 +9,10 @@ import "pkg:bytes"
 
 # Tells whether a is at most b, for two numbers in decimal without a sign or a leading zero.
 pub fn at_most(a: str, b: str) -> bool {
-	if len(a) != len(b) {
-		return len(a) < len(b)
-	}
+	return len(a) < len(b) if len(a) != len(b)
 	mut i := 0
 	for i < len(b) {
-		if byte_at(a, i) != byte_at(b, i) {
-			return byte_at(a, i) < byte_at(b, i)
-		}
+		return byte_at(a, i) < byte_at(b, i) if byte_at(a, i) != byte_at(b, i)
 		i = i + 1
 	}
 	return true
@@ -36,16 +32,12 @@ pub fn is_minus(n: str) -> bool {
 }
 
 pub fn size_of(n: str) -> str {
-	if is_minus(n) {
-		return slice(n, 1, len(n))
-	}
+	return slice(n, 1, len(n)) if is_minus(n)
 	return n
 }
 
 fn signed(size: str, minus: bool) -> str {
-	if minus and size != "0" {
-		return "-" + size
-	}
+	return f"-{size}" if minus and size != "0"
 	return size
 }
 
@@ -56,12 +48,8 @@ pub fn negated(n: str) -> str {
 pub fn sum(a: str, b: str) -> str {
 	one := size_of(a)
 	two := size_of(b)
-	if is_minus(a) == is_minus(b) {
-		return signed(add_sizes(one, two, 1), is_minus(a))
-	}
-	if at_most(one, two) {
-		return signed(add_sizes(two, one, 0 - 1), is_minus(b))
-	}
+	return signed(add_sizes(one, two, 1), is_minus(a)) if is_minus(a) == is_minus(b)
+	return signed(add_sizes(two, one, 0 - 1), is_minus(b)) if at_most(one, two)
 	return signed(add_sizes(one, two, 0 - 1), is_minus(a))
 }
 
@@ -71,7 +59,7 @@ pub fn product(a: str, b: str) -> str {
 	mut size := "0"
 	mut i := 0
 	for i < len(two) {
-		size = add_sizes(without_zeros(size + "0"), one, byte_at(two, i) - 48)
+		size = add_sizes(without_zeros(f"{size}0"), one, byte_at(two, i) - 48)
 		i = i + 1
 	}
 	return signed(size, is_minus(a) != is_minus(b))
@@ -82,9 +70,7 @@ pub fn remainder(a: str, b: str) -> str {
 	size := size_of(b)
 	mut rest := size_of(a)
 	rest = add_sizes(rest, product(quotient(rest, size), size), 0 - 1)
-	if is_minus(a) and rest != "0" {
-		return add_sizes(size, rest, 0 - 1)
-	}
+	return add_sizes(size, rest, 0 - 1) if is_minus(a) and rest != "0"
 	return rest
 }
 
@@ -128,9 +114,7 @@ fn add_sizes(a: str, b: str, times: int) -> str {
 
 # The digit of a size at i, counted from 1 at its end, or 0 when it has fewer.
 fn digit_at(size: str, i: int) -> int {
-	if i > len(size) {
-		return 0
-	}
+	return 0 if i > len(size)
 	return byte_at(size, len(size) - i) - 48
 }
 

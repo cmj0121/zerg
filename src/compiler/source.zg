@@ -50,14 +50,14 @@ pub fn read(name: str, path: str) -> str {
 				noting = false
 			}
 			if text[i] == 13 and notes == "" {
-				notes = ":" + str(len(name) + 1 + i) + "=13"
+				notes = f":{len(name) + 1 + i}=13"
 			}
 			i = i + 1
 		} else {
 			mut end := bytes.rune_end(text, i)
 			if end < 0 {
 				if noting {
-					notes = notes + ":" + str(len(name) + 1 + i) + "=" + str(text[i])
+					notes = notes + f":{len(name) + 1 + i}={text[i]}"
 				}
 				text[i] = 26
 				end = i + 1
@@ -68,7 +68,7 @@ pub fn read(name: str, path: str) -> str {
 	if notes != "" {
 		notes = notes + ":"
 	}
-	return join(name + ":" + slice(str(text), 0, size) + "\n" + notes, text, size)
+	return join(f"{name}:{slice(str(text), 0, size)}\n{notes}", text, size)
 }
 
 # src, whose source is the first size bytes of text, with each line end inside a ( ) or a [ ] turned into a
@@ -84,9 +84,7 @@ fn join(src: str, text: list[byte], size: int) -> str {
 	mut pos := scan.skip(src, start)
 	for pos < start + size {
 		end := scan.end_of(src, pos)
-		if end < 0 or count > BRACKETS {
-			return with_source(src, joined, size, changed)
-		}
+		return with_source(src, joined, size, changed) if end < 0 or count > BRACKETS
 		c := byte_at(src, pos)
 		if c == 10 {
 			if nest > 0 {
@@ -121,9 +119,7 @@ fn join(src: str, text: list[byte], size: int) -> str {
 
 # src with the first size bytes of joined as its source, when that has changed.
 fn with_source(src: str, joined: list[byte], size: int, changed: bool) -> str {
-	if not changed {
-		return src
-	}
+	return src if not changed
 	start := source_start(src)
 	return slice(src, 0, start) + slice(str(joined), 0, size) + slice(src, start + size, len(src))
 }
@@ -131,9 +127,7 @@ fn with_source(src: str, joined: list[byte], size: int, changed: bool) -> str {
 # What join gives when the bracket at pos is never closed, or is -1 for none: every line end after it stays one,
 # and a note after the last one has the bracket.
 fn unclosed(src: str, joined: list[byte], size: int, changed: bool, pos: int) -> str {
-	if pos < 0 {
-		return with_source(src, joined, size, changed)
-	}
+	return with_source(src, joined, size, changed) if pos < 0
 	mut text := joined
 	mut i := pos - source_start(src)
 	for i < size {
@@ -142,7 +136,7 @@ fn unclosed(src: str, joined: list[byte], size: int, changed: bool, pos: int) ->
 		}
 		i = i + 1
 	}
-	return with_source(src, text, size, changed) + ":open=" + str(pos) + ":"
+	return f"{with_source(src, text, size, changed)}:open={pos}:"
 }
 
 # Where the last bracket in open is, or -1 without one.
@@ -171,18 +165,14 @@ fn first_unclosed(open: str, c: int) -> int {
 	mut end := len(open)
 	mut at := last_open(open)
 	for at >= 0 {
-		if closes(c, byte_at(open, at)) {
-			return found
-		}
+		return found if closes(c, byte_at(open, at))
 		if c == 41 or c == 93 or byte_at(open, at) != 123 {
 			found = digits(slice(open, at + 1, end))
 		}
 		end = at
 		at = last_open(slice(open, 0, at))
 	}
-	if c == 41 or c == 93 {
-		return 0 - 1
-	}
+	return 0 - 1 if c == 41 or c == 93
 	return found
 }
 
@@ -190,9 +180,7 @@ fn first_unclosed(open: str, c: int) -> int {
 pub fn open_bracket(src: str) -> int {
 	notes := bytes.notes(src)
 	at := bytes.after_part(notes, ":open=")
-	if at < 0 {
-		return at
-	}
+	return at if at < 0
 	return digits(bytes.up_to(notes, at, ":"))
 }
 
@@ -226,9 +214,7 @@ fn after_word() -> int {
 
 # The place of the source on the command line.
 pub fn first_arg() -> int {
-	if is_c() or is_uncached() {
-		return after_word() + 1
-	}
+	return after_word() + 1 if is_c() or is_uncached()
 	return after_word()
 }
 
@@ -254,25 +240,23 @@ pub fn describe(src: str, pos: int, code: str, message: str, why: str, help: str
 	mut margin := " |"
 	mut i := 0
 	for i < len(number) {
-		margin = " " + margin
+		margin = f" {margin}"
 		i = i + 1
 	}
-	mut hint := "\n  why: " + why
+	mut hint := f"\n  why: {why}"
 	if help != "" {
-		hint = hint + "\n  help: " + help
+		hint = hint + f"\n  help: {help}"
 	}
 	return (
-		file(src) + ":" + number + ":" + str(pos - start + 1) + ": " + message + " [" + code + "]\n"
-		+ margin + "\n"
-		+ number + " |" + line_at(src, start) + "\n"
-		+ margin + " " + mark(src, start, pos, end) + hint
+		f"{file(src)}:{number}:{pos - start + 1}: {message} [{code}]\n{margin}\n{number} |{line_at(src, start)}\n"
+		+ f"{margin} {mark(src, start, pos, end)}{hint}"
 	)
 }
 
 # Where pos is, as a message of the program names it: the file from the folder of the file zerg is given, its
 # line and its column. So the message does not depend on the folder of the build.
 pub fn place(src: str, pos: int) -> str {
-	return file_name(src) + ":" + str(line_of(src, pos)) + ":" + str(pos - line_start(src, pos) + 1)
+	return f"{file_name(src)}:{line_of(src, pos)}:{pos - line_start(src, pos) + 1}"
 }
 
 # The file of src, from the folder of the file zerg is given, or for one of the standard library from there.
@@ -281,17 +265,15 @@ pub fn file_name(src: str) -> str {
 	mut named := slice(source(), len(folder()), len(source()))
 	if head != "" {
 		if byte_at(head, 0) == 63 {
-			named = slice(head, 1, len(head)) + ".zg"
+			named = f"{slice(head, 1, len(head))}.zg"
 			if is_test(src) {
-				named = slice(head, 1, len(head) - 1) + ".zg"
+				named = f"{slice(head, 1, len(head) - 1)}.zg"
 			}
 		} else {
 			named = file_of(module(src))
 		}
 	}
-	if is_test(src) {
-		return slice(named, 0, len(named) - 3) + "_test.zg"
-	}
+	return f"{slice(named, 0, len(named) - 3)}_test.zg" if is_test(src)
 	return named
 }
 
@@ -316,9 +298,7 @@ pub fn line_of(src: str, pos: int) -> int {
 
 # The number of the line of pos, counted from the place from, which is on line and may be after pos.
 pub fn line_from(src: str, from: int, line: int, pos: int) -> int {
-	if pos < from {
-		return line - line_ends(src, pos, from)
-	}
+	return line - line_ends(src, pos, from) if pos < from
 	return line + line_ends(src, from, pos)
 }
 
@@ -341,10 +321,8 @@ fn line_at(src: str, start: int) -> str {
 	for not bytes.is_line_end(src, end) {
 		end = end + 1
 	}
-	if end == start {
-		return ""
-	}
-	return " " + visible(src, start, end)
+	return "" if end == start
+	return f" {visible(src, start, end)}"
 }
 
 # The source from start up to stop as it is shown. A terminal would obey a control character, so each
@@ -356,7 +334,7 @@ pub fn visible(src: str, start: int, stop: int) -> str {
 	for i < stop {
 		end := bytes.character_end(src, i)
 		if is_hidden(src, i) {
-			shown = shown + slice(src, from, i) + "�"
+			shown = shown + f"{slice(src, from, i)}�"
 			from = end
 		}
 		i = end
@@ -386,9 +364,7 @@ fn mark(src: str, start: int, pos: int, end: int) -> str {
 # above ASCII are U+0080 to U+009F.
 fn is_hidden(src: str, pos: int) -> bool {
 	c := byte_at(src, pos)
-	if c < 128 {
-		return (c < 32 and c != 9) or c == 127
-	}
+	return (c < 32 and c != 9) or c == 127 if c < 128
 	return c == 194 and byte_at(src, pos + 1) < 160
 }
 
@@ -400,12 +376,8 @@ pub fn source_start(src: str) -> int {
 # The path of the module that src is, or "" for the file zerg is given.
 pub fn module(src: str) -> str {
 	path := bytes.up_to(src, 0, ":")
-	if path == "" or byte_at(path, 0) == 63 {
-		return ""
-	}
-	if byte_at(path, len(path) - 1) == 33 {
-		return slice(path, 0, len(path) - 1)
-	}
+	return "" if path == "" or byte_at(path, 0) == 63
+	return slice(path, 0, len(path) - 1) if byte_at(path, len(path) - 1) == 33
 	return path
 }
 
@@ -433,12 +405,8 @@ pub fn is_file(path: str) -> bool {
 
 # The name of the file of src, from the current folder.
 pub fn file(src: str) -> str {
-	if is_main(src) {
-		return source()
-	}
-	if byte_at(src, 0) == 35 {
-		return arg(arg_index(module(src)))
-	}
+	return source() if is_main(src)
+	return arg(arg_index(module(src))) if byte_at(src, 0) == 35
 	return root(module(src)) + file_name(src)
 }
 
@@ -465,17 +433,13 @@ pub fn is_std(path: str) -> bool {
 
 # The module path as a message names it. No two modules have the same.
 pub fn title(path: str) -> str {
-	if is_std(path) {
-		return slice(path, 1, len(path)) + " of the standard library"
-	}
+	return f"{slice(path, 1, len(path))} of the standard library" if is_std(path)
 	return file_of(path)
 }
 
 # The folder where the file of the module path is looked for.
 pub fn root(path: str) -> str {
-	if is_std(path) {
-		return std_folder()
-	}
+	return std_folder() if is_std(path)
 	return folder()
 }
 
@@ -484,59 +448,49 @@ pub fn root(path: str) -> str {
 # anyone may have put a library.
 pub fn std_folder() -> str {
 	home := program_folder()
-	if home != "" and file_exists(home + "../lib/zerg/std", "io.zg") {
-		return home + "../lib/zerg/std/"
+	if home != "" and file_exists(f"{home}../lib/zerg/std", "io.zg") {
+		return f"{home}../lib/zerg/std/"
 	}
-	if home != "" and file_exists(home + "../src/std", "io.zg") {
-		return home + "../src/std/"
-	}
+	return f"{home}../src/std/" if home != "" and file_exists(f"{home}../src/std", "io.zg")
 	return ""
 }
 
 # Tells whether the standard library has the module name.
 pub fn has_std(name: str) -> bool {
 	std := std_folder()
-	return std != "" and file_exists(std, name + ".zg")
+	return std != "" and file_exists(std, f"{name}.zg")
 }
 
 # What a message about the module path of this package adds when the standard library has one of the
 # same name, or "".
 pub fn std_hint(path: str) -> str {
-	if is_std(path) or not has_std(path) {
-		return ""
-	}
-	return "; the standard library has its own " + path + ", which is import \"" + path + "\" without pkg:"
+	return "" if is_std(path) or not has_std(path)
+	return f"; the standard library has its own {path}, which is import \"{path}\" without pkg:"
 }
 
 # The file of the module path, from its root: a/b.zg, or a/b/mod.zg when the folder a/b has one.
 pub fn file_of(path: str) -> str {
-	if is_std(path) {
-		return slice(path, 1, len(path)) + ".zg"
-	}
-	if has_mod(path) {
-		return path + "/mod.zg"
-	}
-	return path + ".zg"
+	return f"{slice(path, 1, len(path))}.zg" if is_std(path)
+	return f"{path}/mod.zg" if has_mod(path)
+	return f"{path}.zg"
 }
 
 # Tells whether the folder path has a mod.zg, so that only the folder itself can be imported from
 # outside it. The standard library has none.
 pub fn has_mod(path: str) -> bool {
-	return not is_std(path) and file_exists(folder(), path + "/mod.zg")
+	return not is_std(path) and file_exists(folder(), f"{path}/mod.zg")
 }
 
 # Tells whether src is a mod.zg, the file zerg is given too.
 pub fn is_mod(src: str) -> bool {
-	path := "/" + file(src)
+	path := f"/{file(src)}"
 	return bytes.has_at(path, len(path) - 7, "/mod.zg")
 }
 
 # The folder of the file zerg is given, with its '/', or "" for the current one. Every path of a
 # module of this package starts there. zerg test is given none, so every path starts at the current folder.
 pub fn folder() -> str {
-	if arg(0) == "test" {
-		return ""
-	}
+	return "" if arg(0) == "test"
 	return folder_of(source())
 }
 

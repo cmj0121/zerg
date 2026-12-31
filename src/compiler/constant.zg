@@ -25,15 +25,13 @@ import "pkg:type"
 # that wait for this one, as "//A//B//".
 pub fn work_out(src: str, pos: int, functions: str, loading: str) -> str {
 	word := token.text(src, pos)
-	if scope.has(functions, "const " + word) {
-		return functions
-	}
-	waiting := loading + word + "//"
+	return functions if scope.has(functions, f"const {word}")
+	waiting := loading + f"{word}//"
 	start := token.next(src, token.next(src, pos))
 	end := syntax.read_expr(src, start, 0)
 	all := use_constants(src, start, end, functions, functions, waiting)
 	typ := type.value_type(src, start, all, ":")
-	return all + "const " + word + ":=" + typ + " " + or_value(src, start, all, typ) + ":"
+	return all + f"const {word}:={typ} {or_value(src, start, all, typ)}:"
 }
 
 # Returns all with the values of the constants that the source from start up to end uses: a part of
@@ -79,21 +77,21 @@ fn use_constants(src: str, start: int, end: int, functions: str, known: str, wai
 				)
 			}
 			used := token.text(src, at)
-			if name == at and scope.has(functions, "at " + used) and not scope.has(all, "const " + used) {
-				if bytes.after_part(waiting, "//" + used + "//") >= 0 {
+			if name == at and scope.has(functions, f"at {used}") and not scope.has(all, f"const {used}") {
+				if bytes.after_part(waiting, f"//{used}//") >= 0 {
 					source.refuse(
 						src, at, "E319",
-						"the constants form a cycle: " + package.cycle(waiting, used),
+						f"the constants form a cycle: {package.cycle(waiting, used)}",
 						(
-							"zerg works out what a constant uses before the constant, and " + used + ", on line "
-							+ scope.line_of(functions, used) + ", waits for this value"
+							f"zerg works out what a constant uses before the constant, and {used}, on line "
+							+ f"{scope.line_of(functions, used)}, waits for this value"
 						),
 						""
 					)
 				}
 				all = work_out(
 					src,
-					integer.number(bytes.up_to(functions, bytes.after_part(functions, ":at " + used + ":="), ":")),
+					integer.number(bytes.up_to(functions, bytes.after_part(functions, f":at {used}:="), ":")),
 					all, waiting
 				)
 			}
@@ -149,16 +147,12 @@ fn not_value(src: str, pos: int, functions: str, typ: str) -> str {
 # Tells whether values, as ":true:false:" or ":Empty:Rect:", covers the type typ. Only a bool and an enum
 # have so few values that a match can name them all.
 pub fn covers(functions: str, typ: str, values: str) -> bool {
-	if scope.is_enum(functions, typ) {
-		return scope.missing(functions, typ, values) == ""
-	}
+	return scope.missing(functions, typ, values) == "" if scope.is_enum(functions, typ)
 	return typ == "bool" and scope.has(values, "true") and scope.has(values, "false")
 }
 
 fn truth(b: bool) -> str {
-	if b {
-		return "true"
-	}
+	return "true" if b
 	return "false"
 }
 
@@ -166,9 +160,7 @@ fn truth(b: bool) -> str {
 fn compare_value(src: str, pos: int, functions: str, typ: str) -> str {
 	op := syntax.read_add(src, pos, 0)
 	sign := token.text(src, op)
-	if not syntax.is_compare(sign) {
-		return add_value(src, pos, functions, typ)
-	}
+	return add_value(src, pos, functions, typ) if not syntax.is_compare(sign)
 	at := token.next(src, op)
 	mut own := type.add_type(src, pos, functions, ":")
 	if type.is_open(own) {
@@ -182,12 +174,8 @@ fn compare_value(src: str, pos: int, functions: str, typ: str) -> str {
 	}
 	left := add_value(src, pos, functions, own)
 	right := add_value(src, at, functions, own)
-	if left == right {
-		return truth(sign == "==" or sign == "<=" or sign == ">=")
-	}
-	if sign == "==" or sign == "!=" {
-		return truth(sign == "!=")
-	}
+	return truth(sign == "==" or sign == "<=" or sign == ">=") if left == right
+	return truth(sign == "!=") if sign == "==" or sign == "!="
 	less := integer.is_minus(integer.sum(left, integer.negated(right)))
 	return truth(less == (sign == "<" or sign == "<="))
 }
@@ -259,19 +247,15 @@ fn mul_value(src: str, pos: int, functions: str, typ: str) -> str {
 
 # The value at pos of a case, or the name of its variant, for a match of the type typ.
 pub fn case_value(src: str, pos: int, functions: str, typ: str) -> str {
-	if scope.is_defined(typ) {
-		return token.text(src, syntax.called_name(src, pos))
-	}
+	return token.text(src, syntax.called_name(src, pos)) if scope.is_defined(typ)
 	return unary_value(src, pos, functions, typ)
 }
 
 fn unary_value(src: str, pos: int, functions: str, typ: str) -> str {
 	if token.text(src, pos) == "-" and typ == "float" {
 		value := unary_value(src, token.next(src, pos), functions, typ)
-		if integer.is_minus(value) {
-			return integer.size_of(value)
-		}
-		return "-" + value
+		return integer.size_of(value) if integer.is_minus(value)
+		return f"-{value}"
 	}
 	if token.text(src, pos) == "-" {
 		return calculate(src, pos, typ, "0", unary_value(src, token.next(src, pos), functions, typ))
@@ -297,30 +281,16 @@ fn power_value(src: str, pos: int, functions: str, typ: str) -> str {
 fn primary_value(src: str, pos: int, functions: str, typ: str) -> str {
 	word := token.text(src, pos)
 	c := byte_at(src, pos)
-	if word == "(" {
-		return or_value(src, token.next(src, pos), functions, typ)
-	}
-	if c == 34 {
-		return c_text(slice(word, 1, len(word) - 1))
-	}
-	if scan.is_fstr(src, pos) {
-		return fstr_value(src, pos, functions)
-	}
-	if scan.is_char(src, pos) {
-		return str(token.char_value(word))
-	}
+	return or_value(src, token.next(src, pos), functions, typ) if word == "("
+	return c_text(slice(word, 1, len(word) - 1)) if c == 34
+	return fstr_value(src, pos, functions) if scan.is_fstr(src, pos)
+	return str(token.char_value(word)) if scan.is_char(src, pos)
 	if bytes.is_digit(c) and typ == "float" and not scan.is_float(src, pos) {
 		return as_float(integer_value(word))
 	}
-	if bytes.is_digit(c) and not scan.is_float(src, pos) {
-		return integer_value(word)
-	}
-	if bytes.is_digit(c) or word == "true" or word == "false" {
-		return word
-	}
-	if syntax.is_call(src, pos) {
-		return conversion_value(src, pos, functions)
-	}
+	return integer_value(word) if bytes.is_digit(c) and not scan.is_float(src, pos)
+	return word if bytes.is_digit(c) or word == "true" or word == "false"
+	return conversion_value(src, pos, functions) if syntax.is_call(src, pos)
 	value := scope.constant(functions, scope.known_as(src, pos, functions))
 	return slice(value, len(scope.type_at(value, 0)) + 1, len(value))
 }
@@ -346,35 +316,27 @@ pub fn fstr_text(src: str, from: int, to: int) -> str {
 
 # The value of an INT.
 fn integer_value(word: str) -> str {
-	if scan.is_hex(word, 0) {
-		return integer.hex_value(integer.hex_digits(word))
-	}
+	return integer.hex_value(integer.hex_digits(word)) if scan.is_hex(word, 0)
 	return word
 }
 
 # The float that is nearest to the integer n, as a value.
 fn as_float(n: str) -> str {
-	return n + ".0"
+	return f"{n}.0"
 }
 
 # The value of the conversion T(x) at pos.
 fn conversion_value(src: str, pos: int, functions: str) -> str {
 	word := token.text(src, pos)
 	at := token.next(src, token.next(src, pos))
-	if word == "str" {
-		return text_value(src, pos, at, functions)
-	}
+	return text_value(src, pos, at, functions) if word == "str"
 	mut from := type.expr_type(src, at, functions, ":")
 	if type.is_open(from) {
 		from = type.settled(from, word)
 	}
 	value := or_value(src, at, functions, from)
-	if word == "float" and from != "float" {
-		return as_float(value)
-	}
-	if word == "float" {
-		return value
-	}
+	return as_float(value) if word == "float" and from != "float"
+	return value if word == "float"
 	return in_range(src, pos, word, value)
 }
 
@@ -388,9 +350,7 @@ fn text_value(src: str, pos: int, at: int, functions: str) -> str {
 		refuse_float(src, pos)
 	}
 	value := or_value(src, at, functions, from)
-	if from == "rune" {
-		return rune_text(src, pos, integer.number(value))
-	}
+	return rune_text(src, pos, integer.number(value)) if from == "rune"
 	return value
 }
 
@@ -404,64 +364,42 @@ fn rune_text(src: str, pos: int, c: int) -> str {
 			""
 		)
 	}
-	if c == 10 {
-		return "\\n"
-	}
-	if c == 13 {
-		return "\\r"
-	}
-	if c == 9 {
-		return "\\t"
+	match c {
+		10 => return "\\n"
+		13 => return "\\r"
+		9 => return "\\t"
 	}
 	if c >= 32 and c <= 126 {
 		ascii := " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
 		char := slice(ascii, c - 32, c - 31)
-		if c == 34 or c == 92 {
-			return "\\" + char
-		}
+		return f"\\{char}" if c == 34 or c == 92
 		return c_text(char)
 	}
-	if c < 128 {
-		return octal(c)
-	}
-	if c < 2048 {
-		return octal(192 + c // 64) + octal(128 + c % 64)
-	}
-	if c < 65536 {
-		return octal(224 + c // 4096) + octal(128 + c // 64 % 64) + octal(128 + c % 64)
-	}
+	return octal(c) if c < 128
+	return octal(192 + c // 64) + octal(128 + c % 64) if c < 2048
+	return octal(224 + c // 4096) + octal(128 + c // 64 % 64) + octal(128 + c % 64) if c < 65536
 	return octal(240 + c // 262144) + octal(128 + c // 4096 % 64) + octal(128 + c // 64 % 64) + octal(128 + c % 64)
 }
 
 # The result of the operator at op, for two integers of the type typ, as the runtime works it out.
 fn calculate(src: str, op: int, typ: str, left: str, right: str) -> str {
 	sign := token.text(src, op)
-	if sign == "+" {
-		return in_range(src, op, typ, integer.sum(left, right))
-	}
-	if sign == "-" {
-		return in_range(src, op, typ, integer.sum(left, integer.negated(right)))
-	}
-	if sign == "*" {
-		return in_range(src, op, typ, integer.product(left, right))
-	}
-	if sign == "**" {
-		return power(src, op, typ, left, right)
-	}
-	if sign == "&" or sign == "|" or sign == "^" {
-		return combined(sign, left, right)
+	match sign {
+		"+" => return in_range(src, op, typ, integer.sum(left, right))
+		"-" => return in_range(src, op, typ, integer.sum(left, integer.negated(right)))
+		"*" => return in_range(src, op, typ, integer.product(left, right))
+		"**" => return power(src, op, typ, left, right)
+		"&" | "|" | "^" => return combined(sign, left, right)
 	}
 	if right == "0" {
 		source.refuse(
 			src, op, "E321",
 			"division by zero",
-			"zerg works a constant out when it builds the program, and the right side of this " + sign + " is 0",
+			f"zerg works a constant out when it builds the program, and the right side of this {sign} is 0",
 			""
 		)
 	}
-	if sign == "%" {
-		return integer.remainder(left, right)
-	}
+	return integer.remainder(left, right) if sign == "%"
 	return in_range(src, op, typ, integer.divided(left, right))
 }
 
@@ -479,34 +417,25 @@ fn shifted(src: str, op: int, typ: str, left: str, count: str) -> str {
 		source.refuse(
 			src, op, "E321",
 			"shift count out of range",
-			(
-				"the left side is of type " + typ + ", which has " + str(width) + " bits, so its count is from 0 to "
-				+ str(width - 1)
-			),
+			f"the left side is of type {typ}, which has {width} bits, so its count is from 0 to {width - 1}",
 			""
 		)
 	}
 	times := integer.two_to(integer.number(count))
-	if token.text(src, op) == ">>" {
-		return integer.divided(left, times)
-	}
+	return integer.divided(left, times) if token.text(src, op) == ">>"
 	return from_bits(typ, integer.remainder(integer.product(left, times), integer.two_to(width)))
 }
 
 # The integer of the type typ whose bits are all 1.
 fn all_bits(typ: str) -> str {
-	if typ == "int" {
-		return "-1"
-	}
+	return "-1" if typ == "int"
 	return type.largest(typ)
 }
 
 # The value of the type typ with these bits, given as an integer that is not below 0.
 fn from_bits(typ: str, bits: str) -> str {
-	if type.fits(bits, typ) {
-		return bits
-	}
-	return integer.sum(bits, "-" + integer.two_to(64))
+	return bits if type.fits(bits, typ)
+	return integer.sum(bits, f"-{integer.two_to(64)}")
 }
 
 # The '&', '|' or '^' of two integers. Every bit is in the sum of the two once for each side that
@@ -521,13 +450,9 @@ fn combined(sign: str, left: str, right: str) -> str {
 	if integer.is_minus(left) and integer.is_minus(right) {
 		both = from_bits("int", both)
 	}
-	if sign == "&" {
-		return both
-	}
+	return both if sign == "&"
 	either := integer.sum(integer.sum(left, right), integer.negated(both))
-	if sign == "|" {
-		return either
-	}
+	return either if sign == "|"
 	return integer.sum(either, integer.negated(both))
 }
 
@@ -553,7 +478,7 @@ fn power(src: str, op: int, typ: str, base: str, exponent: str) -> str {
 			src, op, "E321",
 			"negative exponent",
 			(
-				"an integer raised to less than 0 would be a fraction, which no " + typ
+				f"an integer raised to less than 0 would be a fraction, which no {typ}"
 				+ " holds, and a constant cannot compute with float"
 			),
 			""
@@ -583,8 +508,8 @@ fn in_range(src: str, pos: int, typ: str, n: str) -> str {
 	if not fit {
 		source.refuse(
 			src, pos, "E321",
-			typ + " overflow",
-			"zerg works a constant out when it builds the program, and this result does not fit: " + type.range_of(typ),
+			f"{typ} overflow",
+			f"zerg works a constant out when it builds the program, and this result does not fit: {type.range_of(typ)}",
 			""
 		)
 	}
@@ -639,5 +564,5 @@ fn octal(c: int) -> str {
 		middle = middle + 1
 	}
 	eight := "01234567"
-	return "\\" + slice(eight, high, high + 1) + slice(eight, middle, middle + 1) + slice(eight, low, low + 1)
+	return f"\\{slice(eight, high, high + 1)}{slice(eight, middle, middle + 1)}{slice(eight, low, low + 1)}"
 }

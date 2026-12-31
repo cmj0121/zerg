@@ -74,9 +74,7 @@ pub fn declared_at(variables: str, word: str) -> str {
 # The line of pos, counted from the newest of variables that has its place, which may be after pos.
 fn next_line(src: str, pos: int, variables: str) -> int {
 	at := bytes.after_part(variables, " @")
-	if at < 0 {
-		return source.line_of(src, pos)
-	}
+	return source.line_of(src, pos) if at < 0
 	from := bytes.up_to(variables, at, " ")
 	line := bytes.up_to(variables, at + len(from) + 1, ":")
 	return source.line_from(src, integer.number(from), integer.number(line), pos)
@@ -84,17 +82,11 @@ fn next_line(src: str, pos: int, variables: str) -> int {
 
 # The line where word is declared, or "" for a builtin. Only a refusal needs it.
 pub fn line_of(names: str, word: str) -> str {
-	if has(names, "line " + word) {
-		return value_of(names, "line " + word)
-	}
-	if has(names, "private " + word) {
-		return value_of(names, "private " + word)
-	}
+	return value_of(names, "line " + word) if has(names, "line " + word)
+	return value_of(names, "private " + word) if has(names, "private " + word)
 	meaning := value_of(names, word)
 	params := bytes.after_part(meaning, ")")
-	if params >= 0 {
-		return slice(meaning, params, len(meaning))
-	}
+	return slice(meaning, params, len(meaning)) if params >= 0
 	mut start := len(meaning)
 	for start > 0 and bytes.is_digit(byte_at(meaning, start - 1)) {
 		start = start - 1
@@ -105,9 +97,7 @@ pub fn line_of(names: str, word: str) -> str {
 # What the entry word has after its ":=", or "" without one.
 pub fn value_of(names: str, word: str) -> str {
 	at := meaning_at(names, word)
-	if at < 0 {
-		return ""
-	}
+	return "" if at < 0
 	return bytes.up_to(names, at, ":")
 }
 
@@ -115,12 +105,8 @@ pub fn value_of(names: str, word: str) -> str {
 # message. path is its module, or "" for this file.
 pub fn place(names: str, path: str, word: str) -> str {
 	line := line_of(names, word)
-	if line == "" {
-		return " is a builtin"
-	}
-	if path == "" {
-		return " is on line " + line
-	}
+	return " is a builtin" if line == ""
+	return " is on line " + line if path == ""
 	return " is on line " + line + " of " + source.title(path)
 }
 
@@ -131,9 +117,7 @@ fn where(src: str, pos: int, functions: str) -> str {
 
 # The place of the function, the constant or the variant used at pos, as place gives it.
 pub fn place_of(src: str, pos: int, functions: str) -> str {
-	if syntax.called_name(src, pos) == pos {
-		return place(functions, "", token.text(src, pos))
-	}
+	return place(functions, "", token.text(src, pos)) if syntax.called_name(src, pos) == pos
 	mut path := module_of(path_of(src, pos, functions))
 	if path == source.module(src) {
 		path = ""
@@ -395,9 +379,7 @@ pub fn is_item(variables: str, word: str) -> bool {
 
 # Tells whether word is a variable with mark between its type and its line.
 fn is_marked(variables: str, word: str, mark: str) -> bool {
-	if not has(variables, word) {
-		return false
-	}
+	return false if not has(variables, word)
 	meaning := value_of(variables, word)
 	start := len(type_of(variables, word))
 	return start + len(mark) <= len(meaning) and slice(meaning, start, start + len(mark)) == mark
@@ -422,9 +404,7 @@ pub fn item_of(typ: str) -> str {
 
 # The type of what a for takes from a value of the type typ: an item of a list, or a rune of a str.
 pub fn each_of(typ: str) -> str {
-	if typ == "str" {
-		return "rune"
-	}
+	return "rune" if typ == "str"
 	return item_of(typ)
 }
 
@@ -439,9 +419,7 @@ pub fn is_defined(typ: str) -> bool {
 
 # The type inside of every list of typ: int for list[list[int]], and "" for list[].
 pub fn innermost(typ: str) -> str {
-	if is_list(typ) {
-		return innermost(item_of(typ))
-	}
+	return innermost(item_of(typ)) if is_list(typ)
 	return typ
 }
 
@@ -477,32 +455,22 @@ pub fn word_of(typ: str) -> str {
 
 # The type typ as a message about src names it: one of another file has the path of its module.
 pub fn type_name(src: str, typ: str) -> str {
-	if is_list(typ) {
-		return list_of(type_name(src, item_of(typ)))
-	}
-	if is_defined(typ) and module_of(typ) == source.module(src) {
-		return word_of(typ)
-	}
+	return list_of(type_name(src, item_of(typ))) if is_list(typ)
+	return word_of(typ) if is_defined(typ) and module_of(typ) == source.module(src)
 	return typ
 }
 
 # The type that the type at pos of the source means, which has no space in it.
 pub fn named_type(src: str, pos: int, functions: str) -> str {
 	word := token.text(src, pos)
-	if word == "list" {
-		return list_of(named_type(src, syntax.item_type(src, pos), functions))
-	}
-	if is_type(word) {
-		return word
-	}
+	return list_of(named_type(src, syntax.item_type(src, pos), functions)) if word == "list"
+	return word if is_type(word)
 	return defined_at(src, pos, functions)
 }
 
 # The struct or the enum that is named at pos, which may not exist.
 fn defined_at(src: str, pos: int, functions: str) -> str {
-	if syntax.called_name(src, pos) == pos {
-		return source.module(src) + "." + token.text(src, pos)
-	}
+	return source.module(src) + "." + token.text(src, pos) if syntax.called_name(src, pos) == pos
 	return known_as(src, pos, functions)
 }
 
@@ -515,9 +483,7 @@ pub fn fields(functions: str, typ: str) -> str {
 pub fn field(functions: str, typ: str, word: str) -> str {
 	all := "," + fields(functions, typ)
 	at := bytes.after_part(all, "," + word + " ")
-	if at < 0 {
-		return ""
-	}
+	return "" if at < 0
 	return bytes.up_to(all, at, ",")
 }
 
@@ -658,9 +624,7 @@ fn variant_list(src: str, functions: str, typ: str) -> str {
 
 # How a value of the variant at pos is written, as "Shape.Empty" or "Shape.Rect(...)".
 fn example(src: str, pos: int, functions: str) -> str {
-	if param_types(functions, known_as(src, pos, functions)) == ")" {
-		return syntax.shown(src, pos)
-	}
+	return syntax.shown(src, pos) if param_types(functions, known_as(src, pos, functions)) == ")"
 	return syntax.shown(src, pos) + "(...)"
 }
 
@@ -992,9 +956,7 @@ pub fn is_place(src: str, pos: int, variables: str) -> bool {
 pub fn method_of(src: str, pos: int, variables: str) -> int {
 	if is_place(src, pos, variables) {
 		end := syntax.parts_end(src, token.next(src, pos))
-		if token.text(src, end) == "." {
-			return token.next(src, end)
-		}
+		return token.next(src, end) if token.text(src, end) == "."
 	}
 	return 0 - 1
 }
@@ -1002,9 +964,7 @@ pub fn method_of(src: str, pos: int, variables: str) -> int {
 # The types of the parameters of the function word of the list typ, as param_types gives them, or "" when
 # it has none with the name.
 pub fn method_types(typ: str, word: str) -> str {
-	if not is_list(typ) {
-		return ""
-	}
+	return "" if not is_list(typ)
 	match word {
 		"append" => return item_of(typ) + ",)"
 		"insert" => return "int," + item_of(typ) + ",)"
@@ -1016,9 +976,7 @@ pub fn method_types(typ: str, word: str) -> str {
 
 # The type of the result of the function word of the list typ, or "" when it has none.
 pub fn method_result(typ: str, word: str) -> str {
-	if word == "pop" or word == "remove" {
-		return item_of(typ)
-	}
+	return item_of(typ) if word == "pop" or word == "remove"
 	return ""
 }
 
@@ -1129,9 +1087,7 @@ pub fn path_of(src: str, pos: int, functions: str) -> str {
 # The path of the module that is word among the names, or other when there is none.
 fn module_path(functions: str, word: str, other: str) -> str {
 	at := meaning_at(functions, word)
-	if at < 0 {
-		return other
-	}
+	return other if at < 0
 	return bytes.up_to(functions, at, ":")
 }
 
@@ -1143,9 +1099,7 @@ pub fn is_variant(src: str, pos: int, functions: str) -> bool {
 # The name used at pos as functions has it: f, a/b.f or a/b.Shape.Empty
 pub fn known_as(src: str, pos: int, functions: str) -> str {
 	name := syntax.called_name(src, pos)
-	if name == pos {
-		return token.text(src, pos)
-	}
+	return token.text(src, pos) if name == pos
 	return path_of(src, pos, functions) + "." + token.text(src, name)
 }
 

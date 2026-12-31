@@ -63,14 +63,10 @@ pub fn is_line_end(src: str, pos: int) -> bool {
 
 # Tells whether the source of src was UTF-8 from from up to to.
 pub fn is_utf8(src: str, from: int, to: int) -> bool {
-	if byte_at(src, len(src) - 1) == 10 {
-		return true
-	}
+	return true if byte_at(src, len(src) - 1) == 10
 	mut pos := from
 	for pos < to {
-		if is_wrong(src, pos) {
-			return false
-		}
+		return false if is_wrong(src, pos)
 		pos = pos + 1
 	}
 	return true
@@ -79,24 +75,16 @@ pub fn is_utf8(src: str, from: int, to: int) -> bool {
 # The position after the character at pos.
 pub fn character_end(src: str, pos: int) -> int {
 	c := byte_at(src, pos)
-	if c < 128 {
-		return pos + 1
-	}
-	if c < 224 {
-		return pos + 2
-	}
-	if c < 240 {
-		return pos + 3
-	}
+	return pos + 1 if c < 128
+	return pos + 2 if c < 224
+	return pos + 3 if c < 240
 	return pos + 4
 }
 
 # The position after the character at pos, or -1 when the bytes there are not UTF-8.
 pub fn rune_end(text: list[byte], pos: int) -> int {
 	c := text[pos]
-	if c < 128 {
-		return pos + 1
-	}
+	return pos + 1 if c < 128
 	mut more := 0
 	if c >= 194 and c <= 223 {
 		more = 1
@@ -107,9 +95,7 @@ pub fn rune_end(text: list[byte], pos: int) -> int {
 	if c >= 240 and c <= 244 {
 		more = 3
 	}
-	if more == 0 or pos + more >= len(text) {
-		return 0 - 1
-	}
+	return 0 - 1 if more == 0 or pos + more >= len(text)
 	# The second byte is narrower after E0, ED, F0 and F4: no overlong form, no surrogate,
 	# nothing above U+10FFFF.
 	second := text[pos + 1]
@@ -123,9 +109,7 @@ pub fn rune_end(text: list[byte], pos: int) -> int {
 	}
 	mut i := 1
 	for i <= more {
-		if text[pos + i] < 128 or text[pos + i] > 191 {
-			return 0 - 1
-		}
+		return 0 - 1 if text[pos + i] < 128 or text[pos + i] > 191
 		i = i + 1
 	}
 	return pos + more + 1
@@ -134,14 +118,10 @@ pub fn rune_end(text: list[byte], pos: int) -> int {
 # Tells whether whole has part at pos. It compares bytes, so pos may be inside of a character.
 pub fn has_at(whole: str, pos: int, part: str) -> bool {
 	size := len(part)
-	if pos < 0 or pos + size > len(whole) {
-		return false
-	}
+	return false if pos < 0 or pos + size > len(whole)
 	mut i := 0
 	for i < size {
-		if byte_at(whole, pos + i) != byte_at(part, i) {
-			return false
-		}
+		return false if byte_at(whole, pos + i) != byte_at(part, i)
 		i = i + 1
 	}
 	return true
@@ -150,9 +130,7 @@ pub fn has_at(whole: str, pos: int, part: str) -> bool {
 # The position after the first part in whole, or -1 when there is none. part is not empty.
 pub fn after_part(whole: str, part: str) -> int {
 	at := strings.find(whole, part, 0)
-	if at < 0 {
-		return at
-	}
+	return at if at < 0
 	return at + len(part)
 }
 

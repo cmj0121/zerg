@@ -147,9 +147,7 @@ fn run_program(code: str) {
 
 # The code for cc and run_c, with the folder in front that tells them which cache to use.
 fn with_cache(code: str) -> str {
-	if source.is_uncached() {
-		return code
-	}
+	return code if source.is_uncached()
 	return "\0" + source.folder() + "\0" + code
 }
 
@@ -187,14 +185,10 @@ fn explain(code: str) {
 
 # Tells whether s is a code: E for a refusal or L for a warning, and three digits.
 fn is_code(s: str) -> bool {
-	if len(s) != 4 or (byte_at(s, 0) != 69 and byte_at(s, 0) != 76) {
-		return false
-	}
+	return false if len(s) != 4 or (byte_at(s, 0) != 69 and byte_at(s, 0) != 76)
 	mut i := 1
 	for i < 4 {
-		if byte_at(s, i) < 48 or byte_at(s, i) > 57 {
-			return false
-		}
+		return false if byte_at(s, i) < 48 or byte_at(s, i) > 57
 		i = i + 1
 	}
 	return true
@@ -218,9 +212,7 @@ fn explain_folder() -> str {
 # zerg, and each build of it is the same.
 fn build(code: str, out: str) -> int {
 	result := cc(code, "../lib/zerg", out)
-	if result < 0 {
-		return cc(code, "../src/runtime", out)
-	}
+	return cc(code, "../src/runtime", out) if result < 0
 	return result
 }
 

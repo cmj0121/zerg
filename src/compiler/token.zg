@@ -191,9 +191,7 @@ fn refuse_after_number(src: str, pos: int) {
 # that is no number either.
 fn right_number(src: str, pos: int) -> str {
 	c := byte_at(src, pos)
-	if c != 69 and c != 88 and c != 101 {
-		return ""
-	}
+	return "" if c != 69 and c != 88 and c != 101
 	mut letter := "e"
 	mut from := pos + 1
 	if c == 88 {
@@ -210,9 +208,7 @@ fn right_number(src: str, pos: int) -> str {
 		end = end + 1
 	}
 	right := slice(src, number_start(src, pos), pos) + letter + slice(src, from, end)
-	if scan.end_of(right + "\n", 0) != len(right) {
-		return ""
-	}
+	return "" if scan.end_of(right + "\n", 0) != len(right)
 	return right
 }
 
@@ -249,9 +245,7 @@ pub fn char_value(word: str) -> int {
 			_ => return escaped
 		}
 	}
-	if c < 128 {
-		return c
-	}
+	return c if c < 128
 	mut value := c - 192
 	if c >= 224 {
 		value = c - 224
@@ -280,12 +274,8 @@ fn source_byte(src: str, pos: int) -> int {
 # escape.
 fn quote(src: str, pos: int) -> str {
 	c := source_byte(src, pos)
-	if c == 92 {
-		return "'\\" + slice(src, pos, pos + 1) + "'"
-	}
-	if c >= 32 and c <= 126 {
-		return "'" + slice(src, pos, pos + 1) + "'"
-	}
+	return "'\\" + slice(src, pos, pos + 1) + "'" if c == 92
+	return "'" + slice(src, pos, pos + 1) + "'" if c >= 32 and c <= 126
 	match c {
 		9 => return "'\\t'"
 		10 => return "'\\n'"
@@ -303,9 +293,7 @@ fn quote(src: str, pos: int) -> str {
 
 # The text of a token; empty at the end of the file.
 pub fn text(src: str, pos: int) -> str {
-	if pos < len(src) and byte_at(src, pos) == 10 {
-		return "\n"
-	}
+	return "\n" if pos < len(src) and byte_at(src, pos) == 10
 	return slice(src, pos, token_end(src, pos))
 }
 

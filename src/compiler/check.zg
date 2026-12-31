@@ -251,9 +251,7 @@ fn is_created(functions: str, typ: str, known: str) -> bool {
 	for at < len(variants) {
 		word := bytes.up_to(variants, at, ",")
 		types := scope.param_types(functions, typ + "." + word)
-		if not is_endless(slice(types, 0, len(types) - 1), typ, known) {
-			return true
-		}
+		return true if not is_endless(slice(types, 0, len(types) - 1), typ, known)
 		at = at + len(word) + 1
 	}
 	return false
@@ -265,9 +263,7 @@ fn is_endless(types: str, typ: str, known: str) -> bool {
 	mut at := 0
 	for at < len(types) {
 		found := scope.type_at(types, at)
-		if scope.is_beside(found, typ) and not scope.has(known, found) {
-			return true
-		}
+		return true if scope.is_beside(found, typ) and not scope.has(known, found)
 		at = at + len(found) + 1
 	}
 	return false
@@ -728,9 +724,7 @@ fn same_value(src: str, start: int, pos: int, value: str, functions: str, typ: s
 	for at < pos {
 		if syntax.case_condition(src, at) < 0 {
 			found := place_in_case(src, at, value, functions, typ)
-			if found >= 0 {
-				return found
-			}
+			return found if found >= 0
 		}
 		at = token.next(src, syntax.read_case(src, at, 0))
 	}
@@ -742,9 +736,7 @@ fn place_in_case(src: str, pos: int, value: str, functions: str, typ: str) -> in
 	mut at := pos
 	for syntax.case_range(src, at) >= 0 or constant.case_value(src, at, functions, typ) != value {
 		at = syntax.read_case_value(src, at)
-		if token.text(src, at) != "|" {
-			return 0 - 1
-		}
+		return 0 - 1 if token.text(src, at) != "|"
 		at = token.next(src, at)
 	}
 	return at
@@ -785,9 +777,7 @@ fn check_branches(src: str, pos: int, functions: str, variables: str) -> bool {
 fn check_declared(src: str, pos: int, functions: str, variables: str) -> str {
 	at := syntax.declared_type(src, pos)
 	value := syntax.declared_value(src, pos)
-	if at < 0 {
-		return type.value_type(src, value, functions, variables)
-	}
+	return type.value_type(src, value, functions, variables) if at < 0
 	scope.check_type(src, at, functions)
 	typ := scope.named_type(src, at, functions)
 	type.want(
@@ -878,9 +868,7 @@ pub fn check_stmt(src: str, pos: int, functions: str, variables: str) -> str {
 	name := syntax.declared(src, pos)
 	if name >= 0 {
 		typ := check_declared(src, name, functions, variables)
-		if word == "mut" {
-			return scope.declare_new(src, name, typ + " mut", functions, variables)
-		}
+		return scope.declare_new(src, name, typ + " mut", functions, variables) if word == "mut"
 		return scope.declare_new(src, name, typ, functions, variables)
 	}
 	method := scope.method_of(src, pos, variables)

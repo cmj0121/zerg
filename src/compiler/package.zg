@@ -57,14 +57,10 @@ pub fn tested(file: str) -> str {
 	mut at := 0
 	for at <= len(path) {
 		part := bytes.up_to(path, at, "/")
-		if not is_name(part) or syntax.is_keyword(part) {
-			return "?" + whole
-		}
+		return "?" + whole if not is_name(part) or syntax.is_keyword(part)
 		at = at + len(part) + 1
 	}
-	if source.file_of(path) != beside(file) {
-		return "?" + whole
-	}
+	return "?" + whole if source.file_of(path) != beside(file)
 	return path
 }
 
@@ -72,9 +68,7 @@ fn is_loaded(files: str, path: str) -> bool {
 	mut at := 0
 	for at < len(files) {
 		src := file_at(files, at)
-		if source.module(src) == path {
-			return true
-		}
+		return true if source.module(src) == path
 		at = at + len(sized(src))
 	}
 	return false
@@ -205,17 +199,13 @@ fn check_import(src: str, pos: int, names: str, loading: str) {
 
 # How to give the module of the import at pos another name. what is that module in the message.
 fn rename(src: str, pos: int, what: str) -> str {
-	if syntax.is_pub(src, pos) {
-		return "rename its file, since pub import keeps the name"
-	}
+	return "rename its file, since pub import keeps the name" if syntax.is_pub(src, pos)
 	return "name " + what + " with as"
 }
 
 # The import at pos with another name for its module, or "" for a pub import, which has none.
 fn renamed(src: str, pos: int) -> str {
-	if syntax.is_pub(src, pos) {
-		return ""
-	}
+	return "" if syntax.is_pub(src, pos)
 	return (
 		"write import " + token.text(src, syntax.import_string(src, pos)) + " as " + syntax.import_word(src, pos)
 		+ "_module"
@@ -337,9 +327,7 @@ fn check_std(src: str, pos: int, path: str) {
 fn is_name(word: str) -> bool {
 	mut i := 0
 	for i < len(word) {
-		if not bytes.is_word(byte_at(word, i)) {
-			return false
-		}
+		return false if not bytes.is_word(byte_at(word, i))
 		i = i + 1
 	}
 	return word != "" and not bytes.is_digit(byte_at(word, 0))

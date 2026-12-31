@@ -28,20 +28,14 @@ import "pkg:syntax"
 import "pkg:token"
 
 pub fn is_open(typ: str) -> bool {
-	if scope.is_list(typ) {
-		return typ == "list[]" or is_open(scope.item_of(typ))
-	}
+	return typ == "list[]" or is_open(scope.item_of(typ)) if scope.is_list(typ)
 	return typ == "number" or typ == "signed" or typ == "whole"
 }
 
 # What an expression can be that is both one and other, two types that are open.
 pub fn common_open(one: str, other: str) -> str {
-	if one == other or other == "number" or other == "list[]" {
-		return one
-	}
-	if one == "number" or one == "list[]" {
-		return other
-	}
+	return one if one == other or other == "number" or other == "list[]"
+	return other if one == "number" or one == "list[]"
 	if scope.is_list(one) {
 		return scope.list_of(common_open(scope.item_of(one), scope.item_of(other)))
 	}
@@ -51,24 +45,16 @@ pub fn common_open(one: str, other: str) -> str {
 # The type that two values both can have, or "" when there is none.
 fn common_type(one: str, other: str) -> str {
 	if is_open(one) and is_open(other) {
-		if scope.is_list(one) != scope.is_list(other) {
-			return ""
-		}
+		return "" if scope.is_list(one) != scope.is_list(other)
 		if scope.is_list(one) and one != "list[]" and other != "list[]" {
 			item := common_type(scope.item_of(one), scope.item_of(other))
-			if item == "" {
-				return ""
-			}
+			return "" if item == ""
 			return scope.list_of(item)
 		}
 		return common_open(one, other)
 	}
-	if one == other or (is_open(one) and settled(one, other) == other) {
-		return other
-	}
-	if is_open(other) and settled(other, one) == one {
-		return one
-	}
+	return other if one == other or (is_open(one) and settled(one, other) == other)
+	return one if is_open(other) and settled(other, one) == one
 	return ""
 }
 
@@ -76,12 +62,8 @@ fn common_type(one: str, other: str) -> str {
 # be that. An empty list gets none where no list is needed.
 pub fn settled(typ: str, wanted: str) -> str {
 	if scope.is_list(typ) {
-		if typ == "list[]" and scope.is_list(wanted) {
-			return wanted
-		}
-		if typ == "list[]" {
-			return typ
-		}
+		return wanted if typ == "list[]" and scope.is_list(wanted)
+		return typ if typ == "list[]"
 		if scope.is_list(wanted) {
 			return scope.list_of(settled(scope.item_of(typ), scope.item_of(wanted)))
 		}
@@ -94,9 +76,7 @@ pub fn settled(typ: str, wanted: str) -> str {
 }
 
 pub fn expr_type(src: str, pos: int, functions: str, variables: str) -> str {
-	if syntax.is_alone(src, pos) {
-		return unary_type(src, pos, functions, variables)
-	}
+	return unary_type(src, pos, functions, variables) if syntax.is_alone(src, pos)
 	typ := and_type(src, pos, functions, variables)
 	mut op := syntax.read_and(src, pos, 0)
 	if token.text(src, op) == "or" {
@@ -137,9 +117,7 @@ fn compare_type(src: str, pos: int, functions: str, variables: str) -> str {
 	left := add_type(src, pos, functions, variables)
 	op := syntax.read_add(src, pos, 0)
 	sign := token.text(src, op)
-	if not syntax.is_compare(sign) {
-		return left
-	}
+	return left if not syntax.is_compare(sign)
 	right := add_type(src, token.next(src, op), functions, variables)
 	end := syntax.read_add(src, token.next(src, op), 0)
 	mut types := NUMBERS
@@ -228,9 +206,7 @@ fn only_whole(src: str, pos: int, end: int, typ: str) -> str {
 	if typ == "signed" {
 		check_numbers(src, pos, end, "int")
 	}
-	if is_open(typ) {
-		return common_open(typ, "whole")
-	}
+	return common_open(typ, "whole") if is_open(typ)
 	return typ
 }
 
@@ -285,18 +261,10 @@ fn takes_whole(word: str, typ: str) -> str {
 
 # What the operator word takes, as the rule for a message.
 fn takes(word: str) -> str {
-	if word == "==" or word == "!=" {
-		return word + " compares two values of the same type"
-	}
-	if syntax.is_compare(word) {
-		return word + " compares only two numbers of the same type"
-	}
-	if word == "+" {
-		return "+ adds two numbers of the same type, or joins two str"
-	}
-	if word == "**" {
-		return "** takes two integers of the same type, or a float and an int"
-	}
+	return word + " compares two values of the same type" if word == "==" or word == "!="
+	return word + " compares only two numbers of the same type" if syntax.is_compare(word)
+	return "+ adds two numbers of the same type, or joins two str" if word == "+"
+	return "** takes two integers of the same type, or a float and an int" if word == "**"
 	if is_whole(word) {
 		return word + " takes only two integers of the same type: int, uint, byte or rune"
 	}
@@ -306,9 +274,7 @@ fn takes(word: str) -> str {
 	if syntax.is_range(word) {
 		return word + " goes from one integer to another of the same type: int, uint, byte or rune"
 	}
-	if word == "~" {
-		return "~ turns every bit of an integer: int, uint, byte or rune"
-	}
+	return "~ turns every bit of an integer: int, uint, byte or rune" if word == "~"
 	return word + " takes only two numbers of the same type"
 }
 
@@ -321,15 +287,11 @@ fn converts(found: str, wanted: str) -> str {
 	if scope.is_composed(wanted) or (scope.is_composed(found) and wanted != "str") {
 		return never + ", and only str(...) takes a struct, an enum or an object"
 	}
-	if wanted == "bool" {
-		return never + "; a comparison gives a bool, as in n != 0"
-	}
+	return never + "; a comparison gives a bool, as in n != 0" if wanted == "bool"
 	if (found == "bool" or found == "str") and wanted != "str" {
 		return never + ", and " + wanted + "(...) takes no " + found
 	}
-	if found == "float" and wanted == "int" {
-		return never + "; " + ROUND
-	}
+	return never + "; " + ROUND if found == "float" and wanted == "int"
 	if found == "float" and wanted != "str" {
 		return never + "; " + wanted + "(... // 1) rounds a float down"
 	}
@@ -357,9 +319,7 @@ pub fn unary_type(src: str, pos: int, functions: str, variables: str) -> str {
 	if token.text(src, pos) == "-" {
 		at := token.next(src, pos)
 		typ := unary_type(src, at, functions, variables)
-		if typ == "number" or typ == "signed" {
-			return "signed"
-		}
+		return "signed" if typ == "number" or typ == "signed"
 		if typ != "float" {
 			want_int(src, at, typ, "only an int and a float can be below 0, so a '-' with one side takes nothing else")
 			return "int"
@@ -613,9 +573,7 @@ pub fn declare_item(src: str, pos: int, mark: str, functions: str, variables: st
 # for, the item needs the type of the name, so the for comes before it.
 fn list_type(src: str, pos: int, functions: str, variables: str) -> str {
 	first := syntax.first_item(src, pos)
-	if token.text(src, first) == "]" {
-		return "list[]"
-	}
+	return "list[]" if token.text(src, first) == "]"
 	made := syntax.list_for(src, pos)
 	if made >= 0 {
 		inner := declare_item(src, made, " made", functions, variables, variables)
@@ -654,9 +612,7 @@ fn list_type(src: str, pos: int, functions: str, variables: str) -> str {
 
 # The type of a value of the type typ that nothing beside it gives one.
 fn settled_alone(typ: str) -> str {
-	if is_open(typ) {
-		return settled(typ, "int")
-	}
+	return settled(typ, "int") if is_open(typ)
 	return typ
 }
 
@@ -681,35 +637,21 @@ fn check_alone(src: str, pos: int, end: int, typ: str) {
 fn operand_type(src: str, pos: int, functions: str, variables: str) -> str {
 	word := token.text(src, pos)
 	c := byte_at(src, pos)
-	if word == "(" {
-		return expr_type(src, token.next(src, pos), functions, variables)
-	}
-	if word == "[" {
-		return list_type(src, pos, functions, variables)
-	}
+	return expr_type(src, token.next(src, pos), functions, variables) if word == "("
+	return list_type(src, pos, functions, variables) if word == "["
 	if bytes.is_digit(c) and scan.is_float(src, pos) {
 		check_float(src, pos)
 		return "float"
 	}
-	if bytes.is_digit(c) {
-		return "number"
-	}
-	if c == 34 {
-		return "str"
-	}
+	return "number" if bytes.is_digit(c)
+	return "str" if c == 34
 	if scan.is_fstr(src, pos) {
 		check_embedded(src, pos, functions, variables)
 		return "str"
 	}
-	if c == 39 {
-		return "rune"
-	}
-	if scan.is_char(src, pos) {
-		return "byte"
-	}
-	if word == "true" or word == "false" {
-		return "bool"
-	}
+	return "rune" if c == 39
+	return "byte" if scan.is_char(src, pos)
+	return "bool" if word == "true" or word == "false"
 	if syntax.is_call(src, pos) {
 		typ := call_type(src, pos, functions, variables)
 		if typ == "" {
@@ -722,9 +664,7 @@ fn operand_type(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 		return typ
 	}
-	if scope.is_variant(src, pos, functions) {
-		return call_type(src, pos, functions, variables)
-	}
+	return call_type(src, pos, functions, variables) if scope.is_variant(src, pos, functions)
 	scope.check_used(src, pos, false, functions, variables)
 	return scope.type_of(functions, "const " + scope.known_as(src, pos, functions))
 }
@@ -819,18 +759,14 @@ fn struct_line(src: str, typ: str, functions: str) -> str {
 
 # The file of the struct typ after a line of it in a message, or "" for this file.
 fn of_file(src: str, typ: str) -> str {
-	if scope.module_of(typ) == source.module(src) {
-		return ""
-	}
+	return "" if scope.module_of(typ) == source.module(src)
 	return " of " + source.title(scope.module_of(typ))
 }
 
 # The names of the fields of the struct typ, as the rest of a message.
 fn field_list(src: str, typ: str, functions: str) -> str {
 	names := field_names(src, typ, false, functions)
-	if names == "" {
-		return ", and has no fields"
-	}
+	return ", and has no fields" if names == ""
 	return ", and its fields are " + names
 }
 
@@ -854,18 +790,14 @@ fn field_names(src: str, typ: str, only_private: bool, functions: str) -> str {
 
 # The type of the value at pos, which may create a struct. A number may still have no type.
 pub fn given_type(src: str, pos: int, functions: str, variables: str) -> str {
-	if syntax.is_struct(src, pos) {
-		return struct_type(src, pos, functions, variables)
-	}
+	return struct_type(src, pos, functions, variables) if syntax.is_struct(src, pos)
 	return expr_type(src, pos, functions, variables)
 }
 
 # Checks the struct that is created at pos, and returns its type. Its fields are looked at one by one,
 # beside those of the definition.
 fn struct_type(src: str, pos: int, functions: str, variables: str) -> str {
-	if token.text(src, pos) == "object" {
-		return "object"
-	}
+	return "object" if token.text(src, pos) == "object"
 	scope.check_struct(src, pos, functions, variables)
 	typ := scope.named_type(src, pos, functions)
 	check_create(src, syntax.called_name(src, pos), typ, functions)
@@ -957,9 +889,7 @@ pub fn field_line(functions: str, typ: str, word: str) -> str {
 # function that gives its enum, also when it holds nothing and has no '('.
 pub fn call_type(src: str, pos: int, functions: str, variables: str) -> str {
 	entry := scope.check_called(src, pos, functions, variables)
-	if scope.is_type(token.text(src, pos)) {
-		return conversion_type(src, pos, functions, variables)
-	}
+	return conversion_type(src, pos, functions, variables) if scope.is_type(token.text(src, pos))
 	word := scope.known_as(src, pos, functions)
 	types := scope.params_at(functions, entry)
 	wanted := count_types(types)
@@ -1219,9 +1149,7 @@ pub fn check_text(src: str, pos: int, functions: str, variables: str) {
 
 # The help of a message, or "" in the value of a constant, which cannot compute with float.
 fn in_function(variables: str, help: str) -> str {
-	if scope.line_of(variables, "return") == "" {
-		return ""
-	}
+	return "" if scope.line_of(variables, "return") == ""
 	return help
 }
 
@@ -1239,9 +1167,7 @@ fn check_count(src: str, pos: int, shown: str, wanted: int, rule: str) {
 # The number of arguments of the call whose '(' is at pos. There is none when another token is there.
 fn count_args(src: str, pos: int) -> int {
 	mut at := token.next(src, pos)
-	if token.text(src, pos) != "(" or token.text(src, at) == ")" {
-		return 0
-	}
+	return 0 if token.text(src, pos) != "(" or token.text(src, at) == ")"
 	mut count := 1
 	at = syntax.read_value(src, at, 0)
 	for token.text(src, at) == "," {
@@ -1253,9 +1179,7 @@ fn count_args(src: str, pos: int) -> int {
 
 # The type of the expression at pos, of the type given, where wanted is needed.
 fn fitted(src: str, pos: int, given: str, wanted: str) -> str {
-	if is_open(given) {
-		return settle(src, pos, syntax.read_add(src, pos, 0), given, wanted)
-	}
+	return settle(src, pos, syntax.read_add(src, pos, 0), given, wanted) if is_open(given)
 	return given
 }
 
@@ -1337,9 +1261,7 @@ pub fn check_case(src: str, pos: int, wanted: str, functions: str, variables: st
 
 # The type of the value at pos, which may create a struct, when nothing beside it gives it a type.
 pub fn value_type(src: str, pos: int, functions: str, variables: str) -> str {
-	if syntax.is_struct(src, pos) {
-		return struct_type(src, pos, functions, variables)
-	}
+	return struct_type(src, pos, functions, variables) if syntax.is_struct(src, pos)
 	return matched_type(src, pos, functions, variables)
 }
 
@@ -1371,9 +1293,7 @@ fn same(src: str, pos: int, op: int, left: str, right: str, end: int, types: str
 		return typ
 	}
 	both := common_type(left, right)
-	if is_open(both) and scope.has(types, both) {
-		return both
-	}
+	return both if is_open(both) and scope.has(types, both)
 	mut one := left
 	if is_open(left) {
 		one = settle(src, pos, op, left, right)
@@ -1468,15 +1388,11 @@ fn check_numbers(src: str, pos: int, end: int, typ: str) {
 # right before it, which is part of the number, unless a ** takes the number first.
 fn check_number(src: str, pos: int, typ: str, signed: bool) {
 	word := token.text(src, pos)
-	if fits(word, typ) {
-		return
-	}
+	return if fits(word, typ)
 	mut why := "this number is of type " + typ + " here, and " + range_of(typ)
 	if signed {
 		if token.text(src, token.next(src, pos)) != "**" {
-			if is_smallest(word) {
-				return
-			}
+			return if is_smallest(word)
 			source.refuse(src, pos, "E306", "the number is too small for int", why, "")
 		}
 		why = why + "; the ** comes before the '-', which is no part of the number"
@@ -1524,9 +1440,7 @@ fn float_size(word: str) -> int {
 		}
 		at = at + 1
 	}
-	if digits == "" {
-		return 0
-	}
+	return 0 if digits == ""
 	# The number is 0.<digits> * 10 ** point.
 	if at < len(word) {
 		if byte_at(word, at + 1) == 45 {
@@ -1535,12 +1449,8 @@ fn float_size(word: str) -> int {
 			point = point + exponent_size(slice(word, at + 1, len(word)))
 		}
 	}
-	if point > 309 or (point == 309 and not is_before(digits, "17976931348623158")) {
-		return 1
-	}
-	if point < 0 - 323 or (point == 0 - 323 and is_before(digits, "25")) {
-		return 0 - 1
-	}
+	return 1 if point > 309 or (point == 309 and not is_before(digits, "17976931348623158"))
+	return 0 - 1 if point < 0 - 323 or (point == 0 - 323 and is_before(digits, "25"))
 	return 0
 }
 
@@ -1548,9 +1458,7 @@ fn float_size(word: str) -> int {
 # up for it.
 fn exponent_size(digits: str) -> int {
 	size := integer.without_zeros(digits)
-	if len(size) > 18 {
-		return 1000000000000000000
-	}
+	return 1000000000000000000 if len(size) > 18
 	return integer.number(size)
 }
 
@@ -1558,12 +1466,8 @@ fn exponent_size(digits: str) -> int {
 fn is_before(digits: str, limit: str) -> bool {
 	mut i := 0
 	for i < len(limit) {
-		if i == len(digits) {
-			return true
-		}
-		if byte_at(digits, i) != byte_at(limit, i) {
-			return byte_at(digits, i) < byte_at(limit, i)
-		}
+		return true if i == len(digits)
+		return byte_at(digits, i) < byte_at(limit, i) if byte_at(digits, i) != byte_at(limit, i)
 		i = i + 1
 	}
 	return false
@@ -1571,12 +1475,8 @@ fn is_before(digits: str, limit: str) -> bool {
 
 # The values of the integer type typ, or of float, as the rule for a message.
 pub fn range_of(typ: str) -> str {
-	if typ == "float" {
-		return "float goes up to about 1.8e308"
-	}
-	if typ == "int" {
-		return "int is from -" + SMALLEST + " to " + largest(typ)
-	}
+	return "float goes up to about 1.8e308" if typ == "float"
+	return "int is from -" + SMALLEST + " to " + largest(typ) if typ == "int"
 	return typ + " is from 0 to " + largest(typ)
 }
 
@@ -1585,9 +1485,7 @@ pub const SMALLEST := "9223372036854775808"
 
 # Tells whether the INT word is the smallest int once a '-' is before it.
 pub fn is_smallest(word: str) -> bool {
-	if scan.is_hex(word, 0) {
-		return integer.hex_digits(word) == "8000000000000000"
-	}
+	return integer.hex_digits(word) == "8000000000000000" if scan.is_hex(word, 0)
 	return word == SMALLEST
 }
 
@@ -1605,16 +1503,10 @@ pub fn largest(typ: str) -> str {
 pub fn fits(word: str, typ: str) -> bool {
 	if scan.is_hex(word, 0) {
 		digits := integer.hex_digits(word)
-		if typ == "byte" {
-			return len(digits) <= 2
-		}
-		if typ == "rune" {
-			return len(digits) <= 8
-		}
+		return len(digits) <= 2 if typ == "byte"
+		return len(digits) <= 8 if typ == "rune"
 		return len(digits) < 16 or (len(digits) == 16 and (typ == "uint" or typ == "float" or byte_at(digits, 0) < 56))
 	}
-	if typ == "float" {
-		return float_size(word) == 0
-	}
+	return float_size(word) == 0 if typ == "float"
 	return integer.at_most(word, largest(typ))
 }

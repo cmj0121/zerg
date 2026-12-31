@@ -96,9 +96,7 @@ fn is_break(s: str, pos: int) -> bool {
 
 # The position after the token at pos, or after the comment there.
 fn token_after(s: str, pos: int) -> int {
-	if byte_at(s, pos) == 35 {
-		return scan.comment_end(s, pos)
-	}
+	return scan.comment_end(s, pos) if byte_at(s, pos) == 35
 	return scan.end_of(s, pos)
 }
 
@@ -185,20 +183,14 @@ fn shape(s: str, start: int) -> str {
 # any other.
 fn kind(src: str, pos: int, end: int) -> int {
 	at := skip_spaces(src, pos)
-	if at == end {
-		return 0
-	}
-	if byte_at(src, at) == 35 {
-		return 1
-	}
+	return 0 if at == end
+	return 1 if byte_at(src, at) == 35
 	mut word := slice(src, at, scan.end_of(src, at))
 	if word == "pub" {
 		next := skip_spaces(src, scan.end_of(src, at))
 		word = slice(src, next, scan.end_of(src, next))
 	}
-	if word == "import" {
-		return 2
-	}
+	return 2 if word == "import"
 	return 3
 }
 
@@ -255,13 +247,9 @@ fn import_key(src: str, pos: int) -> str {
 		at = skip_spaces(src, scan.end_of(src, at))
 	}
 	path := slice(src, at + 1, scan.end_of(src, at) - 1)
-	if bytes.has_at(path, 0, "pkg:") {
-		return "3" + path
-	}
+	return "3" + path if bytes.has_at(path, 0, "pkg:")
 	first := bytes.up_to(path, 0, "/")
-	if bytes.up_to(first, 0, ".") != first {
-		return "2" + path
-	}
+	return "2" + path if bytes.up_to(first, 0, ".") != first
 	return "1" + path
 }
 
@@ -269,9 +257,7 @@ fn import_key(src: str, pos: int) -> str {
 fn less(a: str, b: str) -> bool {
 	mut i := 0
 	for i < len(a) and i < len(b) {
-		if byte_at(a, i) != byte_at(b, i) {
-			return byte_at(a, i) < byte_at(b, i)
-		}
+		return byte_at(a, i) < byte_at(b, i) if byte_at(a, i) != byte_at(b, i)
 		i = i + 1
 	}
 	return len(a) < len(b)
@@ -302,9 +288,7 @@ fn import_lines(src: str, pos: int) -> str {
 fn order(src: str) -> str {
 	from := imports_from(src)
 	to := imports_to(src)
-	if to < 0 {
-		return src
-	}
+	return src if to < 0
 	mut out := slice(src, 0, from)
 	mut done := ""
 	mut done_pos := 0 - 1
@@ -337,15 +321,11 @@ fn order(src: str) -> str {
 
 # Tells whether ordered has the lines of the imports of src, each as many times, in any order.
 fn same_imports(src: str, ordered: str) -> bool {
-	if imports_to(src) < 0 {
-		return ordered == src
-	}
+	return ordered == src if imports_to(src) < 0
 	from := imports_from(src)
 	before := slice(src, from, imports_to(src))
 	after := slice(ordered, from, imports_to(ordered))
-	if count_lines(before, "") != count_lines(after, "") {
-		return false
-	}
+	return false if count_lines(before, "") != count_lines(after, "")
 	mut pos := 0
 	for pos < len(before) {
 		end := line_end(before, pos)
@@ -461,12 +441,8 @@ fn format(src: str) -> str {
 # the line before closes a function, is_fn whether the next one starts one, open whether the line
 # before opens a block, and close whether the next one closes one.
 fn wants_blank(out: str, pending: bool, depth: int, fn_end: bool, is_fn: bool, open: bool, close: bool) -> bool {
-	if out == "" {
-		return false
-	}
-	if depth == 0 {
-		return pending or fn_end or is_fn
-	}
+	return false if out == ""
+	return pending or fn_end or is_fn if depth == 0
 	return pending and not open and not close
 }
 
@@ -641,9 +617,7 @@ fn next_token(line: str, pos: int) -> int {
 
 # The token at pos in line, or "" at its line end.
 fn token_at(line: str, pos: int) -> str {
-	if pos >= len(line) - 1 {
-		return ""
-	}
+	return "" if pos >= len(line) - 1
 	return slice(line, pos, scan.end_of(line, pos))
 }
 
@@ -658,9 +632,7 @@ fn closing(line: str, pos: int) -> int {
 		}
 		if word == ")" {
 			depth = depth - 1
-			if depth == 0 {
-				return at
-			}
+			return at if depth == 0
 		}
 		at = next_token(line, at)
 	}
@@ -694,9 +666,7 @@ fn needless(line: str) -> int {
 fn has_break(line: str, from: int, to: int) -> bool {
 	mut at := from
 	for at < to {
-		if is_break(line, at) {
-			return true
-		}
+		return true if is_break(line, at)
 		at = at + 1
 	}
 	return false
@@ -728,23 +698,11 @@ fn ends_expr(next: str) -> bool {
 # Tells whether a space goes between the token prev and the token word. tight tells whether prev is a
 # '-' or a '~' with one side, or the '{' of a struct, and closes whether word is the '}' of one.
 fn space(prev: str, word: str, tight: bool, closes: bool) -> bool {
-	if prev == "" or tight or closes or prev == "(" or prev == "[" or prev == "." {
-		return false
-	}
-	if syntax.is_range(prev) or syntax.is_range(word) {
-		return false
-	}
-	if word == ")" or word == "]" or word == "," or word == ":" or word == "." {
-		return false
-	}
-	if (word == "}" and prev == "{") or (word == "mut" and prev == "&") {
-		return false
-	}
-	if word == "(" and is_name(prev) {
-		return false
-	}
-	if word == "[" and (syntax.ends_value(prev) or prev == "list") {
-		return false
-	}
+	return false if prev == "" or tight or closes or prev == "(" or prev == "[" or prev == "."
+	return false if syntax.is_range(prev) or syntax.is_range(word)
+	return false if word == ")" or word == "]" or word == "," or word == ":" or word == "."
+	return false if (word == "}" and prev == "{") or (word == "mut" and prev == "&")
+	return false if word == "(" and is_name(prev)
+	return false if word == "[" and (syntax.ends_value(prev) or prev == "list")
 	return true
 }

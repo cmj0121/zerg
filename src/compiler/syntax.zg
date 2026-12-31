@@ -14,39 +14,21 @@ import "pkg:token"
 
 # NAME, INT, FLOAT, STR, FSTR, RUNE, BYTE, NEWLINE, EOF, or the text of a keyword or an operator. Refuses a bad token.
 pub fn kind(src: str, pos: int) -> str {
-	if pos == len(src) {
-		return "EOF"
-	}
+	return "EOF" if pos == len(src)
 	c := byte_at(src, pos)
-	if c == 10 {
-		return "NEWLINE"
-	}
+	return "NEWLINE" if c == 10
 	end := token.token_end(src, pos)
-	if c == 34 {
-		return "STR"
-	}
-	if c == 39 {
-		return "RUNE"
-	}
-	if not bytes.is_word(c) {
-		return slice(src, pos, end)
-	}
+	return "STR" if c == 34
+	return "RUNE" if c == 39
+	return slice(src, pos, end) if not bytes.is_word(c)
 	if bytes.is_digit(c) {
-		if scan.is_float(src, pos) {
-			return "FLOAT"
-		}
+		return "FLOAT" if scan.is_float(src, pos)
 		return "INT"
 	}
-	if c == 98 and scan.is_char(src, pos) {
-		return "BYTE"
-	}
-	if c == 102 and scan.is_fstr(src, pos) {
-		return "FSTR"
-	}
+	return "BYTE" if c == 98 and scan.is_char(src, pos)
+	return "FSTR" if c == 102 and scan.is_fstr(src, pos)
 	word := slice(src, pos, end)
-	if is_keyword(word) {
-		return word
-	}
+	return word if is_keyword(word)
 	return "NAME"
 }
 
@@ -84,9 +66,7 @@ const COMPARE := "a comparison has two sides, and is no side of another one; the
 # No rule of GRAMMAR has some of them: impl and spec are kept for a later syntax. The first byte of word leaves
 # few to compare it with.
 pub fn is_keyword(word: str) -> bool {
-	if word == "" {
-		return false
-	}
+	return false if word == ""
 	c := byte_at(word, 0)
 	return (
 		(c == 95 and word == "_")
@@ -282,9 +262,7 @@ pub fn nest(src: str, pos: int, depth: int) -> int {
 # The kind of the token at pos, or "" when a level there is one too many: that error comes before the
 # one of a bad token.
 fn kind_below(src: str, pos: int, depth: int) -> str {
-	if depth == LEVELS {
-		return ""
-	}
+	return "" if depth == LEVELS
 	return kind(src, pos)
 }
 
@@ -356,9 +334,7 @@ fn refuse_variable(src: str, pos: int, public: str) {
 
 # Tells whether an import starts at pos, with or without pub.
 pub fn is_import(src: str, pos: int) -> bool {
-	if kind(src, pos) == "pub" {
-		return kind(src, token.next(src, pos)) == "import"
-	}
+	return kind(src, token.next(src, pos)) == "import" if kind(src, pos) == "pub"
 	return kind(src, pos) == "import"
 }
 
@@ -421,12 +397,8 @@ pub fn read_definition(src: str, pos: int) -> int {
 		}
 		return end
 	}
-	if kind(src, at) == "struct" {
-		return read_struct(src, at)
-	}
-	if kind(src, at) == "enum" {
-		return read_enum(src, at)
-	}
+	return read_struct(src, at) if kind(src, at) == "struct"
+	return read_enum(src, at) if kind(src, at) == "enum"
 	return read_function(src, at)
 }
 
@@ -594,9 +566,7 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 				)
 			}
 			at := take_name(src, token.next(src, pos), why)
-			if kind(src, at) == ":" {
-				return read_value(src, take_typed(src, at), depth)
-			}
+			return read_value(src, take_typed(src, at), depth) if kind(src, at) == ":"
 			return read_value(src, take_declare(src, at, "':=' or ':'", why), depth)
 		}
 		"_" => return read_value(src, take_declare(src, token.next(src, pos), describe(":="), DROP), depth)
@@ -624,9 +594,7 @@ pub fn read_stmt(src: str, pos: int, depth: int) -> int {
 		}
 		"if" | "for" => {
 			end := read_block(src, read_head(src, pos, depth), depth)
-			if k == "if" {
-				return read_rest(src, end, depth)
-			}
+			return read_rest(src, end, depth) if k == "if"
 			return end
 		}
 		"match" => return read_match(src, pos, depth)
@@ -731,9 +699,7 @@ fn read_rest(src: str, pos: int, depth: int) -> int {
 		inner = inner + 1
 		at = read_block(src, read_condition(src, token.next(src, at), inner, "{"), inner)
 	}
-	if kind(src, at) != "else" {
-		return at
-	}
+	return at if kind(src, at) != "else"
 	if kind(src, token.next(src, at)) == "if" {
 		expected(
 			src, token.next(src, at),
@@ -847,16 +813,10 @@ fn refuse_case(src: str, pos: int, start: int, wanted: str) {
 
 # Tells whether the token word ends a value, so that a '-' after it has two sides.
 pub fn ends_value(word: str) -> bool {
-	if word == "" {
-		return false
-	}
+	return false if word == ""
 	c := byte_at(word, 0)
-	if word == "true" or word == "false" {
-		return true
-	}
-	if bytes.is_word(c) {
-		return not is_keyword(word)
-	}
+	return true if word == "true" or word == "false"
+	return not is_keyword(word) if bytes.is_word(c)
 	return c == 34 or c == 39 or word == ")" or word == "]" or word == "}"
 }
 
@@ -889,9 +849,7 @@ pub fn on_one_line(src: str, pos: int, end: int) -> str {
 pub fn ends_line(src: str, from: int, to: int) -> bool {
 	mut at := from
 	for at < to {
-		if bytes.is_line_end(src, at) {
-			return true
-		}
+		return true if bytes.is_line_end(src, at)
 		at = at + 1
 	}
 	return false
@@ -932,9 +890,7 @@ pub fn read_case(src: str, pos: int, depth: int) -> int {
 	}
 	at = take_arrow(src, at)
 	k := kind(src, at)
-	if k == "{" {
-		return read_block(src, at, depth)
-	}
+	return read_block(src, at, depth) if k == "{"
 	if k == "object" and byte_at(src, token.next(src, at)) == 123 {
 		refuse_struct(src, at)
 	}
@@ -965,9 +921,7 @@ fn take_arrow(src: str, pos: int) -> int {
 
 # The '_' or the values of the case at pos.
 fn read_pattern(src: str, pos: int) -> int {
-	if kind(src, pos) == "_" {
-		return token.next(src, pos)
-	}
+	return token.next(src, pos) if kind(src, pos) == "_"
 	mut at := read_case_value(src, pos)
 	for kind(src, at) == "|" {
 		at = read_case_value(src, token.next(src, at))
@@ -979,16 +933,12 @@ pub fn read_case_value(src: str, pos: int) -> int {
 	k := kind(src, pos)
 	if k == "-" or is_bound(k) {
 		at := read_bound(src, pos)
-		if is_range(kind(src, at)) {
-			return read_bound(src, token.next(src, at))
-		}
+		return read_bound(src, token.next(src, at)) if is_range(kind(src, at))
 		return at
 	}
 	if k == "NAME" {
 		at := read_dotted(src, token.next(src, pos))
-		if at != token.next(src, pos) and kind(src, at) == "(" {
-			return read_taken(src, at)
-		}
+		return read_taken(src, at) if at != token.next(src, pos) and kind(src, at) == "("
 		return at
 	}
 	if not is_literal(k) {
@@ -1050,9 +1000,7 @@ pub fn read_value(src: str, pos: int, depth: int) -> int {
 		return after_struct(src, pos, take(src, token.next(src, brace), "}", OBJECT))
 	}
 	at := read_expr(src, pos, depth)
-	if kind(src, at) != "{" or not is_named(src, pos, at) {
-		return at
-	}
+	return at if kind(src, at) != "{" or not is_named(src, pos, at)
 	name := last_operand(src, pos, at)
 	if name != pos {
 		refuse_struct(src, name)
@@ -1098,9 +1046,7 @@ fn is_statement_line(src: str, pos: int, after_value: bool) -> bool {
 	for byte_at(src, before) == 32 or byte_at(src, before) == 9 {
 		before = before - 1
 	}
-	if byte_at(src, before) != 10 or kind(src, pos) == "EOF" {
-		return false
-	}
+	return false if byte_at(src, before) != 10 or kind(src, pos) == "EOF"
 	k := kind(src, pos)
 	after := kind(src, token.next(src, pos))
 	if k == "NAME" {
@@ -1119,9 +1065,7 @@ fn read_given(src: str, pos: int, depth: int) -> int {
 
 # The token after the line end at pos, or pos when there is none.
 fn skip_line_end(src: str, pos: int) -> int {
-	if kind(src, pos) == "NEWLINE" {
-		return token.next(src, pos)
-	}
+	return token.next(src, pos) if kind(src, pos) == "NEWLINE"
 	return pos
 }
 
@@ -1130,9 +1074,7 @@ fn skip_line_end(src: str, pos: int) -> int {
 # no bad token, since the error of an earlier one may come first.
 fn is_fields(src: str, pos: int) -> bool {
 	at := token.next(src, pos)
-	if scan.end_of(src, at) < 0 {
-		return false
-	}
+	return false if scan.end_of(src, at) < 0
 	k := kind(src, at)
 	if k == "NAME" {
 		colon := token.next(src, at)
@@ -1301,9 +1243,7 @@ fn read_dotted(src: str, pos: int) -> int {
 
 # The arguments at pos, right after a name, of which there may be none.
 fn read_called(src: str, pos: int, depth: int) -> int {
-	if kind(src, pos) == "(" {
-		return read_call_args(src, pos, depth)
-	}
+	return read_call_args(src, pos, depth) if kind(src, pos) == "("
 	return pos
 }
 
@@ -1334,16 +1274,12 @@ fn read_list(src: str, pos: int, depth: int) -> int {
 	mut at := token.next(src, pos)
 	if kind(src, at) != "]" {
 		at = read_value(src, at, depth)
-		if kind(src, at) == "for" {
-			return token.next(src, read_list_for(src, at, depth))
-		}
+		return token.next(src, read_list_for(src, at, depth)) if kind(src, at) == "for"
 		for kind(src, at) == "," {
 			at = read_value(src, token.next(src, at), depth)
 		}
 	}
-	if kind(src, at) == "for" or kind(src, at) == "if" {
-		return take(src, at, "]", LIST_FOR)
-	}
+	return take(src, at, "]", LIST_FOR) if kind(src, at) == "for" or kind(src, at) == "if"
 	return take(src, at, "]", LIST)
 }
 
@@ -1454,9 +1390,7 @@ fn read_place_stmt(src: str, pos: int, depth: int) -> int {
 		}
 	}
 	k := kind(src, at)
-	if k == "=" {
-		return read_value(src, token.next(src, at), depth)
-	}
+	return read_value(src, token.next(src, at), depth) if k == "="
 	if token.text(src, last) == "[" {
 		expected(src, at, "'=' or '.'", ITEM, "")
 	}
@@ -1524,9 +1458,7 @@ pub fn is_pub(src: str, pos: int) -> bool {
 
 # The string of the import at pos.
 pub fn import_string(src: str, pos: int) -> int {
-	if is_pub(src, pos) {
-		return token.next(src, token.next(src, pos))
-	}
+	return token.next(src, token.next(src, pos)) if is_pub(src, pos)
 	return token.next(src, pos)
 }
 
@@ -1534,27 +1466,21 @@ pub fn import_string(src: str, pos: int) -> int {
 pub fn import_path(src: str, pos: int) -> str {
 	text := token.text(src, import_string(src, pos))
 	path := slice(text, 1, len(text) - 1)
-	if bytes.up_to(path, 0, ":") == "pkg" and path != "pkg" {
-		return slice(path, 4, len(path))
-	}
+	return slice(path, 4, len(path)) if bytes.up_to(path, 0, ":") == "pkg" and path != "pkg"
 	return "@" + path
 }
 
 # The token that names the module of the import at pos: the name after as, or the path.
 pub fn import_name(src: str, pos: int) -> int {
 	at := import_string(src, pos)
-	if token.text(src, token.next(src, at)) == "as" {
-		return token.next(src, token.next(src, at))
-	}
+	return token.next(src, token.next(src, at)) if token.text(src, token.next(src, at)) == "as"
 	return at
 }
 
 # The name of the module of the import at pos.
 pub fn import_word(src: str, pos: int) -> str {
 	name := import_name(src, pos)
-	if name != import_string(src, pos) {
-		return token.text(src, name)
-	}
+	return token.text(src, name) if name != import_string(src, pos)
 	path := import_path(src, pos)
 	mut start := 0
 	if source.is_std(path) {
@@ -1577,9 +1503,7 @@ pub fn called_name(src: str, pos: int) -> int {
 
 # The token after the operand at pos, which has every '.' of the name that is used there: all of a.b.f().
 pub fn operand_end(src: str, pos: int) -> int {
-	if kind(src, pos) == "NAME" {
-		return read_called(src, token.next(src, called_name(src, pos)), 0)
-	}
+	return read_called(src, token.next(src, called_name(src, pos)), 0) if kind(src, pos) == "NAME"
 	return read_operand(src, pos, 0)
 }
 
@@ -1638,9 +1562,7 @@ pub fn is_part(src: str, pos: int) -> bool {
 
 # The token after the index or the field that starts at pos.
 pub fn part_end(src: str, pos: int) -> int {
-	if token.text(src, pos) == "." {
-		return after_dot(src, pos)
-	}
+	return after_dot(src, pos) if token.text(src, pos) == "."
 	return read_index(src, pos, 0)
 }
 
@@ -1656,9 +1578,7 @@ pub fn parts_end(src: str, pos: int) -> int {
 # The first token that is not a line end.
 pub fn first_token(src: str) -> int {
 	pos := scan.skip(src, source.source_start(src))
-	if token.text(src, pos) == "\n" {
-		return token.next(src, pos)
-	}
+	return token.next(src, pos) if token.text(src, pos) == "\n"
 	return pos
 }
 
@@ -1683,9 +1603,7 @@ pub fn is_test(src: str, pos: int) -> bool {
 
 # What the definition at pos is: "fn", "const", "struct" or "enum".
 pub fn definition(src: str, pos: int) -> str {
-	if is_pub(src, pos) {
-		return token.text(src, token.next(src, pos))
-	}
+	return token.text(src, token.next(src, pos)) if is_pub(src, pos)
 	return token.text(src, pos)
 }
 
@@ -1695,9 +1613,7 @@ pub fn next_type(src: str, pos: int) -> int {
 	for token.text(src, at) != "}" {
 		word := token.text(src, at)
 		at = token.next(src, at)
-		if word == ":" or word == "(" or word == "," {
-			return at
-		}
+		return at if word == ":" or word == "(" or word == ","
 	}
 	return at
 }
@@ -1709,9 +1625,7 @@ pub fn first_field(src: str, pos: int) -> int {
 
 # The name of the field at pos.
 pub fn field_name(src: str, pos: int) -> int {
-	if is_pub(src, pos) {
-		return token.next(src, pos)
-	}
+	return token.next(src, pos) if is_pub(src, pos)
 	return pos
 }
 
@@ -1733,17 +1647,13 @@ pub fn given_value(src: str, pos: int) -> int {
 # The field after the one at pos in a struct that is created, or its '}'.
 pub fn next_given(src: str, pos: int) -> int {
 	end := read_given(src, pos, 0)
-	if token.text(src, end) == "," {
-		return skip_line_end(src, token.next(src, end))
-	}
+	return skip_line_end(src, token.next(src, end)) if token.text(src, end) == ","
 	return end
 }
 
 # The name that the definition at pos defines.
 pub fn name_of(src: str, pos: int) -> int {
-	if is_pub(src, pos) {
-		return token.next(src, token.next(src, pos))
-	}
+	return token.next(src, token.next(src, pos)) if is_pub(src, pos)
 	return token.next(src, pos)
 }
 
@@ -1767,9 +1677,7 @@ pub fn params_end(src: str, pos: int) -> int {
 # The parameter after the one at pos, or ')'.
 pub fn next_param(src: str, pos: int) -> int {
 	end := read_param(src, pos)
-	if token.text(src, end) == "," {
-		return token.next(src, end)
-	}
+	return token.next(src, end) if token.text(src, end) == ","
 	return end
 }
 
@@ -1785,9 +1693,7 @@ pub fn is_mut_param(src: str, pos: int) -> bool {
 
 # The type of the parameter whose name is at pos.
 pub fn param_type(src: str, pos: int) -> int {
-	if is_mut_param(src, pos) {
-		return token.next(src, token.next(src, type_after(src, pos)))
-	}
+	return token.next(src, token.next(src, type_after(src, pos))) if is_mut_param(src, pos)
 	return type_after(src, pos)
 }
 
@@ -1813,31 +1719,23 @@ pub fn type_end(src: str, pos: int) -> int {
 # The position of the '{' of the body in the signature at pos.
 pub fn signature_end(src: str, pos: int) -> int {
 	end := token.next(src, params_end(src, pos))
-	if token.text(src, end) == "->" {
-		return type_end(src, token.next(src, end))
-	}
+	return type_end(src, token.next(src, end)) if token.text(src, end) == "->"
 	return end
 }
 
 # The first statement of the block at start, or its '}'. A case may have a statement in place of a
 # block: then it is the one at start.
 pub fn first_stmt(src: str, start: int) -> int {
-	if token.text(src, start) != "{" {
-		return start
-	}
+	return start if token.text(src, start) != "{"
 	pos := token.next(src, start)
-	if token.text(src, pos) == "\n" {
-		return token.next(src, pos)
-	}
+	return token.next(src, pos) if token.text(src, pos) == "\n"
 	return pos
 }
 
 # The name that the statement at pos declares, or -1. A '_' declares none.
 pub fn declared(src: str, pos: int) -> int {
 	after := token.next(src, pos)
-	if token.text(src, pos) == "mut" {
-		return after
-	}
+	return after if token.text(src, pos) == "mut"
 	if token.text(src, pos) != "_" and (token.text(src, after) == ":=" or token.text(src, after) == ":") {
 		return pos
 	}
@@ -1847,18 +1745,14 @@ pub fn declared(src: str, pos: int) -> int {
 # The type of the variable whose name a statement declares at pos, or -1 when it has none.
 pub fn declared_type(src: str, pos: int) -> int {
 	after := token.next(src, pos)
-	if token.text(src, after) == ":" {
-		return token.next(src, after)
-	}
+	return token.next(src, after) if token.text(src, after) == ":"
 	return 0 - 1
 }
 
 # The value of the variable whose name a statement declares at pos.
 pub fn declared_value(src: str, pos: int) -> int {
 	typ := declared_type(src, pos)
-	if typ >= 0 {
-		return token.next(src, type_end(src, typ))
-	}
+	return token.next(src, type_end(src, typ)) if typ >= 0
 	return token.next(src, token.next(src, pos))
 }
 
@@ -1870,9 +1764,7 @@ pub fn first_item(src: str, pos: int) -> int {
 # The item after the one at pos, or the ']' of the list.
 pub fn next_item(src: str, pos: int) -> int {
 	end := read_value(src, pos, 0)
-	if token.text(src, end) == "," {
-		return token.next(src, end)
-	}
+	return token.next(src, end) if token.text(src, end) == ","
 	return end
 }
 
@@ -1881,9 +1773,7 @@ pub fn list_for(src: str, pos: int) -> int {
 	first := first_item(src, pos)
 	if token.text(src, first) != "]" {
 		end := read_value(src, first, 0)
-		if token.text(src, end) == "for" {
-			return end
-		}
+		return end if token.text(src, end) == "for"
 	}
 	return 0 - 1
 }
@@ -1891,9 +1781,7 @@ pub fn list_for(src: str, pos: int) -> int {
 # The condition of the for at pos in a list, or -1 when it has none.
 pub fn list_condition(src: str, pos: int) -> int {
 	end := block_of(src, pos)
-	if token.text(src, end) == "if" {
-		return token.next(src, end)
-	}
+	return token.next(src, end) if token.text(src, end) == "if"
 	return 0 - 1
 }
 
@@ -1906,13 +1794,9 @@ pub fn list_for_end(src: str, pos: int) -> int {
 # after a level too many.
 pub fn return_value(src: str, pos: int) -> int {
 	at := token.next(src, pos)
-	if scan.end_of(src, at) < 0 {
-		return at
-	}
+	return at if scan.end_of(src, at) < 0
 	k := kind(src, at)
-	if k == "if" or k == "NEWLINE" or k == "EOF" or k == "}" {
-		return 0 - 1
-	}
+	return 0 - 1 if k == "if" or k == "NEWLINE" or k == "EOF" or k == "}"
 	return at
 }
 
@@ -1922,9 +1806,7 @@ pub fn return_condition(src: str, pos: int) -> int {
 	if return_value(src, pos) >= 0 {
 		end = read_value(src, end, 0)
 	}
-	if token.text(src, end) == "if" {
-		return token.next(src, end)
-	}
+	return token.next(src, end) if token.text(src, end) == "if"
 	return 0 - 1
 }
 
@@ -1946,18 +1828,14 @@ pub fn first_case(src: str, pos: int) -> int {
 # The condition of the case at pos, or -1 when it has none.
 pub fn case_condition(src: str, pos: int) -> int {
 	end := read_pattern(src, pos)
-	if token.text(src, end) == "if" {
-		return token.next(src, end)
-	}
+	return token.next(src, end) if token.text(src, end) == "if"
 	return 0 - 1
 }
 
 # The block or the statement of the case at pos.
 pub fn case_body(src: str, pos: int) -> int {
 	condition := case_condition(src, pos)
-	if condition >= 0 {
-		return token.next(src, read_expr(src, condition, 0))
-	}
+	return token.next(src, read_expr(src, condition, 0)) if condition >= 0
 	return token.next(src, read_pattern(src, pos))
 }
 
@@ -1965,9 +1843,7 @@ pub fn case_body(src: str, pos: int) -> int {
 pub fn list_of(src: str, pos: int) -> int {
 	if token.text(src, pos) == "for" {
 		at := token.next(src, token.next(src, pos))
-		if token.text(src, at) == "in" {
-			return token.next(src, at)
-		}
+		return token.next(src, at) if token.text(src, at) == "in"
 	}
 	return 0 - 1
 }
@@ -1977,9 +1853,7 @@ pub fn range_of(src: str, pos: int) -> int {
 	items := list_of(src, pos)
 	if items >= 0 {
 		end := read_expr(src, items, 0)
-		if is_range(token.text(src, end)) {
-			return end
-		}
+		return end if is_range(token.text(src, end))
 	}
 	return 0 - 1
 }
@@ -1988,9 +1862,7 @@ pub fn range_of(src: str, pos: int) -> int {
 pub fn case_range(src: str, pos: int) -> int {
 	if token.text(src, pos) == "-" or is_bound(kind(src, pos)) {
 		end := read_bound(src, pos)
-		if is_range(token.text(src, end)) {
-			return end
-		}
+		return end if is_range(token.text(src, end))
 	}
 	return 0 - 1
 }
@@ -2001,9 +1873,7 @@ pub fn block_of(src: str, pos: int) -> int {
 	items := list_of(src, pos)
 	if items >= 0 {
 		end := read_expr(src, items, 0)
-		if is_range(token.text(src, end)) {
-			return read_expr(src, token.next(src, end), 0)
-		}
+		return read_expr(src, token.next(src, end), 0) if is_range(token.text(src, end))
 		return end
 	}
 	return read_expr(src, token.next(src, pos), 0)

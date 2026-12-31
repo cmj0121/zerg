@@ -48,9 +48,7 @@ pub fn program(files: str) -> str {
 		at = at + len(package.sized(src))
 		next = next + len(package.sized(notes))
 	}
-	if found == "" {
-		return ""
-	}
+	return "" if found == ""
 	return texts(found) + summary(found, count)
 }
 
@@ -180,9 +178,7 @@ fn summary(found: str, files: int) -> str {
 }
 
 fn counted(n: int, what: str) -> str {
-	if n == 1 {
-		return "1 " + what
-	}
+	return "1 " + what if n == 1
 	return str(n) + " " + what + "s"
 }
 
@@ -303,9 +299,7 @@ fn report_unchanged(src: str, pos: int) -> str {
 # What the value from pos up to end runs: the name of its function when it is only a call.
 fn run(src: str, pos: int, end: int, functions: str) -> str {
 	if syntax.kind(src, pos) == "NAME" and syntax.is_call(src, pos) and syntax.operand_end(src, pos) == end {
-		if not is_variant(src, pos, functions) {
-			return syntax.shown(src, pos)
-		}
+		return syntax.shown(src, pos) if not is_variant(src, pos, functions)
 	}
 	return "it"
 }
@@ -385,12 +379,8 @@ fn first_value(src: str, pos: int) -> int {
 	word := token.text(src, pos)
 	after := token.next(src, pos)
 	name := syntax.declared(src, pos)
-	if name >= 0 {
-		return syntax.declared_value(src, name)
-	}
-	if word == "_" {
-		return token.next(src, after)
-	}
+	return syntax.declared_value(src, name) if name >= 0
+	return token.next(src, after) if word == "_"
 	if word == "return" or word == "print" or word == "assert" or syntax.is_jump(src, pos) {
 		return after
 	}
@@ -516,16 +506,10 @@ fn tokens(src: str, pos: int, end: int, first: bool, functions: str, variables: 
 # The notes of the variables that a value changes with the name used at pos: the one that has the list whose function it
 # calls, or each one that it gives, whole or in part, to a &mut parameter.
 fn changes(src: str, pos: int, functions: str, variables: str) -> str {
-	if scope.method_of(src, pos, variables) >= 0 {
-		return changed(src, pos, variables)
-	}
-	if not syntax.is_call(src, pos) {
-		return ""
-	}
+	return changed(src, pos, variables) if scope.method_of(src, pos, variables) >= 0
+	return "" if not syntax.is_call(src, pos)
 	name := scope.known_as(src, pos, functions)
-	if not scope.has(functions, name) {
-		return ""
-	}
+	return "" if not scope.has(functions, name)
 	types := scope.param_types(functions, name)
 	mut found := ""
 	mut at := token.next(src, token.next(src, syntax.called_name(src, pos)))
@@ -603,9 +587,7 @@ fn check_division(src: str, pos: int, op: int, end: int, functions: str, variabl
 	if type.is_open(typ) {
 		typ = "int"
 	}
-	if not scope.is_integer(typ) {
-		return ""
-	}
+	return "" if not scope.is_integer(typ)
 	mut result := "a " + typ
 	if typ == "int" {
 		result = "an int"
@@ -634,13 +616,9 @@ fn alone(src: str, pos: int, end: int) -> str {
 
 # L401: the if at pos has an elif, and each of its conditions only compares one name with constants.
 fn check_chain(src: str, pos: int, functions: str, variables: str) -> str {
-	if token.text(src, pos) != "if" {
-		return ""
-	}
+	return "" if token.text(src, pos) != "if"
 	word := compared_name(src, pos, functions, variables)
-	if word == "" {
-		return ""
-	}
+	return "" if word == ""
 	return report(
 		src, pos, "L401",
 		"each condition compares " + word + " with a constant",
@@ -655,14 +633,10 @@ fn check_cases(src: str, pos: int, functions: str, variables: str) -> str {
 	first := syntax.first_case(src, pos)
 	mut at := first
 	for token.text(src, at) != "}" {
-		if token.text(src, at) != "_" {
-			return ""
-		}
+		return "" if token.text(src, at) != "_"
 		at = next_branch(src, at)
 	}
-	if condition_of(src, first) < 0 {
-		return ""
-	}
+	return "" if condition_of(src, first) < 0
 	message := "no case of this match has a value"
 	word := compared_name(src, first, functions, variables)
 	if word != "" {
@@ -673,9 +647,7 @@ fn check_cases(src: str, pos: int, functions: str, variables: str) -> str {
 			"write it as\n" + in_place(src, pos, as_values(src, pos, word))
 		)
 	}
-	if not syntax.fits_as_if(src, pos) {
-		return ""
-	}
+	return "" if not syntax.fits_as_if(src, pos)
 	return report(
 		src, pos, "L402",
 		message,
@@ -687,28 +659,20 @@ fn check_cases(src: str, pos: int, functions: str, variables: str) -> str {
 # The condition of the branch at pos, an if, an elif or a case with _, or -1 when it has none or no branch is there.
 fn condition_of(src: str, pos: int) -> int {
 	word := token.text(src, pos)
-	if word == "_" {
-		return syntax.case_condition(src, pos)
-	}
-	if word == "if" or word == "elif" {
-		return token.next(src, pos)
-	}
+	return syntax.case_condition(src, pos) if word == "_"
+	return token.next(src, pos) if word == "if" or word == "elif"
 	return 0 - 1
 }
 
 # The block of the branch at pos, which has a condition, or the only statement of a case.
 fn body_of(src: str, pos: int) -> int {
-	if token.text(src, pos) == "_" {
-		return syntax.case_body(src, pos)
-	}
+	return syntax.case_body(src, pos) if token.text(src, pos) == "_"
 	return syntax.block_of(src, pos)
 }
 
 # What follows the branch at pos: another one, an else, the '}' of the match, or what is after the if.
 fn next_branch(src: str, pos: int) -> int {
-	if token.text(src, pos) == "_" {
-		return token.next(src, syntax.read_case(src, pos, 0))
-	}
+	return token.next(src, syntax.read_case(src, pos, 0)) if token.text(src, pos) == "_"
 	return syntax.read_block(src, syntax.block_of(src, pos), 0)
 }
 
@@ -721,13 +685,9 @@ fn compared_name(src: str, pos: int, functions: str, variables: str) -> str {
 		name = token.next(src, name)
 	}
 	word := token.text(src, name)
-	if syntax.kind(src, name) != "NAME" or token.text(src, token.next(src, name)) != "==" {
-		return ""
-	}
+	return "" if syntax.kind(src, name) != "NAME" or token.text(src, token.next(src, name)) != "=="
 	typ := type.unary_type(src, name, functions, variables)
-	if typ == "float" or scope.is_list(typ) or scope.is_composed(typ) {
-		return ""
-	}
+	return "" if typ == "float" or scope.is_list(typ) or scope.is_composed(typ)
 	mut seen := ":"
 	mut count := 0
 	mut done := true
@@ -735,15 +695,11 @@ fn compared_name(src: str, pos: int, functions: str, variables: str) -> str {
 	mut condition := condition_of(src, at)
 	for condition >= 0 {
 		end := syntax.read_expr(src, condition, 0)
-		if compared_end(src, condition, word, functions, variables) != end {
-			return ""
-		}
+		return "" if compared_end(src, condition, word, functions, variables) != end
 		for condition != end {
 			if token.text(src, condition) == "==" {
 				value := constant.case_value(src, token.next(src, condition), functions, typ)
-				if scope.has(seen, value) {
-					return ""
-				}
+				return "" if scope.has(seen, value)
 				seen = seen + value + ":"
 			}
 			condition = token.next(src, condition)
@@ -755,9 +711,7 @@ fn compared_name(src: str, pos: int, functions: str, variables: str) -> str {
 	}
 	# A match that covers every value ends every path here, and a statement after it is then refused.
 	every := token.text(src, at) == "else" or token.text(src, at) == "_"
-	if count == 1 or (done and not every and constant.covers(functions, typ, seen)) {
-		return ""
-	}
+	return "" if count == 1 or (done and not every and constant.covers(functions, typ, seen))
 	return word
 }
 
@@ -769,19 +723,13 @@ fn compared_end(src: str, pos: int, word: str, functions: str, variables: str) -
 	for more {
 		if token.text(src, at) == "(" {
 			at = compared_end(src, token.next(src, at), word, functions, variables)
-			if at < 0 or token.text(src, at) != ")" {
-				return 0 - 1
-			}
+			return 0 - 1 if at < 0 or token.text(src, at) != ")"
 			at = token.next(src, at)
 		} else {
 			op := token.next(src, at)
-			if token.text(src, at) != word or token.text(src, op) != "==" {
-				return 0 - 1
-			}
+			return 0 - 1 if token.text(src, at) != word or token.text(src, op) != "=="
 			at = constant_end(src, token.next(src, op), functions, variables)
-			if at < 0 {
-				return 0 - 1
-			}
+			return 0 - 1 if at < 0
 		}
 		more = token.text(src, at) == "or"
 		if more {
@@ -795,17 +743,13 @@ fn compared_end(src: str, pos: int, word: str, functions: str, variables: str) -
 fn constant_end(src: str, pos: int, functions: str, variables: str) -> int {
 	k := syntax.kind(src, pos)
 	if k == "NAME" {
-		if scope.has(variables, token.text(src, pos)) {
-			return 0 - 1
-		}
+		return 0 - 1 if scope.has(variables, token.text(src, pos))
 		if scope.meaning_at(functions, "const " + scope.known_as(src, pos, functions)) < 0 {
 			return 0 - 1
 		}
 		return token.next(src, syntax.called_name(src, pos))
 	}
-	if k == "-" and syntax.is_signed(src, pos) {
-		return token.next(src, token.next(src, pos))
-	}
+	return token.next(src, token.next(src, pos)) if k == "-" and syntax.is_signed(src, pos)
 	if k == "INT" or k == "RUNE" or k == "BYTE" or k == "STR" or k == "true" or k == "false" {
 		return token.next(src, pos)
 	}
@@ -908,9 +852,7 @@ fn if_block(src: str, pos: int, line_end: int, indent: str, above: str, below: s
 	}
 	close := block_close(src, pos)
 	if not syntax.ends_line(src, pos, close) {
-		if above + below == "" {
-			return "{}"
-		}
+		return "{}" if above + below == ""
 		return "{\n" + above + below + indent + "}"
 	}
 	mut first := pos
@@ -930,9 +872,7 @@ fn if_block(src: str, pos: int, line_end: int, indent: str, above: str, below: s
 fn before(src: str, pos: int, open: int, indent: str) -> str {
 	value := token.next(src, pos)
 	text := comments(src, pos, open, indent)
-	if is_plain(src, value, open) {
-		return text
-	}
+	return text if is_plain(src, value, open)
 	return text + indent + "_ := " + alone(src, value, open) + "\n"
 }
 
@@ -942,9 +882,7 @@ fn is_plain(src: str, pos: int, end: int) -> bool {
 	mut at := pos
 	for at != end {
 		k := syntax.kind(src, at)
-		if k == "FSTR" or (k == "NAME" and token.text(src, token.next(src, at)) == "(") {
-			return false
-		}
+		return false if k == "FSTR" or (k == "NAME" and token.text(src, token.next(src, at)) == "(")
 		if (
 			not syntax.ends_value(token.text(src, at)) and not syntax.is_compare(k)
 			and k != "(" and k != "." and k != "and" and k != "or" and k != "not"
@@ -960,13 +898,9 @@ fn is_plain(src: str, pos: int, end: int) -> bool {
 # gets one when it starts with anything else.
 fn in_place(src: str, pos: int, text: str) -> str {
 	indent := indent_of(src, pos)
-	if source.line_start(src, pos) + len(indent) == pos {
-		return text
-	}
+	return text if source.line_start(src, pos) + len(indent) == pos
 	start := len(indent)
-	if bytes.has_at(text, start, "if ") or bytes.has_at(text, start, "match ") {
-		return text
-	}
+	return text if bytes.has_at(text, start, "if ") or bytes.has_at(text, start, "match ")
 	deeper := one_level(indent)
 	# moved needs a line end after the text, as each source has.
 	lines := moved(text + "\n", 0, len(text), deeper, 1)
@@ -985,9 +919,7 @@ fn indent_of(src: str, pos: int) -> str {
 
 # One level more than indent, in the way of the source.
 fn one_level(indent: str) -> str {
-	if indent != "" and byte_at(indent, 0) == 32 {
-		return "    "
-	}
+	return "    " if indent != "" and byte_at(indent, 0) == 32
 	return "\t"
 }
 
@@ -1082,9 +1014,7 @@ fn moved(src: str, pos: int, end: int, deeper: str, by: int) -> str {
 
 # Where the line at pos goes on after deeper, or pos when it does not start with it.
 fn less_deep(src: str, pos: int, deeper: str) -> int {
-	if bytes.has_at(src, pos, deeper) {
-		return pos + len(deeper)
-	}
+	return pos + len(deeper) if bytes.has_at(src, pos, deeper)
 	return pos
 }
 
@@ -1092,9 +1022,7 @@ fn less_deep(src: str, pos: int, deeper: str) -> int {
 fn has_comment(src: str, pos: int, end: int) -> bool {
 	mut at := pos
 	for at < end {
-		if byte_at(src, at) == 35 {
-			return true
-		}
+		return true if byte_at(src, at) == 35
 		at = at + 1
 	}
 	return false

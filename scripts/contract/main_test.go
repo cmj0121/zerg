@@ -20,14 +20,14 @@ func TestCheckNames(t *testing.T) {
 		{"a function of a module", "int64_t t1 = m1a1b_f();\n", ""},
 		{"a function of the standard library", "zg_str *std2io_read_file(zg_str *v_path) {\nreturn zg_read_file(v_path);\n}\n" +
 			"void std2io_write_file(zg_str *v_path, zg_str *v_s) {\nzg_write_file(v_path, v_s);\n}\n", ""},
-		{"int.zg", "int64_t zg_add(int64_t v_a, int64_t v_b) {\nint64_t t1 = zg_unchecked_add(v_a, std2zg3int_least());\nzg_raise(&l1);\nreturn t1;\n}\n", ""},
+		{"int.zg", "int64_t zg_add(int64_t v_a, int64_t v_b, const char *v_at) {\nint64_t t1 = zg_unchecked_add(v_a, std2zg3int_least());\nconst char *t2 = v_at;\nzg_raise(&l1, &l2, t2);\nreturn t1;\n}\n", ""},
 		{"a variable that shadows another", "int64_t v57_a = v_a;\n", ""},
 		{"a break and a continue", "n9:;\nfor (;;) {\ngoto n9;\ngoto b9;\n}\nb9:;\n", ""},
 		{"the runes of a str", "int64_t t9 = 0;\nfor (;;) {\nuint32_t v_c;\nif (!zg_next_rune(t8, &t9, &v_c)) {\nbreak;\n}\n}\n", ""},
 		{"an enum that contains itself", "struct box_f_Tree {\nzg_box v_box;\n};\nvoid empty_f_Tree(zg_box *v_box);\n" +
 			"void drop_f_Tree(type_f_Tree v_all) {\nzg_drop_box(&v_all->v_box);\n}\n", ""},
 		{"a name without a size", "mab_f();\n", "mab_f"},
-		{"the arithmetic", "int64_t t3 = zg_pow(zg_mul(t1, t2), zg_mod(t1, zg_div(t1, t2)));", ""},
+		{"the arithmetic", "int64_t t3 = zg_pow(t1, t2, \"a.zg:1:2\\000a ** b\");\nint64_t t4 = zg_mod(t1, zg_div(t1, t2, \"\"), \"\");", ""},
 		{"the unsigned types", "uint8_t t3 = zg_add_unsigned(UINT8_MAX, t1, t2);\nuint32_t t4 = UINT64_C(5);\n" +
 			"uint64_t t5 = zg_int_to_unsigned(UINT64_MAX, t1);\nzg_str *t6 = zg_rune_to_str(t4);", ""},
 		{"the bits", "int64_t t3 = zg_xor(zg_or(t1, t2), zg_not(zg_shl(zg_and(t1, t2), t2)));\n" +

@@ -100,7 +100,22 @@ as `[[97, 98]]` or `(data: [97, 98])`, so no value raises for the bytes in it.
 
 ### A runtime exception
 
-What raises says why on stderr, and the program exits 2. A program cannot handle it yet.
+What raises says why on stderr, and the program exits 2. A program cannot handle it yet. An operator on numbers says it
+in one line: the place, why, the code there, and the values at that time.
+
+```text
+main.zg:4:9: int overflow: a + b: 9223372036854775807 + 1
+main.zg:5:9: division by zero: a // b: 7 // 0
+main.zg:6:9: shift count out of range: a << n: count 64
+```
+
+- The place is the file, the line and the column where that code starts. The file is named from the folder of the main
+  file, so the message is the same wherever the program is built.
+- The code is as the source has it, on one line. When it is longer than 120 bytes, each side of its operator that is
+  long ends with a `...`.
+- The values are those of both sides, with the operator between them. A `byte` and a `rune` are numbers here, and a
+  `float` is its `str(x)`. A shift shows only its count, and a `-` with one side its value, as in
+  `-(-9223372036854775808)`.
 
 ## The names
 

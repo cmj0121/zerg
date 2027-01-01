@@ -195,7 +195,7 @@ there is no file alone.zg, and alone_test.zg is a part of that module
 FAIL  fails_test.zg  test_assert
 fails_test.zg:2:2: assert failed: false
 FAIL  fails_test.zg  test_raise
-runtime error: division by zero
+fails_test.zg:6:8: division by zero: 1 // len(""): 1 // 0
 FAIL  fails_test.zg  test_fail
 no
 FAIL  fails_test.zg  test_crash

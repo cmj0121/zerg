@@ -24,11 +24,16 @@ pub fn zg_not(a: int) -> int {
 	return zg_unchecked_xor(a, ONES)
 }
 
-# C defines a shift only by a count from 0 to 63, and one to the left only where the result is an int. So only the bits
-# that stay below the sign are moved. The one that becomes the sign is set after that.
-pub fn zg_shl(a: int, count: int) -> int {
+# C defines no shift by a count below 0 or above 63.
+fn raise_count(count: int, at: place) {
+	zg_raise("shift count out of range", f"count {count}", at)
+}
+
+# C defines a shift to the left only where the result is an int, so only the bits that stay below the sign are moved.
+# The one that becomes the sign is set after that.
+pub fn zg_shl(a: int, count: int, at: place) -> int {
 	if count < 0 or count > 63 {
-		zg_raise("shift count out of range")
+		raise_count(count, at)
 	}
 	return a if count == 0
 	moved := zg_unchecked_shl(zg_unchecked_and(a, zg_unchecked_shr(MAX, count)), count)
@@ -37,9 +42,9 @@ pub fn zg_shl(a: int, count: int) -> int {
 }
 
 # C leaves it to the compiler what moves into a negative number, so only others are shifted.
-pub fn zg_shr(a: int, count: int) -> int {
+pub fn zg_shr(a: int, count: int, at: place) -> int {
 	if count < 0 or count > 63 {
-		zg_raise("shift count out of range")
+		raise_count(count, at)
 	}
 	return zg_unchecked_shr(a, count) if a >= 0
 	return zg_unchecked_xor(zg_unchecked_shr(zg_unchecked_xor(a, ONES), count), ONES)

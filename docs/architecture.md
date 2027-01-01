@@ -282,7 +282,7 @@ with more files after its own:
 | ----------------------------------------------------- | ---------------------------------- | ---------------------- |
 | `zg_unchecked_add`, `_sub`, `_mul`, `_div` and `_mod` | `+`, `-`, `*`, `/` and `%` of C    | that operator          |
 | `zg_unchecked_and`, `_or`, `_xor`, `_shl` and `_shr`  | `&`, `\|`, `^`, `<<` and `>>` of C | that operator          |
-| `zg_raise(why)`                                       | ends with `runtime error: why`     | a function of `zerg.c` |
+| `zg_raise(why, values, at)`                           | [raises](#the-place-of-an-error)   | a function of `zerg.c` |
 
 - C leaves an operator undefined where the result is no `int`, so these files check that first.
 - `zerg` does not ask `cc` to optimize, so in the C that it writes for these files, what a primitive, a comparison, `and`,
@@ -294,6 +294,26 @@ with more files after its own:
 - `src/compiler` has no operator on bits, so `zerg0` needs neither `bits.zg` nor its primitives.
 - `zerg.c` calls nothing of these files, so C that a program gives to the builtin `cc` needs only `zerg.c`, and has none
   of their functions.
+
+### The place of an error
+
+An operation that raises [shows where](language.md#a-runtime-exception). It gets the place as its last argument, `at`,
+and there is no other way to pass one:
+
+```c
+int64_t t12 = zg_add(t8, t14, "main.zg:4:9\000a + b");
+```
+
+- `at` is one literal of C: the place, a zero byte, and the code there. `zerg` writes it, so an operation that goes well
+  only passes a pointer, and the message is made when it raises.
+- In C it is a `const char *at`, which `raise_at` of `zerg.c` takes. In Zerg it is an `at: place`, which `zg_raise`
+  takes. Only [the library](#the-library) and the runtime have the type `place`, and can only pass one on.
+- What never raises takes none: `&`, `|`, `^`, `~`, `/`, and `+`, `-`, `*` and `**` of a `float`.
+- `why` is the reason, and `values` the values at that time, or an empty `str` when there is none to show.
+- `place_text` of `emit.zg` makes the literal. It counts the line from the last statement, and cuts long code, so a
+  long chain of operators does not make the C grow with its square.
+- A place is a part of the C, so a line more in a file compiles the operators after it again.
+- `zerg0` writes only the line and the operator, as `"zerg.zg:4\000+"`, since only `zerg1` shows it.
 
 ## The library
 

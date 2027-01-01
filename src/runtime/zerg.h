@@ -76,8 +76,7 @@ void *zg_box_of(const void *from, uint64_t size, void (*empty)(zg_box *box));
 void zg_keep_box(zg_box *box);
 void zg_drop_box(zg_box *box); // needs no more of the C stack for a deep value
 
-// int.zg defines zg_add to zg_neg, and bits.zg zg_and to zg_shr, so C that a program gives to the builtin cc does not
-// have them.
+// int.zg defines zg_add to zg_neg, and bits.zg zg_and to zg_shr.
 int64_t zg_add(int64_t a, int64_t b, const char *at);
 int64_t zg_sub(int64_t a, int64_t b, const char *at);
 int64_t zg_mul(int64_t a, int64_t b, const char *at);
@@ -142,7 +141,7 @@ void zg_print(zg_str *text); // writes text and a line end to stdout, at once
 void zg_fail_assert(zg_str *message); // writes message and a line end to stderr, and exits 2
 
 zg_str *zg_join(zg_str *a, zg_str *b);
-bool zg_same(zg_str *a, zg_str *b);
+bool zg_same(void *a, void *b); // of two strs, in str.zg
 // Reads the character at the byte *i of s into *c, and moves *i after it. False at the end of s. It does not
 // take s over.
 bool zg_next_rune(const zg_str *s, int64_t *i, uint32_t *c);
@@ -167,6 +166,10 @@ void zg_remove(zg_list **list, int64_t i, void *to);
 // For the runtime in Zerg: ends the program with a runtime error at a place, and shows the values there, which may be
 // empty.
 void zg_raise(zg_str *why, zg_str *values, const char *at);
+void zg_raise_error(zg_str *why); // the same without a place
+
+// For the runtime in Zerg: tells whether the size bytes at a are those at b.
+bool zg_same_bytes(const void *a, const void *b, int64_t size);
 
 // The files of the system, for the standard library: no other file of Zerg can call these.
 zg_str *zg_read_file(zg_str *path); // the whole file, which is UTF-8
@@ -186,8 +189,8 @@ zg_str *f_program_folder(void);
 // Tells whether path is a file below a folder, an empty one for the current folder. Each part of
 // path has the case it has on the disk; that of the folder does not matter.
 bool f_file_exists(zg_str *folder, zg_str *path);
-int64_t f_len(zg_str *s);
-int64_t f_byte_at(zg_str *s, int64_t i);
+int64_t f_len(void *s); // of a str, as in f_byte_at; str.zg has both
+int64_t f_byte_at(void *s, int64_t i);
 zg_str *f_slice(zg_str *s, int64_t from, int64_t to);
 // Compiles C and links it with the runtime in a folder, whose path starts at the folder of the program unless
 // it starts with "/". code may hold several C files, with a zero byte between two: each becomes an object file

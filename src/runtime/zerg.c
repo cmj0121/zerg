@@ -12,6 +12,7 @@
 #include <float.h>
 #include <inttypes.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +25,9 @@
 // computed with more bits than it holds.
 _Static_assert(FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024, "a double is not a binary64");
 _Static_assert(FLT_EVAL_METHOD == 0, "a double is computed with more bits than it holds");
+
+// str.zg reads a zg_str by these numbers.
+_Static_assert(offsetof(zg_str, len) == 8 && offsetof(zg_str, data) == 16, "a zg_str has other places for its parts");
 
 static int arg_count;
 static char **arg_values;
@@ -44,6 +48,10 @@ static _Noreturn void raise_at(const char *why, zg_str *values, const char *at) 
 
 void zg_raise(zg_str *why, zg_str *values, const char *at) {
 	raise_at(why->data, values, at);
+}
+
+void zg_raise_error(zg_str *why) {
+	raise_error(why->data);
 }
 
 static _Noreturn void raise_about(zg_str *path, const char *why) {
@@ -712,11 +720,8 @@ zg_str *zg_join(zg_str *a, zg_str *b) {
 	return s;
 }
 
-bool zg_same(zg_str *a, zg_str *b) {
-	bool same = a->len == b->len && memcmp(a->data, b->data, (size_t)a->len) == 0;
-	zg_drop(a);
-	zg_drop(b);
-	return same;
+bool zg_same_bytes(const void *a, const void *b, int64_t size) {
+	return memcmp(a, b, (size_t)size) == 0;
 }
 
 // The items of a list, for each type. C has no function for any type, so each one reads its own.
@@ -1208,21 +1213,6 @@ int64_t zg_find(zg_str *s, zg_str *part, int64_t from) {
 	return found;
 }
 
-int64_t f_len(zg_str *s) {
-	int64_t len = s->len;
-	zg_drop(s);
-	return len;
-}
-
-int64_t f_byte_at(zg_str *s, int64_t i) {
-	if (i < 0 || i >= s->len) {
-		raise_error("str index out of range");
-	}
-	int64_t c = (unsigned char)s->data[i];
-	zg_drop(s);
-	return c;
-}
-
 // Tells whether i is inside of a character of s. The zero byte after the data starts one.
 static bool is_inside(const zg_str *s, int64_t i) {
 	return ((unsigned char)s->data[i] & 0xC0) == 0x80;
@@ -1326,7 +1316,7 @@ static zg_str *find_runtime(zg_str *runtime) {
 		}
 		dir = zg_join(folder, dir);
 	}
-	static const char *const names[] = {"/zerg.c", "/zerg.h", "/int.zg", "/bits.zg"};
+	static const char *const names[] = {"/zerg.c", "/zerg.h", "/int.zg", "/bits.zg", "/str.zg"};
 	bool found = true;
 	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
 		zg_str *file = zg_join(zg_keep(dir), copy(names[i], strlen(names[i])));

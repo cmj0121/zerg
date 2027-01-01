@@ -21,7 +21,7 @@ const (
 // drops has the function that releases a value, for each type with owners.
 var drops = map[string]string{Str: "zg_drop", List: "zg_drop_list"}
 
-var cTypes = map[string]string{Int: "int64_t ", Bool: "bool ", Str: "zg_str *", List: "zg_list *", Nothing: "void ", "place": "const char *"}
+var cTypes = map[string]string{Int: "int64_t ", Bool: "bool ", Str: "zg_str *", List: "zg_list *", Nothing: "void ", "place": "const char *", "address": "void *"}
 
 var escape = regexp.MustCompile(`\\.`)
 
@@ -45,11 +45,13 @@ type emitter struct {
 	owners  [][]string // the variables to release, for each open block
 }
 
-// builtins are the functions of the runtime. Those that start with zg_ are for the standard library and int.zg.
+// builtins are the functions of the runtime. Those that start with zg_ are for the standard library, int.zg and str.zg.
 var builtins = map[string]string{
 	"arg": Str, "zg_read_file": Str, "zg_read_bytes": List, "program_folder": Str, "len": Int, "byte_at": Int, "slice": Str, "cc": Int, "run_c": Int, "test_file": Str, "fail": Nothing,
 	"internal_error": Nothing, "file_exists": Bool, "str": Str, "zg_write_file": Nothing, "zg_find": Int, "zg_raise": Nothing,
 	"zg_unchecked_add": Int, "zg_unchecked_sub": Int, "zg_unchecked_mul": Int, "zg_unchecked_div": Int, "zg_unchecked_mod": Int,
+	"zg_offset": "address", "zg_load_int": Int, "zg_load_address": "address", "zg_load_byte": Int, "zg_store_int": Nothing, "zg_store_address": Nothing, "zg_store_byte": Nothing,
+	"zg_same_bytes": Bool, "zg_raise_error": Nothing, "zg_drop": Nothing,
 }
 
 // Emit writes a program as C. The program is right, or zerg is about to refuse it.
@@ -79,9 +81,9 @@ func Emit(program []*File) string {
 	return e.code.String()
 }
 
-// cName is the name in C of a function. Only the runtime has names that start with zg_.
+// cName is the name in C of a function. Only the runtime has names that start with zg_ or f_.
 func cName(module, name string) string {
-	if strings.HasPrefix(name, "zg_") {
+	if strings.HasPrefix(name, "zg_") || strings.HasPrefix(name, "f_") {
 		return name
 	}
 	if module == "" {

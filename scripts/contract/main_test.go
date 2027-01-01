@@ -21,6 +21,8 @@ func TestCheckNames(t *testing.T) {
 		{"a function of the standard library", "zg_str *std2io_read_file(zg_str *v_path) {\nreturn zg_read_file(v_path);\n}\n" +
 			"void std2io_write_file(zg_str *v_path, zg_str *v_s) {\nzg_write_file(v_path, v_s);\n}\n", ""},
 		{"int.zg", "int64_t zg_add(int64_t v_a, int64_t v_b, const char *v_at) {\nint64_t t1 = zg_unchecked_add(v_a, std2zg3int_least());\nconst char *t2 = v_at;\nzg_raise(&l1, &l2, t2);\nreturn t1;\n}\n", ""},
+		{"str.zg", "int64_t f_len(void *v_s) {\nint64_t v_length = (*(int64_t *)((void *)((char *)v_s + INT64_C(8))));\nzg_drop(v_s);\nreturn v_length;\n}\n", ""},
+		{"the memory in the C of zerg0", "void *t1 = zg_load_address(zg_offset(v_s, t0));\nzg_store_byte(t1, zg_load_byte(t1));\nbool t2 = zg_same_bytes(t1, t1, t0);\n", ""},
 		{"a variable that shadows another", "int64_t v57_a = v_a;\n", ""},
 		{"a break and a continue", "n9:;\nfor (;;) {\ngoto n9;\ngoto b9;\n}\nb9:;\n", ""},
 		{"the runes of a str", "int64_t t9 = 0;\nfor (;;) {\nuint32_t v_c;\nif (!zg_next_rune(t8, &t9, &v_c)) {\nbreak;\n}\n}\n", ""},

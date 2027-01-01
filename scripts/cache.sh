@@ -58,7 +58,8 @@ state() {
 	find "$cache" -type f -exec cksum {} + 2>/dev/null | sort
 }
 
-# The files are 0 for shape, 1 for strings, 2 for text, 3 for main, 4 for int.zg and 5 for bits.zg of the runtime.
+# The files are 0 for shape, 1 for strings, 2 for text, 3 for main, and 4 for int.zg, 5 for bits.zg and 6 for
+# str.zg of the runtime.
 shape() {
 	printf 'pub fn name(%s) -> str {\n\treturn "%s"\n}\n' "$1" "$2" >work/shape.zg
 }
@@ -74,15 +75,15 @@ text "" "" ""
 main ""
 
 want=square4
-compiles "--no-cache" "0 1 2 3 4 5 " --no-cache
+compiles "--no-cache" "0 1 2 3 4 5 6 " --no-cache
 [ ! -e "$HOME/.cache" ] || fail "--no-cache: zerg writes a cache"
-compiles "the first build" "0 1 2 3 4 5 "
+compiles "the first build" "0 1 2 3 4 5 6 "
 [ "$(ls "$cache" | sed 's/-[0-9a-f]\{16\}$/-hash/')" = work-hash ] || fail "the folder: it is $(ls "$cache")"
-[ "$(ls "$cache"/* | sed 's/^[0-9a-f]\{16\}//' | sort | uniq -c | tr -s ' ')" = " 6 .c
- 6 .o" ] || fail "the files: they are $(ls "$cache"/*)"
+[ "$(ls "$cache"/* | sed 's/^[0-9a-f]\{16\}//' | sort | uniq -c | tr -s ' ')" = " 7 .c
+ 7 .o" ] || fail "the files: they are $(ls "$cache"/*)"
 compiles "nothing changes" ""
 state >before
-compiles "--no-cache with a cache" "0 1 2 3 4 5 " --no-cache
+compiles "--no-cache with a cache" "0 1 2 3 4 5 6 " --no-cache
 state | cmp before - || fail "--no-cache: zerg changes the cache"
 
 shape "" circle
@@ -107,14 +108,14 @@ compiles "nothing changes again" ""
 
 # What is not in the sources.
 zerg=$root/bin/zerg1
-compiles "another zerg that writes the same C" "0 1 2 3 4 5 "
+compiles "another zerg that writes the same C" "0 1 2 3 4 5 6 "
 mkdir -p own/bin own/src
 cp "$root/bin/zerg" own/bin/zerg
 cp -R "$root/src/runtime" "$root/src/std" own/src
 zerg=$dir/own/bin/zerg
-compiles "another folder of zerg" "0 1 2 3 4 5 "
+compiles "another folder of zerg" "0 1 2 3 4 5 6 "
 echo "// changed" >>own/src/runtime/zerg.h
-compiles "another zerg.h" "0 1 2 3 4 5 "
+compiles "another zerg.h" "0 1 2 3 4 5 6 "
 text 1 " + 1" ""
 want=square5
 compiles "a sum" "2 "
@@ -124,18 +125,20 @@ want=square6
 compiles "another int.zg" "4 "
 sed 's/count > 63/count > 62/' "$root/src/runtime/bits.zg" >own/src/runtime/bits.zg
 compiles "another bits.zg" "5 "
+sed 's/^	return length$/	return zg_unchecked_add(length, 0)/' "$root/src/runtime/str.zg" >own/src/runtime/str.zg
+compiles "another str.zg" "6 "
 text 1 "" ""
 want=square4
 zerg=$root/bin/zerg
 compiles "the first zerg" ""
 echo "cc 2" >version
-compiles "another version of cc" "0 1 2 3 4 5 "
+compiles "another version of cc" "0 1 2 3 4 5 6 "
 echo "cc 1" >version
 compiles "the version before" ""
 cc_is "-O1 -DMORE"
-compiles "another flag of cc" "0 1 2 3 4 5 "
+compiles "another flag of cc" "0 1 2 3 4 5 6 "
 export CPATH="$dir/work"
-compiles "another CPATH" "0 1 2 3 4 5 "
+compiles "another CPATH" "0 1 2 3 4 5 6 "
 unset CPATH
 compiles "the CPATH before" ""
 
@@ -144,7 +147,7 @@ mkdir other
 cp -R work other/work
 : >ran
 "$zerg" other/work/main.zg -o other/main || fail "another project: zerg exits $?"
-[ "$(cat ran)" = "0 1 2 3 4 5 " ] || fail "another project: cc compiles $(cat ran)"
+[ "$(cat ran)" = "0 1 2 3 4 5 6 " ] || fail "another project: cc compiles $(cat ran)"
 [ "$(ls "$cache" | wc -l)" -eq 2 ] || fail "another project: the folders are $(ls "$cache")"
 echo "ok    another project of the same name"
 
@@ -182,7 +185,7 @@ rm work/text_test.zg
 
 # Each file of a full cache is damaged in turn, and the next build repairs it.
 rm -rf "$cache"
-compiles "a new cache" "0 1 2 3 4 5 "
+compiles "a new cache" "0 1 2 3 4 5 6 "
 for file in "$cache"/*/*; do
 	for how in empty short other; do
 		case $how in
@@ -228,7 +231,7 @@ big() {
 	touch -t "$2" "$cache/big/$1"
 }
 rm -rf "$cache"
-compiles "a cache that will be full" "0 1 2 3 4 5 "
+compiles "a cache that will be full" "0 1 2 3 4 5 6 "
 find "$cache" -type f -exec touch -t 200101010000 {} +
 big old 200201010000
 big new 200301010000
@@ -245,16 +248,16 @@ compiles "the files that were used stay" ""
 # Without a cache to write, or to find, a build does the same and says nothing.
 rm -rf "$HOME/.cache"
 : >"$HOME/.cache"
-compiles "a cache that cannot be made" "0 1 2 3 4 5 "
+compiles "a cache that cannot be made" "0 1 2 3 4 5 6 "
 rm "$HOME/.cache"
 mkdir -p "$cache"
 chmod 500 "$cache"
-compiles "a cache that cannot be written" "0 1 2 3 4 5 "
+compiles "a cache that cannot be written" "0 1 2 3 4 5 6 "
 chmod 700 "$cache"
 HOME=relative
-compiles "no absolute home" "0 1 2 3 4 5 "
+compiles "no absolute home" "0 1 2 3 4 5 6 "
 unset HOME
-compiles "no home" "0 1 2 3 4 5 "
+compiles "no home" "0 1 2 3 4 5 6 "
 export HOME="$dir/home"
 [ -z "$(ls -A "$cache")" ] || fail "no home: zerg writes $(ls -A "$cache")"
 
@@ -266,7 +269,7 @@ exec "$real" "$@"
 END
 for turn in 1 2; do
 	ZERG_DEBUG_CC=1 "$zerg" work/main.zg -o work/main >said 2>&1 || fail "ZERG_DEBUG_CC: zerg exits $?"
-	[ "$(wc -l <said)" -eq 7 ] || fail "ZERG_DEBUG_CC: zerg says: $(cat said)"
+	[ "$(wc -l <said)" -eq 8 ] || fail "ZERG_DEBUG_CC: zerg says: $(cat said)"
 done
 [ -z "$(ls -A "$cache")" ] || fail "ZERG_DEBUG_CC: zerg writes $(ls -A "$cache")"
 echo "ok    ZERG_DEBUG_CC"

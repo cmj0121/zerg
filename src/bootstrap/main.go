@@ -88,13 +88,13 @@ func (b *buildCmd) run(log zerolog.Logger) error {
 	return nil
 }
 
-// load reads the main file of a program, int.zg of the runtime, and once each file that one of its
+// load reads the main file of a program, int.zg and str.zg of the runtime, and once each file that one of its
 // files imports: "io" is one of the standard library, and "pkg:<name>" one beside the main file.
-// zerg.zg never uses one name for both, and has no module int, so the name alone is enough for a module.
+// zerg.zg never uses one name for both, and has no module int or str, so the name alone is enough for a module.
 func load(path string, log zerolog.Logger) ([]*File, error) {
 	var program []*File
 	loaded := map[string]bool{}
-	imports := []string{"", "int"} // the main file has no name
+	imports := []string{"", "int", "str"} // the main file has no name
 	for len(imports) > 0 {
 		module, own := strings.CutPrefix(imports[0], "pkg:")
 		imports = imports[1:]
@@ -105,8 +105,8 @@ func load(path string, log zerolog.Logger) ([]*File, error) {
 		file := path
 		if own {
 			file = filepath.Join(filepath.Dir(path), module+".zg")
-		} else if module == "int" {
-			file = filepath.Join(runtimeDir, "int.zg")
+		} else if module == "int" || module == "str" {
+			file = filepath.Join(runtimeDir, module+".zg")
 		} else if module != "" {
 			file = filepath.Join(stdDir, module+".zg")
 		}

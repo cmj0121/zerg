@@ -372,7 +372,7 @@ pub fn test_call(src: str, pos: int) -> str {
 # runtime gives to every program has the name that zerg.h declares.
 fn c_name(path: str, word: str) -> str {
 	return f"f_{word}" if path == ""
-	return word if source.is_runtime(path) and bytes.has_at(word, 0, "zg_")
+	return word if source.is_runtime(path) and (bytes.has_at(word, 0, "zg_") or bytes.has_at(word, 0, "f_"))
 	mut code := "m"
 	mut at := 0
 	if source.is_std(path) {
@@ -406,6 +406,7 @@ fn c_type(typ: str) -> str {
 		"rune" => return "uint32_t "
 		"float" => return "double "
 		"place" => return "const char *"
+		"address" => return "void *"
 	}
 	return "zg_list *" if scope.is_list(typ)
 	return "number\t" if type.is_open(typ)
@@ -928,9 +929,9 @@ fn step(typ: str, pos: int, code: str, value: str) -> str {
 	return f"{typ}:{name}:{code}{c_type(typ)}{name} = {value};\n"
 }
 
-# Tells whether the ints of src are plain: a variable or a constant is then a step without code, and its name is the C
-# of the value. zerg does not ask cc to optimize, so each variable of C costs time, and a file of the runtime runs for
-# each operator of a program. No expression of such a file changes a variable that it has read.
+# Tells whether the values without an owner of src are plain: a variable or a constant is then a step without code, and
+# its name is the C of the value. zerg does not ask cc to optimize, so each variable of C costs time, and a file of the
+# runtime runs for each operator of a program. No expression of such a file changes a variable or memory that it has read.
 fn is_plain(src: str) -> bool {
 	return bytes.has_at(src, 0, source.RUNTIME)
 }
@@ -1416,7 +1417,7 @@ fn primary(src: str, pos: int, functions: str, variables: str) -> str {
 		name = name + f".v_{token.text(src, field)}"
 		at = syntax.part_end(src, at)
 	}
-	return f"int:{name}:" if typ == "int" and is_plain(src)
+	return f"{typ}:{name}:" if is_plain(src) and not has_owner(typ)
 	return parts(src, at, step(typ, pos, "", kept(name, typ)), functions, variables)
 }
 
@@ -1637,10 +1638,34 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 	if word == "len" and scope.is_list(found) {
 		called = "zg_len_list"
 	}
-	if bytes.has_at(called, 0, scope.UNCHECKED) {
-		return operator("int", pos, code, bytes.replace(args, ",", f" {unchecked(called)}"))
+	typ := scope.type_at(functions, entry)
+	value := primitive(called, args)
+	return operator(typ, pos, code, value) if value != "" and typ != ""
+	return step(typ, pos, code, value) if value != ""
+	return step(typ, pos, code, f"{called}({args})")
+}
+
+# The C of a call of a primitive that is one expression, or "" when called is none. An address in memory has the type of
+# data in a zg_str, since C may read a value only as the type that it was written as.
+fn primitive(called: str, args: str) -> str {
+	return "" if not bytes.has_at(called, 0, "zg_")
+	return bytes.replace(args, ",", f" {unchecked(called)}") if bytes.has_at(called, 0, scope.UNCHECKED)
+	first := bytes.up_to(args, 0, ",")
+	mut second := ""
+	if len(first) < len(args) {
+		second = slice(args, len(first) + 2, len(args))
 	}
-	return step(scope.type_at(functions, entry), pos, code, f"{called}({args})")
+	match called {
+		"zg_offset" => return f"(void *)((char *){first} + {second})"
+		"zg_load_int" => return f"*(int64_t *){args}"
+		"zg_load_address" => return f"(void *)*(const char **){args}"
+		"zg_load_byte" => return f"(int64_t)*(uint8_t *){args}"
+		"zg_store_int" => return f"*(int64_t *){first} = {second}"
+		"zg_store_address" => return f"*(const char **){first} = {second}"
+		"zg_store_byte" => return f"*(uint8_t *){first} = (uint8_t){second}"
+		"zg_same_bytes" => return f"{called}({args})"
+		_ => return ""
+	}
 }
 
 # The operator of C that the function called of the runtime is.

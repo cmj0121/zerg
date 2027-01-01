@@ -230,6 +230,10 @@ pub const RUNTIME := (
 	+ "zg_unchecked_mul:=int(int,int,):zg_unchecked_div:=int(int,int,):zg_unchecked_mod:=int(int,int,):"
 	+ "zg_unchecked_and:=int(int,int,):zg_unchecked_or:=int(int,int,):zg_unchecked_xor:=int(int,int,):"
 	+ "zg_unchecked_shl:=int(int,int,):zg_unchecked_shr:=int(int,int,):"
+	+ "zg_offset:=address(address,int,):zg_load_int:=int(address,):zg_load_address:=address(address,):"
+	+ "zg_load_byte:=int(address,):zg_store_int:=(address,int,):zg_store_address:=(address,address,):"
+	+ "zg_store_byte:=(address,int,):zg_same_bytes:=bool(address,address,int,):zg_raise_error:=(str,):"
+	+ "zg_drop:=(address,):"
 )
 
 pub const UNCHECKED := "zg_unchecked_"
@@ -391,10 +395,10 @@ pub fn is_type(word: str) -> bool {
 	return has(TYPES, word)
 }
 
-# Tells whether word is the type of a place of the program, where an operation raises. Only a file of the runtime or of
-# the standard library has it, and only takes one and passes it on: C has a pointer to a literal for it.
-fn is_place_type(src: str, word: str) -> bool {
-	return word == "place" and source.is_std(source.module(src))
+# Tells whether word is a type that only a file of the runtime or of the standard library has. A place is where in the
+# program an operation raises: C has a pointer to a literal for it. An address is one in memory, which nothing releases.
+fn is_runtime_type(src: str, word: str) -> bool {
+	return (word == "place" or word == "address") and source.is_std(source.module(src))
 }
 
 pub fn is_list(typ: str) -> bool {
@@ -468,7 +472,7 @@ pub fn type_name(src: str, typ: str) -> str {
 pub fn named_type(src: str, pos: int, functions: str) -> str {
 	word := token.text(src, pos)
 	return list_of(named_type(src, syntax.item_type(src, pos), functions)) if word == "list"
-	return word if is_type(word) or is_place_type(src, word)
+	return word if is_type(word) or is_runtime_type(src, word)
 	return defined_at(src, pos, functions)
 }
 
@@ -556,7 +560,7 @@ pub fn check_type(src: str, start: int, functions: str) {
 	if name != pos {
 		check_module(src, pos, functions)
 	}
-	if not is_type(word) and not is_place_type(src, word) {
+	if not is_type(word) and not is_runtime_type(src, word) {
 		typ := defined_at(src, pos, functions)
 		path := module_of(typ)
 		if name != pos and is_defined(path_of(src, pos, functions)) {

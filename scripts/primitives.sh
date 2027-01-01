@@ -3,9 +3,9 @@
 # Copyright (c) 2026 cmj
 
 # Proves that the primitives of the runtime do the same in the C of zerg0 and in that of zerg, and so does the
-# arithmetic of src/runtime/int.zg, also with the largest and the smallest int. Then it proves the primitives and the
-# operators that only zerg has, and that no program can call a primitive. It runs from the root of the repository,
-# after make build.
+# arithmetic of src/runtime/int.zg, also with the largest and the smallest int, and src/runtime/str.zg. Then it proves
+# the primitives and the operators that only zerg has, and that no program can call a primitive. It runs from the root
+# of the repository, after make build.
 set -eu
 unset ZERG_DEBUG_CC # as a user runs zerg
 
@@ -256,6 +256,103 @@ done <<END
 END
 echo "ok    the arithmetic of int.zg"
 
+# The primitives on memory. Only the runtime gets the address of something, so this is a runtime whose byte_at(s, i)
+# does step i below in the memory of s.
+mkdir memory
+cp -R bin src memory
+cat >steps.zg <<'END'
+
+pub fn f_byte_at(s: address, i: int) -> int {
+	bytes := zg_load_address(zg_offset(s, BYTES))
+	second := zg_offset(bytes, 1)
+	half := zg_offset(bytes, 8)
+	mut result := 0
+	match i {
+		0 => result = zg_load_byte(second)
+		1 => result = stored_byte(second, 255)
+		2 => result = stored_byte(second, 66)
+		3 => result = stored_int(half, zg_unchecked_sub(zg_unchecked_sub(0, 9223372036854775807), 1))
+		4 => result = stored_int(half, 9223372036854775807)
+		5 => {
+			zg_store_address(half, s)
+			result = zg_load_int(zg_offset(zg_load_address(half), LENGTH))
+		}
+		6 => result = zg_load_byte(zg_offset(half, zg_unchecked_sub(0, 8)))
+		7 => result = equal(bytes, bytes, 8)
+		8 => result = equal(bytes, second, 1)
+		9 => result = equal(bytes, second, 0)
+		_ => {
+			mut n := 0
+			for n < 8 {
+				zg_store_byte(zg_offset(half, n), zg_unchecked_add(48, n))
+				n = zg_unchecked_add(n, 1)
+			}
+		}
+	}
+	zg_drop(s)
+	return result
+}
+
+fn stored_byte(at: address, n: int) -> int {
+	zg_store_byte(at, n)
+	return zg_load_byte(at)
+}
+
+fn stored_int(at: address, n: int) -> int {
+	zg_store_int(at, n)
+	return zg_load_int(at)
+}
+
+fn equal(a: address, b: address, size: int) -> int {
+	return 1 if zg_same_bytes(a, b, size)
+	return 0
+}
+END
+sed '/^pub fn f_byte_at(/,/^}$/d' "$root/src/runtime/str.zg" | cat - steps.zg >memory/src/runtime/str.zg
+cat >memory/main.zg <<'END'
+# arg(0) and arg(1) are 16 bytes together, in memory of their own.
+fn main() {
+	s := arg(0) + arg(1)
+	mut i := 0
+	for i <= 10 {
+		print str(byte_at(s, i))
+		i = i + 1
+	}
+	print s
+}
+END
+(cd memory && bin/zerg0 main.zg -o ../memory_by_zerg0) || fail "zerg0 does not build the steps in memory"
+(cd memory && bin/zerg main.zg -o ../memory_by_zerg) || fail "zerg does not build the steps in memory"
+programs="memory_by_zerg0 memory_by_zerg"
+gives 0 "$(printf '%s\n' 98 255 66 $min $max 16 97 1 0 1 0 aBcdefgh01234567)" abcdefgh ijklmnop
+echo "ok    the primitives on memory"
+
+# str.zg itself.
+cat >text.zg <<'END'
+# It prints the length of arg(0), whether it is arg(1), and its byte before the length of arg(2).
+fn main() {
+	print str(len(arg(0)))
+	if arg(0) == arg(1) {
+		print "same"
+	}
+	if arg(0) != arg(1) {
+		print "other"
+	}
+	print str(byte_at(arg(0), len(arg(2)) - 1))
+}
+END
+bin/zerg0 text.zg -o text_by_zerg0 || fail "zerg0 does not build the program of a str"
+bin/zerg text.zg -o text_by_zerg || fail "zerg does not build the program of a str"
+programs="text_by_zerg0 text_by_zerg"
+gives 0 "$(printf '3\nsame\n97')" abc abc 1
+gives 0 "$(printf '3\nother\n99')" abc abd 123
+gives 0 "$(printf '3\nother\n98')" abc ab 12
+gives 0 "$(printf '2\nother\n195')" é ab 1
+gives 2 "$(printf '3\nsame\nruntime error: str index out of range')" abc abc 1234
+gives 2 "$(printf '3\nsame\nruntime error: str index out of range')" abc abc ""
+gives 2 "$(printf '0\nsame\nruntime error: str index out of range')" "" "" 1
+echo "ok    the functions of str.zg"
+
 # A shift to the left takes only what C defines, as above, and one to the right no negative int.
 programs=rest
 while read -r name a b result; do
@@ -386,13 +483,14 @@ echo "ok    the other operators of an int"
 bin/zerg build -c rest.zg -o rest.c || fail "zerg does not write the C of the operators"
 sed -n '/^int64_t zg_and(int64_t v_a, int64_t v_b) {/,$p' rest.c >bits.c
 grep -qF 'return (v_a & v_b);' bits.c || fail "zg_and is no single expression: $(sed '/^}/q' bits.c)"
-grep '^\(int64_t\|bool\) t[0-9]* =' bits.c >steps && fail "bits.zg has steps in C: $(cat steps)"
-echo "ok    the operators on bits have no step in C"
+grep -q '^int64_t f_byte_at(' bits.c || fail "str.zg is not after bits.zg"
+grep '^\(int64_t \|bool \|void \*\)t[0-9]* =' bits.c >steps && fail "bits.zg and str.zg have steps in C: $(cat steps)"
+echo "ok    the operators on bits and the functions of str.zg have no step in C"
 
-# Every primitive that zerg knows is in the modules above, and unknown to a program.
+# Every primitive that zerg knows is in the files above, and unknown to a program.
 sed -n '/^pub const RUNTIME/,/^)/p' "$root/src/compiler/scope.zg" |
-	grep -o 'zg_raise\|zg_unchecked_[a-z]*' | sort >known
-grep -oh 'zg_[a-z_]*' functions more | sort | cmp - known || fail "the primitives of scope.zg are not those of this test"
+	grep -o 'zg_[a-z_]*' | grep -v '^zg_\(read\|write\|find\)' | sort >known
+cat functions more steps.zg "$root/src/runtime/str.zg" | grep -v '^#\|^pub fn zg_same(' | grep -o 'zg_[a-z_]*' | sort -u | cmp - known || fail "the primitives of scope.zg are not those of this test"
 while read -r name; do
 	args="1, 2"
 	[ "$name" != zg_raise ] || args='"a", "b", "c"'
@@ -403,9 +501,11 @@ while read -r name; do
 	head -1 said | grep -q "^wrong.zg:2:2: $name is not .*\[E[0-9]*\]$" || fail "$name in a program: zerg says: $(cat said)"
 	[ ! -e wrong ] || fail "$name in a program: zerg writes a program"
 done <known
-printf 'fn f(at: place) {\n\t_ := at\n}\n\nfn main() {\n}\n' >wrong.zg
-code=0
-bin/zerg wrong.zg -o wrong >said 2>&1 || code=$?
-[ "$code" = 1 ] || fail "place in a program: zerg exits $code, and says: $(cat said)"
-head -1 said | grep -q '^wrong.zg:1:10: place is not a type' || fail "place in a program: zerg says: $(cat said)"
-echo "ok    no program can call a primitive, or has a place"
+for type in place address; do
+	printf 'fn f(at: %s) {\n\t_ := at\n}\n\nfn main() {\n}\n' "$type" >wrong.zg
+	code=0
+	bin/zerg wrong.zg -o wrong >said 2>&1 || code=$?
+	[ "$code" = 1 ] || fail "$type in a program: zerg exits $code, and says: $(cat said)"
+	head -1 said | grep -q "^wrong.zg:1:10: $type is not a type" || fail "$type in a program: zerg says: $(cat said)"
+done
+echo "ok    no program can call a primitive, or has a place or an address"

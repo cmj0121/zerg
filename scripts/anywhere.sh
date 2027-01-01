@@ -61,7 +61,7 @@ refuses() {
 	code=0
 	"$2" main.zg -o main >said 2>&1 || code=$?
 	[ "$code" = 1 ] || fail "$1: zerg exits $code"
-	[ "$(cat said)" = "no runtime: zerg looks for zerg.c, zerg.h, int.zg and bits.zg in ../lib/zerg and ../src/runtime, from its own folder" ] ||
+	[ "$(cat said)" = "no runtime: zerg looks for zerg.c, zerg.h, int.zg, bits.zg and str.zg in ../lib/zerg and ../src/runtime, from its own folder" ] ||
 		fail "$1: zerg says: $(cat said)"
 	[ ! -e main ] || fail "$1: zerg writes a program"
 	echo "ok    $1"
@@ -168,9 +168,13 @@ rm -r "$prefix/lib/zerg/std"
 has_no_library "a library only in the current folder" "$prefix/bin/zerg"
 rm -r src lib io.zg
 
-for file in int.zg bits.zg zerg.h; do
+# The builtin cc looks for the same files as zerg does.
+printf 'fn main() {\n\tprint cc("", "../lib/zerg", "none")\n}\n' >calls_cc.zg
+"$prefix/bin/zerg" calls_cc.zg -o "$prefix/bin/calls_cc"
+for file in int.zg bits.zg str.zg zerg.h; do
 	mv "$prefix/lib/zerg/$file" .
 	refuses "a runtime without $file" "$prefix/bin/zerg"
+	[ "$("$prefix/bin/calls_cc")" = -1 ] || fail "a runtime without $file: the builtin cc finds one"
 	mv "$file" "$prefix/lib/zerg/"
 done
 rm -r "$prefix/lib"

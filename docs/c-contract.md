@@ -80,6 +80,7 @@ with `__` or with `_` and a capital.
 | `<signal.h>`    | `signal`, `sig_atomic_t`, `SIG_DFL`, `SIG_IGN`, `SIGINT`, `SIGTERM`                              |
 | `<stdbool.h>`   | `bool`, `true`, `false`                                                                          |
 | `<stdint.h>`    | `int64_t`, `uint64_t`, `uint32_t`, `uint8_t` and their limits, `SIZE_MAX`, `INT64_C`, `UINT64_C` |
+| `<stddef.h>`    | `offsetof`                                                                                       |
 | `<stdio.h>`     | `fclose`, `ferror`, `fflush`, `fopen`, `fprintf`, `fread`, `fwrite`                              |
 | `<stdio.h>`     | `rename`, `rewind`, `tmpfile`                                                                    |
 | `<stdlib.h>`    | `atexit`, `exit`, `free`, `getenv`, `malloc`, `qsort`, `realloc`                                 |
@@ -141,7 +142,11 @@ POSIX promises a byte of 8 bits and `int64_t`, which is two's complement. The re
 What C leaves open is never left to it:
 
 - **Order.** Each step of an expression is a statement of its own, so the steps run from left to right.
-  In the runtime in Zerg, one may hold operators on variables and constants alone, where no order shows.
+  In the runtime in Zerg, one may hold operators on variables, constants and memory that it only reads, where no order
+  shows.
+- **Memory** is read in the runtime in Zerg as the type that it was written as: an `int64_t`, a `const char *` for each
+  address, or a `uint8_t` for a byte of anything. `zerg.c` does not compile where a part of a `zg_str` has another place
+  than the one that `str.zg` reads.
 - **Overflow** of an integer is checked before it happens, also in the runtime in Zerg, whose primitives are
   plain operators of C. The unsigned types are computed in 64 bits, so C never turns a `uint8_t` into an `int` in the
   middle of a sum.
@@ -160,7 +165,7 @@ What C leaves open is never left to it:
 
 - It compiles the runtime in C, the C of `zerg0` and `zerg` for `zerg.zg`, and the C of `zerg` for every test in
   `testdata/run` and `testdata/run-fail`, each under the flags of rule 3. Each of these programs has the C
-  of `int.zg` and `bits.zg`, the runtime in Zerg. Without the submodule it skips the tests.
+  of `int.zg`, `bits.zg` and `str.zg`, the runtime in Zerg. Without the submodule it skips the tests.
 - It refuses any name in generated C that is not in [The names](#the-names), so it also finds an extension that no flag
   reports, such as `__auto_type` in GCC.
 - It refuses what the runtime uses and the tables above do not list.

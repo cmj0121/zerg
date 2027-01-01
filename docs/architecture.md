@@ -265,35 +265,60 @@ what they hold, and count its owners:
 
 ### The runtime in Zerg
 
-`zerg.c` is C, and every operator that gives an `int` from `int`s is Zerg. Every program is built with these files, as
-with more files after its own:
+`zerg.c` is C. Every operator that gives an `int` from `int`s is Zerg, and so are the first functions of a `str`. Every
+program is built with these files, as with more files after its own:
 
-| File      | The operators                      | Its functions                               | Compiled by        |
-| --------- | ---------------------------------- | ------------------------------------------- | ------------------ |
-| `int.zg`  | `+`, `-`, `*`, `//`, `%` and `**`  | `zg_add` to `zg_mod`, `zg_pow` and `zg_neg` | `zerg0` and `zerg` |
-| `bits.zg` | `&`, `\|`, `^`, `~`, `<<` and `>>` | `zg_and` to `zg_shr`                        | `zerg`             |
+| File      | What it does                         | Its functions                               | Compiled by        |
+| --------- | ------------------------------------ | ------------------------------------------- | ------------------ |
+| `int.zg`  | `+`, `-`, `*`, `//`, `%` and `**`    | `zg_add` to `zg_mod`, `zg_pow` and `zg_neg` | `zerg0` and `zerg` |
+| `bits.zg` | `&`, `\|`, `^`, `~`, `<<` and `>>`   | `zg_and` to `zg_shr`                        | `zerg`             |
+| `str.zg`  | `len`, `byte_at` and `==` of a `str` | `f_len`, `f_byte_at` and `zg_same`          | `zerg0` and `zerg` |
 
-- A function whose name starts with `zg_` has that name in C, and `zerg.h` declares it. These files see nothing of the
-  program, and no program can import them.
+- A function whose name starts with `zg_`, or with `f_` for a builtin, has that name in C, and `zerg.h` declares it.
+  These files see nothing of the program, and no program can import them.
 - An operator in them would call the function that it is in, so it calls a primitive instead. The primitives are in
   `RUNTIME` of `scope.zg`, so [only the library](#the-library) and the runtime can call them:
 
-| Primitive                                             | What it does                       | In the C of `zerg`     |
-| ----------------------------------------------------- | ---------------------------------- | ---------------------- |
-| `zg_unchecked_add`, `_sub`, `_mul`, `_div` and `_mod` | `+`, `-`, `*`, `/` and `%` of C    | that operator          |
-| `zg_unchecked_and`, `_or`, `_xor`, `_shl` and `_shr`  | `&`, `\|`, `^`, `<<` and `>>` of C | that operator          |
-| `zg_raise(why, values, at)`                           | [raises](#the-place-of-an-error)   | a function of `zerg.c` |
+| Primitive                                             | What it does                        | In the C of `zerg`     |
+| ----------------------------------------------------- | ----------------------------------- | ---------------------- |
+| `zg_unchecked_add`, `_sub`, `_mul`, `_div` and `_mod` | `+`, `-`, `*`, `/` and `%` of C     | that operator          |
+| `zg_unchecked_and`, `_or`, `_xor`, `_shl` and `_shr`  | `&`, `\|`, `^`, `<<` and `>>` of C  | that operator          |
+| `zg_raise(why, values, at)`                           | [raises](#the-place-of-an-error)    | a function of `zerg.c` |
+| `zg_raise_error(why)`                                 | raises without a place              | a function of `zerg.c` |
+| `zg_offset(a, n)`                                     | the address `n` bytes after `a`     | `+`                    |
+| `zg_load_int`, `_address` and `_byte`, of `(a)`       | the value at the address `a`        | `*`                    |
+| `zg_store_int`, `_address` and `_byte`, of `(a, v)`   | makes `v` the value there           | `*` and `=`            |
+| `zg_same_bytes(a, b, n)`                              | whether `n` bytes at both are same  | `memcmp` in `zerg.c`   |
+| `zg_drop(a)`                                          | one owner less for the `str` at `a` | a function of `zerg.c` |
 
 - C leaves an operator undefined where the result is no `int`, so these files check that first.
 - `zerg` does not ask `cc` to optimize, so in the C that it writes for these files, what a primitive, a comparison, `and`,
-  `or` or `not` makes of variables and constants of `int` is one expression, and not
+  `or` or `not` makes of constants and of variables without an owner is one expression, and not
   [a step for each](#the-c-that-both-write). So an operator is as fast as one written in C. No expression in these files
-  may change a variable that it also reads.
-- `zerg0` puts `src/bootstrap/primitive.h` into its C, where each unchecked primitive of `int.zg` is a function.
-  `make primitives` proves that both compilers give them one meaning.
+  may change a variable or memory that it also reads.
+- `zerg0` puts `src/bootstrap/primitive.h` into its C, where each primitive of `int.zg` and `str.zg` that is an
+  operator in the C of `zerg` is a function. `make primitives` proves that both compilers give them one meaning.
 - `src/compiler` has no operator on bits, so `zerg0` needs neither `bits.zg` nor its primitives.
-- `zerg.c` calls nothing of these files, so C that a program gives to the builtin `cc` needs only `zerg.c`, and has none
-  of their functions.
+- `zerg.c` calls `str.zg`, so it links only together with the C of these files. `zerg` puts that after the C of each
+  program. C that a program gives to the builtin `cc` has to hold it too.
+
+### The memory of the runtime
+
+The runtime in Zerg reads and writes memory through the type `address`, and there is no other way:
+
+```zerg
+length := zg_load_int(zg_offset(s, LENGTH))
+```
+
+- An `address` is a `void *` in C. It has no owner, so nothing keeps or releases what is there: the code calls
+  `zg_drop` itself. Only [the library](#the-library) and the runtime have the type. It has no `str(a)` and no list.
+- A parameter that is a `str` would be released by the compiler, so a function that makes up a `str` takes its address.
+  `zerg.h` declares the parameter as a `void *`, and a call passes the `zg_str *` as it is.
+- An `int` in memory has 8 bytes. `zg_load_byte` gives an `int` from 0 to 255, and `zg_store_byte` takes one.
+- An address in memory is a `const char *` in C, as `data` of a `zg_str` is, since C reads a value only as the type it
+  was written as.
+- Nothing checks an address, so the code checks the index first. `zerg.c` proves the places of the parts of a `zg_str`
+  that `str.zg` uses, as it is compiled.
 
 ### The place of an error
 
@@ -323,7 +348,7 @@ module.
 - Its files may call functions of the runtime that no other file can: those of `RUNTIME` in `scope.zg`, such as
   `zg_read_file`, under their names in C. In a program, `zg_read_file` is not declared.
 - A new function of this kind goes into `zerg.c`, `zerg.h`, `RUNTIME` and the names that `scripts/contract` knows, and
-  into the builtins of `zerg0` when `int.zg` calls it, or a module that `zerg.zg` imports, such as `io`.
+  into the builtins of `zerg0` when `int.zg` or `str.zg` calls it, or a module that `zerg.zg` imports, such as `io`.
 - `src/compiler` searches a `str` only with `strings.find`, through `bytes.after_part`, `bytes.replace` and
   `bytes.up_to`. The names are one `str`, so this search and the lexer are most of the time that `zerg` takes.
 - A new type goes into `TYPES` in `scope.zg`; `make print` fails for one that it has no value of.
@@ -400,7 +425,7 @@ The files are in `~/.cache/zerg/<folder>-<hash of its path>/`, for the folder of
 
 - An entry fits only when the C is the same, byte for byte. The C of a file holds its own code and the signatures of the
   files before it, so a new signature of a `pub` function compiles these files again. A change of
-  `int.zg` or `bits.zg` compiles only that.
+  `int.zg`, `bits.zg` or `str.zg` compiles only that.
 - The setup is `zerg` itself, `zerg.h`, the flags, the path, size, time and `--version` of `cc`, and the variables of
   the environment that change what `cc` writes, such as `CPATH`.
 - An entry that is damaged does not fit, and `cc` writes it again. A file is written under another name first, and

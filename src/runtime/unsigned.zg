@@ -1,0 +1,111 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The arithmetic and the bits of a uint, a byte and a rune that zerg.h declares. All three are computed as a uint, and
+# max is the largest value of the type, which tells the one it is. Each operator is a zg_unchecked_ function, as in
+# int.zg. zerg0 never reads this file, since the source of zerg has none of these operators.
+
+const BYTE_MAX := uint(255)
+const RUNE_MAX := uint(4294967295)
+
+fn overflow_of(max: uint) -> str {
+	return "byte overflow" if max == BYTE_MAX
+	return "rune overflow" if max == RUNE_MAX
+	return "uint overflow"
+}
+
+pub fn zg_add_unsigned(max: uint, a: uint, b: uint, at: place) -> uint {
+	if a > zg_unchecked_sub_uint(max, b) {
+		zg_raise(overflow_of(max), f"{a} + {b}", at)
+	}
+	return zg_unchecked_add_uint(a, b)
+}
+
+pub fn zg_sub_unsigned(max: uint, a: uint, b: uint, at: place) -> uint {
+	if a < b {
+		zg_raise(overflow_of(max), f"{a} - {b}", at)
+	}
+	return zg_unchecked_sub_uint(a, b)
+}
+
+pub fn zg_mul_unsigned(max: uint, a: uint, b: uint, at: place) -> uint {
+	if b != 0 and a > zg_unchecked_div_uint(max, b) {
+		zg_raise(overflow_of(max), f"{a} * {b}", at)
+	}
+	return zg_unchecked_mul_uint(a, b)
+}
+
+# No quotient and no remainder is larger than a, so max is not needed.
+pub fn zg_div_unsigned(max: uint, a: uint, b: uint, at: place) -> uint {
+	if b == 0 {
+		zg_raise("division by zero", f"{a} // {b}", at)
+	}
+	return zg_unchecked_div_uint(a, b)
+}
+
+pub fn zg_mod_unsigned(max: uint, a: uint, b: uint, at: place) -> uint {
+	if b == 0 {
+		zg_raise("division by zero", f"{a} % {b}", at)
+	}
+	return zg_unchecked_mod_uint(a, b)
+}
+
+# Each square is a part of the result, so one above max is an overflow.
+pub fn zg_pow_unsigned(max: uint, a: uint, b: uint, at: place) -> uint {
+	mut result := uint(1)
+	mut square := a
+	mut left := b
+	for left > 0 {
+		if zg_unchecked_mod_uint(left, 2) == 1 {
+			check_product(max, result, square, a, b, at)
+			result = zg_unchecked_mul_uint(result, square)
+		}
+		left = zg_unchecked_div_uint(left, 2)
+		if left > 0 {
+			check_product(max, square, square, a, b, at)
+			square = zg_unchecked_mul_uint(square, square)
+		}
+	}
+	return result
+}
+
+# Raises when x * y, a step of a ** b, is above max.
+fn check_product(max: uint, x: uint, y: uint, a: uint, b: uint, at: place) {
+	if y != 0 and x > zg_unchecked_div_uint(max, y) {
+		zg_raise(overflow_of(max), f"{a} ** {b}", at)
+	}
+}
+
+# No bit is above those of a and b, so max is not needed.
+pub fn zg_and_unsigned(max: uint, a: uint, b: uint) -> uint {
+	return zg_unchecked_and_uint(a, b)
+}
+
+pub fn zg_or_unsigned(max: uint, a: uint, b: uint) -> uint {
+	return zg_unchecked_or_uint(a, b)
+}
+
+pub fn zg_xor_unsigned(max: uint, a: uint, b: uint) -> uint {
+	return zg_unchecked_xor_uint(a, b)
+}
+
+pub fn zg_not_unsigned(max: uint, a: uint) -> uint {
+	return zg_unchecked_sub_uint(max, a)
+}
+
+# C defines no shift by a count below 0 or above 63, and a byte and a rune have fewer bits than that.
+fn check_count(max: uint, count: int, at: place) {
+	if count < 0 or count > 63 or (count > 7 and max == BYTE_MAX) or (count > 31 and max == RUNE_MAX) {
+		zg_raise("shift count out of range", f"count {count}", at)
+	}
+}
+
+pub fn zg_shl_unsigned(max: uint, a: uint, count: int, at: place) -> uint {
+	check_count(max, count, at)
+	return zg_unchecked_and_uint(zg_unchecked_shl_uint(a, count), max)
+}
+
+pub fn zg_shr_unsigned(max: uint, a: uint, count: int, at: place) -> uint {
+	check_count(max, count, at)
+	return zg_unchecked_shr_uint(a, count)
+}

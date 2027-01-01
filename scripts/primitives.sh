@@ -4,8 +4,8 @@
 
 # Proves that the primitives of the runtime do the same in the C of zerg0 and in that of zerg, and so does the
 # arithmetic of src/runtime/int.zg, also with the largest and the smallest int, and src/runtime/str.zg. Then it proves
-# the primitives and the operators that only zerg has, and that no program can call a primitive. It runs from the root
-# of the repository, after make build.
+# the primitives and the operators that only zerg has, also of a uint, a byte and a rune, and that no
+# program can call a primitive. It runs from the root of the repository, after make build.
 set -eu
 unset ZERG_DEBUG_CC # as a user runs zerg
 
@@ -36,6 +36,12 @@ unchecked add sub mul div mod >functions
 printf 'pub fn raise(at: place) {\n\tzg_raise("a reason", "", at)\n}\n' >>functions
 printf '# The primitives.\n\n' | cat - functions >src/std/primitive.zg
 unchecked and or xor shl shr >more
+for name in add sub mul div mod and or xor; do
+	printf 'pub fn uint_%s(a: uint, b: uint) -> uint {\n\treturn zg_unchecked_%s_uint(a, b)\n}\n\n' "$name" "$name"
+done >>more
+for name in shl shr; do
+	printf 'pub fn uint_%s(a: uint, b: int) -> uint {\n\treturn zg_unchecked_%s_uint(a, b)\n}\n\n' "$name" "$name"
+done >>more
 printf '# The primitives that only zerg has.\n\n' | cat - more | sed '$d' >src/std/more.zg
 
 cat >main.zg <<'END'
@@ -113,7 +119,8 @@ gives() {
 }
 
 # raises <why> <operator> <a> <b>: each of $programs exits 2, and says where, why, the code and the values in one line.
-# Of the code, zerg0 has only the operator.
+# Of the code, zerg0 has only the operator. $count is the name of b in a shift.
+count=b
 raises() {
 	why=$1
 	shift
@@ -124,7 +131,10 @@ raises() {
 		code_of=-a
 		values="-($2)"
 		;;
-	"<<" | ">>") values="count $3" ;;
+	"<<" | ">>")
+		code_of="a $1 $count"
+		values="count $3"
+		;;
 	esac
 	for program in $programs; do
 		shown=$code_of
@@ -478,14 +488,204 @@ neg $min 0 !int overflow
 END
 echo "ok    the other operators of an int"
 
+# The operators of unsigned.zg, in a program for each of its types, and the primitives of a uint.
+cat >unsigned.zg <<'EOF'
+# It prints arg(1) and arg(2) under the operation arg(0), for two numbers of the type TYPE. A shift takes an int as
+# arg(2).
+
+import "more"
+
+fn main() {
+	name := arg(0)
+	a := TYPE(unsigned(arg(1)))
+	mut b := TYPE(0)
+	mut count := 0
+	if name == "<<" or name == ">>" or name == "shl" or name == "shr" {
+		count = number(arg(2))
+	} else {
+		b = TYPE(unsigned(arg(2)))
+	}
+	mut result := TYPE(0)
+	match name {
+		"+" => result = a + b
+		"-" => result = a - b
+		"*" => result = a * b
+		"//" => result = a // b
+		"%" => result = a % b
+		"**" => result = a ** b
+		"&" => result = a & b
+		"|" => result = a | b
+		"^" => result = a ^ b
+		"~" => result = ~a
+		"<<" => result = a << count
+		">>" => result = a >> count
+		"add" => result = TYPE(more.uint_add(uint(a), uint(b)))
+		"sub" => result = TYPE(more.uint_sub(uint(a), uint(b)))
+		"mul" => result = TYPE(more.uint_mul(uint(a), uint(b)))
+		"div" => result = TYPE(more.uint_div(uint(a), uint(b)))
+		"mod" => result = TYPE(more.uint_mod(uint(a), uint(b)))
+		"and" => result = TYPE(more.uint_and(uint(a), uint(b)))
+		"or" => result = TYPE(more.uint_or(uint(a), uint(b)))
+		"xor" => result = TYPE(more.uint_xor(uint(a), uint(b)))
+		"shl" => result = TYPE(more.uint_shl(uint(a), count))
+		"shr" => result = TYPE(more.uint_shr(uint(a), count))
+	}
+	print str(uint(result))
+}
+
+fn unsigned(s: str) -> uint {
+	mut n := uint(0)
+	for i in 0..len(s) {
+		n = n * 10 + uint(byte_at(s, i) - 48)
+	}
+	return n
+}
+
+EOF
+sed -n '/^# The int that s is/,$p' main.zg >>unsigned.zg
+for type in uint byte rune; do
+	sed "s/TYPE/$type/g" unsigned.zg >"of_$type.zg"
+	bin/zerg "of_$type.zg" -o "of_$type" || fail "zerg does not build the program of a $type"
+done
+
+# C computes a uint without a sign, and drops what is above its 64 bits.
+umax=18446744073709551615
+count="count"
+uhalf=9223372036854775808
+programs=of_uint
+while read -r name a b result; do
+	gives 0 "$result" "$name" "$a" "$b"
+done <<END
+add $max 1 $uhalf
+add $umax 1 0
+sub $umax 1 18446744073709551614
+sub 0 1 $umax
+mul 4294967296 4294967295 18446744069414584320
+mul $umax 2 18446744073709551614
+div $umax 2 $max
+div $umax $umax 1
+mod $umax 10 5
+mod $uhalf $umax $uhalf
+and $umax $uhalf $uhalf
+or $max $uhalf $umax
+xor $umax $max $uhalf
+shl 1 63 $uhalf
+shl $umax 1 18446744073709551614
+shl $umax 0 $umax
+shr $umax 63 1
+shr $umax 0 $umax
+END
+echo "ok    the primitives of a uint"
+
+# operators <type> <bits> <its largest value> <that - 1> <2 ** (bits - 1)>: proves each operator on the type
+operators() {
+	type=$1
+	width=$2
+	top=$3
+	next=$4
+	half=$5
+	programs=of_$type
+	while read -r name a b result; do
+		case $result in
+		!*) raises "${result#!}" "$name" "$a" "$b" ;;
+		*) gives 0 "$result" "$name" "$a" "$b" ;;
+		esac
+	done <<END
++ 2 3 5
++ $top 0 $top
++ 0 $top $top
++ $next 1 $top
++ $top 1 !$type overflow
++ 1 $top !$type overflow
++ $top $top !$type overflow
++ $half $half !$type overflow
+- 3 2 1
+- $top 0 $top
+- $top 1 $next
+- $top $top 0
+- 0 0 0
+- 0 1 !$type overflow
+- 0 $top !$type overflow
+- $next $top !$type overflow
+* 3 4 12
+* 0 $top 0
+* $top 0 0
+* $top 1 $top
+* 1 $top $top
+* $half 2 !$type overflow
+* 2 $half !$type overflow
+* $top $top !$type overflow
+// 7 2 3
+// $top 1 $top
+// $top $top 1
+// $next $top 0
+// 7 0 !division by zero
+// 0 0 !division by zero
+// $top 0 !division by zero
+% 7 2 1
+% $top 2 1
+% $top $top 0
+% $next $top $next
+% 7 0 !division by zero
+% $top 0 !division by zero
+** 0 0 1
+** $top 0 1
+** $top 1 $top
+** 0 $top 0
+** 1 $top 1
+** 3 5 243
+** 2 $((width - 1)) $half
+** 2 $width !$type overflow
+** 3 $width !$type overflow
+** 2 $top !$type overflow
+** $top 2 !$type overflow
+& 12 10 8
+& $top $half $half
+| 12 10 14
+| $next 1 $top
+^ 12 10 6
+^ $top 1 $next
+^ $top $top 0
+~ 0 0 $top
+~ $top 0 0
+~ 1 0 $next
+<< 1 0 1
+<< $top 0 $top
+<< $top 1 $next
+<< 1 $((width - 1)) $half
+<< $top $((width - 1)) $half
+<< $half 1 0
+<< 1 $width !shift count out of range
+<< 1 -1 !shift count out of range
+<< 0 $max !shift count out of range
+<< 0 $min !shift count out of range
+>> 7 0 7
+>> 7 1 3
+>> $top 0 $top
+>> $top $((width - 1)) 1
+>> $half $((width - 1)) 1
+>> 1 $width !shift count out of range
+>> 1 -1 !shift count out of range
+>> 0 $max !shift count out of range
+>> 0 $min !shift count out of range
+END
+}
+operators uint 64 $umax 18446744073709551614 $uhalf
+operators byte 8 255 254 128
+operators rune 32 4294967295 4294967294 2147483648
+echo "ok    the operators of a uint, a byte and a rune"
+
 # zerg does not ask cc to optimize, so a step for each value would make an operator of the runtime slow: it is one
 # expression.
 bin/zerg build -c rest.zg -o rest.c || fail "zerg does not write the C of the operators"
 sed -n '/^int64_t zg_and(int64_t v_a, int64_t v_b) {/,$p' rest.c >bits.c
 grep -qF 'return (v_a & v_b);' bits.c || fail "zg_and is no single expression: $(sed '/^}/q' bits.c)"
-grep -q '^int64_t f_byte_at(' bits.c || fail "str.zg is not after bits.zg"
-grep '^\(int64_t \|bool \|void \*\)t[0-9]* =' bits.c >steps && fail "bits.zg and str.zg have steps in C: $(cat steps)"
-echo "ok    the operators on bits and the functions of str.zg have no step in C"
+for name in zg_add_unsigned f_byte_at; do
+	grep -q "^u*int64_t $name(" bits.c || fail "$name is not after bits.zg"
+done
+grep '^\(u*int64_t \|bool \|void \*\)t[0-9]* =' bits.c >steps &&
+	fail "bits.zg, unsigned.zg and str.zg have steps in C: $(cat steps)"
+echo "ok    bits.zg, unsigned.zg and str.zg have no step in C"
 
 # Every primitive that zerg knows is in the files above, and unknown to a program.
 sed -n '/^pub const RUNTIME/,/^)/p' "$root/src/compiler/scope.zg" |

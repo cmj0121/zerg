@@ -236,14 +236,15 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 
 ### 以 Zerg 寫成的 runtime
 
-`zerg.c` 是 C。由 `int` 算出 `int` 的每個運算子都以 Zerg 寫成，`str` 最先搬移的幾個函式也是。每個程式都與這些檔案一起建置，
+`zerg.c` 是 C。由整數算出整數的每個運算子都以 Zerg 寫成，`str` 最先搬移的幾個函式也是。每個程式都與這些檔案一起建置，
 如同在自己的檔案之後多幾個檔案：
 
-| 檔案      | 作用                              | 它的函式                                   | 由誰編譯          |
-| --------- | --------------------------------- | ------------------------------------------ | ----------------- |
-| `int.zg`  | `+`、`-`、`*`、`//`、`%` 與 `**`  | `zg_add` 到 `zg_mod`、`zg_pow` 與 `zg_neg` | `zerg0` 與 `zerg` |
-| `bits.zg` | `&`、`\|`、`^`、`~`、`<<` 與 `>>` | `zg_and` 到 `zg_shr`                       | 只有 `zerg`       |
-| `str.zg`  | `str` 的 `len`、`byte_at` 與 `==` | `f_len`、`f_byte_at` 與 `zg_same`          | `zerg0` 與 `zerg` |
+| 檔案          | 作用                              | 它的函式                                   | 由誰編譯          |
+| ------------- | --------------------------------- | ------------------------------------------ | ----------------- |
+| `int.zg`      | `+`、`-`、`*`、`//`、`%` 與 `**`  | `zg_add` 到 `zg_mod`、`zg_pow` 與 `zg_neg` | `zerg0` 與 `zerg` |
+| `bits.zg`     | `&`、`\|`、`^`、`~`、`<<` 與 `>>` | `zg_and` 到 `zg_shr`                       | 只有 `zerg`       |
+| `unsigned.zg` | 以上用於 `uint`、`byte` 與 `rune` | `zg_add_unsigned` 到 `zg_shr_unsigned`     | 只有 `zerg`       |
+| `str.zg`      | `str` 的 `len`、`byte_at` 與 `==` | `f_len`、`f_byte_at` 與 `zg_same`          | `zerg0` 與 `zerg` |
 
 - 名稱以 `zg_` 開頭的函式，以及以 `f_` 開頭的 builtin，在 C 中名稱相同，由 `zerg.h` 宣告。
   這些檔案看不到程式的任何東西，程式也不能引入它們。
@@ -254,6 +255,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | ------------------------------------------------------ | --------------------------------- | -------------------- |
 | `zg_unchecked_add`、`_sub`、`_mul`、`_div` 與 `_mod`   | C 的 `+`、`-`、`*`、`/` 與 `%`    | 該運算子             |
 | `zg_unchecked_and`、`_or`、`_xor`、`_shl` 與 `_shr`    | C 的 `&`、`\|`、`^`、`<<` 與 `>>` | 該運算子             |
+| `zg_unchecked_add_uint` 到 `zg_unchecked_shr_uint`     | `uint` 的相同運算                 | 該運算子             |
 | `zg_raise(why, values, at)`                            | 以[該錯誤](#錯誤的位置)結束程式   | `zerg.c` 的函式      |
 | `zg_raise_error(why)`                                  | 以沒有位置的錯誤結束程式          | `zerg.c` 的函式      |
 | `zg_offset(a, n)`                                      | `a` 之後 `n` 個位元組的位址       | `+`                  |
@@ -262,13 +264,16 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | `zg_same_bytes(a, b, n)`                               | 兩處的 `n` 個位元組是否相同       | `zerg.c` 的 `memcmp` |
 | `zg_drop(a)`                                           | `a` 處的 `str` 少一個擁有者       | `zerg.c` 的函式      |
 
-- 結果不是 `int` 時，C 的運算子沒有定義，因此這些檔案會先檢查。
+- 結果不是 `int` 時，C 的運算子沒有定義，因此這些檔案會先檢查。兩個 `uint` 的結果則會捨去超過 64 位元的部分。
+  位移量一律是 `int`，`uint` 也是。
+- `unsigned.zg` 把 `byte` 與 `rune` 當成 `uint` 計算。它的函式先接受該型別的最大值，訊息也由它得知是哪個型別。
 - `zerg` 不要求 `cc` 最佳化，因此它為這些檔案寫出的 C 中，primitive、比較、`and`、`or` 與 `not`
   由常數與沒有擁有者的變數算出的值，都寫成一個運算式，而不是[每步一個變數](#兩者寫出的-c)。
   這樣運算子就和以 C 寫成的一樣快。這些檔案的運算式不能改變它自己也讀取的變數或記憶體。
 - `zerg0` 把 `src/bootstrap/primitive.h` 放進它的 C。`int.zg` 與 `str.zg` 的 primitive 中，在 `zerg` 的 C 裡是運算子的，
   在這裡都是函式。`make primitives` 證明兩個 compiler 給它們相同的意義。
-- `src/compiler` 沒有位元的運算子，因此 `zerg0` 不需要 `bits.zg`，也不需要它的 primitive。
+- `src/compiler` 沒有位元的運算子，也不計算 `uint`，因此 `zerg0` 不需要 `bits.zg` 與 `unsigned.zg`，也不需要它們的
+  primitive。
 - `zerg.c` 會呼叫 `str.zg`，因此必須與這些檔案的 C 一起才能 link。`zerg` 把它們放在每個程式的 C 之後。
   程式交給 builtin `cc` 的 C 也必須包含它們。
 
@@ -387,7 +392,7 @@ int64_t t12 = zg_add(t8, t14, "main.zg:4:9\000a + b");
 | `<hash>.o` | 目的檔                                              |
 
 - 只有 C 逐位元組相同時才使用快取。檔案的 C 包含它自己的程式與排在它之前的檔案的 signature，因此 `pub` 函式的 signature
-  改變時，這些檔案都會重新編譯。`int.zg`、`bits.zg` 或 `str.zg` 改變時，只有它自己會重新編譯。
+  改變時，這些檔案都會重新編譯。`int.zg`、`bits.zg`、`unsigned.zg` 或 `str.zg` 改變時，只有它自己會重新編譯。
 - 環境是 `zerg` 本身、`zerg.h`、flag、`cc` 的路徑、大小、時間與 `--version`，以及會改變 `cc` 輸出的環境變數，
   例如 `CPATH`。
 - 損壞的項目不會被使用，`cc` 會重新寫出它。檔案先以另一個名稱寫入，建置也會先複製要使用的檔案，因此同時執行的兩個建置

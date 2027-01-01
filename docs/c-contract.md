@@ -165,7 +165,7 @@ What C leaves open is never left to it:
 
 - It compiles the runtime in C, the C of `zerg0` and `zerg` for `zerg.zg`, and the C of `zerg` for every test in
   `testdata/run` and `testdata/run-fail`, each under the flags of rule 3. Each of these programs has the C
-  of `int.zg`, `bits.zg` and `str.zg`, the runtime in Zerg. Without the submodule it skips the tests.
+  of `int.zg`, `bits.zg`, `unsigned.zg` and `str.zg`, the runtime in Zerg. Without the submodule it skips the tests.
 - It refuses any name in generated C that is not in [The names](#the-names), so it also finds an extension that no flag
   reports, such as `__auto_type` in GCC.
 - It refuses what the runtime uses and the tables above do not list.

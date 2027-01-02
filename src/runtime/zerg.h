@@ -20,6 +20,8 @@ typedef struct {
 // What the runtime has to remember while the program runs. The runtime in Zerg reaches it through zg_state().
 typedef struct {
 	int64_t live; // the strs, lists and boxes that are not released
+	const char *waiting; // the first zg_box that waits for its release
+	int64_t waits; // how many wait, with the one that is released now
 } zg_states;
 
 extern zg_states zg_globals;
@@ -28,7 +30,7 @@ extern zg_states zg_globals;
 // counted by its owners as a str is. empty releases what it holds.
 typedef struct zg_box {
 	int64_t refs;
-	struct zg_box *next; // the next one that waits for its release
+	const char *next; // the next one that waits for its release, as the runtime in Zerg keeps an address
 	void (*empty)(struct zg_box *box);
 } zg_box;
 
@@ -81,10 +83,10 @@ void zg_drop(void *s);  // one owner less
 void *zg_str_of(void *from, int64_t size); // a copy of the size bytes at from
 void *zg_new_str(int64_t size); // whose size bytes the caller fills in
 
-// A copy of the size bytes at from, which start with a zg_box; that one is filled in here.
-void *zg_box_of(const void *from, uint64_t size, void (*empty)(zg_box *box));
-void zg_keep_box(zg_box *box);
-void zg_drop_box(zg_box *box); // needs no more of the C stack for a deep value
+// box.zg defines these. Each void * of them is a zg_box *, or what starts with one.
+void *zg_box_of(void *from, int64_t size); // a copy of the size bytes at from, which has one owner already
+void zg_keep_box(void *box);
+void zg_drop_box(void *box); // needs no more of the C stack for a deep value
 
 // int.zg defines zg_add to zg_neg, and bits.zg zg_and to zg_shr.
 int64_t zg_add(int64_t a, int64_t b, const char *at);
@@ -186,6 +188,9 @@ void zg_copy_bytes(void *to, const void *from, int64_t size); // the two never o
 bool zg_same_bytes(const void *a, const void *b, int64_t size); // whether both hold the same
 // Where the first such byte of at is, from from on and before to, or -1. from is never above to.
 int64_t zg_find_byte(const char *at, int64_t byte, int64_t from, int64_t to);
+
+// For the runtime in Zerg: releases what the zg_box at at holds, with the empty of it.
+void zg_empty_box(void *at);
 
 // The files of the system, for the standard library: no other file of Zerg can call these.
 zg_str *zg_read_file(zg_str *path); // the whole file, which is UTF-8

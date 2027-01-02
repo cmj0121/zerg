@@ -244,6 +244,7 @@ pub const RUNTIME := (
 	+ "zg_store_byte:=(address,int,):zg_same_bytes:=bool(address,address,int,):zg_raise_error:=(str,):"
 	+ "zg_find_byte:=int(address,int,int,int,):"
 	+ "zg_allocate:=address(int,):zg_free:=(address,):zg_copy_bytes:=(address,address,int,):zg_state:=address():"
+	+ "zg_empty_box:=(address,):"
 )
 
 # Those that only the standard library has, and not the runtime, since a file of it may be what defines one.

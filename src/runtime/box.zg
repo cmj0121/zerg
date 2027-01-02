@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The owners of a zg_box, which an enum that contains itself and a list start with, and its release.
+
+# A zg_box starts with the number of its owners. This is where it has the address of the next one that waits.
+const NEXT := 8
+
+# Where the state of the runtime has the number of values that are not released, the address of the first box that waits
+# for its release, and how many wait.
+const LIVE := 0
+const WAITING := 8
+const WAITS := 16
+
+# A new box with a copy of the size bytes at from, which start with a zg_box that has one owner.
+pub fn zg_box_of(from: address, size: int) -> address {
+	box := zg_allocate(size)
+	zg_copy_bytes(box, from, size)
+	zg_store_int(zg_offset(zg_state(), LIVE), zg_unchecked_add(zg_load_int(zg_offset(zg_state(), LIVE)), 1))
+	return box
+}
+
+pub fn zg_keep_box(box: address) {
+	zg_store_int(box, zg_unchecked_add(zg_load_int(box), 1))
+}
+
+# To empty a box drops the boxes in it, also those that start a list. They only wait here, and the first call releases
+# them one after another, so the calls are never deeper than for one box. A box counts as one that waits until its
+# memory is free, so that call is the one that finds none.
+pub fn zg_drop_box(box: address) {
+	if zg_load_int(box) > 1 {
+		zg_store_int(box, zg_unchecked_sub(zg_load_int(box), 1))
+	} else {
+		waits := zg_load_int(zg_offset(zg_state(), WAITS))
+		zg_store_address(zg_offset(box, NEXT), zg_load_address(zg_offset(zg_state(), WAITING)))
+		zg_store_address(zg_offset(zg_state(), WAITING), box)
+		zg_store_int(zg_offset(zg_state(), WAITS), zg_unchecked_add(waits, 1))
+		if waits == 0 {
+			release()
+		}
+	}
+}
+
+# Releases each box that waits, and those that come while it runs.
+fn release() {
+	for zg_load_int(zg_offset(zg_state(), WAITS)) > 0 {
+		first := zg_load_address(zg_offset(zg_state(), WAITING))
+		zg_store_address(zg_offset(zg_state(), WAITING), zg_load_address(zg_offset(first, NEXT)))
+		zg_empty_box(first)
+		zg_free(first)
+		zg_store_int(zg_offset(zg_state(), LIVE), zg_unchecked_sub(zg_load_int(zg_offset(zg_state(), LIVE)), 1))
+		zg_store_int(zg_offset(zg_state(), WAITS), zg_unchecked_sub(zg_load_int(zg_offset(zg_state(), WAITS)), 1))
+	}
+}

@@ -30,8 +30,14 @@ _Static_assert(FLT_EVAL_METHOD == 0, "a double is computed with more bits than i
 _Static_assert(offsetof(zg_str, len) == 8 && offsetof(zg_str, data) == 16, "a zg_str has other places for its parts");
 _Static_assert(sizeof(zg_str) <= 24, "a zg_str has no room before its bytes");
 
-// str.zg reaches the state by these.
-_Static_assert(offsetof(zg_states, live) == 0, "the state has other places for its parts");
+// box.zg reads a zg_box by these.
+_Static_assert(offsetof(zg_box, refs) == 0 && offsetof(zg_box, next) == 8, "a zg_box has other places for its parts");
+
+// str.zg and box.zg reach the state by these.
+_Static_assert(
+	offsetof(zg_states, live) == 0 && offsetof(zg_states, waiting) == 8 && offsetof(zg_states, waits) == 16,
+	"the state has other places for its parts"
+);
 
 zg_states zg_globals;
 
@@ -134,43 +140,9 @@ int zg_end(void) {
 	return 0;
 }
 
-void *zg_box_of(const void *from, uint64_t size, void (*empty)(zg_box *box)) {
-	zg_box *box = malloc((size_t)size);
-	if (!box) {
-		raise_error("out of memory");
-	}
-	memcpy(box, from, (size_t)size);
-	*box = (zg_box){1, NULL, empty};
-	zg_globals.live++;
-	return box;
-}
-
-void zg_keep_box(zg_box *box) {
-	box->refs++;
-}
-
-// To empty a box drops the boxes in it, also those that start a list. They only wait here, and the first call
-// releases them one after another, so the calls are never deeper than for one box.
-void zg_drop_box(zg_box *box) {
-	static zg_box *waiting;
-	static bool releasing;
-	if (--box->refs > 0) {
-		return;
-	}
-	box->next = waiting;
-	waiting = box;
-	if (releasing) {
-		return;
-	}
-	releasing = true;
-	while (waiting) {
-		box = waiting;
-		waiting = box->next;
-		(*box->empty)(box);
-		zg_globals.live--;
-		free(box);
-	}
-	releasing = false;
+void zg_empty_box(void *at) {
+	zg_box *box = at;
+	(*box->empty)(box);
 }
 
 // The largest number has 20 digits, and the longest one with a sign has 19.
@@ -1046,7 +1018,7 @@ static zg_str *find_runtime(zg_str *runtime) {
 		dir = zg_join(folder, dir);
 	}
 	static const char *const names[] = {"/zerg.c", "/zerg.h", "/int.zg", "/bits.zg", "/unsigned.zg", "/float.zg",
-		"/str.zg"};
+		"/str.zg", "/box.zg"};
 	bool found = true;
 	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
 		zg_str *file = zg_join(zg_keep(dir), zg_str_of((void *)names[i], strlen(names[i])));

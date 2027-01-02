@@ -4,7 +4,8 @@
 
 # Proves that the primitives of the runtime do the same in the C of zerg0 and in that of zerg, and so does the
 # arithmetic of src/runtime/int.zg, also with the largest and the smallest int, and src/runtime/str.zg. Then it proves
-# that no owner of a str is forgotten, when zerg reads a str without an owner more, the primitives and the operators
+# that no owner of a str is forgotten, that a deep value needs no deep stack and that src/runtime/box.zg releases a box
+# once, when zerg reads a str without an owner more, the primitives and the operators
 # that only zerg has, also of a uint, a byte, a rune and a float, that no compiler joins two operations on floats, and
 # that no program can call a primitive. It runs from the root of the repository, after make build.
 set -eu
@@ -575,6 +576,210 @@ for line in $drops; do
 	esac
 done
 echo "ok    no owner of a str is forgotten"
+
+# A deep value is released one box after another: a stack of 512 KiB is enough for a million levels, of an enum that
+# contains itself, of one that only a list leads back to, and of both in turns. A box.zg that releases a box inside of
+# another one at once is right for a few levels and needs more for a million, so this stack is small enough to tell.
+mkdir boxes
+cp -R bin src boxes
+cat >boxes/deep.zg <<'END'
+enum Chain {
+	End
+	Link(Chain)
+}
+
+enum Nest {
+	Leaf(str)
+	Many(list[Nest])
+}
+
+enum Both {
+	None
+	One(Both)
+	Some(list[Both])
+}
+
+fn main() {
+	mut levels := 1000000
+	if arg(1) == "few" {
+		levels = 3
+	}
+	match arg(0) {
+		"chain" => {
+			mut chain := Chain.End
+			for turn in 1..=levels {
+				chain = Chain.Link(chain)
+			}
+			chain = Chain.End
+			print chain
+		}
+		"nest" => {
+			mut nest := Nest.Leaf(arg(0) + "!")
+			for turn in 1..=levels {
+				nest = Nest.Many([nest])
+			}
+			nest = Nest.Leaf("")
+			print nest
+		}
+		_ => {
+			mut both := Both.None
+			for i in 1..=levels {
+				if i % 2 == 0 {
+					both = Both.One(both)
+				} else {
+					both = Both.Some([both, Both.None])
+				}
+			}
+			both = Both.None
+			print both
+		}
+	}
+}
+END
+# small <program> <argument>...: runs it with a stack of 512 KiB
+small() {
+	code=0
+	said=$(ulimit -s 512 && ASAN_OPTIONS=detect_leaks=0 "$@" 2>&1) || code=$?
+}
+# strictly <compiler> <source>: the program of boxes/<source>.zg, which finds an owner too many or too few
+strictly() {
+	(cd boxes && PATH="$root/scripts/testdata/strict:$PATH" "bin/$1" "$2.zg" -o "../$2_by_$1") ||
+		fail "$1 does not build $2.zg with the sanitizers"
+}
+(cd boxes && bin/zerg deep.zg -o ../deep) || fail "zerg does not build the program of deep values"
+strictly zerg deep
+for program in deep deep_by_zerg; do
+	for what in "chain End" 'nest Leaf("")' "both None"; do
+		small "./$program" "${what%% *}"
+		[ "$code $said" = "0 ${what#* }" ] || fail "${what%% *}, $program: it exits $code, and says: $said"
+	done
+done
+{
+	sed '/^pub fn zg_drop_box(/,$d' "$root/src/runtime/box.zg"
+	cat <<'END'
+pub fn zg_drop_box(box: address) {
+	if zg_load_int(box) > 1 {
+		zg_store_int(box, zg_unchecked_sub(zg_load_int(box), 1))
+	} else {
+		zg_empty_box(box)
+		zg_free(box)
+		zg_store_int(zg_offset(zg_state(), LIVE), zg_unchecked_sub(zg_load_int(zg_offset(zg_state(), LIVE)), 1))
+	}
+}
+END
+} >boxes/src/runtime/box.zg
+(cd boxes && bin/zerg deep.zg -o ../deeper) || fail "zerg does not build a box.zg with deeper calls"
+strictly zerg deep
+for what in "chain End" 'nest Leaf("")' "both None"; do
+	small ./deep_by_zerg "${what%% *}" few
+	[ "$code $said" = "0 ${what#* }" ] || fail "${what%% *} of a few levels, with deeper calls: it exits $code, and says: $said"
+	small ./deeper "${what%% *}" 2>/dev/null
+	[ "$code" -ge 128 ] || fail "${what%% *} with deeper calls: it exits $code, and says: $said"
+done
+cp "$root/src/runtime/box.zg" boxes/src/runtime/box.zg
+echo "ok    a million levels are released with a stack of 512 KiB"
+
+# A box with more than one owner is released once, after the last one: variables, fields, items, other boxes and the
+# places of a call share these.
+cat >boxes/owners.zg <<'END'
+enum Tree {
+	Leaf(str)
+	Node(Tree, Tree)
+	Many(list[Tree])
+}
+
+struct Pair {
+	a: Tree
+	b: Tree
+}
+
+fn twice(tree: Tree) -> Tree {
+	return Tree.Node(tree, tree)
+}
+
+fn first(tree: Tree) -> Tree {
+	match tree {
+		Tree.Node(a, _) => return a
+		Tree.Many(all) => return all[0]
+		_ => return tree
+	}
+}
+
+fn grow(tree: &mut Tree) {
+	tree = Tree.Many([tree, tree])
+}
+
+fn main() {
+	leaf := Tree.Leaf(arg(0) + "!")
+	mut tree := twice(leaf)
+	same := tree
+	pair := Pair{a: tree, b: twice(tree)}
+	mut all := [tree, leaf, first(tree)]
+	other := all
+	all[0] = leaf
+	all.append(tree)
+	grow(tree)
+	assert pair.a == same and other[0] == same and tree != same
+	for item in all {
+		assert first(item) == leaf
+	}
+	# 41 boxes, and more than 2 ** 40 ways to them
+	for turn in 1..=40 {
+		tree = twice(tree)
+	}
+	tree = first(pair.b)
+	print tree
+	print pair.b
+	print len(all) + len(other)
+}
+END
+# ends <program> <code> <what it says, a pattern>: how it ends with the argument a
+ends() {
+	small "./$1" a 2>/dev/null
+	[ "$code" = "$2" ] || fail "$1: it exits $code, and says: $said"
+	echo "$said" | grep -q "$3" || fail "$1: it says: $said"
+}
+node='Node(Leaf("a!"), Leaf("a!"))'
+strictly zerg owners
+ends owners_by_zerg 0 "^Node($node, $node)"
+[ "$said" = "$(printf '%s\n' "$node" "Node($node, $node)" 7)" ] || fail "the owners of a box: it says: $said"
+
+# zerg0 has no enum, but a list[byte] starts with a box too.
+cat >boxes/bytes.zg <<'END'
+# It prints the two bytes of a file.
+
+import "io"
+
+fn main() {
+	all := io.read_bytes("bytes")
+	same := all
+	print both(all, same) + str(len(all)) + str(same)
+}
+
+fn both(a: list[byte], b: list[byte]) -> str {
+	return str(a) + str(b)
+}
+END
+printf ab >bytes
+for compiler in zerg0 zerg; do
+	strictly $compiler bytes
+	ends bytes_by_$compiler 0 '^abab2ab$'
+done
+
+# without <what> <pattern>: owners.zg with a box.zg that lacks the one line with the pattern
+without() {
+	[ "$(grep -c "$2" "$root/src/runtime/box.zg")" -eq 1 ] || fail "box.zg does not have one line to $1"
+	sed "/$2/d" "$root/src/runtime/box.zg" >boxes/src/runtime/box.zg
+	strictly zerg owners
+	small ./owners_by_zerg a 2>/dev/null
+}
+without "add an owner" '^	zg_store_int(box, zg_unchecked_add('
+echo "$said" | grep -q "AddressSanitizer: heap-use-after-free" || fail "no new owner of a box: it exits $code, and says: $said"
+without "take an owner away" '^		zg_store_int(box, zg_unchecked_sub('
+echo "$said" | grep -q "values never released" || fail "no owner less of a box: it exits $code, and says: $said"
+without "empty a box" '^		zg_empty_box(first)'
+echo "$said" | grep -q "values never released" || fail "a box that is not emptied: it exits $code, and says: $said"
+echo "ok    a box with many owners is released once"
 
 # len and byte_at of a variable or of a field of one only read it. When the other argument changes it, they read what it
 # was before. Each read_ function does the first, and each kept_ function the second. f_len and f_byte_at are what takes
@@ -1437,19 +1642,20 @@ grep -qF 'return (v_a & v_b);' bits.c || fail "zg_and is no single expression: $
 for name in zg_add_unsigned zg_div_float zg_byte_at f_byte_at; do
 	grep -q "^u*int64_t $name(" bits.c || fail "$name is not after bits.zg"
 done
+grep -q '^void zg_drop_box(' bits.c || fail "zg_drop_box is not after bits.zg"
 grep '^\(u*int64_t \|bool \|void \*\)t[0-9]* =' bits.c >steps &&
-	fail "bits.zg, unsigned.zg and str.zg have steps in C: $(cat steps)"
+	fail "bits.zg, unsigned.zg, str.zg and box.zg have steps in C: $(cat steps)"
 for name in add sub mul; do
 	sed -n "/^double zg_${name}_float(/,/^}/p" bits.c | grep -q '^return (v_a [-+*] v_b);$' ||
 		fail "zg_${name}_float is no single expression"
 done
-echo "ok    bits.zg, unsigned.zg and str.zg have no step in C, nor has an operator of a float"
+echo "ok    bits.zg, unsigned.zg, str.zg and box.zg have no step in C, nor has an operator of a float"
 
 # Every primitive that zerg knows is in the files above, and unknown to a program.
 sed -n '/^pub const RUNTIME/,/^)/p' "$root/src/compiler/scope.zg" |
 	grep -o 'zg_[a-z_]*' | sort >known
-cat functions more steps.zg "$root/src/runtime/str.zg" | grep -v '^#' | grep -o 'zg_[a-z_]*' |
-	grep -v '^zg_\(new_str\|str_of\|keep\|drop\|join\|same\|len\|byte_at\|find\)$' | sort -u | cmp - known || fail "the primitives of scope.zg are not those of this test"
+cat functions more steps.zg "$root/src/runtime/str.zg" "$root/src/runtime/box.zg" | grep -v '^#' | grep -o 'zg_[a-z_]*' |
+	grep -v '^zg_\(new_str\|str_of\|keep\|drop\|join\|same\|len\|byte_at\|find\|box_of\|keep_box\|drop_box\)$' | sort -u | cmp - known || fail "the primitives of scope.zg are not those of this test"
 while read -r name; do
 	args="1, 2"
 	[ "$name" != zg_raise ] || args='"a", "b", "c"'

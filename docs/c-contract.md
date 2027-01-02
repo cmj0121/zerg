@@ -159,6 +159,8 @@ What C leaves open is never left to it:
 - **The text of a `double`** comes from integers alone, not from `printf`, and never holds the sign of a NaN.
 - **A `char` may be signed.** A byte is read as an `unsigned char`, and written as an octal escape when it is not
   printable ASCII.
+- **Two addresses** are subtracted only inside of one object: what `memchr` finds becomes its distance from the start, and
+  -1 when it finds nothing.
 - **A loop without an end** is `for (;;)`, which C may not take for one that ends.
 
 ## The check

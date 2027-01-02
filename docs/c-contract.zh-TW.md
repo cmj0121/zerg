@@ -76,7 +76,7 @@ SPDX-FileCopyrightText: 2026 cmj
 | ISO C 的 header | 使用的項目                                                                                     |
 | --------------- | ---------------------------------------------------------------------------------------------- |
 | `<errno.h>`     | `errno`                                                                                        |
-| `<float.h>`     | `FLT_RADIX`、`FLT_EVAL_METHOD`、`DBL_MANT_DIG`、`DBL_MAX_EXP`、`DBL_MAX`                       |
+| `<float.h>`     | `FLT_RADIX`、`FLT_EVAL_METHOD`、`DBL_MANT_DIG`、`DBL_MAX_EXP`                                  |
 | `<inttypes.h>`  | `PRId64`                                                                                       |
 | `<signal.h>`    | `signal`、`sig_atomic_t`、`SIG_DFL`、`SIG_IGN`、`SIGINT`、`SIGTERM`                            |
 | `<stdbool.h>`   | `bool`、`true`、`false`                                                                        |
@@ -148,7 +148,9 @@ C 沒有規定的事，絕不交給 C 決定：
   新的 `str` 的記憶體來自 `malloc`，因此它的型別就是寫入時的型別。
 - 整數的**溢位**在發生之前就會檢查，以 Zerg 寫成的 runtime 也是，它的 primitive 就是 C 的運算子。無號型別以 64 位元計算，因此 C 不會在運算途中把 `uint8_t` 變成 `int`。
 - **位移量**不在 C 有定義的範圍內時會引發例外。`int` 的位元以不帶正負號的方式移動，因此結果不取決於編譯器如何位移或轉換負數。
-- **`double` 轉成 `int64_t`** 之前，一定先檢查放得下。每一步只計算一個運算，因此編譯器不會把兩個運算合成只捨入一次的運算。
+- **`double` 轉成 `int64_t`** 之前，一定先檢查放得下。
+- **`double` 的兩個會捨入的運算**絕不在同一個運算式中，以 Zerg 寫成的 runtime 也是：前一個的結果先放進變數。
+  因此編譯器不會把兩個運算合成只捨入一次的運算：Clang 只在同一個運算式內這樣做，GCC 使用 `-std=c17` 時完全不做。
 - **`double` 的文字**只由整數算出，不使用 `printf`，也不包含 NaN 的正負號。
 - **`char` 可能有號。** 位元組以 `unsigned char` 讀取；不是可列印 ASCII 時，寫成八進位跳脫。
 - **沒有終點的迴圈**是 `for (;;)`，C 不得把它當成會結束的迴圈。
@@ -159,7 +161,7 @@ C 沒有規定的事，絕不交給 C 決定：
 
 - 它編譯以 C 寫成的 runtime、`zerg0` 與 `zerg` 為 `zerg.zg` 寫出的 C，以及 `zerg` 為 `testdata/run` 與 `testdata/run-fail`
   中每個測試寫出的 C，全都使用規則 3 的 flags。每個程式都帶有以 Zerg 寫成的 runtime，即 `int.zg`、`bits.zg`、
-  `unsigned.zg` 與 `str.zg` 的 C。
+  `unsigned.zg`、`float.zg` 與 `str.zg` 的 C。
   沒有 submodule 時略過這些測試。
 - 它拒絕產生的 C 中不在[名稱](#名稱)裡的任何名稱，因此也能找出沒有 flag 會回報的擴充，例如 GCC 的 `__auto_type`。
 - 它拒絕 runtime 使用了、但上方表格沒有列出的東西。

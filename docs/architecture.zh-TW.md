@@ -239,7 +239,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 
 ### 以 Zerg 寫成的 runtime
 
-`zerg.c` 是 C。由整數算出整數的每個運算子都以 Zerg 寫成，`str` 的建立、保留、釋放、串接與 `slice` 也是。
+`zerg.c` 是 C。數字的每個運算子與數字之間的每個轉換都以 Zerg 寫成，`str` 的建立、保留、釋放、串接與 `slice` 也是。
 每個程式都與這些檔案一起建置，如同在自己的檔案之後多幾個檔案：
 
 | 檔案          | 作用                              | 它的函式                                   | 由誰編譯          |
@@ -247,6 +247,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | `int.zg`      | `+`、`-`、`*`、`//`、`%` 與 `**`  | `zg_add` 到 `zg_mod`、`zg_pow` 與 `zg_neg` | `zerg0` 與 `zerg` |
 | `bits.zg`     | `&`、`\|`、`^`、`~`、`<<` 與 `>>` | `zg_and` 到 `zg_shr`                       | 只有 `zerg`       |
 | `unsigned.zg` | 以上用於 `uint`、`byte` 與 `rune` | `zg_add_unsigned` 到 `zg_shr_unsigned`     | 只有 `zerg`       |
+| `float.zg`    | `float` 的運算子                  | `zg_add_float` 到 `zg_neg_float`           | 只有 `zerg`       |
 | `str.zg`      | `str`，從取得記憶體到釋放         | `zg_new_str` 到 `zg_same`、`f_slice`       | `zerg0` 與 `zerg` |
 
 - 名稱以 `zg_` 開頭的函式，以及以 `f_` 開頭的 builtin，在 C 中名稱相同，由 `zerg.h` 宣告。
@@ -259,6 +260,9 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | `zg_unchecked_add`、`_sub`、`_mul`、`_div` 與 `_mod`   | C 的 `+`、`-`、`*`、`/` 與 `%`    | 該運算子             |
 | `zg_unchecked_and`、`_or`、`_xor`、`_shl` 與 `_shr`    | C 的 `&`、`\|`、`^`、`<<` 與 `>>` | 該運算子             |
 | `zg_unchecked_add_uint` 到 `zg_unchecked_shr_uint`     | `uint` 的相同運算                 | 該運算子             |
+| `zg_unchecked_add_float`、`_sub`、`_mul` 與 `_div`     | `float` 的 `+`、`-`、`*` 與 `/`   | 該運算子             |
+| `zg_unchecked_neg_float(x)`                            | `-x`                              | `-`                  |
+| `zg_unchecked_int_to_float` 到 `_float_to_int`         | [轉換數字](#float)                | cast                 |
 | `zg_raise(why, values, at)`                            | 以[該錯誤](#錯誤的位置)結束程式   | `zerg.c` 的函式      |
 | `zg_raise_error(why)`                                  | 以沒有位置的錯誤結束程式          | `zerg.c` 的函式      |
 | `zg_offset(a, n)`                                      | `a` 之後 `n` 個位元組的位址       | `+`                  |
@@ -273,15 +277,34 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 - 結果不是 `int` 時，C 的運算子沒有定義，因此這些檔案會先檢查。兩個 `uint` 的結果則會捨去超過 64 位元的部分。
   位移量一律是 `int`，`uint` 也是。
 - `unsigned.zg` 把 `byte` 與 `rune` 當成 `uint` 計算。它的函式先接受該型別的最大值，訊息也由它得知是哪個型別。
+  整數型別之間的轉換也在這裡。
 - `zerg` 不要求 `cc` 最佳化，因此它為這些檔案寫出的 C 中，primitive、比較、`and`、`or` 與 `not`
   由常數與沒有擁有者的變數算出的值，以及對 `zg_` 函式的呼叫，都寫成一個運算式，而不是[每步一個變數](#兩者寫出的-c)。
   這樣運算子就和以 C 寫成的一樣快。這些檔案的運算式不能改變它自己也讀取的變數或記憶體。
 - `zerg0` 把 `src/bootstrap/primitive.h` 放進它的 C。`int.zg` 與 `str.zg` 的 primitive 中，在 `zerg` 的 C 裡是運算式的，
   在這裡都是函式。`make primitives` 證明兩個 compiler 給它們相同的意義。
-- `src/compiler` 沒有位元的運算子，也不計算 `uint`，因此 `zerg0` 不需要 `bits.zg` 與 `unsigned.zg`，也不需要它們的
-  primitive。
+- `src/compiler` 沒有位元的運算子，也不計算 `uint` 與 `float`，因此 `zerg0` 不需要 `bits.zg`、`unsigned.zg` 與
+  `float.zg`，也不需要它們的 primitive。
 - `zerg.c` 會呼叫 `str.zg`，因此必須與這些檔案的 C 一起才能 link。`zerg` 把它們放在每個程式的 C 之後。
   程式交給 builtin `cc` 的 C 也必須包含它們。
+
+### float
+
+`float.zg` 有 `float` 的運算子，以及整數轉成 `float` 的轉換：
+
+```zerg
+product := zg_unchecked_mul_float(a, b)
+return zg_unchecked_add_float(product, c)
+```
+
+- **一個運算，捨入一次。** 有些 compiler 會把 C 的同一個運算式中的 `*` 與 `+` 合成一個運算，只捨入一次而得到不同的結果。
+  因此在 `zerg` 的 C 中，一個 `float` 運算子交給另一個的值一定先放進一個 C 的變數，
+  即使 runtime 的檔案把兩者寫在同一行。比較不會捨入，因此可以留在運算式中。
+- 轉換的 primitive 是 `zg_unchecked_int_to_float`、`_uint_to_float`、`_int_to_uint`、`_uint_to_int` 與 `_float_to_int`。
+  前兩個給出最接近的 `float`。
+- 值不是 `int` 時，C 沒有定義 `_float_to_int` 的結果，因此程式碼會先檢查。從 `-2 ** 63` 到 `2 ** 63`，不包含後者，
+  才是 `int`。兩個界限都是 `float`，因此檢查是精確的。
+- 與 NaN 的比較除了 `!=` 以外都是 `false`。因此 `x < LEAST or x >= LIMIT` 找不出 NaN，程式碼還要再問 `x != x`。
 
 ### runtime 的記憶體
 
@@ -415,7 +438,7 @@ int64_t t12 = zg_add(t8, t14, "main.zg:4:9\000a + b");
 | `<hash>.o` | 目的檔                                              |
 
 - 只有 C 逐位元組相同時才使用快取。檔案的 C 包含它自己的程式與排在它之前的檔案的 signature，因此 `pub` 函式的 signature
-  改變時，這些檔案都會重新編譯。`int.zg`、`bits.zg`、`unsigned.zg` 或 `str.zg` 改變時，只有它自己會重新編譯。
+  改變時，這些檔案都會重新編譯。`int.zg`、`bits.zg`、`unsigned.zg`、`float.zg` 或 `str.zg` 改變時，只有它自己會重新編譯。
 - 環境是 `zerg` 本身、`zerg.h`、flag、`cc` 的路徑、大小、時間與 `--version`，以及會改變 `cc` 輸出的環境變數，
   例如 `CPATH`。
 - 損壞的項目不會被使用，`cc` 會重新寫出它。檔案先以另一個名稱寫入，建置也會先複製要使用的檔案，因此同時執行的兩個建置

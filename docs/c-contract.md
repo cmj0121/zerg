@@ -75,7 +75,7 @@ with `__` or with `_` and a capital.
 | Header of ISO C | What is used                                                                                     |
 | --------------- | ------------------------------------------------------------------------------------------------ |
 | `<errno.h>`     | `errno`                                                                                          |
-| `<float.h>`     | `FLT_RADIX`, `FLT_EVAL_METHOD`, `DBL_MANT_DIG`, `DBL_MAX_EXP`, `DBL_MAX`                         |
+| `<float.h>`     | `FLT_RADIX`, `FLT_EVAL_METHOD`, `DBL_MANT_DIG`, `DBL_MAX_EXP`                                    |
 | `<inttypes.h>`  | `PRId64`                                                                                         |
 | `<signal.h>`    | `signal`, `sig_atomic_t`, `SIG_DFL`, `SIG_IGN`, `SIGINT`, `SIGTERM`                              |
 | `<stdbool.h>`   | `bool`, `true`, `false`                                                                          |
@@ -152,8 +152,10 @@ What C leaves open is never left to it:
   middle of a sum.
 - **A shift** by a count that C does not define raises. The bits of an `int` are moved without its sign, so no result
   depends on how a compiler shifts or converts a negative number.
-- **A `double` becomes an `int64_t`** only after a check that it fits. Each step computes one operation, so a compiler
-  never joins two of them into one that rounds once.
+- **A `double` becomes an `int64_t`** only after a check that it fits.
+- **Two operations on a `double` that round** never share an expression, also in the runtime in Zerg: the first one goes
+  to a variable. So a compiler never joins two of them into one that rounds once: Clang does that only inside of one
+  expression, and GCC not at all with `-std=c17`.
 - **The text of a `double`** comes from integers alone, not from `printf`, and never holds the sign of a NaN.
 - **A `char` may be signed.** A byte is read as an `unsigned char`, and written as an octal escape when it is not
   printable ASCII.
@@ -165,7 +167,8 @@ What C leaves open is never left to it:
 
 - It compiles the runtime in C, the C of `zerg0` and `zerg` for `zerg.zg`, and the C of `zerg` for every test in
   `testdata/run` and `testdata/run-fail`, each under the flags of rule 3. Each of these programs has the C
-  of `int.zg`, `bits.zg`, `unsigned.zg` and `str.zg`, the runtime in Zerg. Without the submodule it skips the tests.
+  of `int.zg`, `bits.zg`, `unsigned.zg`, `float.zg` and `str.zg`, the runtime in Zerg. Without the submodule it skips
+  the tests.
 - It refuses any name in generated C that is not in [The names](#the-names), so it also finds an extension that no flag
   reports, such as `__auto_type` in GCC.
 - It refuses what the runtime uses and the tables above do not list.

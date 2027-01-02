@@ -211,7 +211,6 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 ## runtime
 
 `src/runtime` 包含 `str`、`list`、有檢查的整數型別、`float`、它們的轉型與 builtin。它會編譯進每個執行檔。
-它也包含 Zerg 做得到、但必須很快的功能，例如 `zg_find`：它以 `memchr` 與 `memcmp` 為 `strings.find` 搜尋 `str`。
 
 - `str` 是 UTF-8。只有來自程式外部的位元組、`slice` 與 `list[byte]` 需要檢查，而且 `slice` 只看兩端：
   其他動作都是從既有的 `str` 產生新的 `str`。
@@ -239,7 +238,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 
 ### 以 Zerg 寫成的 runtime
 
-`zerg.c` 是 C。數字的每個運算子與數字之間的每個轉換都以 Zerg 寫成，`str` 的建立、保留、釋放、串接與 `slice` 也是。
+`zerg.c` 是 C。數字的每個運算子與數字之間的每個轉換都以 Zerg 寫成，`str` 的建立、保留、釋放、串接、`slice` 與搜尋也是。
 每個程式都與這些檔案一起建置，如同在自己的檔案之後多幾個檔案：
 
 | 檔案          | 作用                              | 它的函式                                   | 由誰編譯          |
@@ -248,7 +247,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | `bits.zg`     | `&`、`\|`、`^`、`~`、`<<` 與 `>>` | `zg_and` 到 `zg_shr`                       | 只有 `zerg`       |
 | `unsigned.zg` | 以上用於 `uint`、`byte` 與 `rune` | `zg_add_unsigned` 到 `zg_shr_unsigned`     | 只有 `zerg`       |
 | `float.zg`    | `float` 的運算子                  | `zg_add_float` 到 `zg_neg_float`           | 只有 `zerg`       |
-| `str.zg`      | `str`，從取得記憶體到釋放         | `zg_new_str` 到 `zg_same`、`f_slice`       | `zerg0` 與 `zerg` |
+| `str.zg`      | `str`，從取得記憶體到釋放         | `zg_new_str` 到 `zg_find`、`f_slice`       | `zerg0` 與 `zerg` |
 
 - 名稱以 `zg_` 開頭的函式，以及以 `f_` 開頭的 builtin，在 C 中名稱相同，由 `zerg.h` 宣告。
   這些檔案看不到程式的任何東西，程式也不能引入它們。
@@ -269,6 +268,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | `zg_load_int`、`_address` 與 `_byte`，參數為 `(a)`     | 位址 `a` 的值                     | `*`                  |
 | `zg_store_int`、`_address` 與 `_byte`，參數為 `(a, v)` | 把 `v` 寫入該處                   | `*` 與 `=`           |
 | `zg_same_bytes(a, b, n)`                               | 兩處的 `n` 個位元組是否相同       | `zerg.c` 的 `memcmp` |
+| `zg_find_byte(a, c, from, to)`                         | `c` 在 `a` 之後的何處，或 -1      | `zerg.c` 的 `memchr` |
 | `zg_copy_bytes(to, from, n)`                           | 複製 `n` 個位元組                 | `zerg.c` 的 `memcpy` |
 | `zg_allocate(n)`                                       | `n` 個新的位元組的位址            | `zerg.c` 的 `malloc` |
 | `zg_free(a)`                                           | 歸還 `a` 處的記憶體               | `zerg.c` 的 `free`   |
@@ -322,6 +322,9 @@ length := zg_load_int(zg_offset(s, LENGTH))
 - 記憶體中的 `int` 有 8 個位元組。`zg_load_byte` 回傳 0 到 255 的 `int`，`zg_store_byte` 也接受這樣的值。
 - 記憶體中的位址在 C 中是 `const char *`，與 `zg_str` 的 `data` 相同，因為 C 只能以寫入時的型別讀取一個值。
 - 沒有記憶體時，`zg_allocate` 自己以 `out of memory` 結束程式，因此它給出的一定是位址。訊息是字面值，不需要記憶體。
+- `zg_find` 為 `strings.find` 搜尋 `str`。`zg_find_byte` 給出 `part` 可能開始的下一個位置，`zg_same_bytes`
+  再比較那裡的位元組。兩者只在位元組很多時才快，因此 `zg_find` 先自己看下一個位元組，以及 `part` 結束處的位元組。
+- `zg_find_byte` 從位移 `from` 找到 `to` 之前。它給出的也是位移，因此沒有位址代表不存在的位元組。
 - 最後一個擁有者離開時，`zg_drop` 釋放 `str`。`zg_new_str` 讓沒有釋放的值多一個，釋放時再減一個。以 `-DZG_COUNT`
   建置的程式，例如測試，結束時還有沒釋放的值就以 exit code 4 結束。
 - 沒有東西會檢查位址，因此程式碼要先檢查索引。`str.zg` 使用的 `zg_str` 各部分的位置，由 `zerg.c` 在編譯時證明。
@@ -362,9 +365,11 @@ int64_t t12 = zg_add(t8, t14, "main.zg:4:9\000a + b");
 
 `src/std` 是[標準函式庫](language.zh-TW.md#標準函式庫)，和其他模組一樣編譯進程式。
 
-- 它的檔案可以呼叫其他檔案不能呼叫的 runtime 函式，也就是 `scope.zg` 的 `RUNTIME` 所列的函式，例如 `zg_read_file`，
-  名稱與在 C 中相同。在一般程式中，`zg_read_file` 沒有宣告。
-- 新增這種函式時，要加入 `zerg.c`、`zerg.h`、`RUNTIME` 與 `scripts/contract` 認得的名稱；
+- 它的檔案可以呼叫其他檔案不能呼叫的 runtime 函式，名稱與在 C 中相同。在一般程式中，`zg_read_file` 沒有宣告。
+  以 Zerg 寫成的 runtime 也會呼叫的列在 `scope.zg` 的 `RUNTIME`，其他的，例如 `zg_read_file`，列在 `LIBRARY`。
+  因此 runtime 的檔案可以定義 `LIBRARY` 中的函式，例如 `str.zg` 定義 `zg_find`。
+- 新增這種函式時，要加入 `zerg.c` 或以 Zerg 寫成的 runtime 檔案，`zerg.h`、`LIBRARY` 或 `RUNTIME`，
+  以及 `scripts/contract` 認得的名稱；
   `int.zg` 或 `str.zg` 呼叫它，或它所在的模組由 `zerg.zg` 引入時（例如 `io`），也要加入 `zerg0` 的 builtin。
 - `src/compiler` 只用 `strings.find` 搜尋 `str`，透過 `bytes.after_part`、`bytes.replace` 與 `bytes.up_to`。
   所有名稱是同一個 `str`，因此這個搜尋與 lexer 占了 `zerg` 大部分的時間。

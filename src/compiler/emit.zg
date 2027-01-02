@@ -393,7 +393,9 @@ fn c_called(src: str, pos: int, functions: str) -> str {
 	word := token.text(src, name)
 	return c_name(scope.path_of(src, pos, functions), word) if name != pos
 	return f"f_{word}" if scope.has(scope.BUILTINS, word)
-	return word if source.is_std(source.module(src)) and scope.has(scope.RUNTIME, word)
+	if source.is_std(source.module(src)) and (scope.has(scope.RUNTIME, word) or scope.has(scope.LIBRARY, word)) {
+		return word
+	}
 	return c_name(source.module(src), word)
 }
 

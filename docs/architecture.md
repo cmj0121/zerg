@@ -237,8 +237,7 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 ## The runtime
 
 `src/runtime` holds `str`, `list`, the checked integer types, `float`, their conversions and the builtins. It is
-compiled into every binary. It also holds what Zerg can express but must be fast, such as `zg_find`, which searches a
-`str` with `memchr` and `memcmp` for `strings.find`.
+compiled into every binary.
 
 - A `str` is UTF-8. Only bytes from outside of the program, a `slice` and a `list[byte]` need a check, and a `slice`
   only looks at its two ends: whatever else makes a `str` makes it from others.
@@ -270,7 +269,7 @@ what they hold, and count its owners:
 ### The runtime in Zerg
 
 `zerg.c` is C. Every operator on numbers and every conversion between them is Zerg, and so is how a `str` is made,
-kept, released, joined and cut. Every program is built with these files, as with more files after its own:
+kept, released, joined, cut and searched. Every program is built with these files, as with more files after its own:
 
 | File          | What it does                        | Its functions                            | Compiled by        |
 | ------------- | ----------------------------------- | ---------------------------------------- | ------------------ |
@@ -278,7 +277,7 @@ kept, released, joined and cut. Every program is built with these files, as with
 | `bits.zg`     | `&`, `\|`, `^`, `~`, `<<` and `>>`  | `zg_and` to `zg_shr`                     | `zerg`             |
 | `unsigned.zg` | these for `uint`, `byte` and `rune` | `zg_add_unsigned` to `zg_shr_unsigned`   | `zerg`             |
 | `float.zg`    | the operators of a `float`          | `zg_add_float` to `zg_neg_float`         | `zerg`             |
-| `str.zg`      | a `str`, from its memory to its end | `zg_new_str` to `zg_same`, `f_slice`     | `zerg0` and `zerg` |
+| `str.zg`      | a `str`, from its memory to its end | `zg_new_str` to `zg_find`, `f_slice`     | `zerg0` and `zerg` |
 
 - A function whose name starts with `zg_`, or with `f_` for a builtin, has that name in C, and `zerg.h` declares it.
   These files see nothing of the program, and no program can import them.
@@ -299,6 +298,7 @@ kept, released, joined and cut. Every program is built with these files, as with
 | `zg_load_int`, `_address` and `_byte`, of `(a)`       | the value at the address `a`       | `*`                    |
 | `zg_store_int`, `_address` and `_byte`, of `(a, v)`   | makes `v` the value there          | `*` and `=`            |
 | `zg_same_bytes(a, b, n)`                              | whether `n` bytes at both are same | `memcmp` in `zerg.c`   |
+| `zg_find_byte(a, c, from, to)`                        | where `c` is after `a`, or -1      | `memchr` in `zerg.c`   |
 | `zg_copy_bytes(to, from, n)`                          | copies `n` bytes                   | `memcpy` in `zerg.c`   |
 | `zg_allocate(n)`                                      | the address of `n` new bytes       | `malloc` in `zerg.c`   |
 | `zg_free(a)`                                          | gives the bytes at `a` back        | `free` in `zerg.c`     |
@@ -358,6 +358,11 @@ length := zg_load_int(zg_offset(s, LENGTH))
   was written as.
 - `zg_allocate` raises `out of memory` itself, so what it gives is always an address. Its message is a literal, so it
   takes no memory.
+- `zg_find` searches a `str` for `strings.find`. `zg_find_byte` gives the next place where the part may start, and
+  `zg_same_bytes` compares the bytes there. Both are fast only for many bytes, so `zg_find` first looks itself at the
+  next byte, and at the one where the part would end.
+- `zg_find_byte` looks from the offset `from` up to, but not including, `to`. It gives an offset too, so no address
+  stands for a byte that is not there.
 - `zg_drop` frees a `str` with its last owner. `zg_new_str` adds 1 to the number of values that are not released,
   and `zg_drop` takes 1 away when it frees one. A program that is built with `-DZG_COUNT`, as in the tests, exits 4 at
   its end unless none is left.
@@ -402,10 +407,12 @@ int64_t t12 = zg_add(t8, t14, "main.zg:4:9\000a + b");
 `src/std` holds [the standard library](language.md#the-standard-library), which is compiled into the program as any other
 module.
 
-- Its files may call functions of the runtime that no other file can: those of `RUNTIME` in `scope.zg`, such as
-  `zg_read_file`, under their names in C. In a program, `zg_read_file` is not declared.
-- A new function of this kind goes into `zerg.c`, `zerg.h`, `RUNTIME` and the names that `scripts/contract` knows, and
-  into the builtins of `zerg0` when `int.zg` or `str.zg` calls it, or a module that `zerg.zg` imports, such as `io`.
+- Its files may call functions of the runtime that no other file can, under their names in C. In a program,
+  `zg_read_file` is not declared. `scope.zg` has those that the runtime in Zerg calls too in `RUNTIME`, and the others,
+  such as `zg_read_file`, in `LIBRARY`. So a file of the runtime can define one of `LIBRARY`, as `str.zg` does `zg_find`.
+- A new function of this kind goes into `zerg.c` or a file of the runtime in Zerg, into `zerg.h`, `LIBRARY` or
+  `RUNTIME`, and the names that `scripts/contract` knows. It also goes into the builtins of `zerg0` when `int.zg` or
+  `str.zg` calls it, or a module that `zerg.zg` imports, such as `io`.
 - `src/compiler` searches a `str` only with `strings.find`, through `bytes.after_part`, `bytes.replace` and
   `bytes.up_to`. The names are one `str`, so this search and the lexer are most of the time that `zerg` takes.
 - A new type goes into `TYPES` in `scope.zg`; `make print` fails for one that it has no value of.

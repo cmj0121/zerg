@@ -51,7 +51,7 @@ var builtins = map[string]string{
 	"internal_error": Nothing, "file_exists": Bool, "str": Str, "zg_write_file": Nothing, "zg_find": Int, "zg_raise": Nothing,
 	"zg_unchecked_add": Int, "zg_unchecked_sub": Int, "zg_unchecked_mul": Int, "zg_unchecked_div": Int, "zg_unchecked_mod": Int,
 	"zg_offset": "address", "zg_load_int": Int, "zg_load_address": "address", "zg_load_byte": Int, "zg_store_int": Nothing, "zg_store_address": Nothing, "zg_store_byte": Nothing,
-	"zg_same_bytes": Bool, "zg_raise_error": Nothing, "zg_allocate": "address", "zg_free": Nothing, "zg_copy_bytes": Nothing, "zg_state": "address",
+	"zg_same_bytes": Bool, "zg_find_byte": Int, "zg_raise_error": Nothing, "zg_allocate": "address", "zg_free": Nothing, "zg_copy_bytes": Nothing, "zg_state": "address",
 }
 
 // Emit writes a program as C. The program is right, or zerg is about to refuse it.

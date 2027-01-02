@@ -120,3 +120,37 @@ pub fn zg_same(a: address, b: address) -> bool {
 	zg_drop(b)
 	return same
 }
+
+# Where the first part of s from from on starts, or -1 when there is none. An empty part is at from. The places where
+# another one may start are those before to.
+#
+# cc does not optimize this, so a call costs more than to look at a few bytes: zg_same_bytes runs only where the last
+# byte of part fits too, and zg_find_byte only when the next place does not start with the first one. That byte is read
+# before the end is looked for, since it tells more often. At the end, it is at most the zero byte after s.
+pub fn zg_find(s: address, part: address, from: int) -> int {
+	if from < 0 or from > zg_load_int(zg_offset(s, LENGTH)) {
+		zg_raise_error("str index out of range")
+	}
+	bytes := zg_load_address(zg_offset(s, BYTES))
+	wanted := zg_load_address(zg_offset(part, BYTES))
+	size := zg_load_int(zg_offset(part, LENGTH))
+	to := zg_unchecked_add(zg_unchecked_sub(zg_load_int(zg_offset(s, LENGTH)), size), 1)
+	mut at := from
+	if size > 0 and from >= to {
+		at = zg_unchecked_sub(0, 1)
+	} elif size > 0 {
+		first := zg_load_byte(wanted)
+		end := zg_load_byte(zg_offset(wanted, zg_unchecked_sub(size, 1)))
+		ends := zg_offset(bytes, zg_unchecked_sub(size, 1))
+		at = zg_find_byte(bytes, first, from, to)
+		for at >= 0 and (zg_load_byte(zg_offset(ends, at)) != end or not zg_same_bytes(zg_offset(bytes, at), wanted, size)) {
+			at = zg_unchecked_add(at, 1)
+			if zg_load_byte(zg_offset(bytes, at)) != first or at == to {
+				at = zg_find_byte(bytes, first, at, to)
+			}
+		}
+	}
+	zg_drop(part)
+	zg_drop(s)
+	return at
+}

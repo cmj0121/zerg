@@ -25,6 +25,9 @@ pub fn check(src: str, known: str) -> str {
 	mut functions := known
 	if source.is_std(source.module(src)) {
 		functions = functions + scope.RUNTIME
+		if not source.is_runtime(source.module(src)) {
+			functions = functions + scope.LIBRARY
+		}
 	}
 	mut pos := syntax.first_token(src)
 	# before is the last place whose line is known, and line is that line.

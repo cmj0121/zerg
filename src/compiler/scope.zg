@@ -225,8 +225,7 @@ pub const BUILTINS := ":arg:=str(int,):program_folder:=str():file_exists:=bool(s
 # The functions of the runtime that only a file of the standard library, or of the runtime itself, has, under their
 # names in C. Those that start with UNCHECKED are an operator of C, and are right only where C defines the result.
 pub const RUNTIME := (
-	":zg_read_file:=str(str,):zg_read_bytes:=list[byte](str,):zg_write_file:=(str,str,):zg_find:=int(str,str,int,):"
-	+ "zg_raise:=(str,str,place,):zg_unchecked_add:=int(int,int,):zg_unchecked_sub:=int(int,int,):"
+	":zg_raise:=(str,str,place,):zg_unchecked_add:=int(int,int,):zg_unchecked_sub:=int(int,int,):"
 	+ "zg_unchecked_mul:=int(int,int,):zg_unchecked_div:=int(int,int,):zg_unchecked_mod:=int(int,int,):"
 	+ "zg_unchecked_and:=int(int,int,):zg_unchecked_or:=int(int,int,):zg_unchecked_xor:=int(int,int,):"
 	+ "zg_unchecked_shl:=int(int,int,):zg_unchecked_shr:=int(int,int,):"
@@ -243,8 +242,12 @@ pub const RUNTIME := (
 	+ "zg_offset:=address(address,int,):zg_load_int:=int(address,):zg_load_address:=address(address,):"
 	+ "zg_load_byte:=int(address,):zg_store_int:=(address,int,):zg_store_address:=(address,address,):"
 	+ "zg_store_byte:=(address,int,):zg_same_bytes:=bool(address,address,int,):zg_raise_error:=(str,):"
+	+ "zg_find_byte:=int(address,int,int,int,):"
 	+ "zg_allocate:=address(int,):zg_free:=(address,):zg_copy_bytes:=(address,address,int,):zg_state:=address():"
 )
+
+# Those that only the standard library has, and not the runtime, since a file of it may be what defines one.
+pub const LIBRARY := ":zg_read_file:=str(str,):zg_read_bytes:=list[byte](str,):zg_write_file:=(str,str,):zg_find:=int(str,str,int,):"
 
 pub const UNCHECKED := "zg_unchecked_"
 

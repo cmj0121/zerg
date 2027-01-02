@@ -184,15 +184,17 @@ void *zg_allocate(int64_t size); // size bytes, or a runtime error
 void zg_free(void *at);
 void zg_copy_bytes(void *to, const void *from, int64_t size); // the two never overlap
 bool zg_same_bytes(const void *a, const void *b, int64_t size); // whether both hold the same
+// Where the first such byte of at is, from from on and before to, or -1. from is never above to.
+int64_t zg_find_byte(const char *at, int64_t byte, int64_t from, int64_t to);
 
 // The files of the system, for the standard library: no other file of Zerg can call these.
 zg_str *zg_read_file(zg_str *path); // the whole file, which is UTF-8
 zg_list *zg_read_bytes(zg_str *path); // the whole file, as a list[byte]
 // Makes s all that the file at path holds, or changes nothing and leaves nothing behind.
 void zg_write_file(zg_str *path, zg_str *s);
-// For the standard library too: where the first part of s from from on starts, or -1.
-// An empty part is at from.
-int64_t zg_find(zg_str *s, zg_str *part, int64_t from);
+// For the standard library too: where the first part of s from from on starts, or -1. An empty part is at from. str.zg
+// has it.
+int64_t zg_find(void *s, void *part, int64_t from);
 
 // The builtins: what Zerg cannot express. They have the names that a compiler gives to the
 // functions of a program, so a call needs no special case.

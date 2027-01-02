@@ -233,13 +233,14 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
   因此改變不會出現在其他複製裡。list 放滿時，空間加倍。
 - 包含自己的 `enum`，它的 `box_` 也有計數。`box_` 的內容永遠不變，因此從不複製。
 - Runtime exception 會呼叫 `exit`，不會減少任何擁有者，記憶體由系統收回。
-- list 與 `box_` 都以 `zg_box` 開頭。它的最後一個擁有者離開時，它會放進等待釋放的串列，由 `zg_drop_box` 逐一清空。
+- list 與 `box_` 都以 `zg_box` 開頭。它的最後一個擁有者離開時，它會放進等待釋放的串列，由 `zg_drop_box`
+  [逐一清空](#box-的釋放)。
   裡面的 list 與 `box_` 也在同一個串列中等待，因此再深的值也不會讓呼叫更深。
 
 ### 以 Zerg 寫成的 runtime
 
-`zerg.c` 是 C。數字的每個運算子與數字之間的每個轉換都以 Zerg 寫成，`str` 的建立、保留、釋放、串接、`slice` 與搜尋也是。
-每個程式都與這些檔案一起建置，如同在自己的檔案之後多幾個檔案：
+`zerg.c` 是 C。數字的每個運算子與數字之間的每個轉換都以 Zerg 寫成，`str` 的建立、保留、釋放、串接、`slice` 與搜尋也是，
+包含自己的 `enum` 的建立、保留與釋放也是。每個程式都與這些檔案一起建置，如同在自己的檔案之後多幾個檔案：
 
 | 檔案          | 作用                              | 它的函式                                   | 由誰編譯          |
 | ------------- | --------------------------------- | ------------------------------------------ | ----------------- |
@@ -248,6 +249,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | `unsigned.zg` | 以上用於 `uint`、`byte` 與 `rune` | `zg_add_unsigned` 到 `zg_shr_unsigned`     | 只有 `zerg`       |
 | `float.zg`    | `float` 的運算子                  | `zg_add_float` 到 `zg_neg_float`           | 只有 `zerg`       |
 | `str.zg`      | `str`，從取得記憶體到釋放         | `zg_new_str` 到 `zg_find`、`f_slice`       | `zerg0` 與 `zerg` |
+| `box.zg`      | `zg_box`，以及等待釋放的每一個    | `zg_box_of`、`zg_keep_box`、`zg_drop_box`  | `zerg0` 與 `zerg` |
 
 - 名稱以 `zg_` 開頭的函式，以及以 `f_` 開頭的 builtin，在 C 中名稱相同，由 `zerg.h` 宣告。
   這些檔案看不到程式的任何東西，程式也不能引入它們。
@@ -273,6 +275,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | `zg_allocate(n)`                                       | `n` 個新的位元組的位址            | `zerg.c` 的 `malloc` |
 | `zg_free(a)`                                           | 歸還 `a` 處的記憶體               | `zerg.c` 的 `free`   |
 | `zg_state()`                                           | [狀態](#runtime-的狀態)的位址     | `&zg_globals`        |
+| `zg_empty_box(a)`                                      | 釋放 `a` 處的 box 帶有的值        | `zerg.c` 的函式      |
 
 - 結果不是 `int` 時，C 的運算子沒有定義，因此這些檔案會先檢查。兩個 `uint` 的結果則會捨去超過 64 位元的部分。
   位移量一律是 `int`，`uint` 也是。
@@ -281,11 +284,11 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 - `zerg` 不要求 `cc` 最佳化，因此它為這些檔案寫出的 C 中，primitive、比較、`and`、`or` 與 `not`
   由常數與沒有擁有者的變數算出的值，以及對 `zg_` 函式的呼叫，都寫成一個運算式，而不是[每步一個變數](#兩者寫出的-c)。
   這樣運算子就和以 C 寫成的一樣快。這些檔案的運算式不能改變它自己也讀取的變數或記憶體。
-- `zerg0` 把 `src/bootstrap/primitive.h` 放進它的 C。`int.zg` 與 `str.zg` 的 primitive 中，在 `zerg` 的 C 裡是運算式的，
-  在這裡都是函式。`make primitives` 證明兩個 compiler 給它們相同的意義。
+- `zerg0` 把 `src/bootstrap/primitive.h` 放進它的 C。`int.zg`、`str.zg` 與 `box.zg` 的 primitive 中，在 `zerg` 的 C
+  裡是運算式的，在這裡都是函式。`make primitives` 證明兩個 compiler 給它們相同的意義。
 - `src/compiler` 沒有位元的運算子，也不計算 `uint` 與 `float`，因此 `zerg0` 不需要 `bits.zg`、`unsigned.zg` 與
   `float.zg`，也不需要它們的 primitive。
-- `zerg.c` 會呼叫 `str.zg`，因此必須與這些檔案的 C 一起才能 link。`zerg` 把它們放在每個程式的 C 之後。
+- `zerg.c` 會呼叫 `str.zg` 與 `box.zg`，因此必須與這些檔案的 C 一起才能 link。`zerg` 把它們放在每個程式的 C 之後。
   程式交給 builtin `cc` 的 C 也必須包含它們。
 
 ### float
@@ -327,7 +330,7 @@ length := zg_load_int(zg_offset(s, LENGTH))
 - `zg_find_byte` 從位移 `from` 找到 `to` 之前。它給出的也是位移，因此沒有位址代表不存在的位元組。
 - 最後一個擁有者離開時，`zg_drop` 釋放 `str`。`zg_new_str` 讓沒有釋放的值多一個，釋放時再減一個。以 `-DZG_COUNT`
   建置的程式，例如測試，結束時還有沒釋放的值就以 exit code 4 結束。
-- 沒有東西會檢查位址，因此程式碼要先檢查索引。`str.zg` 使用的 `zg_str` 各部分的位置，由 `zerg.c` 在編譯時證明。
+- 沒有東西會檢查位址，因此程式碼要先檢查索引。這些檔案使用的 `zg_str` 與 `zg_box` 各部分的位置，由 `zerg.c` 在編譯時證明。
 
 ### runtime 的狀態
 
@@ -337,10 +340,33 @@ Zerg 沒有可以修改的全域變數，因此 runtime 在兩次呼叫之間要
 released := zg_load_int(zg_offset(zg_state(), LIVE)) == 0
 ```
 
-- `zg_state()` 是 `zg_globals` 的位址，它是程式中唯一的 `zg_states`。`zerg.h` 的這個 `struct` 為每件要記住的事準備一個部分，
-  第一個是 `live`，也就是沒有釋放的值的數量。
+- `zg_state()` 是 `zg_globals` 的位址，它是程式中唯一的 `zg_states`。`zerg.h` 的這個 `struct` 為每件要記住的事準備一個部分：
+  `live` 是沒有釋放的值的數量，`waiting` 與 `waits` 用於 [box 的釋放](#box-的釋放)。
 - 新的部分加在 `zg_states` 的最後。程式碼以常數與 `zg_offset` 找到它，與 `zg_str` 的各部分相同，
   並由 `zerg.c` 證明它的位置。
+
+### box 的釋放
+
+`box.zg` 計算 `zg_box` 的擁有者，並在最後一個離開時釋放它。值再深，呼叫也不會更深：
+
+```zerg
+for zg_load_int(zg_offset(zg_state(), WAITS)) > 0 {
+    first := zg_load_address(zg_offset(zg_state(), WAITING))
+    zg_store_address(zg_offset(zg_state(), WAITING), zg_load_address(zg_offset(first, NEXT)))
+    zg_empty_box(first)
+    zg_free(first)
+    # 接著 live 與 waits 各減 1
+}
+```
+
+- 狀態的 `waiting` 是第一個等待釋放的 box，`zg_box` 的 `next` 是它的下一個，`waits` 是等待的數量。
+  沒有擁有者的 box 放在最前面。
+- `zg_empty_box(a)` 呼叫該 box 的 `empty`：`enum` 的 `empty_`，或釋放 list 項目的函式。它會放掉裡面的 box，
+  這些 box 此時只是等待，由上面已經在執行的迴圈處理。
+- box 清空並歸還記憶體之後，才從 `waits` 減去。因此 `zg_drop_box` 看到 `waits` 大於 0，就知道迴圈正在執行；
+  只有看到 0 的那一次才開始迴圈。
+- `zg_box_of(from, size)` 複製整個 `box_`，其中的 `zg_box` 已由產生的 C 填好：一個擁有者、沒有下一個，以及它的 `empty_`。
+  C 不能把函式轉成 `address`，因此沒有函式會經過 Zerg。
 
 ### 錯誤的位置
 
@@ -370,7 +396,7 @@ int64_t t12 = zg_add(t8, t14, "main.zg:4:9\000a + b");
   因此 runtime 的檔案可以定義 `LIBRARY` 中的函式，例如 `str.zg` 定義 `zg_find`。
 - 新增這種函式時，要加入 `zerg.c` 或以 Zerg 寫成的 runtime 檔案，`zerg.h`、`LIBRARY` 或 `RUNTIME`，
   以及 `scripts/contract` 認得的名稱；
-  `int.zg` 或 `str.zg` 呼叫它，或它所在的模組由 `zerg.zg` 引入時（例如 `io`），也要加入 `zerg0` 的 builtin。
+  `int.zg`、`str.zg` 或 `box.zg` 呼叫它，或它所在的模組由 `zerg.zg` 引入時（例如 `io`），也要加入 `zerg0` 的 builtin。
 - `src/compiler` 只用 `strings.find` 搜尋 `str`，透過 `bytes.after_part`、`bytes.replace` 與 `bytes.up_to`。
   所有名稱是同一個 `str`，因此這個搜尋與 lexer 占了 `zerg` 大部分的時間。
 - 新的型別要加入 `scope.zg` 的 `TYPES`；`make print` 遇到它沒有準備值的型別就會失敗。
@@ -443,7 +469,8 @@ int64_t t12 = zg_add(t8, t14, "main.zg:4:9\000a + b");
 | `<hash>.o` | 目的檔                                              |
 
 - 只有 C 逐位元組相同時才使用快取。檔案的 C 包含它自己的程式與排在它之前的檔案的 signature，因此 `pub` 函式的 signature
-  改變時，這些檔案都會重新編譯。`int.zg`、`bits.zg`、`unsigned.zg`、`float.zg` 或 `str.zg` 改變時，只有它自己會重新編譯。
+  改變時，這些檔案都會重新編譯。`int.zg`、`bits.zg`、`unsigned.zg`、`float.zg`、`str.zg` 或 `box.zg`
+  改變時，只有它自己會重新編譯。
 - 環境是 `zerg` 本身、`zerg.h`、flag、`cc` 的路徑、大小、時間與 `--version`，以及會改變 `cc` 輸出的環境變數，
   例如 `CPATH`。
 - 損壞的項目不會被使用，`cc` 會重新寫出它。檔案先以另一個名稱寫入，建置也會先複製要使用的檔案，因此同時執行的兩個建置

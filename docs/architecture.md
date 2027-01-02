@@ -264,20 +264,23 @@ what they hold, and count its owners:
 - A `box_` of an `enum` that contains itself has one as well. Its content never changes, so it is never copied.
 - A runtime exception calls `exit`, so no owner is taken away, and the system takes back the memory.
 - A list and a `box_` start with a `zg_box`. Its last owner puts it on a list of those that wait, and `zg_drop_box`
-  empties them one after another. One inside another waits there too, so a deep value does not make the calls deeper.
+  empties [them one after another](#the-release-of-a-box). One inside another waits there too, so a deep value does not
+  make the calls deeper.
 
 ### The runtime in Zerg
 
 `zerg.c` is C. Every operator on numbers and every conversion between them is Zerg, and so is how a `str` is made,
-kept, released, joined, cut and searched. Every program is built with these files, as with more files after its own:
+kept, released, joined, cut and searched, and how an `enum` that contains itself is made, kept and released. Every
+program is built with these files, as with more files after its own:
 
-| File          | What it does                        | Its functions                            | Compiled by        |
-| ------------- | ----------------------------------- | ---------------------------------------- | ------------------ |
-| `int.zg`      | `+`, `-`, `*`, `//`, `%` and `**`   | `zg_add` to `zg_mod`, `zg_pow`, `zg_neg` | `zerg0` and `zerg` |
-| `bits.zg`     | `&`, `\|`, `^`, `~`, `<<` and `>>`  | `zg_and` to `zg_shr`                     | `zerg`             |
-| `unsigned.zg` | these for `uint`, `byte` and `rune` | `zg_add_unsigned` to `zg_shr_unsigned`   | `zerg`             |
-| `float.zg`    | the operators of a `float`          | `zg_add_float` to `zg_neg_float`         | `zerg`             |
-| `str.zg`      | a `str`, from its memory to its end | `zg_new_str` to `zg_find`, `f_slice`     | `zerg0` and `zerg` |
+| File          | What it does                        | Its functions                             | Compiled by        |
+| ------------- | ----------------------------------- | ----------------------------------------- | ------------------ |
+| `int.zg`      | `+`, `-`, `*`, `//`, `%` and `**`   | `zg_add` to `zg_mod`, `zg_pow`, `zg_neg`  | `zerg0` and `zerg` |
+| `bits.zg`     | `&`, `\|`, `^`, `~`, `<<` and `>>`  | `zg_and` to `zg_shr`                      | `zerg`             |
+| `unsigned.zg` | these for `uint`, `byte` and `rune` | `zg_add_unsigned` to `zg_shr_unsigned`    | `zerg`             |
+| `float.zg`    | the operators of a `float`          | `zg_add_float` to `zg_neg_float`          | `zerg`             |
+| `str.zg`      | a `str`, from its memory to its end | `zg_new_str` to `zg_find`, `f_slice`      | `zerg0` and `zerg` |
+| `box.zg`      | a `zg_box`, and all that wait       | `zg_box_of`, `zg_keep_box`, `zg_drop_box` | `zerg0` and `zerg` |
 
 - A function whose name starts with `zg_`, or with `f_` for a builtin, has that name in C, and `zerg.h` declares it.
   These files see nothing of the program, and no program can import them.
@@ -303,6 +306,7 @@ kept, released, joined, cut and searched. Every program is built with these file
 | `zg_allocate(n)`                                      | the address of `n` new bytes       | `malloc` in `zerg.c`   |
 | `zg_free(a)`                                          | gives the bytes at `a` back        | `free` in `zerg.c`     |
 | `zg_state()`                                          | where the state of the runtime is  | `&zg_globals`          |
+| `zg_empty_box(a)`                                     | releases what the box at `a` holds | a function of `zerg.c` |
 
 - C leaves an operator undefined where the result is no `int`, so these files check that first. The result for two
   `uint`s drops what is above 64 bits instead. The count of a shift is an `int`, also for a `uint`.
@@ -313,12 +317,12 @@ kept, released, joined, cut and searched. Every program is built with these file
   [a step for each](#the-c-that-both-write). A call of a `zg_` function with such values is a part of one too. So an
   operator is as fast as one written in C. No expression in these files may change a variable or memory that it also
   reads.
-- `zerg0` puts `src/bootstrap/primitive.h` into its C, where each primitive of `int.zg` and `str.zg` that is an
-  expression in the C of `zerg` is a function. `make primitives` proves that both compilers give them one meaning.
+- `zerg0` puts `src/bootstrap/primitive.h` into its C, where each primitive of `int.zg`, `str.zg` and `box.zg` that is
+  an expression in the C of `zerg` is a function. `make primitives` proves that both compilers give them one meaning.
 - `src/compiler` has no operator on bits, and no arithmetic of a `uint` or a `float`, so `zerg0` needs neither
   `bits.zg`, `unsigned.zg` nor `float.zg`, nor their primitives.
-- `zerg.c` calls `str.zg`, so it links only together with the C of these files. `zerg` puts that after the C of each
-  program. C that a program gives to the builtin `cc` has to hold it too.
+- `zerg.c` calls `str.zg` and `box.zg`, so it links only together with the C of these files. `zerg` puts that after
+  the C of each program. C that a program gives to the builtin `cc` has to hold it too.
 
 ### A float
 
@@ -367,7 +371,7 @@ length := zg_load_int(zg_offset(s, LENGTH))
   and `zg_drop` takes 1 away when it frees one. A program that is built with `-DZG_COUNT`, as in the tests, exits 4 at
   its end unless none is left.
 - Nothing checks an address, so the code checks the index first. `zerg.c` proves the places of the parts of a `zg_str`
-  that `str.zg` uses, as it is compiled.
+  and of a `zg_box` that these files use, as it is compiled.
 
 ### The state of the runtime
 
@@ -378,9 +382,33 @@ released := zg_load_int(zg_offset(zg_state(), LIVE)) == 0
 ```
 
 - `zg_state()` is the address of `zg_globals`, the only `zg_states` of a program. That `struct` of `zerg.h` has a part
-  for each thing to remember. The first one is `live`, the number of values that are not released.
+  for each thing to remember: `live` is the number of values that are not released, and `waiting` and `waits` are for
+  [the release of a box](#the-release-of-a-box).
 - A new part goes to the end of `zg_states`. The code finds it with a constant and `zg_offset`, as it finds a part of a
   `zg_str`, and `zerg.c` proves its place.
+
+### The release of a box
+
+`box.zg` counts the owners of a `zg_box`, and releases it with the last one, without a deeper call for a deeper value:
+
+```zerg
+for zg_load_int(zg_offset(zg_state(), WAITS)) > 0 {
+    first := zg_load_address(zg_offset(zg_state(), WAITING))
+    zg_store_address(zg_offset(zg_state(), WAITING), zg_load_address(zg_offset(first, NEXT)))
+    zg_empty_box(first)
+    zg_free(first)
+    # then it takes 1 from live and from waits
+}
+```
+
+- `waiting` of the state is the first box that waits for its release, `next` of a `zg_box` is the one after it, and
+  `waits` is how many there are. A box without an owner goes to the front.
+- `zg_empty_box(a)` calls the `empty` of the box: `empty_` of its `enum`, or what releases the items of a list. This
+  drops the boxes in it. They only wait then, and the loop above, which runs already, comes to them.
+- A box counts in `waits` until it is empty and its memory is free. So a `zg_drop_box` that finds `waits` above 0 knows
+  that the loop runs, and only the one that finds 0 starts it.
+- `zg_box_of(from, size)` copies a whole `box_`, whose `zg_box` the generated C has filled in: one owner, none after it,
+  and its `empty_`. C cannot turn a function into an `address`, so none goes through Zerg.
 
 ### The place of an error
 
@@ -411,8 +439,8 @@ module.
   `zg_read_file` is not declared. `scope.zg` has those that the runtime in Zerg calls too in `RUNTIME`, and the others,
   such as `zg_read_file`, in `LIBRARY`. So a file of the runtime can define one of `LIBRARY`, as `str.zg` does `zg_find`.
 - A new function of this kind goes into `zerg.c` or a file of the runtime in Zerg, into `zerg.h`, `LIBRARY` or
-  `RUNTIME`, and the names that `scripts/contract` knows. It also goes into the builtins of `zerg0` when `int.zg` or
-  `str.zg` calls it, or a module that `zerg.zg` imports, such as `io`.
+  `RUNTIME`, and the names that `scripts/contract` knows. It also goes into the builtins of `zerg0` when `int.zg`,
+  `str.zg` or `box.zg` calls it, or a module that `zerg.zg` imports, such as `io`.
 - `src/compiler` searches a `str` only with `strings.find`, through `bytes.after_part`, `bytes.replace` and
   `bytes.up_to`. The names are one `str`, so this search and the lexer are most of the time that `zerg` takes.
 - A new type goes into `TYPES` in `scope.zg`; `make print` fails for one that it has no value of.
@@ -489,7 +517,7 @@ The files are in `~/.cache/zerg/<folder>-<hash of its path>/`, for the folder of
 
 - An entry fits only when the C is the same, byte for byte. The C of a file holds its own code and the signatures of the
   files before it, so a new signature of a `pub` function compiles these files again. A change of
-  `int.zg`, `bits.zg`, `unsigned.zg`, `float.zg` or `str.zg` compiles only that.
+  `int.zg`, `bits.zg`, `unsigned.zg`, `float.zg`, `str.zg` or `box.zg` compiles only that.
 - The setup is `zerg` itself, `zerg.h`, the flags, the path, size, time and `--version` of `cc`, and the variables of
   the environment that change what `cc` writes, such as `CPATH`.
 - An entry that is damaged does not fit, and `cc` writes it again. A file is written under another name first, and

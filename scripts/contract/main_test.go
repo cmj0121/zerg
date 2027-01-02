@@ -25,7 +25,7 @@ func TestCheckNames(t *testing.T) {
 		{"a read of a str", "int64_t t3 = zg_len(v_s);\nint64_t t5 = zg_byte_at((*v_p).v_s, t4);\n", ""},
 		{"the state of the runtime", "*(int64_t *)((void *)&zg_globals) = INT64_C(1);\nvoid *t1 = zg_state();\n", ""},
 		{"a new str", "void *v_s = (zg_allocate((v_size + INT64_C(25))));\nzg_copy_bytes(v_s, v_from, v_size);\nzg_free(v_s);\nzg_new_str(zg_str_of(v_s, v_size));\n", ""},
-		{"the memory in the C of zerg0", "void *t1 = zg_load_address(zg_offset(v_s, t0));\nzg_store_byte(t1, zg_load_byte(t1));\nbool t2 = zg_same_bytes(t1, t1, t0);\n", ""},
+		{"the memory in the C of zerg0", "void *t1 = zg_load_address(zg_offset(v_s, t0));\nzg_store_byte(t1, zg_load_byte(t1));\nbool t2 = zg_same_bytes(t1, t1, t0);\nint64_t t3 = zg_find_byte(t1, t0, t0, t0);\n", ""},
 		{"a variable that shadows another", "int64_t v57_a = v_a;\n", ""},
 		{"a break and a continue", "n9:;\nfor (;;) {\ngoto n9;\ngoto b9;\n}\nb9:;\n", ""},
 		{"the runes of a str", "int64_t t9 = 0;\nfor (;;) {\nuint32_t v_c;\nif (!zg_next_rune(t8, &t9, &v_c)) {\nbreak;\n}\n}\n", ""},

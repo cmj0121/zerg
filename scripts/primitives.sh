@@ -313,6 +313,15 @@ pub fn zg_byte_at(s: address, i: int) -> int {
 			zg_drop(made)
 			result = zg_unchecked_add(result, zg_unchecked_mul(10, zg_unchecked_sub(zg_load_int(zg_state()), before)))
 		}
+		12 => result = zg_find_byte(bytes, 99, 0, 8)
+		13 => result = zg_find_byte(bytes, 99, 2, 3)
+		14 => result = zg_find_byte(bytes, 99, 0, 2)
+		15 => result = zg_find_byte(bytes, 99, 3, 8)
+		16 => result = zg_find_byte(bytes, 99, 2, 2)
+		17 => {
+			zg_store_byte(half, 255)
+			result = zg_find_byte(bytes, 255, 0, 9)
+		}
 		_ => {
 			mut n := 0
 			for n < 8 {
@@ -345,7 +354,7 @@ cat >memory/main.zg <<'END'
 fn main() {
 	s := arg(0) + arg(1)
 	mut i := 0
-	for i <= 12 {
+	for i <= 18 {
 		print str(byte_at(s, i))
 		i = i + 1
 	}
@@ -355,7 +364,7 @@ END
 (cd memory && bin/zerg0 main.zg -o ../memory_by_zerg0) || fail "zerg0 does not build the steps in memory"
 (cd memory && bin/zerg main.zg -o ../memory_by_zerg) || fail "zerg does not build the steps in memory"
 programs="memory_by_zerg0 memory_by_zerg"
-gives 0 "$(printf '%s\n' 98 255 66 $min $max 16 97 1 0 1 1 1 0 aBcdefgh01234567)" abcdefgh ijklmnop
+gives 0 "$(printf '%s\n' 98 255 66 $min $max 16 97 1 0 1 1 1 2 2 -1 -1 -1 8 0 aBcdefgh01234567)" abcdefgh ijklmnop
 echo "ok    the primitives on memory"
 
 # str.zg itself.
@@ -411,6 +420,86 @@ for ends in "1 12" "12 123" "12 12"; do
 	gives 2 "runtime error: str slice inside a character" aéb $ends
 done
 gives 2 "runtime error: str slice inside a character" €𝄞 123 123456
+
+cat >find.zg <<'END'
+# It prints where arg(1) is in arg(0), from the length of arg(2) on. A "-" stands for -1. When arg(0) is "all", it
+# searches each str of up to 7 bytes, a or b, for each part of up to 4, from each place, and prints how often.
+
+import "strings"
+
+fn main() {
+	if arg(0) == "all" {
+		print str(all())
+		print str(strings.find("ba", "a\0", 0))
+	} else {
+		mut from := len(arg(2))
+		if arg(2) == "-" {
+			from = 0 - 1
+		}
+		print str(strings.find(arg(0) + "", arg(1) + "", from))
+	}
+}
+
+fn all() -> int {
+	mut count := 0
+	mut i := 1
+	for i < 256 {
+		mut j := 1
+		for j < 32 {
+			count = count + same(text(i), text(j))
+			j = j + 1
+		}
+		i = i + 1
+	}
+	return count
+}
+
+# The digits of n in base 2 after its first one, as a and b.
+fn text(n: int) -> str {
+	return "" if n == 1
+	return text(n // 2) + "a" if n % 2 == 0
+	return text(n // 2) + "b"
+}
+
+# How many places s has to search from. Each one has to give what a comparison at each place after it gives.
+fn same(s: str, part: str) -> int {
+	mut from := 0
+	for from <= len(s) {
+		if strings.find(s, part, from) != first(s, part, from) {
+			fail("the wrong place of " + part + " in " + s + " from " + str(from))
+		}
+		from = from + 1
+	}
+	return from
+}
+
+fn first(s: str, part: str, from: int) -> int {
+	mut at := from
+	for at + len(part) <= len(s) {
+		return at if slice(s, at, at + len(part)) == part
+		at = at + 1
+	}
+	return 0 - 1
+}
+END
+bin/zerg0 find.zg -o find_by_zerg0 || fail "zerg0 does not build the program of a search"
+bin/zerg find.zg -o find_by_zerg || fail "zerg does not build the program of a search"
+programs="find_by_zerg0 find_by_zerg"
+gives 0 "$(printf '55583\n-1')" all # the zero byte after a str is no part of it
+gives 0 0 abc "" ""
+gives 0 3 abc "" 123
+gives 0 -1 abc c 123
+gives 0 -1 "" a ""
+gives 0 0 "" "" ""
+gives 0 -1 ab abc ""
+gives 0 -1 abc d ""
+gives 0 5 aaaaaab ab ""
+gives 0 4 "exd end" end ""
+gives 0 8 "é, è, é" é 1
+for from in - 1234; do
+	gives 2 "runtime error: str index out of range" abc c $from
+	gives 2 "runtime error: str index out of range" abc "" $from
+done
 echo "ok    the functions of str.zg"
 
 # No test has the memory for a str that is too long, so this is a runtime whose byte_at(s, i) only says that s has i
@@ -456,13 +545,16 @@ echo "ok    a str that is too long, and one without memory"
 mkdir forgets
 cp -R bin src forgets
 cat >forgets/main.zg <<'END'
-# It keeps, joins, cuts, reads and compares a str that is no literal.
+import "strings"
+
+# It keeps, joins, cuts, reads, compares and searches a str that is no literal.
 fn main() {
 	s := arg(0) + "b"
 	copy := s
 	print slice(copy + s, 1, 3)
 	print len(s + copy) + byte_at(s + copy, 0)
 	assert arg(0) + "b" == slice(s + s, 0, 2)
+	print strings.find("a" + s, arg(0) + "b", 0)
 }
 END
 strict() {
@@ -471,9 +563,9 @@ strict() {
 	said=$(ASAN_OPTIONS=detect_leaks=0 forgets/main a 2>&1) || code=$?
 }
 strict "the program that forgets nothing"
-[ "$code $said" = "0 $(printf 'ba\n101')" ] || fail "nothing is forgotten: it exits $code, and says: $said"
+[ "$code $said" = "0 $(printf 'ba\n101\n1')" ] || fail "nothing is forgotten: it exits $code, and says: $said"
 drops=$(grep -n '^	zg_drop(' "$root/src/runtime/str.zg" | cut -d: -f1)
-[ "$(echo "$drops" | wc -l)" -eq 7 ] || fail "str.zg does not call zg_drop 7 times"
+[ "$(echo "$drops" | wc -l)" -eq 9 ] || fail "str.zg does not call zg_drop 9 times"
 for line in $drops; do
 	sed "${line}d" "$root/src/runtime/str.zg" >forgets/src/runtime/str.zg
 	strict "a str.zg without its line $line"
@@ -1355,9 +1447,9 @@ echo "ok    bits.zg, unsigned.zg and str.zg have no step in C, nor has an operat
 
 # Every primitive that zerg knows is in the files above, and unknown to a program.
 sed -n '/^pub const RUNTIME/,/^)/p' "$root/src/compiler/scope.zg" |
-	grep -o 'zg_[a-z_]*' | grep -v '^zg_\(read\|write\|find\)' | sort >known
+	grep -o 'zg_[a-z_]*' | sort >known
 cat functions more steps.zg "$root/src/runtime/str.zg" | grep -v '^#' | grep -o 'zg_[a-z_]*' |
-	grep -v '^zg_\(new_str\|str_of\|keep\|drop\|join\|same\|len\|byte_at\)$' | sort -u | cmp - known || fail "the primitives of scope.zg are not those of this test"
+	grep -v '^zg_\(new_str\|str_of\|keep\|drop\|join\|same\|len\|byte_at\|find\)$' | sort -u | cmp - known || fail "the primitives of scope.zg are not those of this test"
 while read -r name; do
 	args="1, 2"
 	[ "$name" != zg_raise ] || args='"a", "b", "c"'

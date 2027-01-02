@@ -290,7 +290,7 @@ NEWLINE 位於一串換行中的第一個 `\n`，這些換行之間只有空格�
 | `a name`                          | `import_stmt`、`indexed`                 | `as` 或 `.` 之後                     |
 | `a name`                          | `primary_expr`、`operand`                | `.` 之後                             |
 | `a name`                          | `function`、`constant`、`struct`、`enum` | 定義的名稱                           |
-| `a name`                          | `param`、`type`                          | `,` 之後的參數、型別                 |
+| `a name`                          | `param`、`type`                          | 參數、型別，包括變體的型別           |
 | `'mut'`                           | `param`                                  | 參數的 `&` 之後                      |
 | `a name`                          | `field`、`fields`                        | 欄位                                 |
 | `a name`                          | `list_for`                               | list 裡的 `for` 之後                 |

@@ -17,6 +17,13 @@ typedef struct {
 
 #define ZG_LITERAL(name, text) static zg_str name = {-1, (int64_t)sizeof(text) - 1, text}
 
+// What the runtime has to remember while the program runs. The runtime in Zerg reaches it through zg_state().
+typedef struct {
+	int64_t live; // the strs, lists and boxes that are not released
+} zg_states;
+
+extern zg_states zg_globals;
+
 // The start of a value that may hold others of its own type: a list, and an enum that contains itself. It is
 // counted by its owners as a str is. empty releases what it holds.
 typedef struct zg_box {
@@ -68,8 +75,11 @@ void zg_test(const char *name, void (*test)(void));
 // The last parameter of a function that says where it raises is at, a place of the program: its file, line and column,
 // a zero byte, and the code there, as "main.zg:4:9\0a + b".
 
-zg_str *zg_keep(zg_str *s); // one more owner
-void zg_drop(zg_str *s);    // one owner less
+// str.zg defines these, and zg_join, zg_same and f_slice. Each void * of them is a zg_str *.
+void *zg_keep(void *s); // one more owner
+void zg_drop(void *s);  // one owner less
+void *zg_str_of(void *from, int64_t size); // a copy of the size bytes at from
+void *zg_new_str(int64_t size); // whose size bytes the caller fills in
 
 // A copy of the size bytes at from, which start with a zg_box; that one is filled in here.
 void *zg_box_of(const void *from, uint64_t size, void (*empty)(zg_box *box));
@@ -140,8 +150,8 @@ zg_str *zg_quote(zg_str *s);
 void zg_print(zg_str *text); // writes text and a line end to stdout, at once
 void zg_fail_assert(zg_str *message); // writes message and a line end to stderr, and exits 2
 
-zg_str *zg_join(zg_str *a, zg_str *b);
-bool zg_same(void *a, void *b); // of two strs, in str.zg
+void *zg_join(void *a, void *b);
+bool zg_same(void *a, void *b);
 // Reads the character at the byte *i of s into *c, and moves *i after it. False at the end of s. It does not
 // take s over.
 bool zg_next_rune(const zg_str *s, int64_t *i, uint32_t *c);
@@ -168,8 +178,11 @@ void zg_remove(zg_list **list, int64_t i, void *to);
 void zg_raise(zg_str *why, zg_str *values, const char *at);
 void zg_raise_error(zg_str *why); // the same without a place
 
-// For the runtime in Zerg: tells whether the size bytes at a are those at b.
-bool zg_same_bytes(const void *a, const void *b, int64_t size);
+// For the runtime in Zerg: the memory of the system.
+void *zg_allocate(int64_t size); // size bytes, or a runtime error
+void zg_free(void *at);
+void zg_copy_bytes(void *to, const void *from, int64_t size); // the two never overlap
+bool zg_same_bytes(const void *a, const void *b, int64_t size); // whether both hold the same
 
 // The files of the system, for the standard library: no other file of Zerg can call these.
 zg_str *zg_read_file(zg_str *path); // the whole file, which is UTF-8
@@ -193,7 +206,7 @@ int64_t zg_len(void *s); // these two only read s, and leave it its owners
 int64_t zg_byte_at(void *s, int64_t i);
 int64_t f_len(void *s); // of a str, as in f_byte_at; str.zg has both
 int64_t f_byte_at(void *s, int64_t i);
-zg_str *f_slice(zg_str *s, int64_t from, int64_t to);
+void *f_slice(void *s, int64_t from, int64_t to);
 // Compiles C and links it with the runtime in a folder, whose path starts at the folder of the program unless
 // it starts with "/". code may hold several C files, with a zero byte between two: each becomes an object file
 // of its own. When code starts with a zero byte, the folder of the project and one more zero byte come before the

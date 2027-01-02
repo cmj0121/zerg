@@ -46,8 +46,10 @@ One warning is about the program and not its C: Clang warns about a function tha
 | `empty_<f>`            | the function that releases what a `box_<f>` holds                          |
 | `text_<f>`             | the function that gives its `str(x)`                                       |
 | `same_<f>`             | the function that tells whether two of them are equal                      |
-| `items_<f>`            | the `zg_items` of a list of that type                                      |
-| `item_<name>_<f>`      | the `keep`, `drop`, `same` and `text` of `items_`, for places of items     |
+| `items_<t>`            | the `zg_items` of a list; `<t>` is the type of its items, as in `int`      |
+| `item_<name>_<t>`      | the `keep` and `drop` of `items_`, for the place of an item                |
+| `same_list_<t>`        | the function that tells whether two lists of that type are equal           |
+| `text_list_<t>`        | the function that gives the text of a list of that type                    |
 | `v_<name>`             | a variable of Zerg, a field of a `struct`, or a variant of an `enum`       |
 | `v_case`, `v_held`     | which variant an `enum` is, and the values of it                           |
 | `v_<n>`                | the value `<n>` of a variant, from 0                                       |
@@ -57,12 +59,17 @@ One warning is about the program and not its C: Clang warns about a function tha
 | `b<n>`, `n<n>`         | in `zerg`, the labels after and before the loop at the offset `<n>`        |
 | `l<n>`, `s<n>`, `d<n>` | a literal of `zerg`, a literal of `zerg0`, and the bytes of a long literal |
 | `zg_<name>`            | the runtime, in C and in Zerg                                              |
+| `len`                  | the length of a `zg_list`, in `same_list_` and `text_list_`                |
 | `ZG_<NAME>`            | a macro of the runtime                                                     |
 | `main`, `argc`, `argv` | the start of the program                                                   |
 
 The prefix is always there, so the function `printf` of a program is `f_printf`, and its variable `while` is
 `v_while`. No name starts with `_`. `zerg0` also writes `#line`, so an error of the C compiler names the file and
 the line of `src/compiler`. Generated C includes only `zerg.h`, which includes only `<stdbool.h>` and `<stdint.h>`.
+
+In `<t>`, a builtin type has its name, a `struct` or an `enum` is `<f>`, and a list is `list_<t>`, as in `list_int`. Only
+`items_list` is for a list of any type. In the C of `zerg`, all of these are `static`, and a file has only
+[those that it uses](architecture.md#the-items-of-a-list).
 
 [`zerg build -c`](architecture.md#zerg-build--c) puts the runtime and the program into one file. The headers of the
 runtime and its `static` names are then in the C of the program too, and none of them has a form of this table.
@@ -145,8 +152,8 @@ What C leaves open is never left to it:
   In the runtime in Zerg, one may hold operators on variables, constants and memory that it only reads, where no order
   shows, and a call of a `zg_` function that changes none of them.
 - **Memory** is read in the runtime in Zerg as the type that it was written as: an `int64_t`, a `const char *` for each
-  address, or a `uint8_t` for a byte of anything. `zerg.c` does not compile where a part of a `zg_str`, a `zg_box` or
-  the state has another place than the one that `str.zg` and `box.zg` use. The memory of a new `str` comes from
+  address, or a `uint8_t` for a byte of anything. `zerg.c` does not compile where a part of a `zg_str`, a `zg_text`, a
+  `zg_box` or the state has another place than the one that `str.zg` and `box.zg` use. The memory of a new `str` comes from
   `malloc`, so it has the type of what is written, and that of a new box has the type of the `box_` that is copied
   there.
 - **A function** never becomes a `void *`, which C17 does not allow: the generated C writes `empty_` into a box, and

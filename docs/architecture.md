@@ -256,6 +256,10 @@ what they hold, and count its owners:
   `str` owns it, and the step that uses it takes it over. A variable releases its `str` when it gets another value, when
   its block ends, and before a `return`, a `break` or a `continue` that leaves the block. In a `struct` or an `enum`,
   every `str` and every list follows the same rule.
+- `len(s)` and `byte_at(s, i)` only read, so `zerg` adds no owner to a `str` that is a variable or a field of one: it
+  calls `zg_len` and `zg_byte_at`, which take nothing over. When the other argument gives `s`, or a `struct` that holds
+  it, to a `&mut` parameter, as in `byte_at(s, f(s))`, the rule above holds, since the `str` from before the change is
+  the one to read. Every other `str`, such as an item of a list or a result, follows the rule too.
 - A list has a count of its owners too, and follows the same rule, so a copy is one more owner. A change makes a list
   of its own first when there is another owner, so no copy shows it. The room of a list doubles when it is full.
 - A `box_` of an `enum` that contains itself has one as well. Its content never changes, so it is never copied.
@@ -273,7 +277,7 @@ Every program is built with these files, as with more files after its own:
 | `int.zg`      | `+`, `-`, `*`, `//`, `%` and `**`    | `zg_add` to `zg_mod`, `zg_pow`, `zg_neg` | `zerg0` and `zerg` |
 | `bits.zg`     | `&`, `\|`, `^`, `~`, `<<` and `>>`   | `zg_and` to `zg_shr`                     | `zerg`             |
 | `unsigned.zg` | these for `uint`, `byte` and `rune`  | `zg_add_unsigned` to `zg_shr_unsigned`   | `zerg`             |
-| `str.zg`      | `len`, `byte_at` and `==` of a `str` | `f_len`, `f_byte_at` and `zg_same`       | `zerg0` and `zerg` |
+| `str.zg`      | `len`, `byte_at` and `==` of a `str` | `zg_len` to `zg_same`                    | `zerg0` and `zerg` |
 
 - A function whose name starts with `zg_`, or with `f_` for a builtin, has that name in C, and `zerg.h` declares it.
   These files see nothing of the program, and no program can import them.

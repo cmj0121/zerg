@@ -1,12 +1,17 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 cmj
 
-# The functions of a str that zerg.h declares. Each one takes over the strs that it is given. A parameter that is a str
-# would be released here by the compiler, which needs these functions for that, so each one is the address of a zg_str.
+# The functions of a str that zerg.h declares. Each one takes over the strs that it is given, but zg_len and zg_byte_at,
+# which only read one. A parameter that is a str would be released here by the compiler, which needs these functions for
+# that, so each one is the address of a zg_str.
 
 # Where a zg_str has its length and the address of its bytes. Its owners are before them, in the first 8 bytes.
 const LENGTH := 8
 const BYTES := 16
+
+pub fn zg_len(s: address) -> int {
+	return zg_load_int(zg_offset(s, LENGTH))
+}
 
 pub fn f_len(s: address) -> int {
 	length := zg_load_int(zg_offset(s, LENGTH))
@@ -14,11 +19,15 @@ pub fn f_len(s: address) -> int {
 	return length
 }
 
-pub fn f_byte_at(s: address, i: int) -> int {
+pub fn zg_byte_at(s: address, i: int) -> int {
 	if i < 0 or i >= zg_load_int(zg_offset(s, LENGTH)) {
 		zg_raise_error("str index out of range")
 	}
-	c := zg_load_byte(zg_offset(zg_load_address(zg_offset(s, BYTES)), i))
+	return zg_load_byte(zg_offset(zg_load_address(zg_offset(s, BYTES)), i))
+}
+
+pub fn f_byte_at(s: address, i: int) -> int {
+	c := zg_byte_at(s, i)
 	zg_drop(s)
 	return c
 }

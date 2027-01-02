@@ -189,6 +189,8 @@ zg_str *f_program_folder(void);
 // Tells whether path is a file below a folder, an empty one for the current folder. Each part of
 // path has the case it has on the disk; that of the folder does not matter.
 bool f_file_exists(zg_str *folder, zg_str *path);
+int64_t zg_len(void *s); // these two only read s, and leave it its owners
+int64_t zg_byte_at(void *s, int64_t i);
 int64_t f_len(void *s); // of a str, as in f_byte_at; str.zg has both
 int64_t f_byte_at(void *s, int64_t i);
 zg_str *f_slice(zg_str *s, int64_t from, int64_t to);

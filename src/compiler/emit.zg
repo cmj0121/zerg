@@ -1622,6 +1622,10 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 		}
 	}
 	code = indexes + code + places
+	if word == "len" or word == "byte_at" {
+		read := read_step(word, pos, code, args)
+		return read if read != ""
+	}
 	if scope.is_variant(src, pos, functions) {
 		typ := scope.type_at(functions, entry)
 		variant := token.text(src, syntax.called_name(src, pos))
@@ -1650,6 +1654,34 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 	return step(typ, pos, code, f"{called}({args})")
 }
 
+# The step of the len or the byte_at at pos, with the C of its arguments in code, when its str is a variable or a field
+# of one: then the runtime only reads the str, which needs no owner more for that. It is "" for any other str, and for
+# one that the other argument changes, since that would be read after the change.
+fn read_step(word: str, pos: int, code: str, args: str) -> str {
+	first := bytes.up_to(args, 0, ",")
+	start := f"zg_str *{first} = zg_keep("
+	return "" if not bytes.has_at(code, 0, start)
+	name := bytes.up_to(code, len(start), ");\n")
+	rest := slice(code, len(start) + len(name) + len(");\n"), len(code))
+	return "" if changes(rest, name)
+	return step("int", pos, rest, f"zg_{word}({name}{slice(args, len(first), len(args))})")
+}
+
+# Tells whether code gives the C place name, or a struct that holds it, to a &mut parameter. Nothing else changes a
+# str in an expression. No two such parameters take one variable, so no other name leads to this one.
+fn changes(code: str, name: str) -> bool {
+	mut end := 0
+	for end < len(name) {
+		end = end + len(bytes.up_to(name, end, "."))
+		holder := slice(name, 0, end)
+		if bytes.after_part(code, f"&{holder})") >= 0 or bytes.after_part(code, f"&{holder},") >= 0 {
+			return true
+		}
+		end = end + 1
+	}
+	return false
+}
+
 # The C of a call of a primitive that is one expression, or "" when called is none. An address in memory has the type of
 # data in a zg_str, since C may read a value only as the type that it was written as.
 fn primitive(called: str, args: str) -> str {
@@ -1668,7 +1700,7 @@ fn primitive(called: str, args: str) -> str {
 		"zg_store_int" => return f"*(int64_t *){first} = {second}"
 		"zg_store_address" => return f"*(const char **){first} = {second}"
 		"zg_store_byte" => return f"*(uint8_t *){first} = (uint8_t){second}"
-		"zg_same_bytes" => return f"{called}({args})"
+		"zg_same_bytes" | "zg_byte_at" => return f"{called}({args})"
 		_ => return ""
 	}
 }

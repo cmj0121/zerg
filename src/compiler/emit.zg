@@ -970,6 +970,11 @@ fn typed(last: str, typ: str) -> str {
 		# Two plain numbers make one expression, which C computes as an int64_t without the U.
 		return f"uint:U{step_name(last)}:"
 	}
+	if found == "float" and bytes.has_at(step_name(last), 0, "INT64_C(") {
+		# C divides two plain numbers as int64_ts without the ".0".
+		name := step_name(last)
+		return f"float:{slice(name, 8, len(name) - 1)}.0:"
+	}
 	mut exponent := found
 	if found == "float" {
 		exponent = "int"
@@ -1519,7 +1524,7 @@ fn operand(src: str, pos: int, functions: str, variables: str) -> str {
 	if scan.is_hex(src, pos) {
 		return step("number", pos, "", f"(number\t)UINT64_C(0x0{integer.hex_digits(word)})")
 	}
-	return step("float", pos, "", word) if bytes.is_digit(c) and scan.is_float(src, pos)
+	return constant_step(src, pos, f"float:{word}") if bytes.is_digit(c) and scan.is_float(src, pos)
 	return f"number:INT64_C({word}):" if bytes.is_digit(c) and is_plain(src)
 	return step("number", pos, "", f"{word}_number\t") if bytes.is_digit(c)
 	if c == 34 {
@@ -1570,6 +1575,10 @@ fn constant_step(src: str, pos: int, value: str) -> str {
 	typ := scope.type_at(value, 0)
 	word := slice(value, len(typ) + 1, len(value))
 	return step(typ, pos, literal(word, str(pos)), f"&l{pos}") if typ == "str"
+	if typ == "float" and is_plain(src) {
+		return f"float:({word}):" if integer.is_minus(word)
+		return f"float:{word}:"
+	}
 	return step(typ, pos, "", word) if typ == "bool" or typ == "float"
 	if typ == "int" and is_plain(src) {
 		return f"int:({below(word)}):" if integer.is_minus(word)
@@ -1609,7 +1618,7 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 			places = places + place_code(item)
 			args = args + f"&{place_name(item)}"
 		} else {
-			value := typed(given(src, at, functions, variables), typ)
+			value := rounded(at, typed(given(src, at, functions, variables), typ))
 			found = step_type(value)
 			code = code + step_code(value)
 			args = args + step_name(value)
@@ -1654,6 +1663,16 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 	return step(typ, pos, code, f"{called}({args})")
 }
 
+# The step last as an argument that starts at pos. In a file of the runtime, a float may be an operator of C, and the
+# one that takes it would be in the same expression: then a C compiler may join a '*' and a '+', and round only once.
+# So it gets a variable.
+fn rounded(pos: int, last: str) -> str {
+	if step_type(last) == "float" and bytes.has_at(step_name(last), 0, "(") {
+		return step("float", pos, step_code(last), step_name(last))
+	}
+	return last
+}
+
 # The step of the len or the byte_at at pos, with the C of its arguments in code, when its str is a variable or a field
 # of one: then the runtime only reads the str, which needs no owner more for that. It is "" for any other str, and for
 # one that the other argument changes, since that would be read after the change.
@@ -1686,6 +1705,12 @@ fn changes(code: str, name: str) -> bool {
 # address in memory has the type of data in a zg_str, since C may read a value only as the type that it was written as.
 fn primitive(called: str, args: str) -> str {
 	return "" if not bytes.has_at(called, 0, "zg_")
+	match called {
+		"zg_unchecked_neg_float" => return f"-{args}"
+		"zg_unchecked_int_to_float" | "zg_unchecked_uint_to_float" => return f"(double){args}"
+		"zg_unchecked_float_to_int" | "zg_unchecked_uint_to_int" => return f"(int64_t){args}"
+		"zg_unchecked_int_to_uint" => return f"(uint64_t){args}"
+	}
 	return bytes.replace(args, ",", f" {unchecked(called)}") if bytes.has_at(called, 0, scope.UNCHECKED)
 	first := bytes.up_to(args, 0, ",")
 	mut second := ""
@@ -1705,7 +1730,7 @@ fn primitive(called: str, args: str) -> str {
 	}
 }
 
-# The operator of C that the function called of the runtime is, for an int and for a uint.
+# The operator of C that the function called of the runtime is, for an int, a uint and a float.
 fn unchecked(called: str) -> str {
 	name := bytes.up_to(called, len(scope.UNCHECKED), "_")
 	match name {

@@ -5,8 +5,8 @@
 # Proves that the primitives of the runtime do the same in the C of zerg0 and in that of zerg, and so does the
 # arithmetic of src/runtime/int.zg, also with the largest and the smallest int, and src/runtime/str.zg. Then it proves
 # that no owner of a str is forgotten, when zerg reads a str without an owner more, the primitives and the operators
-# that only zerg has, also of a uint, a byte and a rune, and that no program can call a primitive. It runs from the root
-# of the repository, after make build.
+# that only zerg has, also of a uint, a byte, a rune and a float, that no compiler joins two operations on floats, and
+# that no program can call a primitive. It runs from the root of the repository, after make build.
 set -eu
 unset ZERG_DEBUG_CC # as a user runs zerg
 
@@ -42,6 +42,14 @@ for name in add sub mul div mod and or xor; do
 done >>more
 for name in shl shr; do
 	printf 'pub fn uint_%s(a: uint, b: int) -> uint {\n\treturn zg_unchecked_%s_uint(a, b)\n}\n\n' "$name" "$name"
+done >>more
+for name in add sub mul div; do
+	printf 'pub fn float_%s(a: float, b: float) -> float {\n\treturn zg_unchecked_%s_float(a, b)\n}\n\n' "$name" "$name"
+done >>more
+printf 'pub fn float_neg(a: float) -> float {\n\treturn zg_unchecked_neg_float(a)\n}\n\n' >>more
+for types in "int float" "uint float" "float int" "uint int" "int uint"; do
+	set -- $types
+	printf 'pub fn %s_to_%s(n: %s) -> %s {\n\treturn zg_unchecked_%s_to_%s(n)\n}\n\n' "$1" "$2" "$1" "$2" "$1" "$2"
 done >>more
 printf '# The primitives that only zerg has.\n\n' | cat - more | sed '$d' >src/std/more.zg
 
@@ -939,17 +947,411 @@ operators byte 8 255 254 128
 operators rune 32 4294967295 4294967294 2147483648
 echo "ok    the operators of a uint, a byte and a rune"
 
+# The conversions between the integer types, which unsigned.zg has too. An error has no place yet.
+cat >integers.zg <<'END'
+# It converts arg(1), an int, to the type arg(0), or from a uint when arg(0) has "uint " in front. "wide" adds 2 ** 63.
+import "more"
+
+fn main() {
+	n := number(arg(1))
+	mut u := uint(0)
+	if n >= 0 {
+		u = uint(n)
+	}
+	if arg(2) == "wide" {
+		u = u + 9223372036854775808
+	}
+	match arg(0) {
+		"uint" => print uint(n)
+		"byte" => print byte(n)
+		"rune" => print uint(rune(n))
+		"uint int" => print int(u)
+		"uint byte" => print byte(u)
+		"uint rune" => print uint(rune(u))
+		"rune byte" => print byte(rune(u))
+		"byte int" => print int(byte(u))
+		"uint_to_int" => print more.uint_to_int(u)
+		"int_to_uint" => print more.int_to_uint(n)
+	}
+}
+
+END
+sed -n '/^# The int that s is/,$p' main.zg >>integers.zg
+bin/zerg integers.zg -o integers || fail "zerg does not build the program of the conversions"
+programs=integers
+while IFS=: read -r name n wide result; do
+	case $result in
+	!*) gives 2 "runtime error: ${result#!}" "$name" "$n" "$wide" ;;
+	*) gives 0 "$result" "$name" "$n" "$wide" ;;
+	esac
+done <<END
+uint:0::0
+uint:$max::$max
+uint:-1::!uint overflow
+uint:$min::!uint overflow
+byte:255::255
+byte:256::!byte overflow
+byte:$max::!byte overflow
+byte:-1::!byte overflow
+byte:$min::!byte overflow
+rune:4294967295::4294967295
+rune:4294967296::!rune overflow
+rune:-1::!rune overflow
+uint int:$max::$max
+uint int:0:wide:!int overflow
+uint int:$max:wide:!int overflow
+uint byte:255::255
+uint byte:256::!byte overflow
+uint byte:$max:wide:!byte overflow
+uint rune:4294967295::4294967295
+uint rune:4294967296::!rune overflow
+rune byte:255::255
+rune byte:256::!byte overflow
+byte int:255::255
+uint_to_int:$max::$max
+int_to_uint:$max::$max
+int_to_uint:-1::$umax
+int_to_uint:$min::$uhalf
+END
+echo "ok    the conversions between the integer types"
+
+# float.zg, and the primitives of a float. The text of a float has the fewest digits that no other float is nearer to,
+# so two that differ in one bit have two texts.
+cat >floats.zg <<'END'
+# It prints arg(1) and arg(2) under the operation arg(0). A float is a name, or <n>p<e> for n * 2 ** e.
+import "more"
+import "strings"
+
+fn main() {
+	name := arg(0)
+	s := arg(1)
+	match name {
+		"float(int)" => print float(number(s))
+		"int_to_float" => print more.int_to_float(number(s))
+		"float(uint)" => print float(wide(s))
+		"uint_to_float" => print more.uint_to_float(wide(s))
+		"float(rune)" => print float(rune(wide(s)))
+		"float(byte)" => print float(byte(wide(s)))
+		"**" => {
+			a := real(s)
+			b := number(arg(2))
+			print a ** b
+		}
+		_ => two(name, real(s), real(arg(2)))
+	}
+}
+
+fn two(name: str, a: float, b: float) {
+	match name {
+		"+" => print a + b
+		"-" => print a - b
+		"*" => print a * b
+		"/" => print a / b
+		"//" => print a // b
+		"neg" => print -a
+		"add" => print more.float_add(a, b)
+		"sub" => print more.float_sub(a, b)
+		"mul" => print more.float_mul(a, b)
+		"div" => print more.float_div(a, b)
+		"unchecked_neg" => print more.float_neg(a)
+		"float_to_int" => print more.float_to_int(a)
+	}
+}
+
+fn real(s: str) -> float {
+	match s {
+		"" => return 0.0
+		"-0" => return -0.0
+		"Inf" => return 1.0 / 0.0
+		"-Inf" => return -1.0 / 0.0
+		"NaN" => return 0.0 / 0.0
+		"most" => return 1.7976931348623157e308
+		"-most" => return -1.7976931348623157e308
+		"least" => return 5e-324
+	}
+	at := strings.find(s, "p", 0)
+	return float(number(s)) if at < 0
+	return float(number(slice(s, 0, at))) * 2.0 ** number(slice(s, at + 1, len(s)))
+}
+
+# A number up to the largest uint.
+fn wide(s: str) -> uint {
+	mut n := uint(0)
+	for i in 0..len(s) {
+		n = n * 10 + uint(byte_at(s, i) - 48)
+	}
+	return n
+}
+
+END
+sed -n '/^# The int that s is/,$p' main.zg >>floats.zg
+bin/zerg floats.zg -o floats || fail "zerg does not build the program of a float"
+programs=floats
+while read -r name a b result; do
+	case $result in
+	!*)
+		why=${result#!}
+		shown=${why#*;}
+		code=0
+		said=$(./floats "$name" "$a" "$b" 2>&1) || code=$?
+		[ "$code" = 2 ] || fail "$name $a $b: it exits $code, and says: $said"
+		case $said in
+		floats.zg:[1-9]*": ${why%%;*}: a // b: $shown") ;;
+		*) fail "$name $a $b: it says: $said" ;;
+		esac
+		;;
+	*) gives 0 "$result" "$name" "$a" "$b" ;;
+	esac
+done <<'END'
++ 1p0 1p-53 1.0
++ 1p0 3p-53 1.0000000000000004
++ most most Inf
++ most 1p969 1.7976931348623157e308
++ most 1p970 Inf
++ Inf -Inf NaN
++ Inf -most Inf
++ NaN 1 NaN
++ -0 -0 -0.0
++ -0 0 0.0
++ least least 1e-323
++ 1p53 1 9007199254740992.0
+- 1p0 1p-54 1.0
+- 1p0 1p-53 0.9999999999999999
+- -most most -Inf
+- Inf Inf NaN
+- 1 1 0.0
+- -0 0 -0.0
+- 0 0 0.0
+- 3p-1074 1p-1073 5e-324
+* most 2 Inf
+* 1p-537 1p-537 5e-324
+* 1p-538 1p-537 0.0
+* 3p-538 1p-537 1e-323
+* least 1p-1 0.0
+* least 3p-1 1e-323
+* Inf 0 NaN
+* -1 0 -0.0
+* -0 -5 0.0
+* Inf -2 -Inf
+* NaN 0 NaN
+* 134217729 134217729 1.801439877791744e16
+/ 1 0 Inf
+/ -1 0 -Inf
+/ 1 -0 -Inf
+/ 0 0 NaN
+/ Inf Inf NaN
+/ 1 3 0.3333333333333333
+/ 1 Inf 0.0
+/ -1 Inf -0.0
+/ least 2 0.0
+/ 3p-1074 2 1e-323
+/ most 1p-1 Inf
+/ 1p-1022 3 7.41691286169067e-309
+/ NaN 1 NaN
+neg 0 0 -0.0
+neg -0 0 0.0
+neg Inf 0 -Inf
+neg -Inf 0 Inf
+neg NaN 0 NaN
+neg most 0 -1.7976931348623157e308
+neg least 0 -5e-324
+// 7 2 3
+// -7 2 -4
+// 7 -2 -3
+// -7 -2 4
+// -8 2 -4
+// 8 -2 -4
+// 1 3 0
+// -1 3 -1
+// 1 -3 0
+// -0 3 0
+// least -2 0
+// least 2 0
+// -1 Inf 0
+// 1 Inf 0
+// 1 -Inf 0
+// 1p63 1 !int overflow;9.223372036854776e18 // 1.0
+// 4611686018427387904 2 2305843009213693952
+// 9007199254740991p10 1 9223372036854774784
+// -1p63 1 -9223372036854775808
+// -9007199254740991p10 1 -9223372036854774784
+// -4503599627370497p11 1 !int overflow;-9.223372036854778e18 // 1.0
+// 1p63 -1 -9223372036854775808
+// -1p63 -1 !int overflow;-9.223372036854776e18 // -1.0
+// 9007199254740991p10 -1 -9223372036854774784
+// 1p64 1 !int overflow;1.8446744073709552e19 // 1.0
+// 1p63 1p-1 !int overflow;9.223372036854776e18 // 0.5
+// 4503599627370497p-1 1 2251799813685248
+// -4503599627370497p-1 1 -2251799813685249
+// most 1 !int overflow;1.7976931348623157e308 // 1.0
+// -Inf 1 !int overflow;-Inf // 1.0
+// Inf -1 !int overflow;Inf // -1.0
+// Inf Inf !NaN is not an int;Inf // Inf
+// NaN 1 !NaN is not an int;NaN // 1.0
+// 1 NaN !NaN is not an int;1.0 // NaN
+// 1 0 !division by zero;1.0 // 0.0
+// -1 -0 !division by zero;-1.0 // -0.0
+// 0 0 !division by zero;0.0 // 0.0
+// NaN 0 !division by zero;NaN // 0.0
+** 2 0 1.0
+** 0 0 1.0
+** NaN 0 1.0
+** Inf 0 1.0
+** -0 0 1.0
+** 0 -1 Inf
+** -0 -1 -Inf
+** -0 3 -0.0
+** -0 2 0.0
+** -0 -3 -Inf
+** Inf -1 0.0
+** -Inf 3 -Inf
+** -Inf -3 -0.0
+** NaN 1 NaN
+** 2 10 1024.0
+** -2 3 -8.0
+** 2 1023 8.98846567431158e307
+** 2 1024 Inf
+** -2 1025 -Inf
+** 2 -1 0.5
+** 2 -1022 2.2250738585072014e-308
+** 2 -1023 1.1125369292536007e-308
+** 2 -1074 5e-324
+** 2 -1075 0.0
+** -2 -1073 -1e-323
+** 3 40 1.2157665459056929e19
+** 3 -40 8.225263339969959e-20
+** 10 308 1.0000000000000006e308
+** 10 309 Inf
+** 10 -308 9.999999999999994e-309
+** 10 -323 1e-323
+** 10 -324 0.0
+** 1p-1 1074 5e-324
+** 1p-1 1075 0.0
+** 1 9223372036854775807 1.0
+** -1 9223372036854775807 -1.0
+** -1 -9223372036854775808 1.0
+** -1 -9223372036854775807 -1.0
+** 1 -9223372036854775808 1.0
+** 2 -9223372036854775808 0.0
+** 2 9223372036854775807 Inf
+** 1p-1 -9223372036854775808 Inf
+** 4503599627370497p-52 9223372036854775807 Inf
+** 4503599627370497p-52 4503599627370496 2.718281808182473
+** 9007199254740991p-53 -4503599627370496 1.6487212768341104
+** most 1 1.7976931348623157e308
+** most -1 5.562684646268003e-309
+** least -1 Inf
+** least 2 0.0
+float(int) 0 0 0.0
+float(int) 9223372036854775807 0 9.223372036854776e18
+float(int) -9223372036854775808 0 -9.223372036854776e18
+float(int) -9223372036854775807 0 -9.223372036854776e18
+float(int) 9007199254740993 0 9007199254740992.0
+float(int) 9007199254740995 0 9007199254740996.0
+float(int) -9007199254740993 0 -9007199254740992.0
+float(int) 9223372036854775295 0 9.223372036854775e18
+float(int) 9223372036854775296 0 9.223372036854776e18
+float(uint) 0 0 0.0
+float(uint) 9223372036854775807 0 9.223372036854776e18
+float(uint) 9223372036854775808 0 9.223372036854776e18
+float(uint) 9223372036854776832 0 9.223372036854776e18
+float(uint) 9223372036854776833 0 9.223372036854778e18
+float(uint) 18446744073709551615 0 1.8446744073709552e19
+float(uint) 18446744073709550591 0 1.844674407370955e19
+float(uint) 18446744073709550592 0 1.8446744073709552e19
+float(rune) 4294967295 0 4294967295.0
+float(byte) 255 0 255.0
+int_to_float 0 0 0.0
+int_to_float 9223372036854775807 0 9.223372036854776e18
+int_to_float -9223372036854775808 0 -9.223372036854776e18
+int_to_float -9223372036854775807 0 -9.223372036854776e18
+int_to_float 9007199254740993 0 9007199254740992.0
+int_to_float 9007199254740995 0 9007199254740996.0
+uint_to_float 0 0 0.0
+uint_to_float 9223372036854775807 0 9.223372036854776e18
+uint_to_float 9223372036854775808 0 9.223372036854776e18
+uint_to_float 9223372036854776832 0 9.223372036854776e18
+uint_to_float 9223372036854776833 0 9.223372036854778e18
+uint_to_float 18446744073709551615 0 1.8446744073709552e19
+add 1p0 1p-53 1.0
+add 1p0 3p-53 1.0000000000000004
+add most most Inf
+add most 1p969 1.7976931348623157e308
+add most 1p970 Inf
+add Inf -Inf NaN
+sub 1p0 1p-54 1.0
+sub 1p0 1p-53 0.9999999999999999
+sub -most most -Inf
+sub Inf Inf NaN
+sub 1 1 0.0
+sub -0 0 -0.0
+mul most 2 Inf
+mul 1p-537 1p-537 5e-324
+mul 1p-538 1p-537 0.0
+mul 3p-538 1p-537 1e-323
+mul least 1p-1 0.0
+mul least 3p-1 1e-323
+div 1 0 Inf
+div -1 0 -Inf
+div 1 -0 -Inf
+div 0 0 NaN
+div Inf Inf NaN
+div 1 3 0.3333333333333333
+unchecked_neg 0 0 -0.0
+unchecked_neg -0 0 0.0
+unchecked_neg Inf 0 -Inf
+unchecked_neg -Inf 0 Inf
+unchecked_neg NaN 0 NaN
+unchecked_neg most 0 -1.7976931348623157e308
+float_to_int 3p-1 0 1
+float_to_int -3p-1 0 -1
+float_to_int -0 0 0
+float_to_int least 0 0
+float_to_int -1p63 0 -9223372036854775808
+float_to_int 9007199254740991p10 0 9223372036854774784
+END
+echo "ok    the operators and the conversions of a float"
+
+# Clang joins a '*' and a '+' of one expression of C, where the processor can do both at once, as an arm64 can. That
+# rounds once, so a - b below is what the '*' rounds away, and not 0. This runtime writes the two in one line. Its -a is
+# 1 / 2 with two plain numbers, which C would divide as ints.
+mkdir joined
+cp -R bin src joined
+awk '/^pub fn zg_sub_float\(/ { inside = 1; print; next }
+	inside && /return/ { print "\treturn zg_unchecked_sub_float(zg_unchecked_mul_float(a, b), zg_unchecked_mul_float(a, b))"; inside = 0; next }
+	/return zg_unchecked_neg_float\(a\)/ { print "\treturn zg_unchecked_div_float(1, 2)"; next }
+	{ print }' "$root/src/runtime/float.zg" >joined/src/runtime/float.zg
+cat >joined/main.zg <<'END'
+fn main() {
+	a := 0.1
+	b := 0.3
+	print a - b
+	print -a
+}
+END
+(cd joined && bin/zerg main.zg -o ../not_joined) || fail "zerg does not build the program of two operations"
+programs=not_joined
+gives 0 "$(printf '0.0\n0.5')"
+joined/bin/zerg build -c joined/main.zg -o joined.c || fail "zerg does not write the C of two operations"
+sed -n '/^double zg_sub_float(double v_a, double v_b) {/,/^}/p' joined.c | grep '\*.*[-*].*\*' &&
+	fail "two operations on floats are in one expression"
+echo "ok    no compiler joins two operations on floats"
+
 # zerg does not ask cc to optimize, so a step for each value would make an operator of the runtime slow: it is one
 # expression.
 bin/zerg build -c rest.zg -o rest.c || fail "zerg does not write the C of the operators"
 sed -n '/^int64_t zg_and(int64_t v_a, int64_t v_b) {/,$p' rest.c >bits.c
 grep -qF 'return (v_a & v_b);' bits.c || fail "zg_and is no single expression: $(sed '/^}/q' bits.c)"
-for name in zg_add_unsigned zg_byte_at f_byte_at; do
+for name in zg_add_unsigned zg_div_float zg_byte_at f_byte_at; do
 	grep -q "^u*int64_t $name(" bits.c || fail "$name is not after bits.zg"
 done
 grep '^\(u*int64_t \|bool \|void \*\)t[0-9]* =' bits.c >steps &&
 	fail "bits.zg, unsigned.zg and str.zg have steps in C: $(cat steps)"
-echo "ok    bits.zg, unsigned.zg and str.zg have no step in C"
+for name in add sub mul; do
+	sed -n "/^double zg_${name}_float(/,/^}/p" bits.c | grep -q '^return (v_a [-+*] v_b);$' ||
+		fail "zg_${name}_float is no single expression"
+done
+echo "ok    bits.zg, unsigned.zg and str.zg have no step in C, nor has an operator of a float"
 
 # Every primitive that zerg knows is in the files above, and unknown to a program.
 sed -n '/^pub const RUNTIME/,/^)/p' "$root/src/compiler/scope.zg" |

@@ -61,7 +61,7 @@ refuses() {
 	code=0
 	"$2" main.zg -o main >said 2>&1 || code=$?
 	[ "$code" = 1 ] || fail "$1: zerg exits $code"
-	[ "$(cat said)" = "no runtime: zerg looks for zerg.c, zerg.h, int.zg, bits.zg, unsigned.zg and str.zg in ../lib/zerg and ../src/runtime, from its own folder" ] ||
+	[ "$(cat said)" = "no runtime: zerg looks for zerg.c, zerg.h, int.zg, bits.zg, unsigned.zg, float.zg and str.zg in ../lib/zerg and ../src/runtime, from its own folder" ] ||
 		fail "$1: zerg says: $(cat said)"
 	[ ! -e main ] || fail "$1: zerg writes a program"
 	echo "ok    $1"
@@ -171,7 +171,7 @@ rm -r src lib io.zg
 # The builtin cc looks for the same files as zerg does.
 printf 'fn main() {\n\tprint cc("", "../lib/zerg", "none")\n}\n' >calls_cc.zg
 "$prefix/bin/zerg" calls_cc.zg -o "$prefix/bin/calls_cc"
-for file in int.zg bits.zg unsigned.zg str.zg zerg.h; do
+for file in int.zg bits.zg unsigned.zg float.zg str.zg zerg.h; do
 	mv "$prefix/lib/zerg/$file" .
 	refuses "a runtime without $file" "$prefix/bin/zerg"
 	[ "$("$prefix/bin/calls_cc")" = -1 ] || fail "a runtime without $file: the builtin cc finds one"

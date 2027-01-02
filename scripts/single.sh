@@ -75,7 +75,7 @@ refuses "a folder that is not there" 2 main.zg work/none/a.c
 # A zerg without a runtime beside it.
 mkdir alone
 cp "$zerg" alone/zerg
-echo "no runtime: zerg looks for zerg.c, zerg.h, int.zg, bits.zg, unsigned.zg and str.zg in ../lib/zerg and ../src/runtime, from its own folder" >want
+echo "no runtime: zerg looks for zerg.c, zerg.h, int.zg, bits.zg, unsigned.zg, float.zg and str.zg in ../lib/zerg and ../src/runtime, from its own folder" >want
 echo 'fn main() {}' >empty.zg
 (
 	zerg=$dir/alone/zerg

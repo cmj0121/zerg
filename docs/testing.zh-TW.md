@@ -27,6 +27,7 @@ SPDX-FileCopyrightText: 2026 cmj
 | `make objects`    | 證明程式的每個檔案都成為各自的目的檔                                                         |
 | `make cache`      | 證明建置只從快取取用沒有改變的檔案，而且結果相同                                             |
 | `make primitives` | 證明 `zerg0` 與 `zerg` 的 [primitive](architecture.zh-TW.md#以-zerg-寫成的-runtime) 行為相同 |
+| `make items`      | 證明每種項目型別的 list 的 `==`、文字與釋放，而且 C 中沒有其他的項目型別                     |
 | `make run`        | 證明 `zerg run` 與先建置再執行的結果相同，而且不留下任何檔案                                 |
 | `make testfiles`  | 證明 `zerg test` 執行哪些測試、如何回報每一個，而且不留下任何檔案                            |
 | `make files`      | 證明 `io` 讀寫整個檔案，而且 `str` 一定是 UTF-8                                              |
@@ -54,7 +55,7 @@ SPDX-FileCopyrightText: 2026 cmj
 它也執行去除 sugar 後的範例、compiler 與 `testdata/run` 的每個測試。
 
 `testdata` 中的測試是私有 submodule，所以 GitHub CI 只執行 `make grammar`，並在 Linux 上以 GCC 與 Clang
-執行 `make build selfhost anywhere failures objects cache primitives run testfiles files print fmt desugar vim examples`
+執行 `make build selfhost anywhere failures objects cache primitives items run testfiles files print fmt desugar vim examples`
 與 `make explain gate limits contract single`，最後執行 `scripts/lint.sh`。
 `zerg-testdata` 的 CI 每週以相同的 compiler 執行這些測試，也包括 macOS。
 `scripts/with-cc.sh gcc make programs` 以指定的 C compiler 作為 `cc` 執行一個指令。

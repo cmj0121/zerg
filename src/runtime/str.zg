@@ -14,6 +14,13 @@ const HEAD := 24
 # A longer str would have a size that is no int.
 const LONGEST := 9223372036854775782
 
+# Where a zg_text has the address of its bytes, how many it has, and how many it has room for. A longer one is not made,
+# since the room doubles.
+const DATA := 0
+const SIZE := 8
+const ROOM := 16
+const WIDEST := 4611686018427387891
+
 # Where the state of the runtime has the number of values that are not released.
 const LIVE := 0
 
@@ -69,6 +76,38 @@ pub fn zg_join(a: address, b: address) -> address {
 	zg_copy_bytes(zg_offset(bytes, size), zg_load_address(zg_offset(b, BYTES)), more)
 	zg_drop(a)
 	zg_drop(b)
+	return s
+}
+
+# Adds s to the end of the zg_text at text. Its room doubles, so the time of many calls grows only with what they add.
+pub fn zg_add_text(text: address, s: address) {
+	size := zg_load_int(zg_offset(text, SIZE))
+	more := zg_load_int(zg_offset(s, LENGTH))
+	if more > zg_unchecked_sub(WIDEST, size) {
+		zg_raise_error("str too long")
+	}
+	to := zg_unchecked_add(size, more)
+	if to > zg_load_int(zg_offset(text, ROOM)) {
+		room := zg_unchecked_mul(to, 2)
+		wider := zg_allocate(room)
+		if size > 0 {
+			zg_copy_bytes(wider, zg_load_address(zg_offset(text, DATA)), size)
+			zg_free(zg_load_address(zg_offset(text, DATA)))
+		}
+		zg_store_address(zg_offset(text, DATA), wider)
+		zg_store_int(zg_offset(text, ROOM), room)
+	}
+	if more > 0 {
+		zg_copy_bytes(zg_offset(zg_load_address(zg_offset(text, DATA)), size), zg_load_address(zg_offset(s, BYTES)), more)
+	}
+	zg_store_int(zg_offset(text, SIZE), to)
+	zg_drop(s)
+}
+
+# The str of the zg_text at text, to which something was added. Its own memory is free then.
+pub fn zg_end_text(text: address) -> address {
+	s := zg_str_of(zg_load_address(zg_offset(text, DATA)), zg_load_int(zg_offset(text, SIZE)))
+	zg_free(zg_load_address(zg_offset(text, DATA)))
 	return s
 }
 

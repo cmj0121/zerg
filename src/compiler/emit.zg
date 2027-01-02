@@ -21,7 +21,6 @@ import "pkg:type"
 # A struct is a C struct, and a variable of C holds all of it. It owns each str and each list in it, as a
 # variable does its own: keep_ adds an owner to each of them, drop_ takes one away, text_ gives the
 # str(x) of the struct it takes over, and same_ tells whether the two that it takes over are equal.
-# items_ tells a list how to do the same with an item, by its place.
 #
 # An enum is a C struct too, with the same functions: v_case is the place of its variant, and v_held a
 # union with one struct for each variant that holds something. v_0 is the first value in that.
@@ -82,7 +81,7 @@ fn with_type(typ: str, functions: str, code: str) -> str {
 	return (
 		before + f"{declared}{c_type(typ)}keep_{name}({c_type(typ)}v_all);\n"
 		+ f"void drop_{name}({c_type(typ)}v_all);\nzg_str *text_{name}({c_type(typ)}v_all);\n"
-		+ f"bool same_{name}({c_type(typ)}v_all, {c_type(typ)}v_other);\n{type_items(name)}"
+		+ f"bool same_{name}({c_type(typ)}v_all, {c_type(typ)}v_other);\n"
 	)
 }
 
@@ -181,31 +180,6 @@ fn type_functions(typ: str, keeps: str, drops: str, texts: str, sames: str) -> s
 		+ drops + "}\nzg_str *text_" + name + taken + texts + "}\nbool same_" + name + "(" + c_type(typ) + "v_all, "
 		+ c_type(typ) + "v_other) {\n"
 		+ unused("v_all") + unused("v_other") + sames + "return t0;\n}\n"
-		+ item_functions(name)
-	)
-}
-
-# The C that declares what tells the runtime how to hold items of the type with the C name.
-fn type_items(name: str) -> str {
-	taken := f"_{name}(const void *v_item);\n"
-	return (
-		f"void item_keep{taken}void item_drop{taken}"
-		+ f"bool item_same_{name}(const void *v_item, const void *v_other);\n"
-		+ f"zg_str *item_text{taken}extern const zg_items items_{name};\n"
-	)
-}
-
-# The C of what type_items declares.
-fn item_functions(name: str) -> str {
-	taken := "_" + name + "(const void *v_item) {\n"
-	item := f"_{name}(*(const type_{name} *)v_item)"
-	other := f"_{name}(*(const type_{name} *)v_other)"
-	return (
-		"void item_keep" + taken + "keep" + item + ";\n}\nvoid item_drop" + taken + "drop" + item
-		+ ";\n}\nbool item_same_" + name + "(const void *v_item, const void *v_other) {\nreturn same_" + name + "(keep"
-		+ item + ", keep" + other + ");\n}\nzg_str *item_text" + taken + "return text_" + name + "(keep" + item
-		+ ");\n}\nconst zg_items items_" + name + " = {sizeof(type_" + name + "), item_keep_" + name + ", item_drop_"
-		+ name + ", item_same_" + name + ", item_text_" + name + "};\n"
 	)
 }
 
@@ -327,6 +301,135 @@ fn kept(name: str, typ: str) -> str {
 	return f"zg_keep_list({name})" if scope.is_list(typ)
 	return f"keep_{c_defined(typ)}({name})" if scope.is_defined(typ)
 	return name
+}
+
+# ---- Items ----
+#
+# A list is the same in C whatever its items are, so what depends on them is written here: items_ tells the runtime how
+# to hold one, same_list_ compares two lists, and text_list_ gives the text of one. Each C file has only those that it
+# uses, as static. Each use has a tab before the name, which no other C of a function has.
+const USED := "\t"
+
+# The items of what zg_read_bytes gives.
+const BYTE := "byte"
+
+# The names that code uses, with names before them, each between two ":". What the C of a name uses itself comes before
+# that name.
+pub fn list_names(code: str, names: str) -> str {
+	mut all := names
+	mut at := len(bytes.up_to(code, 0, USED))
+	for at < len(code) {
+		mut end := at + len(USED)
+		for bytes.is_word(byte_at(code, end)) {
+			end = end + 1
+		}
+		name := slice(code, at + len(USED), end)
+		if not scope.has(all, name) {
+			all = f"{list_names(list_function(name), all)}{name}:"
+		}
+		at = end + len(bytes.up_to(code, end, USED))
+	}
+	return all
+}
+
+# The C of each of these names, from pos on.
+pub fn list_functions(names: str, pos: int) -> str {
+	mut all := ""
+	mut at := pos
+	for at < len(names) {
+		name := bytes.up_to(names, at, ":")
+		all = all + list_function(name)
+		at = at + len(name) + 1
+	}
+	return all
+}
+
+# The C of one name of list_names.
+fn list_function(name: str) -> str {
+	return item_table(slice(name, 6, len(name))) if bytes.has_at(name, 0, "items_")
+	typ := item_type(slice(name, 10, len(name)))
+	return same_items(name, typ) if bytes.has_at(name, 0, "same_list_")
+	return text_items(name, typ)
+}
+
+fn text_items(name: str, typ: str) -> str {
+	return (
+		"static zg_str *" + name + "(zg_list *v_all) {\nzg_text t0 = {0, 0, 0};\n"
+		+ literal("[", "0") + literal(", ", "1") + literal("]", "2")
+		+ "zg_add_text(&t0, &l0);\nfor (int64_t n0 = 0; n0 < v_all->len; n0++) {\nif (n0 > 0) {\nzg_add_text(&t0, &l1);\n}\n"
+		+ f"zg_add_text(&t0, {item_text(typ)});\n" + "}\n"
+		+ "zg_add_text(&t0, &l2);\nzg_drop_list(v_all);\nreturn zg_end_text(&t0);\n}\n"
+	)
+}
+
+fn same_items(name: str, typ: str) -> str {
+	same := compared("==", typ, kept(listed_item("v_all", typ), typ), kept(listed_item("v_other", typ), typ))
+	return (
+		"static bool " + name + "(zg_list *v_all, zg_list *v_other) {\n"
+		+ "bool t0 = v_all->len == v_other->len;\n"
+		+ "for (int64_t n0 = 0; t0 && n0 < v_all->len; n0++) {\nt0 = " + same + ";\n}\n"
+		+ "zg_drop_list(v_all);\nzg_drop_list(v_other);\nreturn t0;\n}\n"
+	)
+}
+
+# The text of an item as that of its list has it.
+fn item_text(typ: str) -> str {
+	item := kept(listed_item("v_all", typ), typ)
+	return f"zg_quote({item})" if typ == "str"
+	return f"{as_text(typ)}{item})"
+}
+
+# The item at n0 of the list with this C name.
+fn listed_item(from: str, typ: str) -> str {
+	return f"*({c_type(typ)}*)zg_item({from}, n0)"
+}
+
+# The C of items_ for the type with the C name, and of the functions that it has for a type with owners.
+fn item_table(name: str) -> str {
+	mut typ := "list[]"
+	if name != "list" {
+		typ = item_type(name)
+	}
+	table := "static const zg_items items_" + name + " = {sizeof(" + c_type(typ) + "), "
+	return table + "0, 0};\n" if not has_owner(typ)
+	item := f"*({c_type(typ)}const *)v_item"
+	start := f"static void item_keep_{name}"
+	taken := "(const void *v_item) {\n"
+	return (
+		start + taken + kept(item, typ) + ";\n}\nstatic void item_drop_" + name + taken + release(item, typ) + "}\n"
+		+ table + f"item_keep_{name}, item_drop_{name}" + "};\n"
+	)
+}
+
+# What a name of list_names has for the item type typ.
+fn c_item(typ: str) -> str {
+	return f"list_{c_item(scope.item_of(typ))}" if scope.is_list(typ)
+	return c_defined(typ) if scope.is_defined(typ)
+	return typ
+}
+
+# The type that c_item gives this name. What it defines starts as c_name tells: each part of a path comes after its
+# size.
+fn item_type(name: str) -> str {
+	return scope.list_of(item_type(slice(name, 5, len(name)))) if bytes.has_at(name, 0, "list_")
+	return f".{slice(name, 2, len(name))}" if bytes.has_at(name, 0, "f_")
+	mut at := 1
+	mut path := ""
+	if bytes.has_at(name, 0, "std") {
+		at = 3
+		path = "@"
+	}
+	return name if not bytes.is_digit(byte_at(name, at))
+	for bytes.is_digit(byte_at(name, at)) {
+		mut size := 0
+		for bytes.is_digit(byte_at(name, at)) {
+			size = 10 * size + byte_at(name, at) - 48
+			at = at + 1
+		}
+		path = path + slice(name, at, at + size) + "/"
+		at = at + size
+	}
+	return slice(path, 0, len(path) - 1) + f".{slice(name, at + 1, len(name))}"
 }
 
 # ---- Functions ----
@@ -1009,11 +1112,10 @@ fn typed_list(last: str, typ: str) -> str {
 
 # The C that tells the runtime the type of the items of a list.
 fn items(typ: str) -> str {
-	return "&zg_list_items" if scope.is_list(typ)
+	return f"&{USED}items_list" if scope.is_list(typ)
 	return "&empty\t" if typ == ""
 	return "&number\t" if type.is_open(typ)
-	return f"&items_{c_defined(typ)}" if scope.is_defined(typ)
-	return f"&zg_{typ}_items"
+	return f"&{USED}items_{c_item(typ)}"
 }
 
 # The C in code with the gaps named mark filled for typ, or renamed when that is "exponent".
@@ -1155,7 +1257,7 @@ fn compared_type(first: str, second: str) -> str {
 fn compared(sign: str, typ: str, left: str, right: str) -> str {
 	mut value := "zg_same("
 	if scope.is_list(typ) {
-		value = "zg_same_list("
+		value = f"{USED}same_list_{c_item(scope.item_of(typ))}("
 	}
 	if scope.is_defined(typ) {
 		value = f"same_{c_defined(typ)}("
@@ -1727,6 +1829,7 @@ fn primitive(called: str, args: str) -> str {
 		"zg_store_address" => return f"*(const char **){first} = {second}"
 		"zg_store_byte" => return f"*(uint8_t *){first} = (uint8_t){second}"
 		"zg_state" => return "(void *)&zg_globals"
+		"zg_read_bytes" => return f"{called}({items(BYTE)}, {args})"
 		_ => return f"{called}({args})"
 	}
 }
@@ -1777,7 +1880,7 @@ fn converted(pos: int, last: str, typ: str) -> str {
 # list[byte] is its numbers, as it is inside of another value: converted has the one of a list[byte] alone.
 fn as_text(typ: str) -> str {
 	return f"text_{c_defined(typ)}(" if scope.is_defined(typ)
-	return "zg_list_to_str(" if scope.is_list(typ)
+	return f"{USED}text_list_{c_item(scope.item_of(typ))}(" if scope.is_list(typ)
 	return "zg_unsigned_to_str(" if typ == "uint" or typ == "byte"
 	return f"zg_{typ}_to_str("
 }

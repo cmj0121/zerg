@@ -339,6 +339,9 @@ func (e *emitter) call(x *Expr) string {
 	case x.Token.Text == "str": // src/compiler converts nothing else but an int
 		return fmt.Sprintf("zg_int_to_str(%s)", values[0])
 	}
+	if x.Token.Text == "zg_read_bytes" {
+		values = append([]string{"&items_byte"}, values...)
+	}
 	return fmt.Sprintf("%s(%s)", e.called(x), strings.Join(values, ", "))
 }
 

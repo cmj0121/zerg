@@ -4,8 +4,8 @@
 
 # Proves that the primitives of the runtime do the same in the C of zerg0 and in that of zerg, and so does the
 # arithmetic of src/runtime/int.zg, also with the largest and the smallest int, and src/runtime/str.zg. Then it proves
-# the primitives and the operators that only zerg has, also of a uint, a byte and a rune, and that no
-# program can call a primitive. It runs from the root of the repository, after make build.
+# when zerg reads a str without an owner more, the primitives and the operators that only zerg has, also of a uint, a
+# byte and a rune, and that no program can call a primitive. It runs from the root of the repository, after make build.
 set -eu
 unset ZERG_DEBUG_CC # as a user runs zerg
 
@@ -272,7 +272,7 @@ mkdir memory
 cp -R bin src memory
 cat >steps.zg <<'END'
 
-pub fn f_byte_at(s: address, i: int) -> int {
+pub fn zg_byte_at(s: address, i: int) -> int {
 	bytes := zg_load_address(zg_offset(s, BYTES))
 	second := zg_offset(bytes, 1)
 	half := zg_offset(bytes, 8)
@@ -299,7 +299,6 @@ pub fn f_byte_at(s: address, i: int) -> int {
 			}
 		}
 	}
-	zg_drop(s)
 	return result
 }
 
@@ -318,7 +317,7 @@ fn equal(a: address, b: address, size: int) -> int {
 	return 0
 }
 END
-sed '/^pub fn f_byte_at(/,/^}$/d' "$root/src/runtime/str.zg" | cat - steps.zg >memory/src/runtime/str.zg
+sed '/^pub fn zg_byte_at(/,/^}$/d' "$root/src/runtime/str.zg" | cat - steps.zg >memory/src/runtime/str.zg
 cat >memory/main.zg <<'END'
 # arg(0) and arg(1) are 16 bytes together, in memory of their own.
 fn main() {
@@ -362,6 +361,157 @@ gives 2 "$(printf '3\nsame\nruntime error: str index out of range')" abc abc 123
 gives 2 "$(printf '3\nsame\nruntime error: str index out of range')" abc abc ""
 gives 2 "$(printf '0\nsame\nruntime error: str index out of range')" "" "" 1
 echo "ok    the functions of str.zg"
+
+# len and byte_at of a variable or of a field of one only read it. When the other argument changes it, they read what it
+# was before. Each read_ function does the first, and each kept_ function the second. f_len and f_byte_at are what takes
+# an owner over, and ZG_COUNT finds an owner that nothing takes.
+cat >reads.zg <<'END'
+struct Name {
+	text: str
+	size: int
+	all: list[str]
+}
+
+struct Card {
+	name: Name
+}
+
+enum Found {
+	None
+	Some(str)
+}
+
+# It changes s, and releases what s had before.
+fn change(s: &mut str) -> int {
+	s = f"{s}{s}"
+	s = slice(s, 1, len(s))
+	return 1
+}
+
+fn change_name(name: &mut Name) -> int {
+	return change(name.text)
+}
+
+fn change_card(card: &mut Card) -> int {
+	card = Card{name: Name{text: "-" + card.name.text, size: 0, all: []}}
+	return 1
+}
+
+fn count(n: &mut int) -> int {
+	n = n + 1
+	return n
+}
+
+fn read_variable(s: str, i: int) -> int {
+	return byte_at(s, i) + len(s)
+}
+
+fn read_field(card: Card) -> int {
+	return byte_at(card.name.text, len(card.name.text) - 1)
+}
+
+fn read_mut(s: &mut str, name: &mut Name) -> int {
+	return byte_at(s, len(name.text) - len(s))
+}
+
+# The names of the changed variables start as that of the str, or are another field beside it.
+fn read_beside(s: str, name: &mut Name) -> int {
+	mut s2 := 0
+	return byte_at(s, count(s2)) + byte_at(name.text, count(name.size)) + byte_at(name.text, change(name.all[0]))
+}
+
+fn read_shadow(s: str) -> int {
+	if len(s) > 0 {
+		s := "x" + s
+		return byte_at(s, 1)
+	}
+	return 0
+}
+
+fn read_taken(xs: list[str], found: Found) -> int {
+	mut sum := 0
+	for x in xs {
+		sum = sum + byte_at(x, 0)
+	}
+	match found {
+		Found.Some(x) if len(x) > 1 => sum = sum + byte_at(x, 1)
+		_ => sum = 0
+	}
+	return sum + len([x for x in xs if len(x) > 0 and byte_at(x, 0) == 97])
+}
+
+fn kept_variable(given: str) -> int {
+	mut s := given + "!"
+	return byte_at(s, change(s))
+}
+
+fn kept_mut(s: &mut str) -> int {
+	return byte_at(s, change(s))
+}
+
+fn kept_field(name: &mut Name) -> int {
+	return byte_at(name.text, change(name.text))
+}
+
+fn kept_holder(name: &mut Name) -> int {
+	return byte_at(name.text, change_name(name))
+}
+
+fn kept_outer(card: &mut Card) -> int {
+	return byte_at(card.name.text, change_card(card))
+}
+
+fn kept_deep(s: &mut str) -> int {
+	return byte_at(s, len(f"{change(s)}") + len([change(s) for c in "ab"]) - 2)
+}
+
+fn kept_item(xs: &mut list[str]) -> int {
+	return byte_at(xs[0], change(xs[0])) + byte_at(xs[0], len(xs.pop()) - 1)
+}
+
+fn main() {
+	# arg(0) is abc, and no s below is a literal: so a str that is released too early is freed.
+	mut s := arg(0) + "d"
+	mut name := Name{text: s + "e", size: 0, all: [s + "f", "g"]}
+	mut card := Card{name: name}
+	print [read_variable(s, 1), read_field(card), read_mut(s, name), read_beside(s, name)]
+	print [read_shadow(s), read_taken([s, "b", "a" + s], Found.Some(s))]
+	print [kept_variable(s), kept_mut(s), kept_field(name), kept_holder(name), kept_outer(card), kept_deep(s)]
+	mut xs := [arg(0) + "1", arg(0)]
+	print kept_item(xs)
+	print [s, name.text, card.name.text, xs[0]]
+	print name
+	# A str without a name is released after it is read.
+	print byte_at(s + "x", len(s)) + len(arg(0) + s)
+	if arg(1) == "end" {
+		print byte_at(s, len(s))
+	}
+}
+END
+bin/zerg build -c reads.zg -o reads.c || fail "zerg does not write the C of the reads"
+for name in $(grep -o '^fn \(read\|kept\)_[a-z]*' reads.zg | cut -d' ' -f2); do
+	# An empty line is after each function.
+	awk -v start="int64_t f_$name(" 'BEGIN { RS = "" } index($0, start) == 1' reads.c >body
+	case $name in
+	read_*) grep -q 'zg_len(\|zg_byte_at(' body && ! grep 'f_len(\|f_byte_at(' body ;;
+	*) grep -q 'zg_keep(' body && grep -q 'f_byte_at(' body && ! grep 'zg_byte_at(' body ;;
+	esac || fail "$name reads its str in the wrong way: $(cat body)"
+done
+bin/zerg reads.zg -o reads || fail "zerg does not build the reads"
+PATH="$root/scripts/testdata/strict:$PATH" bin/zerg --no-cache reads.zg -o strict_reads || fail "zerg does not build the reads with the sanitizers"
+read_all='[102, 101, 98, 294]
+[97, 392]
+[98, 98, 98, 99, 98, 99]
+147
+["abcdbcdabcdcdabcdbcdabcddabcdbcdabcdcdabcdbcdabcd", "cdeabcdebcdeabcde", "-abcde", "bc1abc1"]
+(text: "cdeabcdebcdeabcde", size: 1, all: ["bcdfabcdf", "g"])
+172'
+export ASAN_OPTIONS=detect_leaks=0 # ZG_COUNT finds what is never released
+programs="reads strict_reads"
+gives 0 "$read_all" abc
+gives 2 "$read_all
+runtime error: str index out of range" abc end
+echo "ok    len and byte_at only read a variable, unless the other argument changes it"
 
 # A shift to the left takes only what C defines, as above, and one to the right no negative int.
 programs=rest
@@ -680,7 +830,7 @@ echo "ok    the operators of a uint, a byte and a rune"
 bin/zerg build -c rest.zg -o rest.c || fail "zerg does not write the C of the operators"
 sed -n '/^int64_t zg_and(int64_t v_a, int64_t v_b) {/,$p' rest.c >bits.c
 grep -qF 'return (v_a & v_b);' bits.c || fail "zg_and is no single expression: $(sed '/^}/q' bits.c)"
-for name in zg_add_unsigned f_byte_at; do
+for name in zg_add_unsigned zg_byte_at f_byte_at; do
 	grep -q "^u*int64_t $name(" bits.c || fail "$name is not after bits.zg"
 done
 grep '^\(u*int64_t \|bool \|void \*\)t[0-9]* =' bits.c >steps &&
@@ -690,7 +840,8 @@ echo "ok    bits.zg, unsigned.zg and str.zg have no step in C"
 # Every primitive that zerg knows is in the files above, and unknown to a program.
 sed -n '/^pub const RUNTIME/,/^)/p' "$root/src/compiler/scope.zg" |
 	grep -o 'zg_[a-z_]*' | grep -v '^zg_\(read\|write\|find\)' | sort >known
-cat functions more steps.zg "$root/src/runtime/str.zg" | grep -v '^#\|^pub fn zg_same(' | grep -o 'zg_[a-z_]*' | sort -u | cmp - known || fail "the primitives of scope.zg are not those of this test"
+cat functions more steps.zg "$root/src/runtime/str.zg" | grep -v '^#' | grep -o 'zg_[a-z_]*' |
+	grep -v '^zg_\(same\|len\|byte_at\)$' | sort -u | cmp - known || fail "the primitives of scope.zg are not those of this test"
 while read -r name; do
 	args="1, 2"
 	[ "$name" != zg_raise ] || args='"a", "b", "c"'

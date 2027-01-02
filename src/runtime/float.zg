@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 cmj
+
+# The operators of a float that zerg.h declares, and the conversions of an integer to one. Each operator is a
+# zg_unchecked_ function, as in int.zg. The arithmetic is that of IEEE-754, so only zg_div_float raises: its result is
+# an int. zerg0 never reads this file, since the source of zerg has no float.
+
+# The smallest int, and the first number above the largest one. Both are powers of 2, so they are exact.
+const LEAST := -9223372036854775808.0
+const LIMIT := 9223372036854775808.0
+
+# The largest float that is not Inf.
+const LARGEST := 1.7976931348623157e308
+
+pub fn zg_add_float(a: float, b: float) -> float {
+	return zg_unchecked_add_float(a, b)
+}
+
+pub fn zg_sub_float(a: float, b: float) -> float {
+	return zg_unchecked_sub_float(a, b)
+}
+
+pub fn zg_mul_float(a: float, b: float) -> float {
+	return zg_unchecked_mul_float(a, b)
+}
+
+# A '/', which gives a float. The division by 0 gives Inf or NaN.
+pub fn zg_quotient(a: float, b: float) -> float {
+	return zg_unchecked_div_float(a, b)
+}
+
+# A '//', which gives an int. C leaves the conversion of a float undefined when it is no int, so the checks come first.
+# It rounds toward zero, and the result moves as in zg_div. A float with a fraction is far from the limits, so the
+# result is always an int then.
+pub fn zg_div_float(a: float, b: float, at: place) -> int {
+	if b == 0.0 {
+		zg_raise("division by zero", f"{a} // {b}", at)
+	}
+	quotient := zg_unchecked_div_float(a, b)
+	if quotient != quotient {
+		zg_raise("NaN is not an int", f"{a} // {b}", at)
+	}
+	if quotient < LEAST or quotient >= LIMIT {
+		zg_raise("int overflow", f"{a} // {b}", at)
+	}
+	whole := zg_unchecked_float_to_int(quotient)
+	if b > 0.0 {
+		return zg_unchecked_sub(whole, 1) if zg_unchecked_int_to_float(whole) > quotient
+		return whole
+	}
+	return zg_unchecked_add(whole, 1) if zg_unchecked_int_to_float(whole) < quotient
+	return whole
+}
+
+# The power may be Inf when 1 divided by it is not 0 yet, so then the 1 is divided first.
+pub fn zg_pow_float(a: float, b: int) -> float {
+	return power(a, zg_unchecked_int_to_uint(b)) if b >= 0
+	size := zg_unchecked_sub_uint(0, zg_unchecked_int_to_uint(b))
+	whole := power(a, size)
+	if whole > LARGEST or whole < zg_unchecked_neg_float(LARGEST) {
+		return power(zg_unchecked_div_float(1.0, a), size)
+	}
+	return zg_unchecked_div_float(1.0, whole)
+}
+
+# a ** b by squares. Each system rounds the same steps, so each gives the same result.
+fn power(a: float, b: uint) -> float {
+	mut result := 1.0
+	mut square := a
+	mut left := b
+	for left > 1 {
+		if zg_unchecked_mod_uint(left, 2) == 1 {
+			result = zg_unchecked_mul_float(result, square)
+		}
+		square = zg_unchecked_mul_float(square, square)
+		left = zg_unchecked_div_uint(left, 2)
+	}
+	return result if left == 0
+	return zg_unchecked_mul_float(result, square)
+}
+
+pub fn zg_neg_float(a: float) -> float {
+	return zg_unchecked_neg_float(a)
+}
+
+# The float that is nearest to n, as for a uint.
+pub fn zg_int_to_float(n: int) -> float {
+	return zg_unchecked_int_to_float(n)
+}
+
+pub fn zg_unsigned_to_float(n: uint) -> float {
+	return zg_unchecked_uint_to_float(n)
+}

@@ -173,112 +173,6 @@ void zg_drop_box(zg_box *box) {
 	releasing = false;
 }
 
-// Raises for an operator, which sign is, with its two sides.
-static _Noreturn void raise_sides(const char *why, zg_str *a, const char *sign, zg_str *b, const char *at) {
-	raise_at(why, zg_join(zg_join(a, zg_str_of((void *)sign, strlen(sign))), b), at);
-}
-
-static const char *overflow_of(uint64_t max) {
-	return max == UINT8_MAX ? "byte overflow" : max == UINT32_MAX ? "rune overflow" : "uint overflow";
-}
-
-static _Noreturn void raise_overflow(uint64_t max) {
-	raise_error(overflow_of(max));
-}
-
-double zg_add_float(double a, double b) {
-	return a + b;
-}
-
-double zg_sub_float(double a, double b) {
-	return a - b;
-}
-
-double zg_mul_float(double a, double b) {
-	return a * b;
-}
-
-double zg_quotient(double a, double b) {
-	return a / b;
-}
-
-// C leaves the cast of a double undefined when the int cannot hold it. Both limits are powers of 2,
-// so they are exact.
-int64_t zg_div_float(double a, double b, const char *at) {
-	if (b == 0) {
-		raise_sides("division by zero", zg_float_to_str(a), " // ", zg_float_to_str(b), at);
-	}
-	double quotient = a / b;
-	if (quotient != quotient) {
-		raise_sides("NaN is not an int", zg_float_to_str(a), " // ", zg_float_to_str(b), at);
-	}
-	if (quotient < -0x1p63 || quotient >= 0x1p63) {
-		raise_sides("int overflow", zg_float_to_str(a), " // ", zg_float_to_str(b), at);
-	}
-	int64_t whole = (int64_t)quotient; // toward zero; one with a fraction is far from the limits
-	if (b > 0) {
-		return (double)whole > quotient ? whole - 1 : whole;
-	}
-	return (double)whole < quotient ? whole + 1 : whole;
-}
-
-static double power(double a, uint64_t b) {
-	double result = 1;
-	for (;;) {
-		if (b % 2 == 1) {
-			result *= a;
-		}
-		b /= 2;
-		if (b == 0) {
-			return result;
-		}
-		a *= a;
-	}
-}
-
-double zg_pow_float(double a, int64_t b) {
-	if (b >= 0) {
-		return power(a, (uint64_t)b);
-	}
-	uint64_t size = 0 - (uint64_t)b;
-	double whole = power(a, size);
-	// The power may be too large for a double when one divided by it is not too small.
-	return whole > DBL_MAX || whole < -DBL_MAX ? power(1 / a, size) : 1 / whole;
-}
-
-double zg_neg_float(double a) {
-	return -a;
-}
-
-double zg_int_to_float(int64_t n) {
-	return (double)n;
-}
-
-double zg_unsigned_to_float(uint64_t n) {
-	return (double)n;
-}
-
-int64_t zg_unsigned_to_int(uint64_t n) {
-	if (n > INT64_MAX) {
-		raise_error("int overflow");
-	}
-	return (int64_t)n;
-}
-
-uint64_t zg_int_to_unsigned(uint64_t max, int64_t n) {
-	if (n < 0) {
-		raise_overflow(max);
-	}
-	return zg_unsigned_to_unsigned(max, (uint64_t)n);
-}
-
-uint64_t zg_unsigned_to_unsigned(uint64_t max, uint64_t n) {
-	if (n > max) {
-		raise_overflow(max);
-	}
-	return n;
-}
-
 // The largest number has 20 digits, and the longest one with a sign has 19.
 static zg_str *decimal(uint64_t n, bool minus) {
 	char text[20];
@@ -1168,7 +1062,8 @@ static zg_str *find_runtime(zg_str *runtime) {
 		}
 		dir = zg_join(folder, dir);
 	}
-	static const char *const names[] = {"/zerg.c", "/zerg.h", "/int.zg", "/bits.zg", "/unsigned.zg", "/str.zg"};
+	static const char *const names[] = {"/zerg.c", "/zerg.h", "/int.zg", "/bits.zg", "/unsigned.zg", "/float.zg",
+		"/str.zg"};
 	bool found = true;
 	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
 		zg_str *file = zg_join(zg_keep(dir), zg_str_of((void *)names[i], strlen(names[i])));

@@ -116,11 +116,11 @@ kept() {
 	rm work/main
 }
 
-# shape, strings, text and main, in the order of the imports, and then int.zg, bits.zg, unsigned.zg and str.zg of
-# the runtime.
+# shape, strings, text and main, in the order of the imports, and then int.zg, bits.zg, unsigned.zg, float.zg and
+# str.zg of the runtime.
 kept one
-[ "$(cd one && ls)" = "$(printf '0.c\n1.c\n2.c\n3.c\n4.c\n5.c\n6.c\n7.c\nlinked')" ] || fail "the object files: cc makes $(ls one)"
-[ "$(cat one/linked)" = "$(printf '0.o\n1.o\n2.o\n3.o\n4.o\n5.o\n6.o\n7.o\nzerg.c')" ] ||
+[ "$(cd one && ls)" = "$(printf '0.c\n1.c\n2.c\n3.c\n4.c\n5.c\n6.c\n7.c\n8.c\nlinked')" ] || fail "the object files: cc makes $(ls one)"
+[ "$(cat one/linked)" = "$(printf '0.o\n1.o\n2.o\n3.o\n4.o\n5.o\n6.o\n7.o\n8.o\nzerg.c')" ] ||
 	fail "the object files: cc links $(cat one/linked)"
 clean "an object file for each file"
 
@@ -143,7 +143,7 @@ clean "a change inside of a function changes the C of its file alone"
 # The tests know what is not pub in their module.
 mkdir test
 (cd work && KEPT=$dir/test "$zerg" test --no-cache main.zg) >said 2>&1 || fail "zerg test: it exits $?, and says: $(cat said)"
-[ -e test/6.c ] || fail "zerg test: the file of tests has no object file"
+[ -e test/9.c ] || fail "zerg test: the file of tests has no object file"
 clean "zerg test"
 
 mkdir named

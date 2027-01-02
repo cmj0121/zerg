@@ -142,7 +142,7 @@ fn with_cache(code: str) -> str {
 # Refuses the code of a build that failed.
 fn check_build(code: int) {
 	if code < 0 {
-		fail("no runtime: zerg looks for zerg.c, zerg.h, int.zg, bits.zg, unsigned.zg and str.zg in ../lib/zerg and ../src/runtime, from its own folder")
+		fail("no runtime: zerg looks for zerg.c, zerg.h, int.zg, bits.zg, unsigned.zg, float.zg and str.zg in ../lib/zerg and ../src/runtime, from its own folder")
 	}
 	if code == 127 {
 		fail("no C compiler: cc is not found")
@@ -290,7 +290,8 @@ fn program(files: str, tested: str) -> str {
 	return (
 		code + "int main(int argc, char **argv) {\n\tzg_start(argc, argv);\n"
 		+ calls + "\treturn zg_end();\n}\n"
-		+ runtime_code("int") + runtime_code("bits") + runtime_code("unsigned") + runtime_code("str")
+		+ runtime_code("int") + runtime_code("bits") + runtime_code("unsigned") + runtime_code("float")
+		+ runtime_code("str")
 	)
 }
 

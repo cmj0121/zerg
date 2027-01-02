@@ -119,8 +119,8 @@ uint64_t zg_not_unsigned(uint64_t max, uint64_t a);
 uint64_t zg_shl_unsigned(uint64_t max, uint64_t a, int64_t count, const char *at);
 uint64_t zg_shr_unsigned(uint64_t max, uint64_t a, int64_t count, const char *at);
 
-// A float is a double, and its arithmetic is that of IEEE-754, so it never raises. Only the int of
-// zg_div_float may not exist.
+// float.zg defines these. A float is a double, and its arithmetic is that of IEEE-754, so it never raises. Only the
+// int of zg_div_float may not exist.
 double zg_add_float(double a, double b);
 double zg_sub_float(double a, double b);
 double zg_mul_float(double a, double b);
@@ -129,7 +129,8 @@ int64_t zg_div_float(double a, double b, const char *at); // zg_quotient, rounde
 double zg_pow_float(double a, int64_t b);
 double zg_neg_float(double a);
 
-// The conversions. A value that the new type cannot hold is an overflow of that type.
+// The conversions. A value that the new type cannot hold is an overflow of that type. unsigned.zg defines the first
+// three, and float.zg the next two.
 int64_t zg_unsigned_to_int(uint64_t n);
 uint64_t zg_int_to_unsigned(uint64_t max, int64_t n);
 uint64_t zg_unsigned_to_unsigned(uint64_t max, uint64_t n);

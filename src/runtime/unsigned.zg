@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 cmj
 
-# The arithmetic and the bits of a uint, a byte and a rune that zerg.h declares. All three are computed as a uint, and
-# max is the largest value of the type, which tells the one it is. Each operator is a zg_unchecked_ function, as in
-# int.zg. zerg0 never reads this file, since the source of zerg has none of these operators.
+# The arithmetic, the bits and the conversions of a uint, a byte and a rune that zerg.h declares. All three are computed
+# as a uint, and max is the largest value of the type, which tells the one it is. Each operator is a zg_unchecked_
+# function, as in int.zg. zerg0 never reads this file, since the source of zerg has none of these operators.
 
 const BYTE_MAX := uint(255)
 const RUNE_MAX := uint(4294967295)
+const LARGEST_INT := uint(9223372036854775807)
 
 fn overflow_of(max: uint) -> str {
 	return "byte overflow" if max == BYTE_MAX
@@ -108,4 +109,27 @@ pub fn zg_shl_unsigned(max: uint, a: uint, count: int, at: place) -> uint {
 pub fn zg_shr_unsigned(max: uint, a: uint, count: int, at: place) -> uint {
 	check_count(max, count, at)
 	return zg_unchecked_shr_uint(a, count)
+}
+
+# The conversions between the integer types. A value that the new type cannot hold is an overflow of that type, and has
+# no place yet.
+pub fn zg_unsigned_to_int(n: uint) -> int {
+	if n > LARGEST_INT {
+		zg_raise_error("int overflow")
+	}
+	return zg_unchecked_uint_to_int(n)
+}
+
+pub fn zg_int_to_unsigned(max: uint, n: int) -> uint {
+	if n < 0 or zg_unchecked_int_to_uint(n) > max {
+		zg_raise_error(overflow_of(max))
+	}
+	return zg_unchecked_int_to_uint(n)
+}
+
+pub fn zg_unsigned_to_unsigned(max: uint, n: uint) -> uint {
+	if n > max {
+		zg_raise_error(overflow_of(max))
+	}
+	return n
 }

@@ -205,7 +205,7 @@ var (
 	quoted  = regexp.MustCompile("`([^`]+)`")
 	own     = regexp.MustCompile(`^(zg_|f_|ZG_)`)
 	hidden  = regexp.MustCompile(`^_[_A-Z]`)
-	made    = regexp.MustCompile(`^(((type|box|empty|items|(item_)?(keep|drop|text|same))_)?(f_\w+|(m|std)[0-9]\w+)|v[0-9]*_\w+|[tcbnlds][0-9]+|zg_(start|end|test|str|box|box_of|(keep|drop)(_box)?|empty_box|join|same|len|byte_at|(add|sub|mul|div|mod|pow|and|or|xor|not|shl|shr)(_unsigned)?|(add|sub|mul|div|pow|neg)_float|neg|quotient|(int|unsigned|float)_to_(int|unsigned|float|str)|(rune|bool|object)_to_str|next_rune|object|quote|print|raise|unchecked_(add|sub|mul|div|mod)|raise_error|offset|(load|store)_(int|address|byte)|same_bytes|find_byte|copy_bytes|allocate|free|state|globals|new_str|str_of|fail_assert|(read|write)_file|read_bytes|find|bytes_to_str|list|list_of|(keep|drop|same|len)_list|item|change|append|insert|pop|remove|list_to_str|(int|uint|byte|rune|float|bool|str|list|object)_items|items))$`)
+	made    = regexp.MustCompile(`^(((type|box|empty|keep|drop|text|same)_)?(f_\w+|(m|std)[0-9]\w+)|(items|item_(keep|drop)|(same|text)_list)_(list_)*(int|uint|byte|rune|float|bool|str|object|f_\w+|(m|std)[0-9]\w+)|items_list|item_(keep|drop)_list|v[0-9]*_\w+|[tcbnlds][0-9]+|zg_(start|end|test|str|box|box_of|(keep|drop)(_box)?|empty_box|join|same|len|byte_at|(add|sub|mul|div|mod|pow|and|or|xor|not|shl|shr)(_unsigned)?|(add|sub|mul|div|pow|neg)_float|neg|quotient|(int|unsigned|float)_to_(int|unsigned|float|str)|(rune|bool|object)_to_str|next_rune|object|quote|print|raise|unchecked_(add|sub|mul|div|mod)|raise_error|offset|(load|store)_(int|address|byte)|same_bytes|find_byte|copy_bytes|allocate|free|state|globals|new_str|str_of|fail_assert|(read|write)_file|read_bytes|find|bytes_to_str|list|list_of|(keep|drop|len)_list|item|change|append|insert|pop|remove|items|text|(add|end)_text))$`)
 )
 
 // keywords are the words of C and its types in generated C.
@@ -218,7 +218,7 @@ func checkNames(c string) error {
 			return fmt.Errorf("it includes %s, not only \"zerg.h\"", found[1])
 		}
 	}
-	allowed := append(strings.Fields("include line INT64_C UINT64_C UINT8_MAX UINT32_MAX UINT64_MAX ZG_LITERAL main argc argv"), keywords...)
+	allowed := append(strings.Fields("include line INT64_C UINT64_C UINT8_MAX UINT32_MAX UINT64_MAX ZG_LITERAL len main argc argv"), keywords...)
 	var bad []string
 	for _, word := range name.FindAllString(noCode.ReplaceAllString(c, " "), -1) {
 		if !made.MatchString(word) && !slices.Contains(allowed, word) {

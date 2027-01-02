@@ -178,7 +178,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 - `and` 與 `or` 變成 `if`，所以右側只在需要時才執行。
 - `struct` 是 C 的 struct，由變數完整存放，因此 C 會複製它。每個 `struct` 有四個函式：`keep_` 為其中的每個 `str` 增加
   一個擁有者，`drop_` 減少一個，`text_` 給出它的 `str(x)`，`same_` 判斷兩個值是否相等。`same_` 與 `zg_same` 一樣接手兩邊的值，
-  因此遇到不同的欄位之後，仍會比較其餘的欄位。它們的 list 透過 `items_` 使用這些函式。
+  因此遇到不同的欄位之後，仍會比較其餘的欄位。[它們的 list](#list-的項目)所需的 C 會呼叫這些函式。
 - `enum` 也是 C 的 struct，並有同樣的四個函式。`v_case` 是變體的位置，`v_held` 是 union，每種帶值的變體在其中有一個 struct。
   情況取出的值是一個變數，並且是另一個擁有者。
 - [包含自己](language.zh-TW.md#包含自己的型別)的 `enum` 無法由變數完整存放。它的 `type_` 是指向 `box_` 的指標，
@@ -200,7 +200,8 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
   `in` 之後的 list，再讀項目，因為項目需要該名稱的型別。
 - list 的每個項目是一步，list 本身再一步，並接手所有的項目。改變項目時，路徑上的每個索引各向 `zg_change` 取得一次位置，再存入新的值。
   `append`、`insert`、`pop` 與 `remove` 是呼叫 runtime，並給它 list 的位置與項目的位置。
-- `list[byte]` 的 `str(x)` 是 `zg_bytes_to_str`。其他 list 的文字是 `zg_list_to_str`，在另一個值裡面的 `list[byte]` 也是。
+- `list[byte]` 的 `str(x)` 是 `zg_bytes_to_str`。其他 list 的文字是項目型別的
+  [`text_list_`](#list-的項目)，在另一個值裡面的 `list[byte]` 也是。
 - `_ := v` 是 `v` 的那一步，之後立刻釋放它。`_` 只接受值，永遠不會給出值：它是關鍵字，
   因此[不宣告任何東西](language.zh-TW.md#不需要的值)，也不會出現在已宣告的名稱之中。
 - `print` 是以 `str(x)` 那一步呼叫 `zg_print`。
@@ -214,8 +215,8 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 
 - `str` 是 UTF-8。只有來自程式外部的位元組、`slice` 與 `list[byte]` 需要檢查，而且 `slice` 只看兩端：
   其他動作都是從既有的 `str` 產生新的 `str`。
-- 不論 `T` 是什麼，list 在 C 中都是同一個型別。它指向一個 `zg_items`，其中有項目的大小，以及如何保留、釋放與比較項目，
-  並得到它的文字。程式的 C 為每個 `struct` 與每個 `enum` 再寫出一個。
+- 不論 `T` 是什麼，list 在 C 中都是同一個型別。它指向一個 `zg_items`，其中有項目的大小，以及如何保留與釋放項目。
+  runtime 自己沒有任何 `zg_items`：它們在[程式的 C](#list-的項目) 中。
 - runtime 只用整數找出 `float` 的各位數字，也不呼叫 `pow`，因此每個系統的結果都相同。
 
 ### 值的擁有者
@@ -330,7 +331,8 @@ length := zg_load_int(zg_offset(s, LENGTH))
 - `zg_find_byte` 從位移 `from` 找到 `to` 之前。它給出的也是位移，因此沒有位址代表不存在的位元組。
 - 最後一個擁有者離開時，`zg_drop` 釋放 `str`。`zg_new_str` 讓沒有釋放的值多一個，釋放時再減一個。以 `-DZG_COUNT`
   建置的程式，例如測試，結束時還有沒釋放的值就以 exit code 4 結束。
-- 沒有東西會檢查位址，因此程式碼要先檢查索引。這些檔案使用的 `zg_str` 與 `zg_box` 各部分的位置，由 `zerg.c` 在編譯時證明。
+- 沒有東西會檢查位址，因此程式碼要先檢查索引。這些檔案使用的 `zg_str`、`zg_text` 與
+  `zg_box` 各部分的位置，由 `zerg.c` 在編譯時證明。
 
 ### runtime 的狀態
 
@@ -367,6 +369,27 @@ for zg_load_int(zg_offset(zg_state(), WAITS)) > 0 {
   只有看到 0 的那一次才開始迴圈。
 - `zg_box_of(from, size)` 複製整個 `box_`，其中的 `zg_box` 已由產生的 C 填好：一個擁有者、沒有下一個，以及它的 `empty_`。
   C 不能把函式轉成 `address`，因此沒有函式會經過 Zerg。
+
+### list 的項目
+
+runtime 只搬動項目的位元組，從不知道項目是什麼型別。取決於型別的部分由 `zerg` 寫出，內建型別也與 `struct` 相同：
+
+| 在 C 中         | 代表                                                                        |
+| --------------- | --------------------------------------------------------------------------- |
+| `items_<t>`     | list 的 `zg_items`：項目的大小，以及它的 `item_keep_<t>` 與 `item_drop_<t>` |
+| `same_list_<t>` | 兩個 list 的 `==`，到第一個不同的項目為止                                   |
+| `text_list_<t>` | list 的文字                                                                 |
+
+- `<t>` 是項目的型別：`int`、`f_Point`，`list[list[int]]` 則是 `list_int`。每種 list 的保留與釋放都相同，因此 list 的
+  list 使用 `items_list`。沒有擁有者的內建型別，沒有 `item_keep_` 與 `item_drop_`。
+- 每個 C 檔只有它的函式用到的那些，而且都是 `static`，因此從不比較的 list 不會帶來 `==`。`zerg build -c` 的單一檔案中，
+  每個只出現一次。
+- 產生 C 的部分在這些名稱之前都寫一個 tab。函式的 C 中沒有其他的 tab，因為字面值把它寫成 `\t`。因此 `list_names`
+  能找到檔案用到的名稱，再找到這些名稱自己的 C 所用到的。
+- `text_list_<t>` 以 `str.zg` 的 `zg_add_text` 把每段文字加到 `zg_text`，空間滿了就加倍，因此時間只與長度成正比；
+  最後由 `zg_end_text` 產生 `str`。
+- `zg_read_bytes` 在 runtime 中建立 `list[byte]`，因此兩個 compiler 都先給它 `&items_byte`。這是 `zerg0` 唯一的
+  `items_`，寫在 `primitive.h`。
 
 ### 錯誤的位置
 

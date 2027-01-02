@@ -5,6 +5,9 @@
 // of a program, so it can call them as any other function. None is static: cc warns about a static one that nothing
 // calls.
 
+// The only type of items that zerg0 has.
+const zg_items items_byte = {1, 0, 0};
+
 int64_t zg_unchecked_add(int64_t v_a, int64_t v_b) {
 	return v_a + v_b;
 }

@@ -230,6 +230,8 @@ fn program(files: str, tested: str) -> str {
 	mut given := f"{INCLUDE}\n"
 	# The signatures that only the tests of the module may use.
 	mut private := ""
+	# The names for the items of lists that the one file of zerg build -c has already.
+	mut lists := ":"
 	mut code := ""
 	mut at := 0
 	for at < len(files) {
@@ -278,7 +280,12 @@ fn program(files: str, tested: str) -> str {
 				code = code + private
 			}
 		}
-		code = code + f"{types}{public}{others}{body}\n"
+		wanted := emit.list_names(body, lists)
+		items := emit.list_functions(wanted, len(lists))
+		if source.is_c() {
+			lists = wanted
+		}
+		code = code + f"{types}{public}{others}{items}{body}\n"
 		given = given + types + public
 		if tested != "" and bytes.has_at(src, 0, tested) {
 			shared = scope.shared(src, functions)

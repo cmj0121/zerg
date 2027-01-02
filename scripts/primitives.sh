@@ -548,7 +548,7 @@ cp -R bin src forgets
 cat >forgets/main.zg <<'END'
 import "strings"
 
-# It keeps, joins, cuts, reads, compares and searches a str that is no literal.
+# It keeps, joins, cuts, reads, compares and searches a str that is no literal, and adds it to a text.
 fn main() {
 	s := arg(0) + "b"
 	copy := s
@@ -556,6 +556,7 @@ fn main() {
 	print len(s + copy) + byte_at(s + copy, 0)
 	assert arg(0) + "b" == slice(s + s, 0, 2)
 	print strings.find("a" + s, arg(0) + "b", 0)
+	print [s, ""]
 }
 END
 strict() {
@@ -564,9 +565,9 @@ strict() {
 	said=$(ASAN_OPTIONS=detect_leaks=0 forgets/main a 2>&1) || code=$?
 }
 strict "the program that forgets nothing"
-[ "$code $said" = "0 $(printf 'ba\n101\n1')" ] || fail "nothing is forgotten: it exits $code, and says: $said"
+[ "$code $said" = "0 $(printf 'ba\n101\n1\n["ab", ""]')" ] || fail "nothing is forgotten: it exits $code, and says: $said"
 drops=$(grep -n '^	zg_drop(' "$root/src/runtime/str.zg" | cut -d: -f1)
-[ "$(echo "$drops" | wc -l)" -eq 9 ] || fail "str.zg does not call zg_drop 9 times"
+[ "$(echo "$drops" | wc -l)" -eq 10 ] || fail "str.zg does not call zg_drop 10 times"
 for line in $drops; do
 	sed "${line}d" "$root/src/runtime/str.zg" >forgets/src/runtime/str.zg
 	strict "a str.zg without its line $line"
@@ -1655,7 +1656,7 @@ echo "ok    bits.zg, unsigned.zg, str.zg and box.zg have no step in C, nor has a
 sed -n '/^pub const RUNTIME/,/^)/p' "$root/src/compiler/scope.zg" |
 	grep -o 'zg_[a-z_]*' | sort >known
 cat functions more steps.zg "$root/src/runtime/str.zg" "$root/src/runtime/box.zg" | grep -v '^#' | grep -o 'zg_[a-z_]*' |
-	grep -v '^zg_\(new_str\|str_of\|keep\|drop\|join\|same\|len\|byte_at\|find\|box_of\|keep_box\|drop_box\)$' | sort -u | cmp - known || fail "the primitives of scope.zg are not those of this test"
+	grep -v '^zg_\(new_str\|str_of\|add_text\|end_text\|keep\|drop\|join\|same\|len\|byte_at\|find\|box_of\|keep_box\|drop_box\)$' | sort -u | cmp - known || fail "the primitives of scope.zg are not those of this test"
 while read -r name; do
 	args="1, 2"
 	[ "$name" != zg_raise ] || args='"a", "b", "c"'

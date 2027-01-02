@@ -48,8 +48,10 @@ SPDX-FileCopyrightText: 2026 cmj
 | `empty_<f>`            | 釋放 `box_<f>` 內容的函式                                  |
 | `text_<f>`             | 給出它的 `str(x)` 的函式                                   |
 | `same_<f>`             | 判斷兩個值是否相等的函式                                   |
-| `items_<f>`            | 該型別的 list 所用的 `zg_items`                            |
-| `item_<name>_<f>`      | `items_` 的 `keep`、`drop`、`same` 與 `text`，接受位置     |
+| `items_<t>`            | list 所用的 `zg_items`；`<t>` 是項目的型別，例如 `int`     |
+| `item_<name>_<t>`      | `items_` 的 `keep` 與 `drop`，接受項目的位置               |
+| `same_list_<t>`        | 判斷該型別的兩個 list 是否相等的函式                       |
+| `text_list_<t>`        | 給出該型別的 list 的文字的函式                             |
 | `v_<name>`             | Zerg 的變數、`struct` 的欄位，或 `enum` 的變體             |
 | `v_case`、`v_held`     | `enum` 是哪一種變體，以及它的值                            |
 | `v_<n>`                | 變體的第 `<n>` 個值，從 0 開始                             |
@@ -59,12 +61,16 @@ SPDX-FileCopyrightText: 2026 cmj
 | `b<n>`、`n<n>`         | 在 `zerg` 中，位移 `<n>` 處的迴圈之後與之前的標籤          |
 | `l<n>`、`s<n>`、`d<n>` | `zerg` 的字面值、`zerg0` 的字面值，以及長字面值的位元組    |
 | `zg_<name>`            | runtime，包括以 C 與以 Zerg 寫成的                         |
+| `len`                  | `zg_list` 的長度，用於 `same_list_` 與 `text_list_`        |
 | `ZG_<NAME>`            | runtime 的巨集                                             |
 | `main`、`argc`、`argv` | 程式的起點                                                 |
 
 前綴一定存在，所以程式的函式 `printf` 是 `f_printf`，變數 `while` 是 `v_while`。沒有名稱以 `_` 開頭。
 `zerg0` 還會寫出 `#line`，讓 C 編譯器的錯誤指向 `src/compiler` 的那個檔案與那一行。
 產生的 C 只 include `zerg.h`，而 `zerg.h` 只 include `<stdbool.h>` 與 `<stdint.h>`。
+
+在 `<t>` 中，內建型別是它的名稱，`struct` 與 `enum` 是 `<f>`，list 則是 `list_<t>`，例如 `list_int`。只有 `items_list` 用於
+任何型別的 list。在 `zerg` 的 C 中，這些都是 `static`，而且檔案只有[它用到的那些](architecture.zh-TW.md#list-的項目)。
 
 [`zerg build -c`](architecture.zh-TW.md#zerg-build--c) 把 runtime 與程式放進同一個檔案。runtime 的 header 與 `static`
 名稱因此也在程式的 C 中，但沒有一個符合這張表的形式。
@@ -144,7 +150,7 @@ C 沒有規定的事，絕不交給 C 決定：
   以 Zerg 寫成的 runtime 中，一個述句可以有多個只用變數、常數與只讀取的記憶體的運算子，
   也可以呼叫不改變這些內容的 `zg_` 函式，因此順序不影響結果。
 - 以 Zerg 寫成的 runtime 以寫入時的型別讀取**記憶體**：`int64_t`、每個位址的 `const char *`，或任何內容的一個位元組
-  `uint8_t`。`zg_str`、`zg_box` 或狀態的各部分，位置與 `str.zg` 和 `box.zg` 使用的不同時，`zerg.c` 無法編譯。
+  `uint8_t`。`zg_str`、`zg_text`、`zg_box` 或狀態的各部分，位置與 `str.zg` 和 `box.zg` 使用的不同時，`zerg.c` 無法編譯。
   新的 `str` 的記憶體來自 `malloc`，因此它的型別就是寫入時的型別；新的 box 則是複製到該處的 `box_` 的型別。
 - **函式**絕不轉成 `void *`，因為 C17 不允許：`empty_` 由產生的 C 寫入 box，由 `zerg.c` 的 `zg_empty_box` 呼叫。
 - 整數的**溢位**在發生之前就會檢查，以 Zerg 寫成的 runtime 也是，它的 primitive 就是 C 的運算子。無號型別以 64 位元計算，因此 C 不會在運算途中把 `uint8_t` 變成 `int`。

@@ -26,9 +26,13 @@
 _Static_assert(FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024, "a double is not a binary64");
 _Static_assert(FLT_EVAL_METHOD == 0, "a double is computed with more bits than it holds");
 
-// str.zg reads and makes a zg_str by these numbers.
+// str.zg reads and makes a zg_str and a zg_text by these numbers.
 _Static_assert(offsetof(zg_str, len) == 8 && offsetof(zg_str, data) == 16, "a zg_str has other places for its parts");
 _Static_assert(sizeof(zg_str) <= 24, "a zg_str has no room before its bytes");
+_Static_assert(
+	offsetof(zg_text, data) == 0 && offsetof(zg_text, size) == 8 && offsetof(zg_text, room) == 16,
+	"a zg_text has other places for its parts"
+);
 
 // box.zg reads a zg_box by these.
 _Static_assert(offsetof(zg_box, refs) == 0 && offsetof(zg_box, next) == 8, "a zg_box has other places for its parts");
@@ -464,109 +468,6 @@ int64_t zg_find_byte(const char *at, int64_t byte, int64_t from, int64_t to) {
 	return found ? found - at : -1;
 }
 
-// The items of a list, for each type. C has no function for any type, so each one reads its own.
-
-static void keep_str(const void *item) {
-	zg_keep(*(zg_str *const *)item);
-}
-
-static void drop_str(const void *item) {
-	zg_drop(*(zg_str *const *)item);
-}
-
-static void keep_list(const void *item) {
-	zg_keep_list(*(zg_list *const *)item);
-}
-
-static void drop_list(const void *item) {
-	zg_drop_list(*(zg_list *const *)item);
-}
-
-static bool same_int(const void *a, const void *b) {
-	return *(const int64_t *)a == *(const int64_t *)b;
-}
-
-static bool same_uint(const void *a, const void *b) {
-	return *(const uint64_t *)a == *(const uint64_t *)b;
-}
-
-static bool same_byte(const void *a, const void *b) {
-	return *(const uint8_t *)a == *(const uint8_t *)b;
-}
-
-static bool same_rune(const void *a, const void *b) {
-	return *(const uint32_t *)a == *(const uint32_t *)b;
-}
-
-static bool same_float(const void *a, const void *b) {
-	return *(const double *)a == *(const double *)b;
-}
-
-static bool same_bool(const void *a, const void *b) {
-	return *(const bool *)a == *(const bool *)b;
-}
-
-static bool same_str(const void *a, const void *b) {
-	return zg_same(zg_keep(*(zg_str *const *)a), zg_keep(*(zg_str *const *)b));
-}
-
-static bool same_list(const void *a, const void *b) {
-	return zg_same_list(zg_keep_list(*(zg_list *const *)a), zg_keep_list(*(zg_list *const *)b));
-}
-
-// An object has only one value.
-static bool same_object(const void *a, const void *b) {
-	(void)a;
-	(void)b;
-	return true;
-}
-
-static zg_str *text_int(const void *item) {
-	return zg_int_to_str(*(const int64_t *)item);
-}
-
-static zg_str *text_uint(const void *item) {
-	return zg_unsigned_to_str(*(const uint64_t *)item);
-}
-
-static zg_str *text_byte(const void *item) {
-	return zg_unsigned_to_str(*(const uint8_t *)item);
-}
-
-static zg_str *text_rune(const void *item) {
-	return zg_rune_to_str(*(const uint32_t *)item);
-}
-
-static zg_str *text_float(const void *item) {
-	return zg_float_to_str(*(const double *)item);
-}
-
-static zg_str *text_bool(const void *item) {
-	return zg_bool_to_str(*(const bool *)item);
-}
-
-static zg_str *text_str(const void *item) {
-	return zg_quote(zg_keep(*(zg_str *const *)item));
-}
-
-static zg_str *text_list(const void *item) {
-	return zg_list_to_str(zg_keep_list(*(zg_list *const *)item));
-}
-
-static zg_str *text_object(const void *item) {
-	return zg_object_to_str(*(const zg_object *)item);
-}
-
-const zg_items zg_int_items = {sizeof(int64_t), NULL, NULL, same_int, text_int};
-const zg_items zg_uint_items = {sizeof(uint64_t), NULL, NULL, same_uint, text_uint};
-const zg_items zg_byte_items = {sizeof(uint8_t), NULL, NULL, same_byte, text_byte};
-const zg_items zg_rune_items = {sizeof(uint32_t), NULL, NULL, same_rune, text_rune};
-const zg_items zg_float_items = {sizeof(double), NULL, NULL, same_float, text_float};
-const zg_items zg_bool_items = {sizeof(bool), NULL, NULL, same_bool, text_bool};
-const zg_items zg_str_items = {sizeof(zg_str *), keep_str, drop_str, same_str, text_str};
-const zg_items zg_list_items = {sizeof(zg_list *), keep_list, drop_list, same_list, text_list};
-const zg_items zg_object_items = {sizeof(zg_object), NULL, NULL, same_object, text_object};
-
 static void empty_list(zg_box *box) {
 	zg_list *list = (zg_list *)box;
 	for (int64_t i = 0; list->items->drop && i < list->len; i++) {
@@ -605,16 +506,6 @@ int64_t zg_len_list(zg_list *list) {
 	int64_t len = list->len;
 	zg_drop_list(list);
 	return len;
-}
-
-bool zg_same_list(zg_list *a, zg_list *b) {
-	bool same = a->len == b->len;
-	for (int64_t i = 0; same && i < a->len; i++) {
-		same = (*a->items->same)(zg_item(a, i), zg_item(b, i));
-	}
-	zg_drop_list(a);
-	zg_drop_list(b);
-	return same;
 }
 
 void *zg_item(const zg_list *list, int64_t i) {
@@ -686,42 +577,6 @@ void zg_remove(zg_list **list, int64_t i, void *to) {
 	memmove(place, place + size, (size_t)((mine->len - i) * size));
 }
 
-// Adds the len bytes at from to the *used ones at data, which has room for *room, and gives the new place
-// of data.
-static char *append(char *data, size_t *used, size_t *room, const char *from, size_t len) {
-	if (len > SIZE_MAX / 2 - *used) {
-		raise_error("str too long");
-	}
-	if (*used + len > *room) {
-		*room = 2 * (*used + len);
-		data = realloc(data, *room);
-		if (!data) {
-			raise_error("out of memory");
-		}
-	}
-	memcpy(data + *used, from, len);
-	*used += len;
-	return data;
-}
-
-zg_str *zg_list_to_str(zg_list *list) {
-	size_t used = 0, room = 0;
-	char *data = append(NULL, &used, &room, "[", 1);
-	for (int64_t i = 0; i < list->len; i++) {
-		if (i > 0) {
-			data = append(data, &used, &room, ", ", 2);
-		}
-		zg_str *text = (*list->items->text)(zg_item(list, i));
-		data = append(data, &used, &room, text->data, (size_t)text->len);
-		zg_drop(text);
-	}
-	data = append(data, &used, &room, "]", 1);
-	zg_str *s = zg_str_of(data, used);
-	free(data);
-	zg_drop_list(list);
-	return s;
-}
-
 zg_str *zg_bytes_to_str(zg_list *bytes) {
 	size_t len = (size_t)bytes->len;
 	if (!is_utf8(bytes->data, len)) {
@@ -730,6 +585,33 @@ zg_str *zg_bytes_to_str(zg_list *bytes) {
 	zg_str *s = len > 0 ? zg_str_of(bytes->data, len) : zg_str_of("", 0); // an empty list may have no data
 	zg_drop_list(bytes);
 	return s;
+}
+
+// The paths of some files, which it owns.
+typedef struct {
+	zg_str **all;
+	size_t len, room;
+} zg_paths;
+
+// add_path takes path over, as the one at i, and moves those from there on.
+static void add_path(zg_paths *paths, size_t i, zg_str *path) {
+	if (paths->len == paths->room) {
+		paths->room = paths->room ? paths->room * 2 : 8;
+		paths->all = realloc(paths->all, paths->room * sizeof *paths->all);
+		if (!paths->all) {
+			raise_error("out of memory");
+		}
+	}
+	memmove(paths->all + i + 1, paths->all + i, (paths->len - i) * sizeof *paths->all);
+	paths->all[i] = path;
+	paths->len++;
+}
+
+static void drop_paths(zg_paths *paths) {
+	for (size_t i = 0; i < paths->len; i++) {
+		zg_drop(paths->all[i]);
+	}
+	free(paths->all);
 }
 
 // read_open gives the bytes of an open file up to its end, which the caller releases, and their number in length. It
@@ -781,10 +663,10 @@ zg_str *zg_read_file(zg_str *path) {
 	return s;
 }
 
-zg_list *zg_read_bytes(zg_str *path) {
+zg_list *zg_read_bytes(const zg_items *items, zg_str *path) {
 	size_t len;
 	char *text = read_all(path, &len);
-	zg_list *bytes = zg_list_of(&zg_byte_items, (int64_t)len, text);
+	zg_list *bytes = zg_list_of(items, (int64_t)len, text);
 	free(text);
 	zg_drop(path);
 	return bytes;
@@ -1362,7 +1244,7 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	zg_str *dir = folder_beside(target, out);
 	zg_str *build = zg_join(zg_keep(dir), zg_str_of((void *)slash, strlen(slash)));
 	zg_str *parts = folder_beside(target, out);
-	zg_list *objects = zg_list_of(&zg_str_items, 0, NULL);
+	zg_paths objects = {0};
 
 	// Whoever starts the program may ignore SIGCHLD, and then no exit code arrives.
 	signal(SIGCHLD, SIG_DFL);
@@ -1389,8 +1271,8 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 		const char *text = at;
 		size_t len = strlen(text);
 		at += len + 1;
-		zg_str *object = zg_join(zg_join(zg_keep(parts), zg_str_of("/", 1)), zg_join(zg_int_to_str(objects->len), zg_str_of(".o", 2)));
-		zg_append(&objects, &object);
+		zg_str *object = zg_join(zg_join(zg_keep(parts), zg_str_of("/", 1)), zg_join(zg_int_to_str((int64_t)objects.len), zg_str_of(".o", 2)));
+		add_path(&objects, objects.len, object);
 		if (cached && take(&cache, text, len, object)) {
 			continue;
 		}
@@ -1416,12 +1298,12 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	}
 	if (code_of_cc == 0 && !wrong) {
 		char *first[] = {"cc", "-std=c17", "-I", (char *)lib->data}, *last[] = {(char *)file->data, "-o", (char *)build->data, NULL};
-		char **argv = malloc(sizeof first + (size_t)objects->len * sizeof *argv + sizeof last);
+		char **argv = malloc(sizeof first + objects.len * sizeof *argv + sizeof last);
 		if (argv) {
 			char **next = argv + sizeof first / sizeof *first;
 			memcpy(argv, first, sizeof first);
-			for (int64_t i = 0; i < objects->len; i++) {
-				*next++ = (char *)(*(zg_str **)zg_item(objects, i))->data;
+			for (size_t i = 0; i < objects.len; i++) {
+				*next++ = (char *)objects.all[i]->data;
 			}
 			memcpy(next, last, sizeof last);
 			code_of_cc = run_cc(cc, argv, none, hidden);
@@ -1434,8 +1316,8 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 		wrong = "cannot run cc";
 	}
 	const char *why = code_of_cc == 0 && !wrong ? put(build->data, target->data, exists ? &old : NULL) : NULL;
-	for (int64_t i = 0; i < objects->len; i++) {
-		unlink((*(zg_str **)zg_item(objects, i))->data);
+	for (size_t i = 0; i < objects.len; i++) {
+		unlink(objects.all[i]->data);
 	}
 	unlink(build->data);
 	rmdir(parts->data);
@@ -1451,7 +1333,7 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	if (cc) {
 		zg_drop(cc);
 	}
-	zg_drop_list(objects);
+	drop_paths(&objects);
 	zg_drop(file);
 	zg_drop(build);
 	zg_drop(dir);
@@ -1641,7 +1523,7 @@ void zg_test(const char *name, void (*test)(void)) {
 
 // find_tests adds the path of every file of tests below folder, which is empty or ends with "/", to files. They
 // are in the order of their bytes, whatever the order that the system lists them in.
-static void find_tests(zg_list **files, zg_str *folder) {
+static void find_tests(zg_paths *files, zg_str *folder) {
 	static const char end[] = "_test.zg";
 	const char *at = folder->len > 0 ? folder->data : ".";
 	DIR *dir = opendir(at);
@@ -1660,11 +1542,11 @@ static void find_tests(zg_list **files, zg_str *folder) {
 			if (!is_utf8(path->data, (size_t)path->len)) {
 				raise_about(path, "is not UTF-8");
 			}
-			int64_t i = (*files)->len;
-			while (i > 0 && strcmp((*(zg_str **)zg_item(*files, i - 1))->data, path->data) > 0) {
+			size_t i = files->len;
+			while (i > 0 && strcmp(files->all[i - 1]->data, path->data) > 0) {
 				i--;
 			}
-			zg_insert(files, i, &path);
+			add_path(files, i, path);
 		} else {
 			zg_drop(path);
 		}
@@ -1678,9 +1560,9 @@ static void find_tests(zg_list **files, zg_str *folder) {
 }
 
 zg_str *f_test_file(zg_str *path) {
-	zg_list *files = zg_list_of(&zg_str_items, 0, NULL);
+	zg_paths files = {0};
 	if (path->len > 0) {
-		zg_append(&files, &path);
+		add_path(&files, 0, path);
 	} else {
 		find_tests(&files, path);
 	}
@@ -1688,8 +1570,8 @@ zg_str *f_test_file(zg_str *path) {
 	signal(SIGCHLD, SIG_DFL);
 	on_end(note);
 	int64_t passed = 0, failed = 0;
-	for (int64_t i = 0; i < files->len; i++) {
-		zg_str *file = *(zg_str **)zg_item(files, i);
+	for (size_t i = 0; i < files.len; i++) {
+		zg_str *file = files.all[i];
 		FILE *said = new_file();
 		pid_t pid = fork();
 		if (pid == 0) {
@@ -1697,7 +1579,7 @@ zg_str *f_test_file(zg_str *path) {
 			dup2(fileno(said), STDERR_FILENO);
 			dup2(fileno(results), RESULTS);
 			zg_keep(file);
-			zg_drop_list(files);
+			drop_paths(&files);
 			return file;
 		}
 		int status = wait_for(pid);

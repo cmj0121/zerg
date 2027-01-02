@@ -198,8 +198,8 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 - `and` and `or` become an `if`, so the right side runs only when it is needed.
 - A `struct` is a C struct that a variable holds whole, so C copies it. Four functions belong to each: `keep_` adds an
   owner to every `str` in it, `drop_` takes one away, `text_` gives its `str(x)`, and `same_` tells whether two are
-  equal. As `zg_same` does, `same_` takes over both, so it compares every field, also after one that differs. A list of
-  them uses these through `items_`.
+  equal. As `zg_same` does, `same_` takes over both, so it compares every field, also after one that differs. What
+  [a list of them](#the-items-of-a-list) needs calls these.
 - An `enum` is a C struct with the same four functions. `v_case` is the place of its variant, and `v_held` a union
   with one struct for each variant that holds something. What a case takes out is a variable with an owner of its own.
 - An `enum` that [contains itself](language.md#a-type-that-contains-itself) cannot be held whole. Its `type_` is a
@@ -224,8 +224,8 @@ The C of `zerg`, and of `zerg0` for `zerg.zg`, keeps the [C contract](c-contract
 - Each item of a list is a step, and the list one more, which takes all of them over. A change of an item asks
   `zg_change` for its place, once for each index on the way, and stores the new value there. `append`, `insert`, `pop`
   and `remove` are a call of the runtime with the place of the list and that of the item.
-- The `str(x)` of a `list[byte]` is `zg_bytes_to_str`. The text of any other list is `zg_list_to_str`, and so is that of
-  a `list[byte]` inside of another value.
+- The `str(x)` of a `list[byte]` is `zg_bytes_to_str`. The text of any other list is [`text_list_`](#the-items-of-a-list)
+  of its item type, and so is that of a `list[byte]` inside of another value.
 - A `_ := v` is the step of `v`, which is released right after it. `_` takes a value and never gives one: it is a keyword,
   so [it declares nothing](language.md#a-value-that-is-not-needed), and is never among the names declared so far.
 - A `print` is a call of `zg_print` with the step of `str(x)`.
@@ -241,8 +241,8 @@ compiled into every binary.
 
 - A `str` is UTF-8. Only bytes from outside of the program, a `slice` and a `list[byte]` need a check, and a `slice`
   only looks at its two ends: whatever else makes a `str` makes it from others.
-- A list is the same C type for every `T`. It points to a `zg_items`, which tells the size of an item, and how to keep,
-  release and compare one and give its text. The C of a program has one more for each `struct` and each `enum`.
+- A list is the same C type for every `T`. It points to a `zg_items`, which tells the size of an item, and how to keep
+  and release one. The runtime has none of these itself: [the C of a program does](#the-items-of-a-list).
 - The runtime finds the digits of a `float` with integers alone, and never calls `pow`, so they are the same on every
   system.
 
@@ -370,8 +370,8 @@ length := zg_load_int(zg_offset(s, LENGTH))
 - `zg_drop` frees a `str` with its last owner. `zg_new_str` adds 1 to the number of values that are not released,
   and `zg_drop` takes 1 away when it frees one. A program that is built with `-DZG_COUNT`, as in the tests, exits 4 at
   its end unless none is left.
-- Nothing checks an address, so the code checks the index first. `zerg.c` proves the places of the parts of a `zg_str`
-  and of a `zg_box` that these files use, as it is compiled.
+- Nothing checks an address, so the code checks the index first. `zerg.c` proves the places of the parts of a `zg_str`,
+  a `zg_text` and a `zg_box` that these files use, as it is compiled.
 
 ### The state of the runtime
 
@@ -409,6 +409,29 @@ for zg_load_int(zg_offset(zg_state(), WAITS)) > 0 {
   that the loop runs, and only the one that finds 0 starts it.
 - `zg_box_of(from, size)` copies a whole `box_`, whose `zg_box` the generated C has filled in: one owner, none after it,
   and its `empty_`. C cannot turn a function into an `address`, so none goes through Zerg.
+
+### The items of a list
+
+The runtime moves the bytes of an item and never knows its type. `zerg` writes what depends on the type, for a builtin
+type as for a `struct`:
+
+| In the C        | What it is                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------ |
+| `items_<t>`     | the `zg_items` of a list: the size of an item, and its `item_keep_<t>` and `item_drop_<t>` |
+| `same_list_<t>` | the `==` of two lists, up to the first item that differs                                   |
+| `text_list_<t>` | the text of a list                                                                         |
+
+- `<t>` is the type of the items: `int`, `f_Point`, or `list_int` for a `list[list[int]]`. All lists are kept and released
+  in one way, so a list of lists has `items_list`. A builtin type without owners has neither `item_keep_` nor
+  `item_drop_`.
+- Each C file has only those that its functions use, as `static`, so a list that is never compared brings no `==`. In the
+  one file of `zerg build -c`, each comes once.
+- The C generator writes a tab before each of these names. No other tab is in the C of a function, since a literal has it
+  as `\t`. So `list_names` finds the names that a file uses, and then those that their own C uses.
+- `text_list_<t>` adds each text to a `zg_text` with `zg_add_text` of `str.zg`, which doubles the room when it is full.
+  So the time grows only with the length, and `zg_end_text` makes the `str`.
+- `zg_read_bytes` makes a `list[byte]` in the runtime, so both compilers give it `&items_byte` first. This is the only
+  `items_` of `zerg0`, which has it in `primitive.h`.
 
 ### The place of an error
 

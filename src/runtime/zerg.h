@@ -34,19 +34,13 @@ typedef struct zg_box {
 	void (*empty)(struct zg_box *box);
 } zg_box;
 
-// What the runtime has to know about the type of an item, to hold items of any type. keep and drop are
-// NULL for a type without owners.
+// What the runtime has to know about the type of an item, to hold items of any type. The C of a program has one for
+// each type that it uses. keep and drop are NULL for a builtin type without owners.
 typedef struct {
 	int64_t size;
 	void (*keep)(const void *item); // one more owner
 	void (*drop)(const void *item); // one owner less
-	bool (*same)(const void *a, const void *b);
-	zg_str *(*text)(const void *item); // as the text of a list shows it
 } zg_items;
-
-extern const zg_items zg_int_items, zg_uint_items, zg_byte_items, zg_rune_items, zg_float_items, zg_bool_items;
-extern const zg_items zg_str_items, zg_list_items; // a list knows its own items, so one is enough for every list
-extern const zg_items zg_object_items;
 
 // A list: len items one after another, with room for more, counted by their owners. It changes
 // only while it has one owner, so no owner sees what another one changes.
@@ -61,6 +55,12 @@ typedef struct {
 typedef struct {
 	bool none;
 } zg_object;
+
+// A text that grows: the size bytes at data, with room for more. It starts as all zeros.
+typedef struct {
+	const char *data;
+	int64_t size, room;
+} zg_text;
 
 // Called once before the program's main, with the arguments of the C main.
 void zg_start(int argc, char **argv);
@@ -77,11 +77,13 @@ void zg_test(const char *name, void (*test)(void));
 // The last parameter of a function that says where it raises is at, a place of the program: its file, line and column,
 // a zero byte, and the code there, as "main.zg:4:9\0a + b".
 
-// str.zg defines these, and zg_join, zg_same and f_slice. Each void * of them is a zg_str *.
+// str.zg defines these, and zg_join, zg_same and f_slice. Each void * of them is a zg_str *, but text is a zg_text *.
 void *zg_keep(void *s); // one more owner
 void zg_drop(void *s);  // one owner less
 void *zg_str_of(void *from, int64_t size); // a copy of the size bytes at from
 void *zg_new_str(int64_t size); // whose size bytes the caller fills in
+void zg_add_text(void *text, void *s); // adds s to the end of text
+void *zg_end_text(void *text); // the str of text, which is done then
 
 // box.zg defines these. Each void * of them is a zg_box *, or what starts with one.
 void *zg_box_of(void *from, int64_t size); // a copy of the size bytes at from, which has one owner already
@@ -145,7 +147,6 @@ zg_str *zg_rune_to_str(uint32_t c); // the character itself, in UTF-8
 zg_str *zg_bool_to_str(bool b); // "true" or "false"
 
 zg_str *zg_object_to_str(zg_object o); // "()"
-zg_str *zg_list_to_str(zg_list *list); // "[1, 2]"
 zg_str *zg_bytes_to_str(zg_list *bytes); // the text that a list[byte] holds
 // s as it is inside of another value: in quotes, with the escapes of a string in Zerg.
 zg_str *zg_quote(zg_str *s);
@@ -164,7 +165,6 @@ void zg_drop_list(zg_list *list);
 // A list of the len values at from, which it takes over.
 zg_list *zg_list_of(const zg_items *items, int64_t len, const void *from);
 int64_t zg_len_list(zg_list *list);
-bool zg_same_list(zg_list *a, zg_list *b);
 // Where the item at i is. Neither one takes the list over. zg_change is for a change of the item: it
 // first makes *list a list with only one owner.
 void *zg_item(const zg_list *list, int64_t i);
@@ -194,7 +194,7 @@ void zg_empty_box(void *at);
 
 // The files of the system, for the standard library: no other file of Zerg can call these.
 zg_str *zg_read_file(zg_str *path); // the whole file, which is UTF-8
-zg_list *zg_read_bytes(zg_str *path); // the whole file, as a list[byte]
+zg_list *zg_read_bytes(const zg_items *items, zg_str *path); // the whole file, as a list[byte], whose items the caller gives
 // Makes s all that the file at path holds, or changes nothing and leaves nothing behind.
 void zg_write_file(zg_str *path, zg_str *s);
 // For the standard library too: where the first part of s from from on starts, or -1. An empty part is at from. str.zg

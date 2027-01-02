@@ -31,6 +31,8 @@ func TestCheckNames(t *testing.T) {
 		{"the runes of a str", "int64_t t9 = 0;\nfor (;;) {\nuint32_t v_c;\nif (!zg_next_rune(t8, &t9, &v_c)) {\nbreak;\n}\n}\n", ""},
 		{"an enum that contains itself", "struct box_f_Tree {\nzg_box v_box;\n};\nvoid empty_f_Tree(zg_box *v_box);\n" +
 			"void drop_f_Tree(type_f_Tree v_all) {\nzg_drop_box(&v_all->v_box);\n}\n", ""},
+		{"a new box", "type_f_Tree t1 = zg_box_of(&(struct box_f_Tree){.v_box = {1, 0, empty_f_Tree}, .v_case = 0}, sizeof(struct box_f_Tree));\n" +
+			"zg_empty_box(v_first);\n", ""},
 		{"a name without a size", "mab_f();\n", "mab_f"},
 		{"the arithmetic", "int64_t t3 = zg_pow(t1, t2, \"a.zg:1:2\\000a ** b\");\nint64_t t4 = zg_mod(t1, zg_div(t1, t2, \"\"), \"\");", ""},
 		{"the unsigned types", "uint8_t t3 = zg_add_unsigned(UINT8_MAX, t1, t2);\nuint32_t t4 = UINT64_C(5);\n" +

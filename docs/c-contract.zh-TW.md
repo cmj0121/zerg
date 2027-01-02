@@ -144,8 +144,9 @@ C 沒有規定的事，絕不交給 C 決定：
   以 Zerg 寫成的 runtime 中，一個述句可以有多個只用變數、常數與只讀取的記憶體的運算子，
   也可以呼叫不改變這些內容的 `zg_` 函式，因此順序不影響結果。
 - 以 Zerg 寫成的 runtime 以寫入時的型別讀取**記憶體**：`int64_t`、每個位址的 `const char *`，或任何內容的一個位元組
-  `uint8_t`。`zg_str` 各部分的位置與 `str.zg` 使用的不同時，`zerg.c` 無法編譯。
-  新的 `str` 的記憶體來自 `malloc`，因此它的型別就是寫入時的型別。
+  `uint8_t`。`zg_str`、`zg_box` 或狀態的各部分，位置與 `str.zg` 和 `box.zg` 使用的不同時，`zerg.c` 無法編譯。
+  新的 `str` 的記憶體來自 `malloc`，因此它的型別就是寫入時的型別；新的 box 則是複製到該處的 `box_` 的型別。
+- **函式**絕不轉成 `void *`，因為 C17 不允許：`empty_` 由產生的 C 寫入 box，由 `zerg.c` 的 `zg_empty_box` 呼叫。
 - 整數的**溢位**在發生之前就會檢查，以 Zerg 寫成的 runtime 也是，它的 primitive 就是 C 的運算子。無號型別以 64 位元計算，因此 C 不會在運算途中把 `uint8_t` 變成 `int`。
 - **位移量**不在 C 有定義的範圍內時會引發例外。`int` 的位元以不帶正負號的方式移動，因此結果不取決於編譯器如何位移或轉換負數。
 - **`double` 轉成 `int64_t`** 之前，一定先檢查放得下。
@@ -162,7 +163,7 @@ C 沒有規定的事，絕不交給 C 決定：
 
 - 它編譯以 C 寫成的 runtime、`zerg0` 與 `zerg` 為 `zerg.zg` 寫出的 C，以及 `zerg` 為 `testdata/run` 與 `testdata/run-fail`
   中每個測試寫出的 C，全都使用規則 3 的 flags。每個程式都帶有以 Zerg 寫成的 runtime，即 `int.zg`、`bits.zg`、
-  `unsigned.zg`、`float.zg` 與 `str.zg` 的 C。
+  `unsigned.zg`、`float.zg`、`str.zg` 與 `box.zg` 的 C。
   沒有 submodule 時略過這些測試。
 - 它拒絕產生的 C 中不在[名稱](#名稱)裡的任何名稱，因此也能找出沒有 flag 會回報的擴充，例如 GCC 的 `__auto_type`。
 - 它拒絕 runtime 使用了、但上方表格沒有列出的東西。

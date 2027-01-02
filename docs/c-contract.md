@@ -145,8 +145,12 @@ What C leaves open is never left to it:
   In the runtime in Zerg, one may hold operators on variables, constants and memory that it only reads, where no order
   shows, and a call of a `zg_` function that changes none of them.
 - **Memory** is read in the runtime in Zerg as the type that it was written as: an `int64_t`, a `const char *` for each
-  address, or a `uint8_t` for a byte of anything. `zerg.c` does not compile where a part of a `zg_str` has another place
-  than the one that `str.zg` uses. The memory of a new `str` comes from `malloc`, so it has the type of what is written.
+  address, or a `uint8_t` for a byte of anything. `zerg.c` does not compile where a part of a `zg_str`, a `zg_box` or
+  the state has another place than the one that `str.zg` and `box.zg` use. The memory of a new `str` comes from
+  `malloc`, so it has the type of what is written, and that of a new box has the type of the `box_` that is copied
+  there.
+- **A function** never becomes a `void *`, which C17 does not allow: the generated C writes `empty_` into a box, and
+  `zg_empty_box` of `zerg.c` calls it.
 - **Overflow** of an integer is checked before it happens, also in the runtime in Zerg, whose primitives are
   plain operators of C. The unsigned types are computed in 64 bits, so C never turns a `uint8_t` into an `int` in the
   middle of a sum.
@@ -169,8 +173,8 @@ What C leaves open is never left to it:
 
 - It compiles the runtime in C, the C of `zerg0` and `zerg` for `zerg.zg`, and the C of `zerg` for every test in
   `testdata/run` and `testdata/run-fail`, each under the flags of rule 3. Each of these programs has the C
-  of `int.zg`, `bits.zg`, `unsigned.zg`, `float.zg` and `str.zg`, the runtime in Zerg. Without the submodule it skips
-  the tests.
+  of `int.zg`, `bits.zg`, `unsigned.zg`, `float.zg`, `str.zg` and `box.zg`, the runtime in Zerg. Without the submodule
+  it skips the tests.
 - It refuses any name in generated C that is not in [The names](#the-names), so it also finds an extension that no flag
   reports, such as `__auto_type` in GCC.
 - It refuses what the runtime uses and the tables above do not list.

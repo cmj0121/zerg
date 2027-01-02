@@ -473,7 +473,7 @@ fn has_runtime(path: str) -> bool {
 		file_exists(path, "zerg.c") and file_exists(path, "zerg.h")
 		and file_exists(path, "int.zg") and file_exists(path, "bits.zg")
 		and file_exists(path, "unsigned.zg") and file_exists(path, "float.zg")
-		and file_exists(path, "str.zg")
+		and file_exists(path, "str.zg") and file_exists(path, "box.zg")
 	)
 }
 

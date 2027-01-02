@@ -45,13 +45,13 @@ type emitter struct {
 	owners  [][]string // the variables to release, for each open block
 }
 
-// builtins are the functions of the runtime. Those that start with zg_ are for the standard library, int.zg and str.zg.
+// builtins are the functions of the runtime. Those that start with zg_ are for the library and the runtime in Zerg.
 var builtins = map[string]string{
 	"arg": Str, "zg_read_file": Str, "zg_read_bytes": List, "program_folder": Str, "len": Int, "byte_at": Int, "slice": Str, "cc": Int, "run_c": Int, "test_file": Str, "fail": Nothing,
 	"internal_error": Nothing, "file_exists": Bool, "str": Str, "zg_write_file": Nothing, "zg_find": Int, "zg_raise": Nothing,
 	"zg_unchecked_add": Int, "zg_unchecked_sub": Int, "zg_unchecked_mul": Int, "zg_unchecked_div": Int, "zg_unchecked_mod": Int,
 	"zg_offset": "address", "zg_load_int": Int, "zg_load_address": "address", "zg_load_byte": Int, "zg_store_int": Nothing, "zg_store_address": Nothing, "zg_store_byte": Nothing,
-	"zg_same_bytes": Bool, "zg_find_byte": Int, "zg_raise_error": Nothing, "zg_allocate": "address", "zg_free": Nothing, "zg_copy_bytes": Nothing, "zg_state": "address",
+	"zg_same_bytes": Bool, "zg_find_byte": Int, "zg_raise_error": Nothing, "zg_allocate": "address", "zg_free": Nothing, "zg_copy_bytes": Nothing, "zg_state": "address", "zg_empty_box": Nothing,
 }
 
 // Emit writes a program as C. The program is right, or zerg is about to refuse it.

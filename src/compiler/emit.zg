@@ -1640,19 +1640,18 @@ fn call(src: str, pos: int, functions: str, variables: str) -> str {
 	if scope.is_variant(src, pos, functions) {
 		typ := scope.type_at(functions, entry)
 		variant := token.text(src, syntax.called_name(src, pos))
-		mut value := "{.v_case = " + str(scope.variant_number(functions, typ, variant))
+		mut value := ".v_case = " + str(scope.variant_number(functions, typ, variant))
 		if args != "" {
 			value = value + ", .v_held.v_" + variant + " = {" + args + "}"
 		}
-		value = value + "}"
 		if scope.is_boxed(functions, typ) {
 			box := f"struct box_{c_defined(typ)}"
 			return step(
 				typ, pos, code,
-				f"zg_box_of(&({box}){value}, sizeof({box}), empty_{c_defined(typ)})"
+				f"zg_box_of(&({box})" + "{.v_box = {1, 0, empty_" + c_defined(typ) + "}, " + value + "}, sizeof(" + box + "))"
 			)
 		}
-		return step(typ, pos, code, f"(type_{c_defined(typ)}){value}")
+		return step(typ, pos, code, f"(type_{c_defined(typ)})" + "{" + value + "}")
 	}
 	mut called := c_called(src, pos, functions)
 	if word == "len" and scope.is_list(found) {

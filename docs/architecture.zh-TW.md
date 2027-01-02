@@ -227,6 +227,9 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
   變數在取得另一個值時、所在區塊結束時，以及離開該區塊的 `return`、`break` 或
   `continue` 之前釋放它的 `str`。`struct` 與 `enum` 中的每個 `str` 與每個 list
   也遵循同一條規則。
+- `len(s)` 與 `byte_at(s, i)` 只是讀取，因此 `str` 是變數或變數的欄位時，`zerg` 不增加擁有者，而是呼叫不接手任何值的
+  `zg_len` 與 `zg_byte_at`。另一個參數把 `s` 或包含它的 `struct` 交給 `&mut` 參數時，例如 `byte_at(s, f(s))`，
+  仍遵循上面的規則，因為要讀的是改變之前的 `str`。其他的 `str`，例如 list 的項目或函式的結果，也遵循這條規則。
 - list 也有擁有者計數，並遵循同一條規則，因此複製只是多一個擁有者。還有其他擁有者時，改變之前會先複製出自己的 list，
   因此改變不會出現在其他複製裡。list 放滿時，空間加倍。
 - 包含自己的 `enum`，它的 `box_` 也有計數。`box_` 的內容永遠不變，因此從不複製。
@@ -244,7 +247,7 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | `int.zg`      | `+`、`-`、`*`、`//`、`%` 與 `**`  | `zg_add` 到 `zg_mod`、`zg_pow` 與 `zg_neg` | `zerg0` 與 `zerg` |
 | `bits.zg`     | `&`、`\|`、`^`、`~`、`<<` 與 `>>` | `zg_and` 到 `zg_shr`                       | 只有 `zerg`       |
 | `unsigned.zg` | 以上用於 `uint`、`byte` 與 `rune` | `zg_add_unsigned` 到 `zg_shr_unsigned`     | 只有 `zerg`       |
-| `str.zg`      | `str` 的 `len`、`byte_at` 與 `==` | `f_len`、`f_byte_at` 與 `zg_same`          | `zerg0` 與 `zerg` |
+| `str.zg`      | `str` 的 `len`、`byte_at` 與 `==` | `zg_len` 到 `zg_same`                      | `zerg0` 與 `zerg` |
 
 - 名稱以 `zg_` 開頭的函式，以及以 `f_` 開頭的 builtin，在 C 中名稱相同，由 `zerg.h` 宣告。
   這些檔案看不到程式的任何東西，程式也不能引入它們。

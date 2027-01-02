@@ -94,8 +94,8 @@ int64_t zg_not(int64_t a);
 int64_t zg_shl(int64_t a, int64_t count, const char *at);
 int64_t zg_shr(int64_t a, int64_t count, const char *at); // keeps the sign
 
-// The same for a uint, a byte or a rune: max is the largest value of the type, and tells which
-// one it is.
+// The same for a uint, a byte or a rune, in unsigned.zg: max is the largest value of the type, and tells
+// which one it is.
 uint64_t zg_add_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at);
 uint64_t zg_sub_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at);
 uint64_t zg_mul_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at);

@@ -265,14 +265,15 @@ what they hold, and count its owners:
 
 ### The runtime in Zerg
 
-`zerg.c` is C. Every operator that gives an `int` from `int`s is Zerg, and so are the first functions of a `str`. Every
-program is built with these files, as with more files after its own:
+`zerg.c` is C. Every operator that gives an integer from integers is Zerg, and so are the first functions of a `str`.
+Every program is built with these files, as with more files after its own:
 
-| File      | What it does                         | Its functions                               | Compiled by        |
-| --------- | ------------------------------------ | ------------------------------------------- | ------------------ |
-| `int.zg`  | `+`, `-`, `*`, `//`, `%` and `**`    | `zg_add` to `zg_mod`, `zg_pow` and `zg_neg` | `zerg0` and `zerg` |
-| `bits.zg` | `&`, `\|`, `^`, `~`, `<<` and `>>`   | `zg_and` to `zg_shr`                        | `zerg`             |
-| `str.zg`  | `len`, `byte_at` and `==` of a `str` | `f_len`, `f_byte_at` and `zg_same`          | `zerg0` and `zerg` |
+| File          | What it does                         | Its functions                            | Compiled by        |
+| ------------- | ------------------------------------ | ---------------------------------------- | ------------------ |
+| `int.zg`      | `+`, `-`, `*`, `//`, `%` and `**`    | `zg_add` to `zg_mod`, `zg_pow`, `zg_neg` | `zerg0` and `zerg` |
+| `bits.zg`     | `&`, `\|`, `^`, `~`, `<<` and `>>`   | `zg_and` to `zg_shr`                     | `zerg`             |
+| `unsigned.zg` | these for `uint`, `byte` and `rune`  | `zg_add_unsigned` to `zg_shr_unsigned`   | `zerg`             |
+| `str.zg`      | `len`, `byte_at` and `==` of a `str` | `f_len`, `f_byte_at` and `zg_same`       | `zerg0` and `zerg` |
 
 - A function whose name starts with `zg_`, or with `f_` for a builtin, has that name in C, and `zerg.h` declares it.
   These files see nothing of the program, and no program can import them.
@@ -283,6 +284,7 @@ program is built with these files, as with more files after its own:
 | ----------------------------------------------------- | ----------------------------------- | ---------------------- |
 | `zg_unchecked_add`, `_sub`, `_mul`, `_div` and `_mod` | `+`, `-`, `*`, `/` and `%` of C     | that operator          |
 | `zg_unchecked_and`, `_or`, `_xor`, `_shl` and `_shr`  | `&`, `\|`, `^`, `<<` and `>>` of C  | that operator          |
+| `zg_unchecked_add_uint` to `zg_unchecked_shr_uint`    | the same of a `uint`                | that operator          |
 | `zg_raise(why, values, at)`                           | [raises](#the-place-of-an-error)    | a function of `zerg.c` |
 | `zg_raise_error(why)`                                 | raises without a place              | a function of `zerg.c` |
 | `zg_offset(a, n)`                                     | the address `n` bytes after `a`     | `+`                    |
@@ -291,14 +293,18 @@ program is built with these files, as with more files after its own:
 | `zg_same_bytes(a, b, n)`                              | whether `n` bytes at both are same  | `memcmp` in `zerg.c`   |
 | `zg_drop(a)`                                          | one owner less for the `str` at `a` | a function of `zerg.c` |
 
-- C leaves an operator undefined where the result is no `int`, so these files check that first.
+- C leaves an operator undefined where the result is no `int`, so these files check that first. The result for two
+  `uint`s drops what is above 64 bits instead. The count of a shift is an `int`, also for a `uint`.
+- `unsigned.zg` computes a `byte` and a `rune` as a `uint`. Its functions take the largest value of the type first,
+  which also tells the type for the message.
 - `zerg` does not ask `cc` to optimize, so in the C that it writes for these files, what a primitive, a comparison, `and`,
   `or` or `not` makes of constants and of variables without an owner is one expression, and not
   [a step for each](#the-c-that-both-write). So an operator is as fast as one written in C. No expression in these files
   may change a variable or memory that it also reads.
 - `zerg0` puts `src/bootstrap/primitive.h` into its C, where each primitive of `int.zg` and `str.zg` that is an
   operator in the C of `zerg` is a function. `make primitives` proves that both compilers give them one meaning.
-- `src/compiler` has no operator on bits, so `zerg0` needs neither `bits.zg` nor its primitives.
+- `src/compiler` has no operator on bits, and no arithmetic of a `uint`, so `zerg0` needs neither `bits.zg` nor
+  `unsigned.zg`, nor their primitives.
 - `zerg.c` calls `str.zg`, so it links only together with the C of these files. `zerg` puts that after the C of each
   program. C that a program gives to the builtin `cc` has to hold it too.
 
@@ -425,7 +431,7 @@ The files are in `~/.cache/zerg/<folder>-<hash of its path>/`, for the folder of
 
 - An entry fits only when the C is the same, byte for byte. The C of a file holds its own code and the signatures of the
   files before it, so a new signature of a `pub` function compiles these files again. A change of
-  `int.zg`, `bits.zg` or `str.zg` compiles only that.
+  `int.zg`, `bits.zg`, `unsigned.zg` or `str.zg` compiles only that.
 - The setup is `zerg` itself, `zerg.h`, the flags, the path, size, time and `--version` of `cc`, and the variables of
   the environment that change what `cc` writes, such as `CPATH`.
 - An entry that is damaged does not fit, and `cc` writes it again. A file is written under another name first, and

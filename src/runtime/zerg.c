@@ -207,13 +207,6 @@ void zg_drop_box(zg_box *box) {
 	releasing = false;
 }
 
-// C leaves a shift by any other count undefined.
-static void check_count(int64_t count, int64_t bits, const char *at) {
-	if (count < 0 || count >= bits) {
-		raise_at("shift count out of range", zg_join(copy("count ", 6), zg_int_to_str(count)), at);
-	}
-}
-
 // Raises for an operator, which sign is, with its two sides.
 static _Noreturn void raise_sides(const char *why, zg_str *a, const char *sign, zg_str *b, const char *at) {
 	raise_at(why, zg_join(zg_join(a, copy(sign, strlen(sign))), b), at);
@@ -225,104 +218,6 @@ static const char *overflow_of(uint64_t max) {
 
 static _Noreturn void raise_overflow(uint64_t max) {
 	raise_error(overflow_of(max));
-}
-
-static _Noreturn void raise_unsigned(const char *why, uint64_t a, const char *sign, uint64_t b, const char *at) {
-	raise_sides(why, zg_unsigned_to_str(a), sign, zg_unsigned_to_str(b), at);
-}
-
-uint64_t zg_add_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at) {
-	if (a > max - b) {
-		raise_unsigned(overflow_of(max), a, " + ", b, at);
-	}
-	return a + b;
-}
-
-uint64_t zg_sub_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at) {
-	if (a < b) {
-		raise_unsigned(overflow_of(max), a, " - ", b, at);
-	}
-	return a - b;
-}
-
-uint64_t zg_mul_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at) {
-	if (b != 0 && a > max / b) {
-		raise_unsigned(overflow_of(max), a, " * ", b, at);
-	}
-	return a * b;
-}
-
-// No quotient and no remainder is larger than a, so max is not needed.
-uint64_t zg_div_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at) {
-	(void)max;
-	if (b == 0) {
-		raise_unsigned("division by zero", a, " // ", b, at);
-	}
-	return a / b;
-}
-
-uint64_t zg_mod_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at) {
-	(void)max;
-	if (b == 0) {
-		raise_unsigned("division by zero", a, " % ", b, at);
-	}
-	return a % b;
-}
-
-// x * y, as a step of a ** b.
-static uint64_t times(uint64_t max, uint64_t x, uint64_t y, uint64_t a, uint64_t b, const char *at) {
-	if (y != 0 && x > max / y) {
-		raise_unsigned(overflow_of(max), a, " ** ", b, at);
-	}
-	return x * y;
-}
-
-uint64_t zg_pow_unsigned(uint64_t max, uint64_t a, uint64_t b, const char *at) {
-	uint64_t result = 1, square = a, left = b;
-	for (;;) {
-		if (left % 2 == 1) {
-			result = times(max, result, square, a, b, at);
-		}
-		left /= 2;
-		if (left == 0) {
-			return result;
-		}
-		square = times(max, square, square, a, b, at); // the result still takes this square
-	}
-}
-
-// No bit is above those of a and b, so max is not needed.
-uint64_t zg_and_unsigned(uint64_t max, uint64_t a, uint64_t b) {
-	(void)max;
-	return a & b;
-}
-
-uint64_t zg_or_unsigned(uint64_t max, uint64_t a, uint64_t b) {
-	(void)max;
-	return a | b;
-}
-
-uint64_t zg_xor_unsigned(uint64_t max, uint64_t a, uint64_t b) {
-	(void)max;
-	return a ^ b;
-}
-
-uint64_t zg_not_unsigned(uint64_t max, uint64_t a) {
-	return max - a;
-}
-
-static int64_t bits_of(uint64_t max) {
-	return max == UINT8_MAX ? 8 : max == UINT32_MAX ? 32 : 64;
-}
-
-uint64_t zg_shl_unsigned(uint64_t max, uint64_t a, int64_t count, const char *at) {
-	check_count(count, bits_of(max), at);
-	return (a << count) & max;
-}
-
-uint64_t zg_shr_unsigned(uint64_t max, uint64_t a, int64_t count, const char *at) {
-	check_count(count, bits_of(max), at);
-	return a >> count;
 }
 
 double zg_add_float(double a, double b) {
@@ -1316,7 +1211,7 @@ static zg_str *find_runtime(zg_str *runtime) {
 		}
 		dir = zg_join(folder, dir);
 	}
-	static const char *const names[] = {"/zerg.c", "/zerg.h", "/int.zg", "/bits.zg", "/str.zg"};
+	static const char *const names[] = {"/zerg.c", "/zerg.h", "/int.zg", "/bits.zg", "/unsigned.zg", "/str.zg"};
 	bool found = true;
 	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
 		zg_str *file = zg_join(zg_keep(dir), copy(names[i], strlen(names[i])));

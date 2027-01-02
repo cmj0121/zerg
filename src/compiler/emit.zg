@@ -966,6 +966,10 @@ fn typed(last: str, typ: str) -> str {
 	return typed_list(last, typ) if scope.is_list(step_type(last))
 	return last if not type.is_open(step_type(last)) or type.is_open(typ)
 	found := type.settled(step_type(last), typ)
+	if found == "uint" and bytes.has_at(step_name(last), 0, "INT64_C(") {
+		# Two plain numbers make one expression, which C computes as an int64_t without the U.
+		return f"uint:U{step_name(last)}:"
+	}
 	mut exponent := found
 	if found == "float" {
 		exponent = "int"
@@ -1571,6 +1575,7 @@ fn constant_step(src: str, pos: int, value: str) -> str {
 		return f"int:({below(word)}):" if integer.is_minus(word)
 		return f"int:INT64_C({word}):"
 	}
+	return f"uint:UINT64_C({word}):" if typ == "uint" and is_plain(src)
 	return step(typ, pos, "", below(word)) if integer.is_minus(word)
 	return step(typ, pos, "", f"UINT64_C({word})")
 }
@@ -1668,9 +1673,9 @@ fn primitive(called: str, args: str) -> str {
 	}
 }
 
-# The operator of C that the function called of the runtime is.
+# The operator of C that the function called of the runtime is, for an int and for a uint.
 fn unchecked(called: str) -> str {
-	name := slice(called, len(scope.UNCHECKED), len(called))
+	name := bytes.up_to(called, len(scope.UNCHECKED), "_")
 	match name {
 		"add" => return "+"
 		"sub" => return "-"

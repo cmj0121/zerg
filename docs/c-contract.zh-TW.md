@@ -156,8 +156,8 @@ C 沒有規定的事，絕不交給 C 決定：
 `make contract` 執行 `scripts/contract`。它不需要固定的位置或 port，也只讀取本 repository。
 
 - 它編譯以 C 寫成的 runtime、`zerg0` 與 `zerg` 為 `zerg.zg` 寫出的 C，以及 `zerg` 為 `testdata/run` 與 `testdata/run-fail`
-  中每個測試寫出的 C，全都使用規則 3 的 flags。每個程式都帶有以 Zerg 寫成的 runtime，即 `int.zg`、`bits.zg` 與
-  `str.zg` 的 C。
+  中每個測試寫出的 C，全都使用規則 3 的 flags。每個程式都帶有以 Zerg 寫成的 runtime，即 `int.zg`、`bits.zg`、
+  `unsigned.zg` 與 `str.zg` 的 C。
   沒有 submodule 時略過這些測試。
 - 它拒絕產生的 C 中不在[名稱](#名稱)裡的任何名稱，因此也能找出沒有 flag 會回報的擴充，例如 GCC 的 `__auto_type`。
 - 它拒絕 runtime 使用了、但上方表格沒有列出的東西。

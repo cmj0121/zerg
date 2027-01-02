@@ -26,12 +26,17 @@
 _Static_assert(FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024, "a double is not a binary64");
 _Static_assert(FLT_EVAL_METHOD == 0, "a double is computed with more bits than it holds");
 
-// str.zg reads a zg_str by these numbers.
+// str.zg reads and makes a zg_str by these numbers.
 _Static_assert(offsetof(zg_str, len) == 8 && offsetof(zg_str, data) == 16, "a zg_str has other places for its parts");
+_Static_assert(sizeof(zg_str) <= 24, "a zg_str has no room before its bytes");
+
+// str.zg reaches the state by these.
+_Static_assert(offsetof(zg_states, live) == 0, "the state has other places for its parts");
+
+zg_states zg_globals;
 
 static int arg_count;
 static char **arg_values;
-static int64_t live; // strs and boxes that are not released
 
 // raise_error ends the program, until a program can handle an exception.
 static _Noreturn void raise_error(const char *why) {
@@ -87,31 +92,6 @@ static bool is_program(const char *path) {
 	return false;
 }
 
-// make gives a str of len bytes, which the caller fills in through data. The memory holds the
-// str, its bytes and a zero byte, and its size must not wrap around.
-static zg_str *make(int64_t len, char **data) {
-	if (len < 0 || (uint64_t)len > SIZE_MAX - sizeof(zg_str) - 1) {
-		raise_error("str too long");
-	}
-	zg_str *s = malloc(sizeof *s + (size_t)len + 1);
-	if (!s) {
-		raise_error("out of memory");
-	}
-	*data = (char *)(s + 1);
-	(*data)[len] = 0;
-	*s = (zg_str){1, len, *data};
-	live++;
-	return s;
-}
-
-// What is in memory already is shorter than the largest int.
-static zg_str *copy(const char *from, size_t len) {
-	char *data;
-	zg_str *s = make((int64_t)len, &data);
-	memcpy(data, from, len);
-	return s;
-}
-
 // Tells whether len bytes are UTF-8: no overlong form, no surrogate and nothing above U+10FFFF.
 static bool is_utf8(const char *from, size_t len) {
 	const unsigned char *bytes = (const unsigned char *)from;
@@ -146,26 +126,12 @@ void zg_start(int argc, char **argv) {
 
 int zg_end(void) {
 #ifdef ZG_COUNT // only in the tests
-	if (live != 0) {
-		fprintf(stderr, "%" PRId64 " values never released\n", live);
+	if (zg_globals.live != 0) {
+		fprintf(stderr, "%" PRId64 " values never released\n", zg_globals.live);
 		return 4;
 	}
 #endif
 	return 0;
-}
-
-zg_str *zg_keep(zg_str *s) {
-	if (s->refs > 0) {
-		s->refs++;
-	}
-	return s;
-}
-
-void zg_drop(zg_str *s) {
-	if (s->refs > 0 && --s->refs == 0) {
-		live--;
-		free(s);
-	}
 }
 
 void *zg_box_of(const void *from, uint64_t size, void (*empty)(zg_box *box)) {
@@ -175,7 +141,7 @@ void *zg_box_of(const void *from, uint64_t size, void (*empty)(zg_box *box)) {
 	}
 	memcpy(box, from, (size_t)size);
 	*box = (zg_box){1, NULL, empty};
-	live++;
+	zg_globals.live++;
 	return box;
 }
 
@@ -201,7 +167,7 @@ void zg_drop_box(zg_box *box) {
 		box = waiting;
 		waiting = box->next;
 		(*box->empty)(box);
-		live--;
+		zg_globals.live--;
 		free(box);
 	}
 	releasing = false;
@@ -209,7 +175,7 @@ void zg_drop_box(zg_box *box) {
 
 // Raises for an operator, which sign is, with its two sides.
 static _Noreturn void raise_sides(const char *why, zg_str *a, const char *sign, zg_str *b, const char *at) {
-	raise_at(why, zg_join(zg_join(a, copy(sign, strlen(sign))), b), at);
+	raise_at(why, zg_join(zg_join(a, zg_str_of((void *)sign, strlen(sign))), b), at);
 }
 
 static const char *overflow_of(uint64_t max) {
@@ -324,7 +290,7 @@ static zg_str *decimal(uint64_t n, bool minus) {
 	if (minus) {
 		text[--at] = '-';
 	}
-	return copy(text + at, sizeof text - at);
+	return zg_str_of(text + at, sizeof text - at);
 }
 
 zg_str *zg_int_to_str(int64_t n) {
@@ -457,7 +423,7 @@ static int shortest(uint64_t fraction, int exponent, char digits[17], int *point
 // a value has more digits before the point than a double can tell apart, or many zeros after it.
 zg_str *zg_float_to_str(double x) {
 	if (x != x) {
-		return copy("NaN", 3); // the sign of a NaN differs between processors
+		return zg_str_of("NaN", 3); // the sign of a NaN differs between processors
 	}
 	uint64_t bits;
 	memcpy(&bits, &x, sizeof bits);
@@ -470,7 +436,7 @@ zg_str *zg_float_to_str(double x) {
 	int exponent = (int)(bits >> 52 & 0x7FF);
 	if (exponent == 0x7FF) {
 		memcpy(text + len, "Inf", 3);
-		return copy(text, len + 3);
+		return zg_str_of(text, len + 3);
 	}
 	char digits[17] = "0";
 	int count = 1, point = 1;
@@ -501,10 +467,10 @@ zg_str *zg_float_to_str(double x) {
 		}
 	}
 	if (plain) {
-		return copy(text, len);
+		return zg_str_of(text, len);
 	}
 	text[len++] = 'e';
-	return zg_join(copy(text, len), zg_int_to_str(point - 1));
+	return zg_join(zg_str_of(text, len), zg_int_to_str(point - 1));
 }
 
 zg_str *zg_rune_to_str(uint32_t c) {
@@ -520,7 +486,7 @@ zg_str *zg_rune_to_str(uint32_t c) {
 		c >>= 6;
 	}
 	bytes[0] = (unsigned char)(lead[more] | c);
-	return copy((const char *)bytes, more + 1);
+	return zg_str_of(bytes, more + 1);
 }
 
 bool zg_next_rune(const zg_str *s, int64_t *i, uint32_t *c) {
@@ -541,12 +507,12 @@ bool zg_next_rune(const zg_str *s, int64_t *i, uint32_t *c) {
 }
 
 zg_str *zg_bool_to_str(bool b) {
-	return b ? copy("true", 4) : copy("false", 5);
+	return b ? zg_str_of("true", 4) : zg_str_of("false", 5);
 }
 
 zg_str *zg_object_to_str(zg_object o) {
 	(void)o;
-	return copy("()", 2);
+	return zg_str_of("()", 2);
 }
 
 // The character after the '\\' that stands for c in a string of Zerg, or 0 when c stands for itself.
@@ -563,8 +529,8 @@ zg_str *zg_quote(zg_str *s) {
 		}
 		len += size;
 	}
-	char *data;
-	zg_str *quoted = make(len, &data);
+	zg_str *quoted = zg_new_str(len);
+	char *data = (char *)quoted->data;
 	*data++ = '"';
 	for (int64_t i = 0; i < s->len; i++) {
 		char escape = escape_of(s->data[i]);
@@ -584,7 +550,7 @@ void zg_print(zg_str *text) {
 	size_t len = (size_t)text->len;
 	if (fwrite(text->data, 1, len, stdout) != len || fwrite("\n", 1, 1, stdout) != 1 || fflush(stdout) != 0) {
 		const char *why = strerror(errno);
-		raise_about(copy("stdout", 6), why);
+		raise_about(zg_str_of("stdout", 6), why);
 	}
 	zg_drop(text);
 }
@@ -602,17 +568,25 @@ void zg_fail_assert(zg_str *message) {
 	exit(2);
 }
 
-zg_str *zg_join(zg_str *a, zg_str *b) {
-	if (b->len > INT64_MAX - a->len) {
-		raise_error("str too long");
+void *zg_allocate(int64_t size) {
+#if SIZE_MAX < INT64_MAX // malloc would take only the lower bits of the size
+	if (size > (int64_t)SIZE_MAX) {
+		raise_error("out of memory");
 	}
-	char *data;
-	zg_str *s = make(a->len + b->len, &data);
-	memcpy(data, a->data, (size_t)a->len);
-	memcpy(data + a->len, b->data, (size_t)b->len);
-	zg_drop(a);
-	zg_drop(b);
-	return s;
+#endif
+	void *at = malloc((size_t)size);
+	if (!at) {
+		raise_error("out of memory");
+	}
+	return at;
+}
+
+void zg_free(void *at) {
+	free(at);
+}
+
+void zg_copy_bytes(void *to, const void *from, int64_t size) {
+	memcpy(to, from, (size_t)size);
 }
 
 bool zg_same_bytes(const void *a, const void *b, int64_t size) {
@@ -743,7 +717,7 @@ zg_list *zg_list_of(const zg_items *items, int64_t len, const void *from) {
 		memcpy(data, from, (size_t)(len * items->size));
 	}
 	*list = (zg_list){{1, NULL, empty_list}, len, len, items, data};
-	live++;
+	zg_globals.live++;
 	return list;
 }
 
@@ -871,7 +845,7 @@ zg_str *zg_list_to_str(zg_list *list) {
 		zg_drop(text);
 	}
 	data = append(data, &used, &room, "]", 1);
-	zg_str *s = copy(data, used);
+	zg_str *s = zg_str_of(data, used);
 	free(data);
 	zg_drop_list(list);
 	return s;
@@ -882,7 +856,7 @@ zg_str *zg_bytes_to_str(zg_list *bytes) {
 	if (!is_utf8(bytes->data, len)) {
 		raise_error("list[byte] is not UTF-8");
 	}
-	zg_str *s = len > 0 ? copy(bytes->data, len) : copy("", 0); // an empty list may have no data
+	zg_str *s = len > 0 ? zg_str_of(bytes->data, len) : zg_str_of("", 0); // an empty list may have no data
 	zg_drop_list(bytes);
 	return s;
 }
@@ -930,7 +904,7 @@ zg_str *zg_read_file(zg_str *path) {
 	if (!is_utf8(text, len)) {
 		raise_about(path, "is not UTF-8");
 	}
-	zg_str *s = copy(text, len);
+	zg_str *s = zg_str_of(text, len);
 	free(text);
 	zg_drop(path);
 	return s;
@@ -950,7 +924,7 @@ zg_list *zg_read_bytes(zg_str *path) {
 static zg_str *folder_beside(zg_str *target, zg_str *path) {
 	const char *slash = strrchr(target->data, '/');
 	size_t len = slash ? (size_t)(slash - target->data + 1) : 0;
-	zg_str *dir = zg_join(copy(target->data, len), copy(".zerg-XXXXXX", 12));
+	zg_str *dir = zg_join(zg_str_of((void *)target->data, len), zg_str_of(".zerg-XXXXXX", 12));
 	if (!mkdtemp((char *)dir->data)) {
 		raise_about(path, strerror(errno));
 	}
@@ -971,7 +945,7 @@ static zg_str *follow(zg_str *path) {
 		// A link that does not start with "/" starts at its own folder.
 		const char *slash = strrchr(at->data, '/');
 		size_t folder = slash && to[0] != '/' ? (size_t)(slash - at->data + 1) : 0;
-		zg_str *next = zg_join(copy(at->data, folder), copy(to, (size_t)len));
+		zg_str *next = zg_join(zg_str_of((void *)at->data, folder), zg_str_of(to, len));
 		zg_drop(at);
 		at = next;
 	}
@@ -1014,7 +988,7 @@ void zg_write_file(zg_str *path, zg_str *s) {
 	}
 	zg_str *target = follow(path);
 	zg_str *dir = folder_beside(target, path);
-	zg_str *build = zg_join(zg_keep(dir), copy("/file", 5));
+	zg_str *build = zg_join(zg_keep(dir), zg_str_of("/file", 5));
 
 	const char *why = fill(build->data, s, exists ? &old : NULL);
 	if (!why && rename(build->data, target->data) != 0) {
@@ -1035,13 +1009,13 @@ void zg_write_file(zg_str *path, zg_str *s) {
 zg_str *f_arg(int64_t i) {
 	// The first one of C is the name of the program.
 	if (i < 0 || i >= (int64_t)arg_count - 1) {
-		return copy("", 0);
+		return zg_str_of("", 0);
 	}
 	const char *text = arg_values[i + 1];
 	if (!is_utf8(text, strlen(text))) {
 		raise_error("an argument is not UTF-8");
 	}
-	return copy(text, strlen(text));
+	return zg_str_of((void *)text, strlen(text));
 }
 
 // lists tells whether a folder holds a name, byte for byte: a file system may take another case of
@@ -1068,14 +1042,14 @@ static bool lists(zg_str *folder, const char *name, size_t len) {
 }
 
 bool f_file_exists(zg_str *folder, zg_str *path) {
-	zg_str *at = *path_of(folder) ? zg_keep(folder) : copy(".", 1);
+	zg_str *at = *path_of(folder) ? zg_keep(folder) : zg_str_of(".", 1);
 	const char *part = path_of(path);
 	bool found = true;
 	while (found && part) {
 		const char *end = strchr(part, '/');
 		size_t len = end ? (size_t)(end - part) : strlen(part);
 		found = lists(at, part, len);
-		at = zg_join(zg_join(at, copy("/", 1)), copy(part, len));
+		at = zg_join(zg_join(at, zg_str_of("/", 1)), zg_str_of((void *)part, len));
 		part = end ? end + 1 : NULL;
 	}
 	struct stat st;
@@ -1108,23 +1082,6 @@ int64_t zg_find(zg_str *s, zg_str *part, int64_t from) {
 	return found;
 }
 
-// Tells whether i is inside of a character of s. The zero byte after the data starts one.
-static bool is_inside(const zg_str *s, int64_t i) {
-	return ((unsigned char)s->data[i] & 0xC0) == 0x80;
-}
-
-zg_str *f_slice(zg_str *s, int64_t from, int64_t to) {
-	if (from < 0 || to < from || to > s->len) {
-		raise_error("str slice out of range");
-	}
-	if (is_inside(s, from) || is_inside(s, to)) {
-		raise_error("str slice inside a character");
-	}
-	zg_str *part = copy(s->data + from, (size_t)(to - from));
-	zg_drop(s);
-	return part;
-}
-
 // put moves the program that cc built to target, and gives why it cannot, or NULL. A file may
 // appear at target while cc runs, or take the place of the program there: neither is replaced.
 // A new target is a hard link, which never replaces a file, unless the file system has none.
@@ -1155,8 +1112,8 @@ static zg_str *find_in_path(const char *name, bool relative) {
 		const char *end = strchr(at, ':');
 		size_t len = end ? (size_t)(end - at) : strlen(at);
 		if (relative || at[0] == '/') {
-			zg_str *folder = len > 0 ? copy(at, len) : copy(".", 1);
-			zg_str *path = zg_join(zg_join(folder, copy("/", 1)), copy(name, strlen(name)));
+			zg_str *folder = len > 0 ? zg_str_of((void *)at, len) : zg_str_of(".", 1);
+			zg_str *path = zg_join(zg_join(folder, zg_str_of("/", 1)), zg_str_of((void *)name, strlen(name)));
 			struct stat st;
 			if (stat(path->data, &st) == 0 && S_ISREG(st.st_mode) && access(path->data, X_OK) == 0) {
 				return path;
@@ -1188,13 +1145,13 @@ static char *program_path(void) {
 zg_str *f_program_folder(void) {
 	char *program = program_path();
 	if (!program) {
-		return copy("", 0);
+		return zg_str_of("", 0);
 	}
 	size_t len = (size_t)(strrchr(program, '/') - program + 1);
 	if (!is_utf8(program, len)) {
 		raise_error("the program folder is not UTF-8");
 	}
-	zg_str *folder = copy(program, len);
+	zg_str *folder = zg_str_of(program, len);
 	free(program);
 	return folder;
 }
@@ -1214,7 +1171,7 @@ static zg_str *find_runtime(zg_str *runtime) {
 	static const char *const names[] = {"/zerg.c", "/zerg.h", "/int.zg", "/bits.zg", "/unsigned.zg", "/str.zg"};
 	bool found = true;
 	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
-		zg_str *file = zg_join(zg_keep(dir), copy(names[i], strlen(names[i])));
+		zg_str *file = zg_join(zg_keep(dir), zg_str_of((void *)names[i], strlen(names[i])));
 		struct stat st;
 		found = found && stat(file->data, &st) == 0 && S_ISREG(st.st_mode) && access(file->data, R_OK) == 0;
 		zg_drop(file);
@@ -1272,8 +1229,8 @@ static uint64_t hash(uint64_t sum, const void *data, size_t len) {
 }
 
 static zg_str *hex(uint64_t n) {
-	char *data;
-	zg_str *s = make(16, &data);
+	zg_str *s = zg_new_str(16);
+	char *data = (char *)s->data;
 	for (int i = 15; i >= 0; i--, n /= 16) {
 		data[i] = "0123456789abcdef"[n % 16];
 	}
@@ -1285,7 +1242,7 @@ static zg_str *load(const char *path) {
 	FILE *file = fopen(path, "rb");
 	size_t len;
 	char *text = file ? read_open(file, &len) : NULL;
-	zg_str *s = text ? copy(text, len) : NULL;
+	zg_str *s = text ? zg_str_of(text, len) : NULL;
 	free(text);
 	if (file) {
 		fclose(file);
@@ -1336,7 +1293,7 @@ static bool open_cache(zg_cache *cache, const char *project, zg_str *cc, zg_str 
 	const char *home = getenv("HOME");
 	char *path = home && home[0] == '/' ? realpath(*project ? project : ".", NULL) : NULL;
 	char *program = path ? program_path() : NULL;
-	zg_str *header = zg_join(zg_keep(lib), copy("/zerg.h", 7));
+	zg_str *header = zg_join(zg_keep(lib), zg_str_of("/zerg.h", 7));
 	uint64_t sum = HASH_START;
 	bool found = program && add_file(&sum, program) && add_file(&sum, header->data) && add_cc(&sum, cc, none);
 	zg_drop(header);
@@ -1355,9 +1312,9 @@ static bool open_cache(zg_cache *cache, const char *project, zg_str *cc, zg_str 
 	}
 	if (found) {
 		const char *name = strrchr(path, '/') + 1;
-		zg_str *id = zg_join(copy("-", 1), hex(hash(HASH_START, path, strlen(path))));
-		cache->all = zg_join(copy(home, strlen(home)), copy("/.cache/zerg", 12));
-		cache->folder = zg_join(zg_join(zg_keep(cache->all), copy("/", 1)), zg_join(copy(name, strlen(name)), id));
+		zg_str *id = zg_join(zg_str_of("-", 1), hex(hash(HASH_START, path, strlen(path))));
+		cache->all = zg_join(zg_str_of((void *)home, strlen(home)), zg_str_of("/.cache/zerg", 12));
+		cache->folder = zg_join(zg_join(zg_keep(cache->all), zg_str_of("/", 1)), zg_join(zg_str_of((void *)name, strlen(name)), id));
 		cache->setup = hex(sum);
 		cache->used = -1;
 	}
@@ -1382,7 +1339,7 @@ static zg_kept *find_kept(zg_str *folder, bool projects, zg_kept *files, size_t 
 	DIR *dir = opendir(folder->data);
 	struct dirent *entry;
 	while (dir && (entry = readdir(dir))) {
-		zg_str *path = zg_join(zg_join(zg_keep(folder), copy("/", 1)), copy(entry->d_name, strlen(entry->d_name)));
+		zg_str *path = zg_join(zg_join(zg_keep(folder), zg_str_of("/", 1)), zg_str_of(entry->d_name, strlen(entry->d_name)));
 		struct stat st;
 		bool there = strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0 && lstat(path->data, &st) == 0;
 		if (there && projects && S_ISDIR(st.st_mode)) {
@@ -1434,14 +1391,14 @@ static int64_t make_room(zg_cache *cache, int64_t limit) {
 // file_of gives the path of a file of the entry for some C.
 static zg_str *file_of(zg_cache *cache, const char *code, size_t len, const char *end) {
 	uint64_t sum = hash(hash(HASH_START, cache->setup->data, (size_t)cache->setup->len), code, len);
-	return zg_join(zg_join(zg_keep(cache->folder), copy("/", 1)), zg_join(hex(sum), copy(end, 2)));
+	return zg_join(zg_join(zg_keep(cache->folder), zg_str_of("/", 1)), zg_join(hex(sum), zg_str_of((void *)end, 2)));
 }
 
 // kept_c gives what the .c of an entry holds: the setup, the hash of the object file, and the C.
 static zg_str *kept_c(zg_cache *cache, const char *code, size_t len, zg_str *object) {
-	zg_str *setup = zg_join(copy("// ", 3), zg_join(zg_keep(cache->setup), copy(" ", 1)));
-	zg_str *sum = zg_join(hex(hash(HASH_START, object->data, (size_t)object->len)), copy("\n", 1));
-	return zg_join(zg_join(setup, sum), copy(code, len));
+	zg_str *setup = zg_join(zg_str_of("// ", 3), zg_join(zg_keep(cache->setup), zg_str_of(" ", 1)));
+	zg_str *sum = zg_join(hex(hash(HASH_START, object->data, (size_t)object->len)), zg_str_of("\n", 1));
+	return zg_join(zg_join(setup, sum), zg_str_of((void *)code, len));
 }
 
 // take writes the object file of some C to out, and tells whether the cache has it.
@@ -1472,7 +1429,7 @@ static bool take(zg_cache *cache, const char *code, size_t len, zg_str *out) {
 
 // write_new makes s all that the file at path holds, in one step, and tells whether it could.
 static bool write_new(zg_str *path, zg_str *s) {
-	zg_str *build = zg_join(zg_keep(path), copy("-XXXXXX", 7));
+	zg_str *build = zg_join(zg_keep(path), zg_str_of("-XXXXXX", 7));
 	int file = mkstemp((char *)build->data);
 	bool done = file >= 0 && close(file) == 0 && !fill(build->data, s, NULL) && rename(build->data, path->data) == 0;
 	if (file >= 0 && !done) {
@@ -1494,7 +1451,7 @@ static void give(zg_cache *cache, const char *code, size_t len, zg_str *made) {
 		if (cache->used < 0 || cache->used > CACHE_LIMIT - size) {
 			cache->used = make_room(cache, CACHE_LIMIT - size);
 		}
-		zg_str *parent = copy(cache->all->data, (size_t)cache->all->len - 5); // without the /zerg
+		zg_str *parent = zg_str_of((void *)cache->all->data, cache->all->len - 5); // without the /zerg
 		mkdir(parent->data, 0700);
 		mkdir(cache->all->data, 0700);
 		mkdir(cache->folder->data, 0700);
@@ -1537,7 +1494,7 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	if (exists && !(S_ISREG(old.st_mode) && (old.st_mode & 0111) && is_program(out->data))) {
 		raise_about(out, "is there already, and is not a program");
 	}
-	zg_str *file = zg_join(zg_keep(lib), copy("/zerg.c", 7));
+	zg_str *file = zg_join(zg_keep(lib), zg_str_of("/zerg.c", 7));
 
 	// What cc says is about C that the user never wrote, so only those who work on a compiler see it.
 	const char *debug = getenv("ZERG_DEBUG_CC");
@@ -1550,10 +1507,10 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 	// write the name into it. It takes the place of out only when cc succeeds, so a build that
 	// fails changes nothing. cc takes a name that starts with "@" for a list of arguments. The object
 	// files have a folder of their own, since the program may have the name of any of them.
-	zg_str *target = out->data[0] == '/' ? zg_keep(out) : zg_join(copy("./", 2), zg_keep(out));
+	zg_str *target = out->data[0] == '/' ? zg_keep(out) : zg_join(zg_str_of("./", 2), zg_keep(out));
 	const char *slash = strrchr(target->data, '/');
 	zg_str *dir = folder_beside(target, out);
-	zg_str *build = zg_join(zg_keep(dir), copy(slash, strlen(slash)));
+	zg_str *build = zg_join(zg_keep(dir), zg_str_of((void *)slash, strlen(slash)));
 	zg_str *parts = folder_beside(target, out);
 	zg_list *objects = zg_list_of(&zg_str_items, 0, NULL);
 
@@ -1582,7 +1539,7 @@ int64_t f_cc(zg_str *code, zg_str *runtime, zg_str *out) {
 		const char *text = at;
 		size_t len = strlen(text);
 		at += len + 1;
-		zg_str *object = zg_join(zg_join(zg_keep(parts), copy("/", 1)), zg_join(zg_int_to_str(objects->len), copy(".o", 2)));
+		zg_str *object = zg_join(zg_join(zg_keep(parts), zg_str_of("/", 1)), zg_join(zg_int_to_str(objects->len), zg_str_of(".o", 2)));
 		zg_append(&objects, &object);
 		if (cached && take(&cache, text, len, object)) {
 			continue;
@@ -1743,13 +1700,13 @@ static int run(const char *path, char **argv, void (*child)(int)) {
 int64_t f_run_c(zg_str *code, zg_str *runtime, int64_t from) {
 	const char *place = getenv("TMPDIR");
 	place = place && *place ? place : "/tmp";
-	zg_str *folder = zg_join(copy(place, strlen(place)), copy("/zerg-XXXXXX", 12));
+	zg_str *folder = zg_join(zg_str_of((void *)place, strlen(place)), zg_str_of("/zerg-XXXXXX", 12));
 	void (*child)(int) = signal(SIGCHLD, SIG_DFL);
 	on_end(note);
 	if (!mkdtemp((char *)folder->data)) {
 		raise_about(folder, strerror(errno));
 	}
-	run_program = zg_join(zg_keep(folder), copy("/program", 8));
+	run_program = zg_join(zg_keep(folder), zg_str_of("/program", 8));
 	run_folder = folder;
 	atexit(clean_run); // also when this program raises
 
@@ -1783,7 +1740,7 @@ enum { RESULTS = 3 };
 static FILE *new_file(void) {
 	FILE *file = tmpfile();
 	if (!file) {
-		raise_about(copy("a temporary file", 16), strerror(errno));
+		raise_about(zg_str_of("a temporary file", 16), strerror(errno));
 	}
 	return file;
 }
@@ -1795,7 +1752,7 @@ static void tell(const char *result, const char *name, FILE *said, int status) {
 		exit(128 + ended_by);
 	}
 	if (result) {
-		zg_print(zg_join(copy(result, strlen(result)), copy(name, strlen(name))));
+		zg_print(zg_join(zg_str_of((void *)result, strlen(result)), zg_str_of((void *)name, strlen(name))));
 	}
 	if (said) {
 		rewind(said);
@@ -1809,7 +1766,7 @@ static void tell(const char *result, const char *name, FILE *said, int status) {
 		fprintf(stdout, "ended by signal %d\n", WTERMSIG(status));
 	}
 	if (fflush(stdout) != 0) {
-		raise_about(copy("stdout", 6), strerror(errno));
+		raise_about(zg_str_of("stdout", 6), strerror(errno));
 	}
 }
 
@@ -1844,11 +1801,11 @@ static void find_tests(zg_list **files, zg_str *folder) {
 			continue;
 		}
 		size_t len = strlen(entry->d_name);
-		zg_str *path = zg_join(zg_keep(folder), copy(entry->d_name, len));
+		zg_str *path = zg_join(zg_keep(folder), zg_str_of(entry->d_name, len));
 		struct stat st;
 		bool there = lstat(path->data, &st) == 0;
 		if (there && S_ISDIR(st.st_mode)) {
-			find_tests(files, zg_join(path, copy("/", 1)));
+			find_tests(files, zg_join(path, zg_str_of("/", 1)));
 		} else if (there && S_ISREG(st.st_mode) && len >= sizeof end - 1 && strcmp(entry->d_name + len - (sizeof end - 1), end) == 0) {
 			if (!is_utf8(path->data, (size_t)path->len)) {
 				raise_about(path, "is not UTF-8");
@@ -1921,6 +1878,6 @@ void f_fail(zg_str *why) {
 }
 
 void f_internal_error(zg_str *why) {
-	say(zg_join(copy("internal error: ", 16), why));
+	say(zg_join(zg_str_of("internal error: ", 16), why));
 	exit(3);
 }

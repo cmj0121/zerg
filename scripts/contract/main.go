@@ -205,7 +205,7 @@ var (
 	quoted  = regexp.MustCompile("`([^`]+)`")
 	own     = regexp.MustCompile(`^(zg_|f_|ZG_)`)
 	hidden  = regexp.MustCompile(`^_[_A-Z]`)
-	made    = regexp.MustCompile(`^(((type|box|empty|items|(item_)?(keep|drop|text|same))_)?(f_\w+|(m|std)[0-9]\w+)|v[0-9]*_\w+|[tcbnlds][0-9]+|zg_(start|end|test|str|box|box_of|(keep|drop)(_box)?|join|same|len|byte_at|(add|sub|mul|div|mod|pow|and|or|xor|not|shl|shr)(_unsigned)?|(add|sub|mul|div|pow|neg)_float|neg|quotient|(int|unsigned|float)_to_(int|unsigned|float|str)|(rune|bool|object)_to_str|next_rune|object|quote|print|raise|unchecked_(add|sub|mul|div|mod)|raise_error|offset|(load|store)_(int|address|byte)|same_bytes|fail_assert|(read|write)_file|read_bytes|find|bytes_to_str|list|list_of|(keep|drop|same|len)_list|item|change|append|insert|pop|remove|list_to_str|(int|uint|byte|rune|float|bool|str|list|object)_items|items))$`)
+	made    = regexp.MustCompile(`^(((type|box|empty|items|(item_)?(keep|drop|text|same))_)?(f_\w+|(m|std)[0-9]\w+)|v[0-9]*_\w+|[tcbnlds][0-9]+|zg_(start|end|test|str|box|box_of|(keep|drop)(_box)?|join|same|len|byte_at|(add|sub|mul|div|mod|pow|and|or|xor|not|shl|shr)(_unsigned)?|(add|sub|mul|div|pow|neg)_float|neg|quotient|(int|unsigned|float)_to_(int|unsigned|float|str)|(rune|bool|object)_to_str|next_rune|object|quote|print|raise|unchecked_(add|sub|mul|div|mod)|raise_error|offset|(load|store)_(int|address|byte)|same_bytes|copy_bytes|allocate|free|state|globals|new_str|str_of|fail_assert|(read|write)_file|read_bytes|find|bytes_to_str|list|list_of|(keep|drop|same|len)_list|item|change|append|insert|pop|remove|list_to_str|(int|uint|byte|rune|float|bool|str|list|object)_items|items))$`)
 )
 
 // keywords are the words of C and its types in generated C.

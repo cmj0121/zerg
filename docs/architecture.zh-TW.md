@@ -239,15 +239,15 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 
 ### 以 Zerg 寫成的 runtime
 
-`zerg.c` 是 C。由整數算出整數的每個運算子都以 Zerg 寫成，`str` 最先搬移的幾個函式也是。每個程式都與這些檔案一起建置，
-如同在自己的檔案之後多幾個檔案：
+`zerg.c` 是 C。由整數算出整數的每個運算子都以 Zerg 寫成，`str` 的建立、保留、釋放、串接與 `slice` 也是。
+每個程式都與這些檔案一起建置，如同在自己的檔案之後多幾個檔案：
 
 | 檔案          | 作用                              | 它的函式                                   | 由誰編譯          |
 | ------------- | --------------------------------- | ------------------------------------------ | ----------------- |
 | `int.zg`      | `+`、`-`、`*`、`//`、`%` 與 `**`  | `zg_add` 到 `zg_mod`、`zg_pow` 與 `zg_neg` | `zerg0` 與 `zerg` |
 | `bits.zg`     | `&`、`\|`、`^`、`~`、`<<` 與 `>>` | `zg_and` 到 `zg_shr`                       | 只有 `zerg`       |
 | `unsigned.zg` | 以上用於 `uint`、`byte` 與 `rune` | `zg_add_unsigned` 到 `zg_shr_unsigned`     | 只有 `zerg`       |
-| `str.zg`      | `str` 的 `len`、`byte_at` 與 `==` | `zg_len` 到 `zg_same`                      | `zerg0` 與 `zerg` |
+| `str.zg`      | `str`，從取得記憶體到釋放         | `zg_new_str` 到 `zg_same`、`f_slice`       | `zerg0` 與 `zerg` |
 
 - 名稱以 `zg_` 開頭的函式，以及以 `f_` 開頭的 builtin，在 C 中名稱相同，由 `zerg.h` 宣告。
   這些檔案看不到程式的任何東西，程式也不能引入它們。
@@ -265,15 +265,18 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 | `zg_load_int`、`_address` 與 `_byte`，參數為 `(a)`     | 位址 `a` 的值                     | `*`                  |
 | `zg_store_int`、`_address` 與 `_byte`，參數為 `(a, v)` | 把 `v` 寫入該處                   | `*` 與 `=`           |
 | `zg_same_bytes(a, b, n)`                               | 兩處的 `n` 個位元組是否相同       | `zerg.c` 的 `memcmp` |
-| `zg_drop(a)`                                           | `a` 處的 `str` 少一個擁有者       | `zerg.c` 的函式      |
+| `zg_copy_bytes(to, from, n)`                           | 複製 `n` 個位元組                 | `zerg.c` 的 `memcpy` |
+| `zg_allocate(n)`                                       | `n` 個新的位元組的位址            | `zerg.c` 的 `malloc` |
+| `zg_free(a)`                                           | 歸還 `a` 處的記憶體               | `zerg.c` 的 `free`   |
+| `zg_state()`                                           | [狀態](#runtime-的狀態)的位址     | `&zg_globals`        |
 
 - 結果不是 `int` 時，C 的運算子沒有定義，因此這些檔案會先檢查。兩個 `uint` 的結果則會捨去超過 64 位元的部分。
   位移量一律是 `int`，`uint` 也是。
 - `unsigned.zg` 把 `byte` 與 `rune` 當成 `uint` 計算。它的函式先接受該型別的最大值，訊息也由它得知是哪個型別。
 - `zerg` 不要求 `cc` 最佳化，因此它為這些檔案寫出的 C 中，primitive、比較、`and`、`or` 與 `not`
-  由常數與沒有擁有者的變數算出的值，都寫成一個運算式，而不是[每步一個變數](#兩者寫出的-c)。
+  由常數與沒有擁有者的變數算出的值，以及對 `zg_` 函式的呼叫，都寫成一個運算式，而不是[每步一個變數](#兩者寫出的-c)。
   這樣運算子就和以 C 寫成的一樣快。這些檔案的運算式不能改變它自己也讀取的變數或記憶體。
-- `zerg0` 把 `src/bootstrap/primitive.h` 放進它的 C。`int.zg` 與 `str.zg` 的 primitive 中，在 `zerg` 的 C 裡是運算子的，
+- `zerg0` 把 `src/bootstrap/primitive.h` 放進它的 C。`int.zg` 與 `str.zg` 的 primitive 中，在 `zerg` 的 C 裡是運算式的，
   在這裡都是函式。`make primitives` 證明兩個 compiler 給它們相同的意義。
 - `src/compiler` 沒有位元的運算子，也不計算 `uint`，因此 `zerg0` 不需要 `bits.zg` 與 `unsigned.zg`，也不需要它們的
   primitive。
@@ -288,13 +291,30 @@ token 在規則需要時才做 lex，因此壞 token 只在被讀到時才會被
 length := zg_load_int(zg_offset(s, LENGTH))
 ```
 
-- `address` 在 C 中是 `void *`。它沒有擁有者，因此不會自動保留或釋放該處的內容，程式碼要自己呼叫 `zg_drop`。
+- `address` 在 C 中是 `void *`。它沒有擁有者，因此不會自動保留或釋放該處的內容，`str.zg` 自己呼叫它的
+  `zg_keep` 與 `zg_drop`。
   只有[函式庫](#函式庫)與 runtime 有這個型別，它沒有 `str(a)`，也沒有 list。
 - 參數是 `str` 時，compiler 會釋放它，因此構成 `str` 的函式接受的是它的位址。`zerg.h` 把該參數宣告為 `void *`，
   呼叫時直接傳入 `zg_str *`。
 - 記憶體中的 `int` 有 8 個位元組。`zg_load_byte` 回傳 0 到 255 的 `int`，`zg_store_byte` 也接受這樣的值。
 - 記憶體中的位址在 C 中是 `const char *`，與 `zg_str` 的 `data` 相同，因為 C 只能以寫入時的型別讀取一個值。
+- 沒有記憶體時，`zg_allocate` 自己以 `out of memory` 結束程式，因此它給出的一定是位址。訊息是字面值，不需要記憶體。
+- 最後一個擁有者離開時，`zg_drop` 釋放 `str`。`zg_new_str` 讓沒有釋放的值多一個，釋放時再減一個。以 `-DZG_COUNT`
+  建置的程式，例如測試，結束時還有沒釋放的值就以 exit code 4 結束。
 - 沒有東西會檢查位址，因此程式碼要先檢查索引。`str.zg` 使用的 `zg_str` 各部分的位置，由 `zerg.c` 在編譯時證明。
+
+### runtime 的狀態
+
+Zerg 沒有可以修改的全域變數，因此 runtime 在兩次呼叫之間要記住的內容也放在記憶體中：
+
+```zerg
+released := zg_load_int(zg_offset(zg_state(), LIVE)) == 0
+```
+
+- `zg_state()` 是 `zg_globals` 的位址，它是程式中唯一的 `zg_states`。`zerg.h` 的這個 `struct` 為每件要記住的事準備一個部分，
+  第一個是 `live`，也就是沒有釋放的值的數量。
+- 新的部分加在 `zg_states` 的最後。程式碼以常數與 `zg_offset` 找到它，與 `zg_str` 的各部分相同，
+  並由 `zerg.c` 證明它的位置。
 
 ### 錯誤的位置
 

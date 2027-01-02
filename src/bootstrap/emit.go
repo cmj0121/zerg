@@ -51,15 +51,12 @@ var builtins = map[string]string{
 	"internal_error": Nothing, "file_exists": Bool, "str": Str, "zg_write_file": Nothing, "zg_find": Int, "zg_raise": Nothing,
 	"zg_unchecked_add": Int, "zg_unchecked_sub": Int, "zg_unchecked_mul": Int, "zg_unchecked_div": Int, "zg_unchecked_mod": Int,
 	"zg_offset": "address", "zg_load_int": Int, "zg_load_address": "address", "zg_load_byte": Int, "zg_store_int": Nothing, "zg_store_address": Nothing, "zg_store_byte": Nothing,
-	"zg_same_bytes": Bool, "zg_raise_error": Nothing, "zg_drop": Nothing,
+	"zg_same_bytes": Bool, "zg_raise_error": Nothing, "zg_allocate": "address", "zg_free": Nothing, "zg_copy_bytes": Nothing, "zg_state": "address",
 }
 
 // Emit writes a program as C. The program is right, or zerg is about to refuse it.
 func Emit(program []*File) string {
 	e := &emitter{files: map[string]*File{}, results: map[string]string{}}
-	for name, result := range builtins {
-		e.results[cName("", name)] = result
-	}
 	e.code.WriteString("#include \"zerg.h\"\n\n" + primitives + "\n")
 	for _, file := range program {
 		e.files[file.Module] = file
@@ -69,6 +66,9 @@ func Emit(program []*File) string {
 			}
 			e.code.WriteString(prototype(file.Module, f) + ";\n")
 		}
+	}
+	for name, result := range builtins { // these last: slice gives a str, and f_slice in str.zg its address
+		e.results[cName("", name)] = result
 	}
 	for _, file := range program {
 		e.file = file

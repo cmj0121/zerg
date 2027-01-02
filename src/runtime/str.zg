@@ -1,13 +1,91 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 cmj
 
-# The functions of a str that zerg.h declares. Each one takes over the strs that it is given, but zg_len and zg_byte_at,
-# which only read one. A parameter that is a str would be released here by the compiler, which needs these functions for
-# that, so each one is the address of a zg_str.
+# The functions of a str that zerg.h declares. Each one takes over the strs that it is given, but zg_keep, which adds an
+# owner, and zg_len and zg_byte_at, which only read one. A parameter that is a str would be released here by the
+# compiler, which needs these functions for that, so each one is the address of a zg_str.
 
-# Where a zg_str has its length and the address of its bytes. Its owners are before them, in the first 8 bytes.
+# A zg_str starts with the number of its owners, which is below 0 for a literal. This is where it has its length and the
+# address of its bytes. HEAD is the size of the three: the bytes of a new str come after them, and then a zero byte.
 const LENGTH := 8
 const BYTES := 16
+const HEAD := 24
+
+# A longer str would have a size that is no int.
+const LONGEST := 9223372036854775782
+
+# Where the state of the runtime has the number of values that are not released.
+const LIVE := 0
+
+# A new str with one owner, whose size bytes the caller fills in. size is never below 0. Its memory has HEAD and a zero
+# byte more.
+pub fn zg_new_str(size: int) -> address {
+	if size > LONGEST {
+		zg_raise_error("str too long")
+	}
+	s := zg_allocate(zg_unchecked_add(size, 25))
+	bytes := zg_offset(s, HEAD)
+	zg_store_int(s, 1)
+	zg_store_int(zg_offset(s, LENGTH), size)
+	zg_store_address(zg_offset(s, BYTES), bytes)
+	zg_store_byte(zg_offset(bytes, size), 0)
+	zg_store_int(zg_offset(zg_state(), LIVE), zg_unchecked_add(zg_load_int(zg_offset(zg_state(), LIVE)), 1))
+	return s
+}
+
+# A new str with a copy of the size bytes at from.
+pub fn zg_str_of(from: address, size: int) -> address {
+	s := zg_new_str(size)
+	zg_copy_bytes(zg_offset(s, HEAD), from, size)
+	return s
+}
+
+pub fn zg_keep(s: address) -> address {
+	if zg_load_int(s) > 0 {
+		zg_store_int(s, zg_unchecked_add(zg_load_int(s), 1))
+	}
+	return s
+}
+
+# Frees the str with its last owner. Most strs have more than one, so that comes first.
+pub fn zg_drop(s: address) {
+	if zg_load_int(s) > 1 {
+		zg_store_int(s, zg_unchecked_sub(zg_load_int(s), 1))
+	} elif zg_load_int(s) == 1 {
+		zg_store_int(zg_offset(zg_state(), LIVE), zg_unchecked_sub(zg_load_int(zg_offset(zg_state(), LIVE)), 1))
+		zg_free(s)
+	}
+}
+
+pub fn zg_join(a: address, b: address) -> address {
+	size := zg_load_int(zg_offset(a, LENGTH))
+	more := zg_load_int(zg_offset(b, LENGTH))
+	if more > zg_unchecked_sub(LONGEST, size) {
+		zg_raise_error("str too long")
+	}
+	s := zg_new_str(zg_unchecked_add(size, more))
+	bytes := zg_offset(s, HEAD)
+	zg_copy_bytes(bytes, zg_load_address(zg_offset(a, BYTES)), size)
+	zg_copy_bytes(zg_offset(bytes, size), zg_load_address(zg_offset(b, BYTES)), more)
+	zg_drop(a)
+	zg_drop(b)
+	return s
+}
+
+# Each byte of a character after its first one is from 128 to 191. The zero byte after the last one starts a character.
+pub fn f_slice(s: address, from: int, to: int) -> address {
+	if from < 0 or to < from or to > zg_load_int(zg_offset(s, LENGTH)) {
+		zg_raise_error("str slice out of range")
+	}
+	start := zg_offset(zg_load_address(zg_offset(s, BYTES)), from)
+	size := zg_unchecked_sub(to, from)
+	if zg_unchecked_div(zg_load_byte(start), 64) == 2 or zg_unchecked_div(zg_load_byte(zg_offset(start, size)), 64) == 2 {
+		zg_raise_error("str slice inside a character")
+	}
+	part := zg_str_of(start, size)
+	zg_drop(s)
+	return part
+}
 
 pub fn zg_len(s: address) -> int {
 	return zg_load_int(zg_offset(s, LENGTH))

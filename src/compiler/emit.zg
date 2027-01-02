@@ -1682,8 +1682,8 @@ fn changes(code: str, name: str) -> bool {
 	return false
 }
 
-# The C of a call of a primitive that is one expression, or "" when called is none. An address in memory has the type of
-# data in a zg_str, since C may read a value only as the type that it was written as.
+# The C of a call of a function of the runtime, which is one expression, or "" for any other function. An
+# address in memory has the type of data in a zg_str, since C may read a value only as the type that it was written as.
 fn primitive(called: str, args: str) -> str {
 	return "" if not bytes.has_at(called, 0, "zg_")
 	return bytes.replace(args, ",", f" {unchecked(called)}") if bytes.has_at(called, 0, scope.UNCHECKED)
@@ -1700,8 +1700,8 @@ fn primitive(called: str, args: str) -> str {
 		"zg_store_int" => return f"*(int64_t *){first} = {second}"
 		"zg_store_address" => return f"*(const char **){first} = {second}"
 		"zg_store_byte" => return f"*(uint8_t *){first} = (uint8_t){second}"
-		"zg_same_bytes" | "zg_byte_at" => return f"{called}({args})"
-		_ => return ""
+		"zg_state" => return "(void *)&zg_globals"
+		_ => return f"{called}({args})"
 	}
 }
 

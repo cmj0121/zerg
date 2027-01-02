@@ -143,10 +143,10 @@ What C leaves open is never left to it:
 
 - **Order.** Each step of an expression is a statement of its own, so the steps run from left to right.
   In the runtime in Zerg, one may hold operators on variables, constants and memory that it only reads, where no order
-  shows.
+  shows, and a call of a `zg_` function that changes none of them.
 - **Memory** is read in the runtime in Zerg as the type that it was written as: an `int64_t`, a `const char *` for each
   address, or a `uint8_t` for a byte of anything. `zerg.c` does not compile where a part of a `zg_str` has another place
-  than the one that `str.zg` reads.
+  than the one that `str.zg` uses. The memory of a new `str` comes from `malloc`, so it has the type of what is written.
 - **Overflow** of an integer is checked before it happens, also in the runtime in Zerg, whose primitives are
   plain operators of C. The unsigned types are computed in 64 bits, so C never turns a `uint8_t` into an `int` in the
   middle of a sum.

@@ -238,7 +238,7 @@ pub const RUNTIME := (
 	+ "zg_offset:=address(address,int,):zg_load_int:=int(address,):zg_load_address:=address(address,):"
 	+ "zg_load_byte:=int(address,):zg_store_int:=(address,int,):zg_store_address:=(address,address,):"
 	+ "zg_store_byte:=(address,int,):zg_same_bytes:=bool(address,address,int,):zg_raise_error:=(str,):"
-	+ "zg_drop:=(address,):"
+	+ "zg_allocate:=address(int,):zg_free:=(address,):zg_copy_bytes:=(address,address,int,):zg_state:=address():"
 )
 
 pub const UNCHECKED := "zg_unchecked_"

@@ -4,8 +4,9 @@
 
 # Proves that the primitives of the runtime do the same in the C of zerg0 and in that of zerg, and so does the
 # arithmetic of src/runtime/int.zg, also with the largest and the smallest int, and src/runtime/str.zg. Then it proves
-# when zerg reads a str without an owner more, the primitives and the operators that only zerg has, also of a uint, a
-# byte and a rune, and that no program can call a primitive. It runs from the root of the repository, after make build.
+# that no owner of a str is forgotten, when zerg reads a str without an owner more, the primitives and the operators
+# that only zerg has, also of a uint, a byte and a rune, and that no program can call a primitive. It runs from the root
+# of the repository, after make build.
 set -eu
 unset ZERG_DEBUG_CC # as a user runs zerg
 
@@ -291,6 +292,19 @@ pub fn zg_byte_at(s: address, i: int) -> int {
 		7 => result = equal(bytes, bytes, 8)
 		8 => result = equal(bytes, second, 1)
 		9 => result = equal(bytes, second, 0)
+		10 => {
+			copied := zg_allocate(8)
+			zg_copy_bytes(copied, second, 8)
+			result = equal(copied, second, 8)
+			zg_free(copied)
+		}
+		11 => {
+			before := zg_load_int(zg_state())
+			made := zg_new_str(5)
+			result = zg_unchecked_sub(zg_load_int(zg_state()), before)
+			zg_drop(made)
+			result = zg_unchecked_add(result, zg_unchecked_mul(10, zg_unchecked_sub(zg_load_int(zg_state()), before)))
+		}
 		_ => {
 			mut n := 0
 			for n < 8 {
@@ -323,7 +337,7 @@ cat >memory/main.zg <<'END'
 fn main() {
 	s := arg(0) + arg(1)
 	mut i := 0
-	for i <= 10 {
+	for i <= 12 {
 		print str(byte_at(s, i))
 		i = i + 1
 	}
@@ -333,7 +347,7 @@ END
 (cd memory && bin/zerg0 main.zg -o ../memory_by_zerg0) || fail "zerg0 does not build the steps in memory"
 (cd memory && bin/zerg main.zg -o ../memory_by_zerg) || fail "zerg does not build the steps in memory"
 programs="memory_by_zerg0 memory_by_zerg"
-gives 0 "$(printf '%s\n' 98 255 66 $min $max 16 97 1 0 1 0 aBcdefgh01234567)" abcdefgh ijklmnop
+gives 0 "$(printf '%s\n' 98 255 66 $min $max 16 97 1 0 1 1 1 0 aBcdefgh01234567)" abcdefgh ijklmnop
 echo "ok    the primitives on memory"
 
 # str.zg itself.
@@ -360,7 +374,107 @@ gives 0 "$(printf '2\nother\n195')" é ab 1
 gives 2 "$(printf '3\nsame\nruntime error: str index out of range')" abc abc 1234
 gives 2 "$(printf '3\nsame\nruntime error: str index out of range')" abc abc ""
 gives 2 "$(printf '0\nsame\nruntime error: str index out of range')" "" "" 1
+
+cat >cut.zg <<'END'
+# It prints the bytes of arg(0) from the length of arg(1) up to that of arg(2). A "-" stands for -1.
+fn main() {
+	print "<" + slice(arg(0), place(arg(1)), place(arg(2))) + ">"
+}
+
+fn place(s: str) -> int {
+	return 0 - 1 if s == "-"
+	return len(s)
+}
+END
+bin/zerg0 cut.zg -o cut_by_zerg0 || fail "zerg0 does not build the program of a slice"
+bin/zerg cut.zg -o cut_by_zerg || fail "zerg does not build the program of a slice"
+programs="cut_by_zerg0 cut_by_zerg"
+gives 0 "<a>" aéb "" 1
+gives 0 "<é>" aéb 1 123
+gives 0 "<aéb>" aéb "" 1234
+gives 0 "<>" aéb 1234 1234
+gives 0 "<>" "" "" ""
+gives 0 "<€>" €𝄞 "" 123
+gives 0 "<𝄞>" €𝄞 123 1234567
+for ends in "- 1" "12 1" "1 12345" "12345 12345" "- -"; do
+	gives 2 "runtime error: str slice out of range" aéb $ends
+done
+for ends in "1 12" "12 123" "12 12"; do
+	gives 2 "runtime error: str slice inside a character" aéb $ends
+done
+gives 2 "runtime error: str slice inside a character" €𝄞 123 123456
 echo "ok    the functions of str.zg"
+
+# No test has the memory for a str that is too long, so this is a runtime whose byte_at(s, i) only says that s has i
+# bytes. Below 0, it makes a str that is one byte too long.
+mkdir long
+cp -R bin src long
+cat >length.zg <<'END'
+
+pub fn zg_byte_at(s: address, i: int) -> int {
+	if i < 0 {
+		zg_drop(zg_new_str(zg_unchecked_add(LONGEST, 1)))
+	}
+	zg_store_int(zg_offset(s, LENGTH), i)
+	return i
+}
+END
+sed '/^pub fn zg_byte_at(/,/^}$/d' "$root/src/runtime/str.zg" | cat - length.zg >long/src/runtime/str.zg
+cat >long/main.zg <<'END'
+# It says that arg(0) + "b" is as long as arg(1) tells, and then joins it.
+fn main() {
+	s := arg(0) + "b"
+	length := arg(1)
+	match length {
+		"new" => print str(byte_at(s, 0 - 1))
+		"most" => print str(byte_at(s, 9223372036854775781))
+		"more" => print str(byte_at(s, 9223372036854775782))
+		_ => print str(byte_at(s, 9223372036854775807))
+	}
+	print s + "c"
+}
+END
+(cd long && bin/zerg0 main.zg -o ../long_by_zerg0) || fail "zerg0 does not build the program of a long str"
+(cd long && bin/zerg main.zg -o ../long_by_zerg) || fail "zerg does not build the program of a long str"
+programs="long_by_zerg0 long_by_zerg"
+gives 2 "runtime error: str too long" a new
+gives 2 "$(printf '9223372036854775781\nruntime error: out of memory')" a most
+gives 2 "$(printf '9223372036854775782\nruntime error: str too long')" a more
+gives 2 "$(printf '9223372036854775807\nruntime error: str too long')" a largest
+echo "ok    a str that is too long, and one without memory"
+
+# ZG_COUNT finds each owner that str.zg would forget: without any one of its calls of zg_drop, a program that uses all
+# of its functions does not end well.
+mkdir forgets
+cp -R bin src forgets
+cat >forgets/main.zg <<'END'
+# It keeps, joins, cuts, reads and compares a str that is no literal.
+fn main() {
+	s := arg(0) + "b"
+	copy := s
+	print slice(copy + s, 1, 3)
+	print len(s + copy) + byte_at(s + copy, 0)
+	assert arg(0) + "b" == slice(s + s, 0, 2)
+}
+END
+strict() {
+	code=0
+	(cd forgets && PATH="$root/scripts/testdata/strict:$PATH" bin/zerg --no-cache main.zg -o main) || fail "zerg does not build $1"
+	said=$(ASAN_OPTIONS=detect_leaks=0 forgets/main a 2>&1) || code=$?
+}
+strict "the program that forgets nothing"
+[ "$code $said" = "0 $(printf 'ba\n101')" ] || fail "nothing is forgotten: it exits $code, and says: $said"
+drops=$(grep -n '^	zg_drop(' "$root/src/runtime/str.zg" | cut -d: -f1)
+[ "$(echo "$drops" | wc -l)" -eq 7 ] || fail "str.zg does not call zg_drop 7 times"
+for line in $drops; do
+	sed "${line}d" "$root/src/runtime/str.zg" >forgets/src/runtime/str.zg
+	strict "a str.zg without its line $line"
+	case "$code $said" in
+	"4 "*" values never released") ;;
+	*) fail "str.zg without its line $line: it exits $code, and says: $said" ;;
+	esac
+done
+echo "ok    no owner of a str is forgotten"
 
 # len and byte_at of a variable or of a field of one only read it. When the other argument changes it, they read what it
 # was before. Each read_ function does the first, and each kept_ function the second. f_len and f_byte_at are what takes
@@ -841,7 +955,7 @@ echo "ok    bits.zg, unsigned.zg and str.zg have no step in C"
 sed -n '/^pub const RUNTIME/,/^)/p' "$root/src/compiler/scope.zg" |
 	grep -o 'zg_[a-z_]*' | grep -v '^zg_\(read\|write\|find\)' | sort >known
 cat functions more steps.zg "$root/src/runtime/str.zg" | grep -v '^#' | grep -o 'zg_[a-z_]*' |
-	grep -v '^zg_\(same\|len\|byte_at\)$' | sort -u | cmp - known || fail "the primitives of scope.zg are not those of this test"
+	grep -v '^zg_\(new_str\|str_of\|keep\|drop\|join\|same\|len\|byte_at\)$' | sort -u | cmp - known || fail "the primitives of scope.zg are not those of this test"
 while read -r name; do
 	args="1, 2"
 	[ "$name" != zg_raise ] || args='"a", "b", "c"'
